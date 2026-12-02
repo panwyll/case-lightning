@@ -154,11 +154,22 @@ export async function bookDemo(input: BookingInput, now = new Date()): Promise<{
   const token = crypto.randomBytes(24).toString('base64url');
   const end = new Date(start.getTime() + DEMO_HOURS.minutes * 60_000);
   let row: Row | null;
+  const insert = (withCaseSystem: boolean) => runAsSystem(() => queryOne<Row>(
+    withCaseSystem
+      ? `insert into demo_booking (name, email, firm, phone, fee_earners, note, case_system, starts_at, ends_at, cancel_token_hash, source)
+         values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::jsonb) returning *`
+      : `insert into demo_booking (name, email, firm, phone, fee_earners, note, starts_at, ends_at, cancel_token_hash, source)
+         values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::jsonb) returning *`,
+    withCaseSystem
+      ? [input.name, email, input.firm, input.phone || null, input.feeEarners || null, input.note || null, input.caseSystem || null, start, end, hash(token), JSON.stringify(input.source)]
+      // Before migration 142 there is no case_system column: the booking still goes in, with the case system in the note.
+      : [input.name, email, input.firm, input.phone || null, input.feeEarners || null, [input.note, input.caseSystem && `Case system: ${input.caseSystem}`].filter(Boolean).join('\n') || null, start, end, hash(token), JSON.stringify(input.source)]));
   try {
-    row = await runAsSystem(() => queryOne<Row>(
-      `insert into demo_booking (name, email, firm, phone, fee_earners, note, case_system, starts_at, ends_at, cancel_token_hash, source)
-       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::jsonb) returning *`,
-      [input.name, email, input.firm, input.phone || null, input.feeEarners || null, input.note || null, input.caseSystem || null, start, end, hash(token), JSON.stringify(input.source)]));
+    row = await insert(true).catch((e) => {
+      if ((e as { code?: string })?.code !== '42703') throw e;
+      console.error('demo_booking.case_system missing: run migration 142. Booking saved without it.');
+      return insert(false);
+    });
   } catch (e) {
     if ((e as { code?: string })?.code === '23505') throw new DemoBookingError('That time has just gone. Please pick another.', 409);
     throw e;
