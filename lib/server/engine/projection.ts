@@ -1317,6 +1317,12 @@ function applyInPlace(s: MatterState, e: EngineEvent): MatterState {
       s.placement = { status: 'placing', since: e.createdAt, confirmedAt: null, reason: p.reason };
       break;
     }
+    case 'steps_reported': {
+      const p = e.payload as Payloads['steps_reported'];
+      s.reportedSteps = { ...(s.reportedSteps ?? {}) };
+      for (const x of p.steps) s.reportedSteps[x.step] = { source: p.source, label: x.label, at: e.createdAt };
+      break;
+    }
     case 'placement_confirmed': {
       if (s.placement) s.placement = { ...s.placement, status: 'confirmed', confirmedAt: e.createdAt };
       break;

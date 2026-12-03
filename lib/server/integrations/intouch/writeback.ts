@@ -19,7 +19,7 @@
 import { NOTE_TYPES } from '../leap/writeback';
 import type { InTouchApi } from './client';
 import type { InTouchTask } from './types';
-import { stepOf, taskForStep, TASK_EVENT_TYPES } from './task-steps';
+import { mappingApproved, stepOf, taskForStep, TASK_EVENT_TYPES } from './task-steps';
 import type { EngineEvent, MatterState } from '../../engine/types';
 
 /** What InTouch is never sent: drafts, internal working papers, raw bank data. */
@@ -85,7 +85,8 @@ export async function writeBackToInTouch(api: InTouchApi, store: InTouchWritebac
       } catch (err) { log(`email ${m.id} not filed in InTouch (retried next sync)`, err); break; }
     }
   }
-  if (opts.tasks) {
+  // Nothing is ticked off until an admin has approved the firm's task mapping (task-steps.ts mappingApproved).
+  if (opts.tasks && mappingApproved(opts.taskMap)) {
     const done = await store.unnotedEvents(tenantId, ref.matterId, TASK_EVENT_TYPES, 'task_out');
     // The matter's tasks are read once, and only when there is something to tick off.
     let tasks: InTouchTask[] | null = null;

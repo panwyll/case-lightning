@@ -29,6 +29,8 @@ import type { InTouchApi } from './client';
 import type { DocumentClassification } from '../../engine/ports';
 import type { InTouchCase, InTouchDocument, InTouchParty, InTouchSyncSummary, InTouchWebhookEvent } from './types';
 import { milestoneFor } from './mapping';
+import { approvedStepForTask, lineForTick, mappingApproved, placementStepsFor } from './task-steps';
+import { SYSTEM } from '../../engine/types';
 import type { InTouchMilestone } from './endpoints';
 
 export interface InTouchMirrorRef {
@@ -53,8 +55,8 @@ export interface InTouchMirrorStore {
   /** Our user for InTouch's fee earner (matched by email), or null. */
   feeEarnerToUser(tenantId: string, fe: InTouchCase['feeEarner']): Promise<string | null>;
   /** Has this InTouch fact already been applied? Keyed on the InTouch resource id. */
-  seen(tenantId: string, kind: 'identity_check' | 'form' | 'document' | 'milestone', externalId: string): Promise<boolean>;
-  markSeen(tenantId: string, matterId: string, kind: 'identity_check' | 'form' | 'document' | 'milestone', externalId: string, detail?: string | null): Promise<void>;
+  seen(tenantId: string, kind: 'identity_check' | 'form' | 'document' | 'milestone' | 'task_in', externalId: string): Promise<boolean>;
+  markSeen(tenantId: string, matterId: string, kind: 'identity_check' | 'form' | 'document' | 'milestone' | 'task_in', externalId: string, detail?: string | null): Promise<void>;
   setMilestone(tenantId: string, matterId: string, milestone: string): Promise<void>;
   casesWatermark(tenantId: string): Promise<string | null>;
   setCasesWatermark(tenantId: string, iso: string): Promise<void>;
@@ -133,6 +135,7 @@ export async function syncInTouch(deps: InTouchSyncDeps, tenantId: string, opts:
   for (const ref of await deps.store.mirrors(tenantId)) {
     try {
       await applyCaseFacts(deps, tenantId, ref, out);
+      await applyCaseTasks(deps, tenantId, ref, out);
       if (await deps.store.milestonesEnabled(tenantId)) await pushMilestone(deps, tenantId, ref, out);
       await pushWriteback(deps, tenantId, ref, out);
     } catch (err) {
@@ -185,6 +188,41 @@ export async function applyCaseFacts(deps: InTouchSyncDeps, tenantId: string, re
       out.errors.push(`document ${d.id}: ${(err as Error).message}`);
     }
   }
+}
+
+/**
+ * The tasks the firm has ticked in InTouch, read through its approved task mapping (task-steps.ts), each once. While the
+ * case is being placed they preselect the checklist a person confirms (report_steps_done); on a live case, a tick for one
+ * of the firm's own acts the case does not show yet (searches ordered, the pack or the report sent, exchange) becomes a
+ * line a person approves. Nothing is recorded as done on a tick alone, and checks are never taken from one. Ticks
+ * CONVEYi made itself (write-back) are already done here, so they give nothing.
+ */
+export async function applyCaseTasks(deps: InTouchSyncDeps, tenantId: string, ref: InTouchMirrorRef, out: InTouchSyncSummary): Promise<void> {
+  const map = deps.store.writeback ? (await deps.store.writeback.writebackOptions(tenantId)).taskMap ?? {} : {};
+  if (!mappingApproved(map)) return;
+  const ticked: Array<{ id: string; name: string; stepKey: string | null }> = [];
+  for (const t of await deps.api.tasks(ref.intouchCaseId)) {
+    if (!t.completed || !t.name?.trim()) continue;
+    if (await deps.store.seen(tenantId, 'task_in', t.id)) continue;
+    ticked.push({ id: t.id, name: t.name.trim(), stepKey: approvedStepForTask(t.name, map)?.key ?? null });
+  }
+  if (!ticked.length) return;
+  const state = await deps.engine.getState(tenantId, ref.matterId);
+  if (!state.enrolled) return;
+  try {
+    if (state.placement?.status === 'placing') {
+      const steps = ticked.flatMap((t) => (t.stepKey ? placementStepsFor(t.stepKey, state).map((step) => ({ step, label: t.name })) : []));
+      if (steps.length) await deps.engine.run(tenantId, ref.matterId, { type: 'report_steps_done', actor: SYSTEM, source: 'InTouch', steps });
+    } else {
+      const lines = ticked.flatMap((t) => { const l = t.stepKey ? lineForTick(t.stepKey, state) : null; return l ? [{ task: t.name, ...l }] : []; });
+      if (lines.length && deps.systemUserId) await deps.engine.recordCaseSystemTicks(tenantId, ref.matterId, { actor: deps.systemUserId, source: 'InTouch', lines });
+      else if (lines.length) return; // nobody to file the note under yet: read again on the next sync
+    }
+  } catch (err) {
+    if (!notApplicable(err)) throw err;
+  }
+  for (const t of ticked) await deps.store.markSeen(tenantId, ref.matterId, 'task_in', t.id, t.name);
+  out.tasksIn = (out.tasksIn ?? 0) + ticked.length;
 }
 
 /**
@@ -288,6 +326,7 @@ export async function applyWebhook(deps: InTouchSyncDeps, tenantId: string, even
     return out;
   }
   await applyCaseFacts(deps, tenantId, ref, out);
+  await applyCaseTasks(deps, tenantId, ref, out);
   if (await deps.store.milestonesEnabled(tenantId)) await pushMilestone(deps, tenantId, ref, out);
   await pushWriteback(deps, tenantId, ref, out);
   return out;

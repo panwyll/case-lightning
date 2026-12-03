@@ -11,7 +11,7 @@
  */
 import { query, queryOne, runAsSystem } from '../../db';
 import type { SessionUser } from '../../types';
-import { applyCaseFacts, type InTouchSyncDeps } from './sync';
+import { applyCaseFacts, applyCaseTasks, type InTouchSyncDeps } from './sync';
 import type { InTouchSyncSummary } from './types';
 
 const empty = (): InTouchSyncSummary => ({ cases: 0, created: 0, parties: 0, documents: 0, milestones: 0, skipped: 0, errors: [] });
@@ -28,7 +28,9 @@ export async function pollFolders(deps: InTouchSyncDeps, tenantId: string, opts:
   for (const c of cases) {
     if (Date.now() - started > (opts.budgetMs ?? 45_000)) break;
     try {
-      await applyCaseFacts(deps, tenantId, { matterId: c.id, intouchCaseId: c.intouch_case_id, lastMilestone: c.intouch_milestone }, out, { newestOnly: true });
+      const ref = { matterId: c.id, intouchCaseId: c.intouch_case_id, lastMilestone: c.intouch_milestone };
+      await applyCaseFacts(deps, tenantId, ref, out, { newestOnly: true });
+      await applyCaseTasks(deps, tenantId, ref, out);
       out.cases += 1;
     } catch (err) {
       out.errors.push(`case ${c.intouch_case_id}: ${(err as Error).message}`);

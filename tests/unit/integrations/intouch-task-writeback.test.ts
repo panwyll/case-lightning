@@ -45,7 +45,7 @@ test('write-back files each email once and ticks off each step once', async () =
   } as never;
   const ev = (id: string, type: string, payload = {}) => ({ id, type, payload, createdAt: '2026-10-17T10:00:00Z' });
   const store: InTouchWritebackStore = {
-    writebackOptions: async () => ({ documents: false, notes: false, emails: true, tasks: true, taskMap: {} }),
+    writebackOptions: async () => ({ documents: false, notes: false, emails: true, tasks: true, taskMap: { __approvedAt: '2026-10-01T09:00:00Z' } }),
     outgoingEmails: async () => [{ id: 'm1', at: '2026-10-17T09:00:00Z', subject: 'Your ID check', text: 'Hello', to: 'client@example.test', from: { email: 'pat@firm.test', name: 'Pat' } }].filter((m) => !applied.has(`email_out:${m.id}`)),
     outgoingDocuments: async () => [], documentBytes: async () => null, documentSent: async () => {},
     unnotedEvents: async (_t, _m, _types, kind) => [ev('e1', 'id_check_cleared'), ev('e2', 'contracts_exchanged'), ev('e3', 'sdlt_submitted')].filter((e) => !applied.has(`${kind}:${e.id}`)) as never,
@@ -58,4 +58,18 @@ test('write-back files each email once and ticks off each step once', async () =
   assert.deepEqual(completed, ['t1', 't5']);
   const r2 = await writeBackToInTouch(api, store, 'T', { matterId: 'M', intouchCaseId: 'C' }, state, () => {});
   assert.deepEqual({ emails: r2.emails, tasks: r2.tasks }, { emails: 0, tasks: 0 }, 'nothing twice');
+});
+
+test('nothing is ticked off in InTouch until the task mapping is approved', async () => {
+  const completed: string[] = [];
+  const api = { tasks: async () => tasks(), completeTask: async (id: string) => { completed.push(id); }, fileEmail: async () => ({ id: 'x' }) } as never;
+  const store: InTouchWritebackStore = {
+    writebackOptions: async () => ({ documents: false, notes: false, emails: false, tasks: true, taskMap: { exchanged: 'Exchange contracts' } }),
+    outgoingEmails: async () => [], outgoingDocuments: async () => [], documentBytes: async () => null, documentSent: async () => {},
+    unnotedEvents: async () => [{ id: 'e2', type: 'contracts_exchanged', payload: {}, createdAt: '2026-10-17T10:00:00Z' }] as never,
+    eventNoted: async () => {},
+  };
+  const r = await writeBackToInTouch(api, store, 'T', { matterId: 'M', intouchCaseId: 'C' }, { enrolled: true, shadowMode: false } as never, () => {});
+  assert.equal(r.tasks, 0);
+  assert.deepEqual(completed, []);
 });

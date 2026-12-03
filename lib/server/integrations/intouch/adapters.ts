@@ -367,12 +367,12 @@ export class PgInTouchMirrorStore implements InTouchMirrorStore {
     return rows.length === 1 ? rows[0].id : null;
   }
 
-  async seen(tenantId: string, kind: 'identity_check' | 'form' | 'document' | 'milestone', externalId: string): Promise<boolean> {
+  async seen(tenantId: string, kind: 'identity_check' | 'form' | 'document' | 'milestone' | 'task_in', externalId: string): Promise<boolean> {
     const r = await runAsSystem(() => queryOne<{ id: string }>(`select id from intouch_applied where tenant_id = $1 and kind = $2 and external_id = $3`, [tenantId, kind, externalId]));
     return !!r;
   }
 
-  async markSeen(tenantId: string, matterId: string, kind: 'identity_check' | 'form' | 'document' | 'milestone', externalId: string, detail?: string | null): Promise<void> {
+  async markSeen(tenantId: string, matterId: string, kind: 'identity_check' | 'form' | 'document' | 'milestone' | 'task_in', externalId: string, detail?: string | null): Promise<void> {
     await runAsSystem(() =>
       query(`insert into intouch_applied (tenant_id, matter_id, kind, external_id, detail) values ($1,$2,$3,$4,$5) on conflict (tenant_id, kind, external_id) do nothing`, [tenantId, matterId, kind, externalId, detail ?? null])
     );

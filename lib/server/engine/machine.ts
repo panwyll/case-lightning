@@ -142,6 +142,8 @@ type CommandBody =
   | { type: 'enrol'; actor: Actor; transactionType?: TransactionType | null; attorneys?: string[] | null; officers?: string[] | null; executors?: string[] | null; occupiers?: string[] | null; sdlt?: { firstTimeBuyer: boolean; additionalProperty: boolean; nonUkResident: boolean; mixedUse?: boolean; linkedConsiderationPennies?: number | null } | null; requireProofOfFunds?: boolean | null; requireExchangeAuthority?: boolean | null; parties?: number | null; hasExistingMortgage?: boolean | null; considerationPennies?: number | null; hasLender: boolean; requiredSearches?: SearchType[]; targetExchangeDate?: string | null; targetCompletionDate?: string | null; counterpartyType?: CounterpartyType | null; shadowMode?: boolean; shapes?: CaseShape[] | null; partyNames?: string[] | null; /** Taken on part-way through: placed from its history before anything is sent. */ placing?: string | null }
   | { type: 'start_placement'; actor: Actor; reason: string }
   | { type: 'confirm_placement'; actor: Actor; steps: string[]; note?: string | null }
+  /** The firm's own case system shows these steps done (a ticked InTouch task): preselected for the person who confirms where the case is. Records nothing as done. */
+  | { type: 'report_steps_done'; actor: Actor; source: string; steps: Array<{ step: string; label: string }> }
   | { type: 'mark_manual_handling'; actor: Actor; reason: string; detail?: string }
   | { type: 'resume_automation'; actor: Actor; reason: string }
   | { type: 'request_id_check'; actor: Actor; provider: string; reference?: string | null; party?: string | null; link?: string | null }
@@ -1079,6 +1081,14 @@ function decideCore(s: MatterState, cmd: Command, ctx: DecideContext): NewEvent[
       if (s.placement) reject('This case has already been placed.');
       if (s.closedAt || s.abandoned) reject('The case is closed.');
       return [{ type: 'placement_started', actor: cmd.actor, payload: { reason: cmd.reason.trim() || 'Taken on part-way through' } }];
+    }
+    case 'report_steps_done': {
+      // Evidence for the person placing the case, never a step done: only while it is being placed, and only steps they could tick.
+      requireEnrolled(s);
+      if (s.placement?.status !== 'placing') reject('Only a case being placed takes steps reported from elsewhere.');
+      const fresh = cmd.steps.filter((x) => isManualStep(x.step) && !s.manualSteps?.[x.step] && !s.reportedSteps?.[x.step]);
+      if (!fresh.length) return [];
+      return [{ type: 'steps_reported', actor: cmd.actor, payload: { source: cmd.source.trim() || 'the case system', steps: fresh.map((x) => ({ step: x.step, label: x.label.trim().slice(0, 200) })) } }];
     }
     case 'confirm_placement': {
       requireEnrolled(s);

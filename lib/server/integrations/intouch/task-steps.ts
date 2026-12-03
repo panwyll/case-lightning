@@ -7,6 +7,7 @@
  * whose name reads as that step (`words`). Never a task already complete; never guessed when nothing matches.
  */
 import type { InTouchTask } from './types';
+import type { NoteCommand } from '../../engine/types';
 
 export interface TaskStep {
   key: string;
@@ -65,4 +66,86 @@ export function taskForStep(step: TaskStep, tasks: InTouchTask[], map: Record<st
   if (chosen === 'none') return null;
   if (chosen) return open.find((t) => t.name.trim().toLowerCase() === chosen.trim().toLowerCase()) ?? null;
   return open.find((t) => step.words.test(t.name) && !(step.not && step.not.test(t.name))) ?? null;
+}
+
+// ───────────── the mapping, approved; and InTouch → CONVEYi ─────────────
+
+/**
+ * A firm's task mapping is used in either direction only once an admin has approved it (Integrations → InTouch → Task
+ * Mapping). Approval stores every step's task by name (or 'none'), with who approved it and when, in the same map.
+ */
+export const APPROVED_AT = '__approvedAt';
+export const APPROVED_BY = '__approvedBy';
+export const mappingApproved = (map: Record<string, string> | null | undefined): boolean => !!map?.[APPROVED_AT];
+
+/** The step an InTouch task stands for, by the approved mapping only (an exact name, ignoring case). Never by its wording alone. */
+export function approvedStepForTask(taskName: string, map: Record<string, string> | null | undefined): TaskStep | null {
+  if (!mappingApproved(map)) return null;
+  const name = taskName.trim().toLowerCase();
+  return TASK_STEPS.find((s) => { const v = map![s.key]; return !!v && v !== 'none' && v.trim().toLowerCase() === name; }) ?? null;
+}
+
+/** What the case needs to know about a step, for the two ways a ticked InTouch task is used. */
+interface CaseFacts {
+  transactionType?: string | null;
+  requiredSearches?: readonly string[] | null;
+  searches?: Record<string, unknown> | null;
+  enquiries?: Record<string, unknown> | null;
+  contractPack?: { sentAt?: string | null } | null;
+  reportOnTitle?: { status?: string | null } | null;
+  postCompletion?: { sdltSubmittedAt?: string | null; ap1SubmittedAt?: string | null } | null;
+  exchange?: { exchangedAt?: string | null } | null;
+  completion?: { confirmedAt?: string | null } | null;
+}
+
+/**
+ * While a case is being placed: the checklist steps (placement.ts) a ticked InTouch task shows done. They are preselected
+ * for the person confirming where the case is, never recorded on their own. Steps with no checklist step give nothing.
+ */
+export function placementStepsFor(stepKey: string, s: CaseFacts): string[] {
+  switch (stepKey) {
+    case 'id_check': return ['id_check'];
+    case 'source_of_funds': return ['proof_of_funds'];
+    case 'title': return ['title'];
+    case 'searches_back': return (s.requiredSearches ?? []).map((t) => `search:${t}`);
+    case 'property_forms': return ['property_forms'];
+    case 'contract_pack': return ['contract_pack'];
+    case 'enquiries_answered': return ['enquiries'];
+    case 'mortgage_offer': return ['mortgage'];
+    case 'report_on_title': return ['report_on_title'];
+    case 'deposit': return ['deposit'];
+    default: return [];
+  }
+}
+
+/**
+ * On a live case: a ticked InTouch task for one of the firm's own acts becomes a line a person approves (the same lines its
+ * sent email gives, notes.ts record_firm_act), unless the case already shows it done. Checks (ID, title, search results,
+ * forms, the offer) are never taken from a tick: they come from the documents.
+ */
+export function lineForTick(stepKey: string, s: CaseFacts): { command: NoteCommand; summary: string } | null {
+  const seller = (s.transactionType ?? '').endsWith('_sale');
+  switch (stepKey) {
+    case 'searches_ordered': {
+      const req = s.requiredSearches ?? [];
+      if (!req.length || req.every((t) => !!s.searches?.[t])) return null;
+      return { command: { type: 'record_firm_act', act: 'searches_ordered', detail: 'InTouch' }, summary: 'The searches have been ordered' };
+    }
+    case 'enquiries_raised':
+      return Object.keys(s.enquiries ?? {}).length ? null : { command: { type: 'record_firm_act', act: 'enquiries_raised', detail: null }, summary: "Enquiries have been raised with the seller's solicitor" };
+    case 'contract_pack':
+      return !seller || s.contractPack?.sentAt ? null : { command: { type: 'record_firm_act', act: 'contract_pack_sent', detail: null }, summary: "The contract pack has gone to the buyer's solicitor" };
+    case 'report_on_title':
+      return seller || s.reportOnTitle?.status === 'sent' ? null : { command: { type: 'record_firm_act', act: 'report_on_title_sent', detail: null }, summary: 'The report on title has gone to the client' };
+    case 'sdlt':
+      return s.postCompletion?.sdltSubmittedAt ? null : { command: { type: 'record_firm_act', act: 'sdlt_submitted', detail: null }, summary: 'The SDLT return has been submitted' };
+    case 'registration_submitted':
+      return s.postCompletion?.ap1SubmittedAt ? null : { command: { type: 'record_firm_act', act: 'ap1_submitted', detail: null }, summary: 'The application to register has been lodged' };
+    case 'exchanged':
+      return s.exchange?.exchangedAt ? null : { command: { type: 'record_exchange', completionDate: null }, summary: 'Contracts are exchanged' };
+    case 'completed':
+      return s.completion?.confirmedAt ? null : { command: { type: 'record_completion' }, summary: 'Completion has taken place' };
+    default:
+      return null;
+  }
 }

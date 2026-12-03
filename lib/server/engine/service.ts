@@ -1127,6 +1127,25 @@ export class EngineService {
     await this.run(tenantId, matterId, { type: 'ap1_submitted', actor, reference: c.reference ?? null });
   }
 
+  /**
+   * Tasks ticked in the firm's own case system (a ticked InTouch task, read through its approved task mapping) for its own
+   * acts the case does not show yet: filed as a note in those words, and each a line a person approves (the same lines
+   * as the firm's sent email, record_firm_act). Nothing is recorded until they do, and nobody is written to.
+   */
+  async recordCaseSystemTicks(tenantId: string, matterId: string, input: { actor: string; source: string; lines: Array<{ task: string; summary: string; command: NoteCommand }> }): Promise<RunResult> {
+    const said = input.lines.map((l) => `Ticked in ${input.source}: ${l.task}`);
+    const text = said.join('\n');
+    const documentId = await this.ports.documents
+      .createGenerated({ tenantId, matterId, docType: 'FILE_NOTE', fileName: `Ticked in ${input.source} ${this.ports.now().toISOString().slice(0, 16).replace('T', ' ')}.txt`, content: text, createdBy: input.actor })
+      .then((d) => d.id)
+      .catch((err) => { this.ports.log('the ticked tasks could not be filed as a document', err); return null; });
+    const recorded = await this.run(tenantId, matterId, { type: 'record_note', actor: input.actor, kind: 'typed', text, noteId: null, documentId, durationSeconds: null, from: null });
+    const noteId = (recorded.events[0]?.payload as { noteId?: string } | undefined)?.noteId;
+    if (!noteId) return recorded;
+    const drafts: NoteActionDraft[] = input.lines.map((l, i) => ({ kind: 'progress', summary: `${l.summary} (ticked in ${input.source})`, quote: said[i], confidence: 1, command: l.command }));
+    return this.run(tenantId, matterId, { type: 'note_extracted', noteId, drafts, extractor: `${input.source.toLowerCase()}-tasks`, surface: false });
+  }
+
   /** Whether a wait is the client's to meet (their forms, money, signatures), not a third party's. */
   private owedByClient(key: WaitKey, subject: string | null): boolean {
     if (key === 'funds') return subject !== 'lender';

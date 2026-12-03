@@ -46,7 +46,8 @@ export type UsageFeature =
   // The workload baseline: what each scanned email was for (docs/workload-baseline.md)
   | 'WORKLOAD_CLASSIFY'
   // EPA, live: what kind of work an InTouch task is, read once per task name (epa/live.ts)
-  | 'EPA_TASK_KIND';
+  | 'EPA_TASK_KIND'
+  | 'INTOUCH_TASK_MAP';
 
 export interface UsageContext {
   tenantId: string;

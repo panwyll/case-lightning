@@ -8,7 +8,7 @@ import { isResolved } from './types';
 import type { TransactionType } from './types';
 
 /** `read`: the state shows it done; `byHand`: a person marked it so (otherwise the file showed it). */
-export interface PlacementStep { step: string; label: string; read: boolean; byHand: boolean }
+export interface PlacementStep { step: string; label: string; read: boolean; byHand: boolean; /** Shown done in the firm's own case system (a ticked InTouch task): preselected, never assumed. */ reported: string | null }
 
 const SEARCH_NAME: Record<string, string> = { LLC1: 'Local Land Charges', CON29: 'Local Authority (CON29)', DRAINAGE_WATER: 'Drainage And Water', ENVIRONMENTAL: 'Environmental', CHANCEL: 'Chancel', MINING: 'Mining' };
 
@@ -19,6 +19,7 @@ export interface PlacementInput {
   idCheck?: St; proofOfFunds?: St; title?: St; propertyForms?: St; mortgage?: St; managementPack?: St; reportOnTitle?: St; redemption?: St;
   searches?: Record<string, St> | null; enquiries?: Record<string, St> | null;
   manualSteps?: Record<string, unknown> | null;
+  reportedSteps?: Record<string, { source: string; label: string }> | null;
   readiness?: { contractApprovedAt?: string | null } | null; deposit?: { received?: boolean } | null; contractPack?: { sentAt?: string | null } | null;
 }
 
@@ -26,7 +27,7 @@ export function placementChecklist(s: PlacementInput): PlacementStep[] {
   const side = profileOf((s.transactionType ?? null) as TransactionType | null).side;
   const leasehold = (s.transactionType ?? '').startsWith('leasehold');
   const out: PlacementStep[] = [];
-  const add = (step: string, label: string, read: boolean, when = true) => { if (when) out.push({ step, label, read, byHand: !!s.manualSteps?.[step] }); };
+  const add = (step: string, label: string, read: boolean, when = true) => { if (when) out.push({ step, label, read, byHand: !!s.manualSteps?.[step], reported: read ? null : s.reportedSteps?.[step] ? `Ticked In ${s.reportedSteps[step].source}: ${s.reportedSteps[step].label}` : null }); };
   add('id_check', 'ID And AML Check Done', isResolved(s.idCheck?.status ?? undefined));
   if (side === 'buyer') {
     add('proof_of_funds', 'Source Of Funds Signed Off', isResolved(s.proofOfFunds?.status ?? undefined), !!s.requireProofOfFunds);

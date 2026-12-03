@@ -277,6 +277,8 @@ export const EVENT_TYPES = [
   // A case taken on part-way through: read from its history, nothing sent, until a person confirms where it is
   'placement_started',
   'placement_confirmed',
+  // The firm's own case system (InTouch) shows these steps done: preselected for the person confirming where the case is
+  'steps_reported',
   'funding_changed',
   'survey_plan_recorded',
   'signing_method_set',
@@ -1319,6 +1321,7 @@ export interface Payloads {
   manual_handling_cleared: { reason: string; was: string | null };
   placement_started: { reason: string };
   placement_confirmed: { steps: string[]; note: string };
+  steps_reported: { source: string; steps: Array<{ step: string; label: string }> };
   /** The buyer now has a mortgage, or is now buying without one. */
   funding_changed: { hasLender: boolean; reason: string };
   /** The client's plan for a survey: none (their choice, recorded) or booked for a date. */
@@ -1729,6 +1732,8 @@ export interface MatterState {
    * confirm where it is. Confirming marks what was done outside CONVEYi and lets the engine take over from there.
    */
   placement?: { status: 'placing' | 'confirmed'; since: string; confirmedAt: string | null; reason: string };
+  /** Steps the firm's own case system shows done (a ticked InTouch task), by placement step: preselected when a person confirms where the case is; never recorded on their own. */
+  reportedSteps?: Record<string, { source: string; label: string; at: string }>;
 
   idCheck: {
     status: 'not_started' | 'requested' | ReviewStatus;

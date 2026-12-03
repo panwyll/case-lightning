@@ -158,6 +158,8 @@ export interface InTouchSyncSummary {
   /** Written back to InTouch (when the firm has it on). */
   documentsOut?: number;
   notesOut?: number;
+  /** Ticked InTouch tasks read (the approved task mapping): steps preselected for placing a case, or lines to approve. */
+  tasksIn?: number;
   skipped: number;
   errors: string[];
 }
