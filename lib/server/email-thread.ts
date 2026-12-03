@@ -25,7 +25,12 @@ export interface ThreadMessage {
   mine: boolean;
   quoted: boolean;
 }
-export interface EmailThread { subject: string; messages: ThreadMessage[] }
+export interface EmailThread {
+  subject: string;
+  messages: ThreadMessage[];
+  /** Every email filed on this case from or to the other party of this one (any conversation), oldest first. Null when there is no one but us. */
+  withParty: { who: Addr; messages: ThreadMessage[] } | null;
+}
 
 /** What a quoted block says about the message it quotes. */
 export interface QuotedMessage { from: Addr; to: Addr[]; cc: Addr[]; date: string | null; subject: string | null; body: string }
@@ -273,7 +278,20 @@ export function buildThread(rows: FiledEmailRow[], documentId: string, self: { e
     });
   }
   messages.sort((a, b) => a.sortAt - b.sortAt || (a.quoted === b.quoted ? 0 : a.quoted ? -1 : 1));
-  return { subject: target.msg.subject.replace(/^\s*(?:(?:re|fw|fwd)\s*:\s*)+/i, '') || '(No Subject)', messages: messages.map(({ sortAt: _s, ...m }) => m) };
+  return { subject: target.msg.subject.replace(/^\s*(?:(?:re|fw|fwd)\s*:\s*)+/i, '') || '(No Subject)', messages: messages.map(({ sortAt: _s, ...m }) => m), withParty: withParty(all, target.msg, self) };
+}
+
+/**
+ * The other party of an email (its sender, or for one we sent, whoever it went to) and every email filed on the case
+ * from or to them, in any conversation, oldest first: what a person would see searching their inbox for that address.
+ */
+export function withParty(all: Filed[], target: ThreadMessage, self: { emails: Set<string>; domains: Set<string> }): EmailThread['withParty'] {
+  const who = !target.mine ? target.from : [...target.to, ...target.cc].find((a) => a.address && !isMine(a, self)) ?? null;
+  const address = who?.address?.toLowerCase();
+  if (!who || !address) return null;
+  const involves = (m: ThreadMessage) => [m.from, ...m.to, ...m.cc].some((a) => a.address?.toLowerCase() === address);
+  const messages = all.map((f) => f.msg).filter(involves).sort((a, b) => (Date.parse(a.date ?? '') || 0) - (Date.parse(b.date ?? '') || 0));
+  return { who, messages };
 }
 
 /** The conversation around one filed email on a matter. Null when the document is not an email on this matter. */

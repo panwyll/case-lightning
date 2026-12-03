@@ -8,6 +8,7 @@ import crypto from 'node:crypto';
 import { Resend } from 'resend';
 import { query, runAsSystem } from './db';
 import { config } from './config';
+import { localOnly } from './local-demo';
 import { contactInfo } from './comms/adapters';
 
 export type CodeTable = 'file_share' | 'client_portal';
@@ -46,7 +47,7 @@ export async function sendAccessCode(table: CodeTable, row: CodeRow, what: strin
     await new Resend(config.resendApiKey).emails.send({ from: fromAs(firm, config.resendFromEmail), to, subject: `Your code: ${code}`, text: `Your code to open ${what}${info.propertyAddress ? ` for ${info.propertyAddress}` : ''} is ${code}.\n\nIt works for ${CODE_MINUTES} minutes. If you did not ask for it, you can ignore this email.${firm ? `\n\n${firm}` : ''}` });
     return { sentTo: to.map(maskEmail) };
   }
-  if (process.env.NODE_ENV === 'production') throw Object.assign(new Error('We could not send the code. Please call us.'), { status: 503 });
+  if (process.env.NODE_ENV === 'production' && !localOnly()) throw Object.assign(new Error('We could not send the code. Please call us.'), { status: 503 });
   return { sentTo: to.map(maskEmail), devCode: code };
 }
 

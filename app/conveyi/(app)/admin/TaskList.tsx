@@ -72,7 +72,10 @@ const CSS = `
 .tl-case .who{font-size:12px;color:#64748b;margin-left:auto;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:40%}
 .tl-task{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:4px 14px;align-items:center;padding:9px 14px 9px 40px}
 .tl-item + .tl-item .tl-task{border-top:1px solid #eceef3}
-.tl-task .what{font-size:13.5px;font-weight:600;line-height:1.35;color:#0f172a}
+.tl-task .what{font-size:13.5px;font-weight:500;line-height:1.35;color:#0f172a}
+.tl-item.new .tl-task{position:relative}
+.tl-item.new .tl-task::before{content:'';position:absolute;left:20px;top:50%;width:8px;height:8px;margin-top:-4px;border-radius:50%;background:#5A27E0}
+.tl-item.new .tl-task .what > span:last-child{font-weight:800}
 .tl-hang{display:flex;align-items:flex-start}
 .tl-hang .tl-chip{flex:none;margin-top:1px}
 .tl-chip{display:inline-block;font-size:10.5px;font-weight:800;letter-spacing:.04em;text-transform:uppercase;color:#475569;background:#f1f5f9;border-radius:999px;padding:2px 8px;margin-right:8px;vertical-align:1px}
@@ -185,6 +188,14 @@ export default function TaskList({ who, sort, q }: { who: string; sort: TaskSort
   // Cases folded away, remembered in this browser.
   const [folded, setFolded] = useState<Set<string>>(new Set());
   useEffect(() => { try { setFolded(new Set(JSON.parse(localStorage.getItem('tl-folded') ?? '[]') as string[])); } catch { /* storage blocked */ } }, []);
+  // New, like unread email: a task shows a dot and bold until this person clicks it (task_seen, read with the list).
+  // A click clears it at once here and is saved in the background.
+  const [clicked, setClicked] = useState<Set<string>>(() => new Set());
+  const markSeen = (key: string, i: { matterId: string; ref: { type: string; id: string }; seen?: boolean }) => {
+    if (i.seen !== false || clicked.has(key)) return;
+    setClicked((cur) => new Set(cur).add(key));
+    void api('/tasks/seen', { method: 'POST', body: JSON.stringify({ matterId: i.matterId, ref: `${i.ref.type}:${i.ref.id}` }) }).catch(() => {});
+  };
   const toggleFold = (id: string) => setFolded((cur) => { const n = new Set(cur); if (n.has(id)) n.delete(id); else n.add(id); try { localStorage.setItem('tl-folded', JSON.stringify([...n])); } catch { /* storage blocked */ } return n; });
   // Several approvals can be in flight at once; each row tracks its own.
   const [approving, setApproving] = useState<Set<string>>(new Set());
@@ -327,7 +338,7 @@ export default function TaskList({ who, sort, q }: { who: string; sort: TaskSort
             const isOpen = open === key;
             const due = dueIn(i, now);
             return (
-              <div key={key} className={`tl-item${isOpen ? ' open' : ''}`} data-tour="task-row">
+              <div key={key} className={`tl-item${isOpen ? ' open' : ''}${(i as { seen?: boolean }).seen === false && !clicked.has(key) ? ' new' : ''}`} data-tour="task-row" onClickCapture={() => markSeen(key, i)}>
                 <div className="tl-task">
                   <div>
                     <div className="what tl-hang">{i.kind && <span className={`tl-chip${i.bucket === 'escalate' || i.kind.startsWith('escalation') ? ` esc${due != null && due < 0 ? ' late' : ''}` : i.kind.startsWith('proposal') ? ' prop' : i.severity ? ` sev-${i.severity}` : ''}`} title={i.severity ? `${SEVERITY_LABEL[i.severity]} severity` : undefined}>{i.chip ?? chipLabel(i.kind)}</span>}<span>{sentence(i.what)}</span></div>

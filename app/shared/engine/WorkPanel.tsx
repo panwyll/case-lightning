@@ -1,6 +1,7 @@
 'use client';
 import { Spin } from './BusyButton';
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { docTemplateFor, emailTemplateFor, templateCode } from '@/lib/template-codes';
 import { MarkComplete } from './MarkComplete';
 import { ReopenStep } from './ReopenStep';
 
@@ -313,9 +314,21 @@ const JUNCTION_EMAILS: Record<string, Email[]> = {
   'completion->registration': [E('completed', 'Client', 'On completion')],
 };
 const emailsFor = (x: Tile): Email[] => (x.depth ? [] : STEP_EMAILS[x.key ?? ''] ?? STEP_EMAILS[x.label.replace(/\s·.*$/, '')] ?? STEP_EMAILS[x.label.split(' ')[0]] ?? []);
-/** One envelope for one email: who it goes to and when, and a link to the template it is written from. */
-function EmailMark({ e, size = 11 }: { e: Email; size?: number }) {
-  return <Tip label={`Email: ${e.when}`} icon={<Mail size={size} />} href={`/conveyi/admin?tab=templates&t=${encodeURIComponent(e.template)}`} text={<><span className="k">Email to</span> {e.to}<br /><span className="k">When</span> {e.when}<br /><span className="k">Template</span> {e.template.replace(/_/g, ' ')}</>} />;
+/** The kind of case the flowchart is drawn for, so an envelope opens the version of the template that case sends. */
+const FlowCase = createContext<string | null>(null);
+/** "completed__sale" → "Completed (Sale)"; "id_check_request" → "ID Check Request". */
+const templateName = (key: string) => { const [base, kind] = key.split('__'); const n = base.split('_').map((w) => (w === 'id' ? 'ID' : w.replace(/^./, (c) => c.toUpperCase()))).join(' '); return kind ? `${n} (${kind === 'transfer' ? 'Transfer Of Equity' : kind.replace(/^./, (c) => c.toUpperCase())})` : n; };
+/** One envelope for one email: its template's code and name, who it goes to and when; clicking opens that template. */
+function EmailMark({ e, size = 16 }: { e: Email; size?: number }) {
+  const key = emailTemplateFor(e.template, useContext(FlowCase));
+  const code = templateCode(key);
+  return <Tip label={`${code ? `${code} ` : ''}${templateName(key)}: opens the email template`} icon={<Mail size={size} />} href={`/conveyi/admin?tab=templates&t=${encodeURIComponent(key)}`} text={<><b>{code ? `${code} · ` : ''}{templateName(key)}</b><br /><span className="k">Email to</span> {e.to}<br /><span className="k">Sent</span> {e.when}<br /><span className="k">Click</span> to open this email template</>} />;
+}
+/** One page icon for a Word document the step creates: its template's code and name; clicking opens it under Doc Packs. */
+function DocMark({ creates, size = 16 }: { creates: string; size?: number }) {
+  const name = docTemplateFor(creates.replace(/\s*\(.*$/, '').replace(/\.docx$/i, '').trim(), useContext(FlowCase));
+  const code = templateCode(name);
+  return <Tip label={`${code ? `${code} ` : ''}${name}: opens the document template`} icon={<FileText size={size} />} href={`/conveyi/admin?tab=docpacks&doc=${encodeURIComponent(name)}`} text={<><b>{code ? `${code} · ` : ''}{name}</b><br /><span className="k">Creates</span> {creates}, filled from the case and filed under Documents<br /><span className="k">Click</span> to open this document template</>} />;
 }
 
 const aboutFor = (x: Tile): About | null => ABOUT[x.key ?? ''] ?? ABOUT[x.label.replace(/\s·.*$/, '')] ?? ABOUT[x.label.split(' ')[0]] ?? null;
@@ -383,7 +396,7 @@ function Box({ lane, open, onToggle, notice, unfed }: { lane: LaneDef; open: boo
                 <b>
                   {name}
                   {who && <Tip label={who === 'client' ? "The client's decision" : "A conveyancer's sign-off"} icon={<User size={11} />} text={who === 'client' ? "The client decides this; it is recorded from their instruction, never assumed." : 'A conveyancer signs this off. The rules can prepare it but never complete it.'} />}
-                  {about?.creates && /\.docx/.test(about.creates) && <Tip label={`Creates ${about.creates}`} icon={<FileText size={11} />} href={`/conveyi/admin?tab=docpacks&doc=${encodeURIComponent(about.creates.replace(/\s*\(.*$/, ''))}`} text={<><span className="k">Creates</span> {about.creates}. Filled from the case and filed under Documents. Click to open the document under Doc Packs.</>} />}
+                  {about?.creates && /\.docx/.test(about.creates) && <DocMark creates={about.creates} />}
                   {emailsFor(x).map((e) => <EmailMark key={e.template} e={e} />)}
                   {about && <Tip label={`About ${x.label}`} text={<><span className="k">Starts</span> {about.starts}<br /><span className="k">Done</span> {about.done}{about.note && <><br /><span className="k">Note</span> {about.note}</>}{about.via && <><br /><span className="k">Via</span> {about.via}</>}{about.creates && <><br /><span className="k">Creates</span> {about.creates}</>}</>} />}
                 </b>
@@ -415,7 +428,7 @@ const JUNCTION: Record<string, { kind: 'auto' | 'person'; label: string; text: s
 };
 
 /** The flowchart: tiers top to bottom, every box in a tier joined by a bus to every box in the next, so fan-out and fan-in read as concurrency. */
-export function Flow({ tiers, current, toggle, noticeFor }: { tiers: Array<{ id: string; label: string; items: LaneDef[]; unfed?: Set<string>; feeds?: string[] }>; current: string | null; toggle: (l: LaneDef) => void; noticeFor: (id: string) => Notice }) {
+export function Flow({ tiers, current, toggle, noticeFor, transactionType = null }: { tiers: Array<{ id: string; label: string; items: LaneDef[]; unfed?: Set<string>; feeds?: string[] }>; current: string | null; toggle: (l: LaneDef) => void; noticeFor: (id: string) => Notice; /** the case's type: each envelope opens the version of the template it sends */ transactionType?: string | null }) {
   const ref = useRef<HTMLDivElement>(null);
   const [lines, setLines] = useState<{ bus: string[]; drops: string[]; arrows: string[]; junctions: Array<{ x: number; y: number; from: string; to: string }> }>({ bus: [], drops: [], arrows: [], junctions: [] });
   const measure = useCallback(() => {
@@ -464,6 +477,7 @@ export function Flow({ tiers, current, toggle, noticeFor }: { tiers: Array<{ id:
     return () => { ro.disconnect(); window.removeEventListener('resize', measure); };
   }, [measure, current, tiers]);
   return (
+    <FlowCase.Provider value={transactionType}>
     <div className="ep-flow" ref={ref}>
       <svg aria-hidden="true">
         <defs><marker id="ep-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#94a3b8" /></marker></defs>
@@ -496,6 +510,7 @@ export function Flow({ tiers, current, toggle, noticeFor }: { tiers: Array<{ id:
         );
       })}
     </div>
+    </FlowCase.Provider>
   );
 }
 
@@ -1411,7 +1426,7 @@ function WorkPanelBody({ matterId, api, view, busy, err, cmd, onChanged, notice,
       <style>{WORK_CSS}</style>
       {section !== 'step' && s.manualHandling.required && <div className="ep-err" style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}><span>Manual mode: {pretty(s.manualHandling.reason ?? '')}.</span><button className="ep-btn" style={{ margin: '0 0 0 auto' }} disabled={busy} onClick={() => { const r = window.prompt('Resume automation on this case? Say why (e.g. the tenure is confirmed freehold).'); if (r && r.trim().length >= 3) void cmd({ type: 'resume_automation', reason: r.trim() }); }}>Resume Automation</button></div>}
 
-      {section === 'flow' && <Flow tiers={PHASES.map((ph) => ({ id: ph.id, label: ph.label, items: ph.lanes.map((id) => lanes.find((l) => l.id === id)).filter((l): l is LaneDef => !!l), unfed: new Set(ph.unfed ?? []), feeds: ph.feeds })).filter((c) => c.items.length)} current={current} toggle={toggle} noticeFor={noticeFor} />}
+      {section === 'flow' && <Flow tiers={PHASES.map((ph) => ({ id: ph.id, label: ph.label, items: ph.lanes.map((id) => lanes.find((l) => l.id === id)).filter((l): l is LaneDef => !!l), unfed: new Set(ph.unfed ?? []), feeds: ph.feeds })).filter((c) => c.items.length)} current={current} toggle={toggle} noticeFor={noticeFor} transactionType={view.state.transactionType ?? null} />}
       {section === 'flow' && (
         <div className="ep-legend" aria-label="Legend">
           <span><i className="ep-who"><User size={10} /></i>Sign-off</span>

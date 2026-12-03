@@ -9,6 +9,7 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import pg from 'pg';
 import { config } from './config';
+import { databaseIsLocal } from './local-demo';
 
 /**
  * Who is asking. Row-level security (migration 068, the ethical wall between handlers
@@ -101,7 +102,7 @@ export function pool(): pg.Pool {
       throw new Error('DATABASE_URL is not set; database features are unavailable.');
     }
     const raw = config.databaseUrl;
-    const isLocal = raw.includes('localhost') || raw.includes('127.0.0.1');
+    const isLocal = databaseIsLocal(raw);
 
     // Strip any `sslmode` from the connection string — otherwise pg honours it
     // and our explicit `ssl` option below is ignored, so Supabase's pooler cert
@@ -111,6 +112,8 @@ export function pool(): pg.Pool {
     try {
       const u = new URL(raw);
       u.searchParams.delete('sslmode');
+      // On a Mac `localhost` tries IPv6 first: each new connection took ~150 ms instead of ~10.
+      if (isLocal && u.hostname === 'localhost') u.hostname = '127.0.0.1';
       connectionString = u.toString();
     } catch {
       /* not URL-parseable; use as-is */
@@ -120,7 +123,12 @@ export function pool(): pg.Pool {
       connectionString,
       ssl: isLocal ? false : { rejectUnauthorized: false },
       max: 5,
+      // Locally, keep connections open: the 10 s default meant a reconnect on almost every click of a demo.
+      ...(isLocal ? { max: 10, idleTimeoutMillis: 0 } : {}),
     });
+    // An idle connection the server dropped (a restart, a rebuilt local database) is discarded by the pool; without a
+    // listener, Node treats the error as unhandled and the whole process goes down.
+    _pool.on('error', (err) => console.warn('[db] idle connection closed:', err.message));
   }
   return _pool;
 }

@@ -19,7 +19,7 @@ export interface ThreadMsg {
   mine: boolean;
   quoted: boolean;
 }
-export interface ThreadView { subject: string; messages: ThreadMsg[] }
+export interface ThreadView { subject: string; messages: ThreadMsg[]; withParty?: { who: ThreadAddr; messages: ThreadMsg[] } | null }
 
 /** An email file on a case: shown as its conversation, not as a text file. */
 export const isEmailDoc = (d: { docType?: string | null; fileName?: string | null } | null | undefined): boolean =>
@@ -77,6 +77,13 @@ a.et-chip:hover{border-color:#5A27E0;color:#5A27E0}
 .et-body{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.55;margin:0;font:inherit;font-size:13.5px;color:#1e293b}
 .et-full .et-atts{margin-top:14px}
 .et-msg{padding:24px 16px;color:#64748b}
+.et-tabs{flex:none;display:flex;gap:4px;padding:6px 12px;background:#fff;border-bottom:1px solid #e6e8ee}
+.et-tab{all:unset;cursor:pointer;padding:5px 12px;border-radius:999px;font-size:12.5px;font-weight:700;color:#475467;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:60%}
+.et-tab:hover{background:#f4f5f8;color:#0f172a}
+.et-tab.on{background:#F2EEFC;color:#5A27E0}
+.et-tab:focus-visible{outline:2px solid #5A27E0;outline-offset:1px}
+.et-tab .n{margin-left:6px;font-weight:600;color:#94a3b8}
+.et-sub{font-size:12.5px;font-weight:800;color:#0f172a;margin-bottom:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 `;
 
 const raw = (id: string) => `/api/v1/documents/${id}/raw`;
@@ -114,6 +121,8 @@ export function EmailThread({ matterId, documentId, onRead, extra }: { matterId:
   const [thread, setThread] = useState<ThreadView | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [open, setOpen] = useState<string | null>(null);
+  // Every email with the other party on the case (any conversation) first, or just this conversation.
+  const [mode, setMode] = useState<'thread' | 'party'>('party');
   const scroller = useRef<HTMLDivElement>(null);
   const bubbles = useRef(new Map<string, HTMLButtonElement>());
   const backBtn = useRef<HTMLButtonElement>(null);
@@ -121,7 +130,7 @@ export function EmailThread({ matterId, documentId, onRead, extra }: { matterId:
 
   useEffect(() => {
     let live = true;
-    setThread(null); setErr(null); setOpen(null); saved.current = null;
+    setThread(null); setErr(null); setOpen(null); setMode('party'); saved.current = null;
     api<ThreadView>(`/matters/${matterId}/emails/thread?documentId=${encodeURIComponent(documentId)}`)
       .then((t) => { if (live) setThread(t); })
       .catch((e: unknown) => { if (live) setErr(e instanceof Error ? e.message : 'Could not load the conversation.'); });
@@ -139,22 +148,25 @@ export function EmailThread({ matterId, documentId, onRead, extra }: { matterId:
       return;
     }
     const at = bubbles.current.get(documentId);
-    const last = thread.messages[thread.messages.length - 1];
+    const list = mode === 'party' && thread.withParty ? thread.withParty.messages : thread.messages;
+    const last = list[list.length - 1];
     if (!at || last?.id === documentId) el.scrollTop = el.scrollHeight;
     else at.scrollIntoView({ block: 'center' });
-  }, [thread, open, documentId]);
+  }, [thread, open, documentId, mode]);
   useEffect(() => { if (open) backBtn.current?.focus(); }, [open]);
 
   if (err) return <div className="et"><style>{CSS}</style><div className="eg-err" style={{ margin: 16 }}>{err}</div></div>;
   if (!thread) return <div className="et"><style>{CSS}</style><div className="et-msg"><Spin>Loading…</Spin></div></div>;
 
-  const shown = open ? thread.messages.find((m) => m.id === open) ?? null : null;
+  const party = thread.withParty && thread.withParty.messages.length > 0 ? thread.withParty : null;
+  const list = mode === 'party' && party ? party.messages : thread.messages;
+  const shown = open ? list.find((m) => m.id === open) ?? thread.messages.find((m) => m.id === open) ?? null : null;
   if (shown) {
     return (
       <div className="et">
         <style>{CSS}</style>
         <div className="et-bar">
-          <button ref={backBtn} type="button" className="et-back" onClick={() => setOpen(null)}><ArrowLeft size={16} />Back To Conversation</button>
+          <button ref={backBtn} type="button" className="et-back" onClick={() => setOpen(null)}><ArrowLeft size={16} />{mode === 'party' && party ? `Back To All With ${who(party.who)}` : 'Back To Conversation'}</button>
         </div>
         <div className="et-full">
           <dl className="et-head">
@@ -180,10 +192,16 @@ export function EmailThread({ matterId, documentId, onRead, extra }: { matterId:
     <div className="et">
       <style>{CSS}</style>
       <div className="et-subj"><span title={thread.subject}>{thread.subject}</span>{extra && <span className="et-x">{extra}</span>}</div>
-      <div className="et-scroll" ref={scroller} role="log" aria-label="Conversation" onWheel={onRead} onTouchMove={onRead}>
-        {thread.messages.map((m, i) => (
+      {party && (
+        <div className="et-tabs" role="tablist">
+          <button type="button" role="tab" aria-selected={mode === 'party'} className={`et-tab${mode === 'party' ? ' on' : ''}`} title={full(party.who)} onClick={() => { saved.current = null; setMode('party'); }}>All With {who(party.who)}<span className="n">{party.messages.length}</span></button>
+          <button type="button" role="tab" aria-selected={mode === 'thread'} className={`et-tab${mode === 'thread' ? ' on' : ''}`} onClick={() => { saved.current = null; setMode('thread'); }}>This Conversation<span className="n">{thread.messages.length}</span></button>
+        </div>
+      )}
+      <div className="et-scroll" ref={scroller} role="log" aria-label={mode === 'party' && party ? `Every email with ${who(party.who)}` : 'Conversation'} onWheel={onRead} onTouchMove={onRead}>
+        {list.map((m, i) => (
           <Fragment key={m.id}>
-            {(i === 0 || dayKey(m.date) !== dayKey(thread.messages[i - 1].date)) && <div className="et-day">{dayLabel(m.date)}</div>}
+            {(i === 0 || dayKey(m.date) !== dayKey(list[i - 1].date)) && <div className="et-day">{dayLabel(m.date)}</div>}
             <div className={`et-row${m.mine ? ' mine' : ''}`}>
               <button
                 type="button"
@@ -193,6 +211,7 @@ export function EmailThread({ matterId, documentId, onRead, extra }: { matterId:
                 onClick={() => openMsg(m.id)}
               >
                 <div className="et-who"><b>{who(m.from)}</b><time dateTime={m.date ?? undefined}>{timeOf(m.date)}</time></div>
+                {mode === 'party' && <div className="et-sub">{m.subject.replace(/^\s*(?:(?:re|fw|fwd)\s*:\s*)+/i, '') || '(No Subject)'}</div>}
                 <div className="et-txt">{m.body || '(No Text)'}</div>
               </button>
               <Attachments items={m.attachments} />

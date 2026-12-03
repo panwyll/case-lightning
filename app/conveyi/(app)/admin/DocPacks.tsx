@@ -5,6 +5,7 @@
  * (example details; Preview fills it from a real case). Generate, Download, Replace sit at the
  * top right. Opened from a flowchart marker (?doc=<name>), that document is selected.
  */
+import { templateCode } from '@/lib/template-codes';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '@/app/shared/engine/api';
 import { BusyButton, Spin } from '@/app/shared/engine/BusyButton';
@@ -104,7 +105,7 @@ export default function DocPacks() {
     const m = new Map<string, DocTemplate[]>();
     for (const t of docs ?? []) {
       if (tab !== 'All' && tabOf(t) !== tab) continue;
-      const hay = `${t.name} ${t.description ?? ''} ${t.usage?.step ?? ''} ${t.usage?.to ?? ''} ${t.file_name}`.toLowerCase();
+      const hay = `${templateCode(t.name) ?? ''} ${t.name} ${t.description ?? ''} ${t.usage?.step ?? ''} ${t.usage?.to ?? ''} ${t.file_name}`.toLowerCase();
       if (!words.every((w) => hay.includes(w))) continue;
       const sec = t.usage ? `To ${titleCase(t.usage.to)}` : 'Not In The Flow';
       m.set(sec, [...(m.get(sec) ?? []), t]);
@@ -167,7 +168,7 @@ export default function DocPacks() {
               <div style={{ fontSize: 10.5, fontWeight: 800, color: '#94a3b8', textTransform: 'uppercase', letterSpacing: '.05em', padding: '8px 9px 4px' }}>{sec} <span style={{ fontWeight: 600 }}>{list.length}</span></div>
               {list.map((t) => (
                 <button key={t.id} data-doc={t.id} onClick={() => setSel(t.id)} style={{ display: 'block', width: '100%', textAlign: 'left', padding: '8px 9px', border: 'none', borderRadius: 8, background: sel === t.id ? '#F2EEFC' : 'transparent', cursor: 'pointer', marginBottom: 2, fontFamily: 'inherit' }}>
-                  <div style={{ fontSize: 13, fontWeight: 600, color: '#0f172a' }}>{t.name}</div>
+                  <div style={{ fontSize: 13, fontWeight: 600, color: '#0f172a' }}>{templateCode(t.name) && <span style={{ marginRight: 6, fontSize: 11, fontWeight: 800, color: '#5A27E0', background: '#f5f3ff', border: '1px solid #ddd6fe', borderRadius: 6, padding: '1px 6px', fontVariantNumeric: 'tabular-nums', letterSpacing: 0.2 }}>{templateCode(t.name)}</span>}{t.name}</div>
                   <div style={{ fontSize: 10.5, color: '#94a3b8' }}>{t.usage ? t.usage.step.split(',')[0] : 'Firm’s own'}</div>
                 </button>
               ))}
@@ -179,7 +180,7 @@ export default function DocPacks() {
           <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 10, maxHeight: 'calc(100vh - 240px)', overflowY: 'auto', paddingRight: 4 }}>
             <div style={card}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                <strong style={{ fontSize: 14, flex: 1, minWidth: 180 }}>{cur.name}{cur.has_llm_prompts && <span style={{ marginLeft: 8, fontSize: 11, background: '#ede9fe', color: '#6d28d9', borderRadius: 999, padding: '2px 8px', fontWeight: 700, verticalAlign: 1 }}>AI Sections</span>}</strong>
+                <strong style={{ fontSize: 14, flex: 1, minWidth: 180 }}>{templateCode(cur.name) && <span style={{ marginRight: 6, fontSize: 11, fontWeight: 800, color: '#5A27E0', background: '#f5f3ff', border: '1px solid #ddd6fe', borderRadius: 6, padding: '1px 6px', fontVariantNumeric: 'tabular-nums', letterSpacing: 0.2 }}>{templateCode(cur.name)}</span>}{cur.name}{cur.has_llm_prompts && <span style={{ marginLeft: 8, fontSize: 11, background: '#ede9fe', color: '#6d28d9', borderRadius: 999, padding: '2px 8px', fontWeight: 700, verticalAlign: 1 }}>AI Sections</span>}</strong>
                 <div style={{ display: 'flex', gap: 6, alignItems: 'center', marginLeft: 'auto', flexWrap: 'wrap' }}>
                   <span ref={phRef} style={{ position: 'relative' }}>
                     <button type="button" onClick={() => setPhOpen((o) => !o)} style={btn}>Placeholders</button>

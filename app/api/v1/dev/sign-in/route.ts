@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { config } from '@/lib/server/config';
+import { localOnly } from '@/lib/server/local-demo';
 import { queryOne } from '@/lib/server/db';
 import { SESSION_COOKIE, signSession } from '@/lib/server/session';
 import { paths } from '@/lib/paths';
@@ -13,8 +13,7 @@ export const dynamic = 'force-dynamic';
  * or against any database that is not on this machine.
  */
 export async function GET(req: NextRequest) {
-  const local = /localhost|127\.0\.0\.1/.test(config.databaseUrl ?? '');
-  if (process.env.NODE_ENV !== 'development' || !local) return new NextResponse('Not found.', { status: 404 });
+  if (!localOnly()) return new NextResponse('Not found.', { status: 404 });
   const as = req.nextUrl.searchParams.get('as');
   const user = await queryOne<{ id: string }>(
     as ? `select id from app_user where lower(email) = lower($1)` : `select u.id from app_user u join tenant t on t.id = u.tenant_id where t.name = 'Anwyll & Co (Demo)' and u.role = 'ADMIN' limit 1`,

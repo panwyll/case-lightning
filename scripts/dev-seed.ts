@@ -23,9 +23,10 @@ async function main() {
   const { ensurePortal } = await import('../lib/server/client-portal');
 
   const existing = await queryOne<{ id: string }>(`select id from tenant where name = 'Anwyll & Co (Demo)'`);
-  if (existing) { console.log('Demo firm already seeded. Drop the database to start again (scripts/dev-db.sh --fresh).'); process.exit(0); }
+  if (existing) { console.log('Demo firm already seeded. Run npm run dev:db to rebuild it.'); process.exit(0); }
 
-  const tenant = (await queryOne<{ id: string }>(`insert into tenant (name, address_line1, town, postcode, phone, sra_number, website) values ('Anwyll & Co (Demo)', '1 Park Row', 'Leeds', 'LS1 5AB', '0113 496 0000', '612345', 'https://example.com') returning id`))!.id;
+  // Fixed ids (from the firm's name and each person's email): a rebuilt database keeps a signed-in browser signed in.
+  const tenant = (await queryOne<{ id: string }>(`insert into tenant (id, name, address_line1, town, postcode, phone, sra_number, website) values (md5('conveyi-demo-tenant')::uuid, 'Anwyll & Co (Demo)', '1 Park Row', 'Leeds', 'LS1 5AB', '0113 496 0000', '612345', 'https://example.com') returning id`))!.id;
   const people = [
     { name: 'Peter Anwyll', email: 'peteranwyll@hotmail.com', role: 'ADMIN' },
     { name: 'Asha Patel', email: 'asha@demo.test', role: 'CONVEYANCER' },
@@ -33,7 +34,7 @@ async function main() {
     { name: 'Chloe Evans', email: 'chloe@demo.test', role: 'CONVEYANCER' },
   ];
   const ids: string[] = [];
-  for (const p of people) ids.push((await queryOne<{ id: string }>(`insert into app_user (tenant_id, entra_object_id, email, display_name, role) values ($1, $2, $3, $4, $5) returning id`, [tenant, `local-${crypto.randomUUID()}`, p.email, p.name, p.role]))!.id);
+  for (const p of people) ids.push((await queryOne<{ id: string }>(`insert into app_user (id, tenant_id, entra_object_id, email, display_name, role) values (md5('conveyi-demo-user:' || lower($3))::uuid, $1, $2, $3, $4, $5) returning id`, [tenant, `local-${crypto.randomUUID()}`, p.email, p.name, p.role]))!.id);
   const [peter] = ids;
 
   // Two years of finished cases, for analytics: stored states only (no event history behind them).
@@ -57,6 +58,8 @@ async function main() {
       exchange: { ...s.exchange, exchangedAt: c.exchangedAt, completionDate: c.completionDate },
       completion: { ...s.completion, confirmedAt: c.completedAt },
       abandoned: c.abandoned ? { at: c.abandoned.at, reason: c.abandoned.reason, detail: null, stage: 'pre_contract' } : null,
+      // A finished case's file is closed: otherwise it counts as a live case (the share of case time waiting on us, among others).
+      closedAt: c.completedAt ?? c.abandoned?.at ?? null,
       waits: c.waits.map((w, i) => ({ key: w.key, subject: '', openedAt: w.openedAt, openedBySeq: i + 2, closedAt: w.closedAt ?? c.completedAt ?? c.abandoned?.at ?? null, chasesSentAt: w.chases })),
       decisions: Object.fromEntries(c.decisions.filter((d) => d.resolvedAt).map((d, i) => [`hist-${n}-${i}`, { kind: d.kind, eventId: `hist-${n}-${i}`, seq: i + 2, createdAt: d.createdAt, status: 'resolved', openedBy: [], resolvedBy: handler, resolvedAt: d.resolvedAt, resolution: 'approve', resolutionEventId: null, note: null, subject: null, origin: null, title: 'Reviewed', summary: '' }])),
     };

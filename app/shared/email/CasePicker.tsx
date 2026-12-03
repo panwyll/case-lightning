@@ -4,7 +4,7 @@
  * case, and Not A Case. The Email page and Outlook's pane both show this, so filing reads and behaves the same in both.
  */
 import { useEffect, useRef, useState } from 'react';
-import { AlertTriangle, Check, Home, Mail, X } from '@/app/shared/icons';
+import { AlertTriangle, Check, Home, Mail, X, Loader } from '@/app/shared/icons';
 
 export const PICKER_CSS = `
 .ef-cases{display:grid;gap:8px;margin-top:12px}
@@ -23,6 +23,7 @@ export const PICKER_CSS = `
 .ef-file{display:inline-flex;gap:6px;align-items:center;border:1px solid #5A27E0;background:#5A27E0;color:#fff;border-radius:9px;padding:7px 12px;font-size:12.5px;font-weight:700;cursor:pointer;font-family:inherit;white-space:nowrap}
 .ef-file.ghost{background:#fff;color:#5A27E0}
 .ef-file:disabled{opacity:.5;cursor:not-allowed}
+.ef-file.working:disabled,.ef-alt.working:disabled{opacity:1;cursor:progress}
 .ef-acts{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:10px}
 .ef-alt{border:1px solid #e2e8f0;background:#fff;border-radius:9px;padding:7px 11px;font-size:12.5px;font-weight:600;cursor:pointer;font-family:inherit;color:#334155;text-decoration:none;display:inline-flex;align-items:center;gap:6px}
 .ef-alt:hover{background:#f8fafc}
@@ -63,6 +64,8 @@ export interface Item {
   webLink: string | null;
   suggestions: Suggestion[];
   sender?: { verdict: 'ok' | 'unverified' | 'suspicious'; warnings: string[] };
+  /** Why it may be a fraud attempt; the Email page shows a warning before anything can file it. */
+  fraud?: string[] | null;
 }
 export interface MatterHit { id: string; matterRef: string; propertyAddress: string; case: CaseCard | null }
 
@@ -86,6 +89,11 @@ export function CasePicker({ item, busy, onFile, onNotACase, searchCases, showOu
   showOutlook?: boolean;
 }) {
   const [picking, setPicking] = useState(false);
+  // Which button was pressed, so it (not just the whole row going grey) shows that it is working.
+  const [doing, setDoing] = useState<string | null>(null);
+  useEffect(() => { if (!busy) setDoing(null); }, [busy]);
+  const file = (matterId: string) => { setDoing(matterId); onFile(matterId); };
+  const spin = (key: string) => busy && doing === key;
   const [q, setQ] = useState('');
   const [hits, setHits] = useState<MatterHit[]>([]);
   // The latest search function, without re-running the search each time the caller re-renders.
@@ -112,7 +120,7 @@ export function CasePicker({ item, busy, onFile, onNotACase, searchCases, showOu
             <div key={s.matterId} className={`ef-case${i === 0 ? ' top' : ''}`}>
               <span className="ic"><Home size={16} /></span>
               <span className="addr">{s.case?.propertyAddress ?? s.propertyAddress}<span className="ref">{s.matterRef}</span></span>
-              <span className="side"><Pct s={s} /><button className={`ef-file${i === 0 && item.sender?.verdict !== 'suspicious' ? '' : ' ghost'}`} disabled={busy} onClick={() => onFile(s.matterId)}><Check size={16} /> File Here</button></span>
+              <span className="side"><Pct s={s} /><button className={`ef-file${i === 0 && item.sender?.verdict !== 'suspicious' ? '' : ' ghost'}${spin(s.matterId) ? ' working' : ''}`} disabled={busy} onClick={() => file(s.matterId)}>{spin(s.matterId) ? <><Spinner /> Filing…</> : <><Check size={16} /> File Here</>}</button></span>
               <span className="who">{describe(s.case)}{s.case?.otherSide ? ` · other side ${s.case.otherSide}` : ''}</span>
               {(s.matched.length > 0 || (s.senderOnCase === 'none' && !s.onThread)) && (
                 <ul>
@@ -127,15 +135,15 @@ export function CasePicker({ item, busy, onFile, onNotACase, searchCases, showOu
       )}
       <div className="ef-acts">
         <button className={item.suggestions.length ? 'ef-alt' : 'ef-file'} disabled={busy} onClick={() => setPicking((p) => !p)}>{picking ? 'Cancel' : item.suggestions.length ? 'A Different Case…' : 'Choose A Case…'}</button>
-        <button className="ef-alt" disabled={busy} onClick={onNotACase}><X size={16} /> Not A Case</button>
+        <button className={`ef-alt${spin('aside') ? ' working' : ''}`} disabled={busy} onClick={() => { setDoing('aside'); onNotACase(); }}>{spin('aside') ? <><Spinner /> Setting Aside…</> : <><X size={16} /> Not A Case</>}</button>
         {showOutlook && item.webLink && <a className="ef-alt" href={item.webLink} target="_blank" rel="noopener noreferrer"><Mail size={16} /> Outlook</a>}
       </div>
       {picking && (
         <div className="ef-pick">
           <input autoFocus placeholder="Address, client's name or reference" value={q} onChange={(e) => setQ(e.target.value)} />
           {hits.map((m) => (
-            <button key={m.id} className="ef-hit" disabled={busy} onClick={() => onFile(m.id)}>
-              <span style={{ minWidth: 0 }}><b>{m.propertyAddress}</b><span className="who">{describe(m.case)}</span></span>
+            <button key={m.id} className="ef-hit" disabled={busy} onClick={() => file(m.id)}>
+              <span style={{ minWidth: 0 }}><b>{spin(m.id) && <Spinner />} {m.propertyAddress}</b><span className="who">{describe(m.case)}</span></span>
               <span style={{ color: '#94a3b8', fontSize: 11.5, whiteSpace: 'nowrap' }}>{m.matterRef}</span>
             </button>
           ))}
@@ -143,4 +151,9 @@ export function CasePicker({ item, busy, onFile, onNotACase, searchCases, showOu
       )}
     </>
   );
+}
+
+/** A turning circle on a button that is working. */
+export function Spinner({ size = 16 }: { size?: number }) {
+  return <><style>{'@keyframes cp-spin{to{transform:rotate(360deg)}}'}</style><Loader size={size} style={{ animation: 'cp-spin 0.9s linear infinite', flex: 'none' }} /></>;
 }

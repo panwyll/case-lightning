@@ -173,7 +173,7 @@ export default function MapPage() {
       <details id="stages" className="mp-sec" open>
         <summary><ChevronRight size={18} className="mp-chev" /><span>Stages{profile ? ` — ${profile.label}` : ''}</span></summary>
         <div className="ep">
-          <Flow tiers={tiers} current={current} toggle={(l) => setCurrent((c) => (c === l.id ? null : l.id))} noticeFor={() => null} />
+          <Flow tiers={tiers} current={current} toggle={(l) => setCurrent((c) => (c === l.id ? null : l.id))} noticeFor={() => null} transactionType={profile?.type ?? null} />
         </div>
       </details>
 

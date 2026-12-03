@@ -4,8 +4,8 @@ import { RefreshButton } from '@/app/shared/RefreshButton';
 import { api } from '@/app/shared/engine/api';
 import { paths } from '@/lib/paths';
 import { useAttention } from '@/app/shared/epa/useAttention';
-import { Paperclip, Check, Mail, AlertTriangle, Loader } from '@/app/shared/icons';
-import { CasePicker, PICKER_CSS, RAG, type Item, type MatterHit, type Suggestion } from './CasePicker';
+import { Paperclip, Check, Mail, AlertTriangle, Loader, Shield } from '@/app/shared/icons';
+import { CasePicker, PICKER_CSS, RAG, Spinner, type Item, type MatterHit, type Suggestion } from './CasePicker';
 
 /**
  * Filing email to cases (docs/email-filing.md).
@@ -44,6 +44,19 @@ const CSS = `
 .ef-empty{padding:28px 14px;color:#94a3b8;font-size:13px;text-align:center}
 .ef-li.muted .l1 b,.ef-li.muted .l2{color:#64748b}
 .ef-pane{background:#fff;border:1px solid #e6e8ee;border-radius:14px;overflow:auto;display:flex;flex-direction:column}
+.ef-fraud{background:#b42318;border-color:#b42318;color:#fff;align-items:center;justify-content:center}
+.ef-fraud-in{max-width:560px;padding:40px 32px;display:flex;flex-direction:column;align-items:flex-start;gap:14px}
+.ef-fraud h2{margin:0;font-size:24px;font-weight:800;color:#fff}
+.ef-fraud-from{font-size:13.5px;color:#fee4e2;word-break:break-word}
+.ef-fraud ul{margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:8px}
+.ef-fraud li{display:flex;gap:8px;align-items:flex-start;font-size:14px;line-height:1.45;color:#fff}
+.ef-fraud li svg{flex:none;margin-top:2px}
+.ef-fraud-acts{display:flex;gap:8px;flex-wrap:wrap;margin-top:6px}
+.ef-fraud .eg-btn{background:transparent;color:#fff;border:1px solid rgba(255,255,255,.7);display:inline-flex;align-items:center;gap:6px}
+.ef-fraud .eg-btn.primary{background:#fff;color:#b42318;border-color:#fff}
+.ef-fraud .eg-btn .ref{font-size:11px;font-weight:800;opacity:.75}
+.ef-fraud-more,.ef-fraud-proceed{background:none;border:0;padding:0;color:#fee4e2;font:inherit;font-size:12.5px;text-decoration:underline;cursor:pointer}
+.ef-fraud-details{font-size:12.5px}
 .ef-top{padding:14px 18px 12px;border-bottom:1px solid #f1f5f9}
 .ef-from{font-size:13px;color:#334155;display:flex;gap:6px;flex-wrap:wrap;align-items:baseline}
 .ef-from b{color:#0f172a}
@@ -54,7 +67,8 @@ const CSS = `
 .ef-meta{display:flex;gap:4px 16px;flex-wrap:wrap;padding:8px 18px;font-size:12px;color:#64748b;border-bottom:1px solid #f1f5f9}
 .ef-meta b{color:#94a3b8;font-weight:600;margin-right:4px}
 .ef-att{display:flex;gap:6px;flex-wrap:wrap;padding:8px 18px;border-bottom:1px solid #f1f5f9}
-.ef-att span{display:inline-flex;align-items:center;gap:5px;font-size:12px;border:1px solid #e2e8f0;border-radius:8px;padding:3px 8px;color:#334155}
+.ef-att a{display:inline-flex;align-items:center;gap:5px;font-size:12px;border:1px solid #e2e8f0;border-radius:8px;padding:3px 8px;color:#334155;text-decoration:none;cursor:pointer}
+.ef-att a:hover{border-color:#5A27E0;color:#5A27E0;background:#f5f3ff}
 .ef-body{flex:1;width:100%;min-height:260px;border:0;background:#fff;display:block}
 .ef-text{white-space:pre-wrap;font-size:13px;line-height:1.5;color:#334155;padding:12px 18px;margin:0;font-family:inherit}
 .ef-done{text-align:center;padding:48px 16px;color:#64748b;background:#fff;border:1px solid #e6e8ee;border-radius:14px}
@@ -110,7 +124,7 @@ export default function EmailToFile() {
       window.dispatchEvent(new Event('conveyi:counts'));
     } catch (e: unknown) {
       const msg = e instanceof Error ? e.message : 'Could not read your mailbox.';
-      if (/graph account not connected/i.test(msg)) { setNoMailbox(true); setItems([]); } else setErr(msg);
+      if (/mailbox is not connected|graph account not connected/i.test(msg)) { setNoMailbox(true); setItems([]); } else setErr(msg);
     }
   }, [mailbox]);
   useEffect(() => { setItems(null); setSel(null); void load(); }, [load]);
@@ -164,13 +178,24 @@ export default function EmailToFile() {
       setErr(e instanceof Error ? e.message : 'Could not file that email.');
     } finally { setBusy(false); }
   };
-  const setAside = async (list: Item[]) => {
+  /** A possible fraud attempt, to the fee earner on the case it names: an issue on their Tasks list, never filed. */
+  const escalate = async (item: Item, matterId: string) => {
+    setBusy(true); setErr(null);
+    try {
+      const r = await api<{ matterRef: string | null; handler: string | null }>('/mail/escalate', { method: 'POST', body: JSON.stringify({ messageId: item.id, matterId, mailboxUserId: mailbox ?? undefined }) });
+      setInfo(`Escalated to ${r.handler ?? 'the fee earner'} on ${r.matterRef ?? 'the case'}. It was not filed.`);
+      retire([item.id]);
+    } catch (e: unknown) {
+      setErr(e instanceof Error ? e.message : 'Could not escalate that email.');
+    } finally { setBusy(false); }
+  };
+  const setAside = async (list: Item[], reason?: string) => {
     setBusy(true); setErr(null);
     if (list.length > 1) setAsideProgress({ done: 0, of: list.length });
     try {
       let done = 0;
       for (const item of list) {
-        await api('/mail/not-a-case', { method: 'POST', body: JSON.stringify({ conversationId: item.conversationId ?? item.id, subject: item.subject, reason: item.notCaseMail ?? null, mailboxUserId: mailbox ?? undefined }) });
+        await api('/mail/not-a-case', { method: 'POST', body: JSON.stringify({ conversationId: item.conversationId ?? item.id, subject: item.subject, reason: reason ?? item.notCaseMail ?? null, mailboxUserId: mailbox ?? undefined }) });
         done += 1;
         if (list.length > 1) setAsideProgress({ done, of: list.length });
       }
@@ -207,7 +232,7 @@ export default function EmailToFile() {
         )}
       </div>
       {err && <div className="eg-err">{err}</div>}
-      <style>{`@keyframes ef-spin { to { transform: rotate(360deg) } }`}</style>
+      <style>{`@keyframes ef-spin { to { transform: rotate(360deg) } } .ef-loading{display:flex;align-items:center;gap:8px;margin:12px 12px 0;font-size:12.5px;font-weight:600;color:#5A27E0}`}</style>
       {info && !err && <div className="eg-note" style={{ color: '#166534', background: '#f0fdf4', border: '1px solid #bbf7d0', borderRadius: 8, padding: '8px 10px', fontSize: 12.5 }}>{info}</div>}
       {items === null && !err && !noMailbox && <div className="eg-sub">Loading…</div>}
       {noMailbox && (
@@ -240,10 +265,41 @@ export default function EmailToFile() {
             )}
           </div>
           {current ? (
-            <Detail key={current.id} item={current} mailbox={mailbox} busy={busy} onFile={(m) => fileTo(current, m)} onNotACase={() => setAside([current])} />
+            <Detail key={current.id} item={current} mailbox={mailbox} busy={busy} onFile={(m) => fileTo(current, m)} onNotACase={() => setAside([current])} onEscalate={(m) => escalate(current, m)} onIgnore={() => setAside([current], 'possible fraud: ignored')} />
           ) : <div />}
         </div>
       )}
+    </div>
+  );
+}
+
+/** The warning in place of an email that may be a fraud attempt: Escalate To Fee Earner, Ignore, or (under Details) see it anyway. */
+function FraudWarning({ item, busy, onEscalate, onIgnore, onProceed }: { item: Item; busy: boolean; onEscalate: (matterId: string) => void; onIgnore: () => void; onProceed: () => void }) {
+  const [details, setDetails] = useState(false);
+  const [doing, setDoing] = useState<'escalate' | 'ignore' | null>(null);
+  const target = item.suggestions[0] ?? null;
+  const who = target?.case?.handler ?? 'Fee Earner';
+  const from = item.from.name && item.from.address ? `${item.from.name} <${item.from.address}>` : item.from.address ?? item.from.name ?? 'Unknown sender';
+  return (
+    <div className="ef-pane ef-fraud" role="alert">
+      <div className="ef-fraud-in">
+        <Shield size={44} />
+        <h2>This Email May Be A Fraud Attempt</h2>
+        <div className="ef-fraud-from"><b>{from}</b> · {item.subject || '(no subject)'}</div>
+        <ul>{(item.fraud ?? []).map((s) => <li key={s}><AlertTriangle size={16} />{s}</li>)}</ul>
+        <div className="ef-fraud-acts">
+          {target && (
+            <button className="eg-btn primary danger" disabled={busy} onClick={() => { setDoing('escalate'); onEscalate(target.matterId); }}>
+              {busy && doing === 'escalate' ? <Loader size={16} style={{ animation: 'ef-spin 0.9s linear infinite' }} /> : null} Escalate To {who} <span className="ref">{target.matterRef}</span>
+            </button>
+          )}
+          <button className={`eg-btn${target ? '' : ' primary'}`} disabled={busy} onClick={() => { setDoing('ignore'); onIgnore(); }}>
+            {busy && doing === 'ignore' ? <Loader size={16} style={{ animation: 'ef-spin 0.9s linear infinite' }} /> : null} Ignore
+          </button>
+        </div>
+        <button className="ef-fraud-more" onClick={() => setDetails((d) => !d)}>{details ? 'Hide Details' : 'Details'}</button>
+        {details && <div className="ef-fraud-details"><button className="ef-fraud-proceed" onClick={onProceed}>Show The Email And File It Anyway</button></div>}
+      </div>
     </div>
   );
 }
@@ -254,7 +310,7 @@ function ListRow({ item, on, onPick, muted = false }: { item: Item; on: boolean;
   return (
     <button className={`ef-li${on ? ' on' : ''}${muted ? ' muted' : ''}`} onClick={onPick} role="option" aria-selected={on}>
       <div className="l1">
-        {item.sender?.verdict === 'suspicious' && <span className="warn" title="Check this sender"><AlertTriangle size={13} /></span>}
+        {(item.sender?.verdict === 'suspicious' || item.fraud) && <span className="warn" title={item.fraud ? 'Possible fraud' : 'Check this sender'}><AlertTriangle size={16} /></span>}
         <b>{item.from.name ?? item.from.address ?? 'Unknown sender'}</b>
         <span className="t">{item.hasAttachments && <Paperclip size={11} />} {when(item.receivedDateTime)}</span>
       </div>
@@ -269,9 +325,11 @@ function ListRow({ item, on, onPick, muted = false }: { item: Item; on: boolean;
 }
 
 /** The email in hand: which case, why, and the email itself. */
-function Detail({ item, mailbox, busy, onFile, onNotACase }: { item: Item; mailbox: string | null; busy: boolean; onFile: (matterId: string) => void; onNotACase: () => void }) {
+function Detail({ item, mailbox, busy, onFile, onNotACase, onEscalate, onIgnore }: { item: Item; mailbox: string | null; busy: boolean; onFile: (matterId: string) => void; onNotACase: () => void; onEscalate: (matterId: string) => void; onIgnore: () => void }) {
   const [full, setFull] = useState<FullMessage | null>(null);
   const [readErr, setReadErr] = useState<string | null>(null);
+  // A possible fraud attempt is shown behind a warning, as a browser shows an unsafe site: the email and its filing only on purpose.
+  const [proceed, setProceed] = useState(false);
 
   useEffect(() => {
     let live = true;
@@ -280,6 +338,8 @@ function Detail({ item, mailbox, busy, onFile, onNotACase }: { item: Item; mailb
       .catch((e: unknown) => { if (live) setReadErr(e instanceof Error ? e.message : 'Could not open the email.'); });
     return () => { live = false; };
   }, [item.id, mailbox]);
+
+  if (item.fraud && !proceed) return <FraudWarning item={item} busy={busy} onEscalate={onEscalate} onIgnore={onIgnore} onProceed={() => setProceed(true)} />;
 
   return (
     <div className="ef-pane">
@@ -297,14 +357,14 @@ function Detail({ item, mailbox, busy, onFile, onNotACase }: { item: Item; mailb
 
       <div className="ef-msg">
         {readErr && <div className="eg-err" style={{ margin: 12 }}>{readErr}</div>}
-        {!full && !readErr && <p className="ef-text" style={{ color: '#94a3b8' }}>{item.bodyPreview}</p>}
+        {!full && !readErr && <><div className="ef-loading"><Spinner /> Opening the email…</div><p className="ef-text" style={{ color: '#94a3b8' }}>{item.bodyPreview}</p></>}
         {full && (
           <>
             <div className="ef-meta">
               {full.to.length > 0 && <span><b>To</b>{full.to.map(person).join(', ')}</span>}
               {full.cc.length > 0 && <span><b>Cc</b>{full.cc.map(person).join(', ')}</span>}
             </div>
-            {full.attachments.length > 0 && <div className="ef-att">{full.attachments.map((a) => <span key={a.id}><Paperclip size={12} />{a.name}</span>)}</div>}
+            {full.attachments.length > 0 && <div className="ef-att">{full.attachments.map((a) => <a key={a.id} href={`/api/v1/mail/message/${encodeURIComponent(item.id)}/attachments/${encodeURIComponent(a.id)}${mailbox ? `?mailbox=${mailbox}` : ''}`} target="_blank" rel="noopener noreferrer"><Paperclip size={16} />{a.name}</a>)}</div>}
             {full.body.contentType === 'html'
               ? <iframe className="ef-body" title={full.subject || 'Email'} sandbox="allow-popups allow-popups-to-escape-sandbox" srcDoc={shell(full.body.content)} />
               : <pre className="ef-text">{full.body.content}</pre>}

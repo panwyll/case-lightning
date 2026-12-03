@@ -151,3 +151,18 @@ test('the end: the balance left and interest on the client\'s money go back with
   const refunds = after.money?.refunds ?? [];
   assert.deepEqual(refunds.map((r) => r.amountPennies), [12_300, interest]);
 });
+
+test('a lender condition reads as the offer names it, cut at a word', async () => {
+  const { conditionName, clipText } = await import('../../../lib/server/engine/findings');
+  assert.equal(conditionName('SPECIAL_CONDITION_2'), 'Special condition 2');
+  assert.equal(conditionName('SC4'), 'Special condition 4');
+  assert.equal(conditionName('GENERAL_CONDITION_12'), 'General condition 12');
+  assert.equal(conditionName('4_1'), 'Condition 4.1');
+  assert.equal(conditionName('OCCUPIER_CONSENT'), 'A condition');
+  const long = "Any existing borrowing secured on the borrower's current address must be redeemed on or before completion and evidence of redemption provided to the lender before funds are released to you.";
+  const clipped = clipText(long, 140);
+  // Ends at a whole word with an ellipsis: what precedes the … is the text up to a space.
+  assert.ok(clipped.length <= 141 && clipped.endsWith('…'), clipped);
+  assert.ok(long.startsWith(clipped.slice(0, -1)) && long[clipped.length - 1] === ' ', clipped);
+  assert.equal(clipText('The conveyancer must confirm the rear extension has planning permission. Evidence to be held on file.', 140), 'The conveyancer must confirm the rear extension has planning permission');
+});

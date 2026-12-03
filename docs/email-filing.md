@@ -121,6 +121,22 @@ Any of these makes the row show a red "Check this sender before acting on it" bo
 the reasons in plain words. The sender's From, To and Cc then do not count towards the
 match, and the match can never be green, whatever else agrees.
 
+### Possible fraud: a warning before filing
+
+An email whose sender fails the check, or that asks for money to go to bank details it
+gives (`lib/server/mail/fraud.ts`), opens behind a full red warning instead of the
+email, as a browser shows an unsafe site. It lists the reasons and offers two actions:
+
+- **Escalate To <fee earner>** on the case it names: an issue, "Possible fraud: email
+  from …" (Someone not on the file wrote in, High, due today), on that fee earner's Tasks
+  list with the email quoted. It is not filed: nothing in it is recorded or acted on
+  (`/api/v1/mail/escalate`).
+- **Ignore**: set aside as not case mail, reason "possible fraud: ignored".
+
+Details, then Show The Email And File It Anyway, shows the email and the usual filing.
+Filed that way, bank details in it are recorded unverified and raise the hard-stop
+Verify Details task (by phone, on a number found independently; no payment until then).
+
 ## What filing actually does
 
 It is the existing link-thread path, unchanged: the thread is linked to the matter,

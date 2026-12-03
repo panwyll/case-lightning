@@ -253,6 +253,40 @@ export function contractFindings(c: Pick<ContractFacts, 'pricePennies' | 'deposi
 // ── The mortgage offer against the case (money.md 5.1, 5.2, 5.5, 5.6) ──
 export interface OfferContext { clients: string[]; pricePennies: number | null; declaredAdvancePennies: number | null; previous: MortgageOfferFacts | null; exchanged: boolean }
 const sameName = (a: string, b: string) => { const n = (x: string) => x.toLowerCase().replace(/\b(mr|mrs|ms|miss|dr|mx)\b\.?/g, ' ').replace(/[^a-z ]/g, ' ').split(/\s+/).filter(Boolean); const x = n(a), y = n(b); return !!x.length && !!y.length && x[x.length - 1] === y[y.length - 1] && x[0][0] === y[0][0]; };
+/**
+ * A lender's condition as the offer names it, from the stored code ("SPECIAL_CONDITION_2", "SC4", "GENERAL_CONDITION_12",
+ * "4_1"): "Special condition 2", "Special condition 4", "General condition 12", "Condition 4.1". Never the code itself.
+ */
+export function conditionName(code: string): string {
+  const num = (n: string) => n.replace(/_/g, '.');
+  const c = code.toUpperCase();
+  let m = /^(?:SPECIAL_CONDITION|SPECIAL|SC)_?(\d+(?:_\d+)*[A-Z]?)$/.exec(c);
+  if (m) return `Special condition ${num(m[1])}`;
+  m = /^(?:GENERAL_CONDITION|GENERAL|GC)_?(\d+(?:_\d+)*[A-Z]?)$/.exec(c);
+  if (m) return `General condition ${num(m[1])}`;
+  m = /^(?:CONDITION_)?(\d+(?:_\d+)*[A-Z]?)$/.exec(c);
+  if (m) return `Condition ${num(m[1])}`;
+  return 'A condition';
+}
+
+/** Short enough for a task line, cut at a word (or the end of its first sentence), never mid-word. */
+export function clipText(text: string, max: number): string {
+  const t = text.replace(/\s+/g, ' ').trim();
+  const sentence = /^(.{20,}?[.;])\s/.exec(t)?.[1];
+  if (sentence && sentence.length <= max) return sentence.replace(/[;.]$/, '');
+  if (t.length <= max) return t.replace(/[.;]$/, '');
+  const cut = t.slice(0, max + 1).replace(/\s+\S*$/, '').replace(/[\s,;:–-]+$/, '');
+  return `${cut}…`;
+}
+
+/** An offer-condition issue raised before titles were readable ("Offer condition SPECIAL_CONDITION_2: Any existing borrowing … redeeme"): rebuilt from the full text its detail quotes. Any other title as it is. */
+export function readableIssueTitle(title: string, detail?: string | null): string {
+  const m = /^Offer condition ([A-Z0-9_]+): ([\s\S]*)$/.exec(title);
+  if (!m) return title;
+  const full = /^"([\s\S]+?)"\. Get what it asks for/.exec(detail ?? '')?.[1] ?? m[2];
+  return `${conditionName(m[1])}: ${clipText(full, 140)}`;
+}
+
 export function offerFindings(o: MortgageOfferFacts, ctx: OfferContext): Finding[] {
   const out: Finding[] = [];
   const gate: IssueGate = ctx.exchanged ? 'completion' : 'exchange';
@@ -267,11 +301,11 @@ export function offerFindings(o: MortgageOfferFacts, ctx: OfferContext): Finding
   if (ctx.previous) {
     const was = new Set(ctx.previous.conditions.filter((c) => !c.standard).map((c) => c.text.trim().toLowerCase()));
     const added = o.conditions.filter((c) => !c.standard && !was.has(c.text.trim().toLowerCase()));
-    if (added.length) out.push({ code: `OFFER_REISSUED:${added.map((c) => c.code).join(',')}`, kind: 'lender_approval', severity: 'warning', gate, page: null, title: `Re-issued offer: ${added.length} new condition${added.length === 1 ? '' : 's'}`, detail: `New on this offer: ${added.map((c) => `${c.code}: ${c.text.slice(0, 160)}`).join(' | ')}. The new expiry replaces the old one; tell the client what changed.` });
+    if (added.length) out.push({ code: `OFFER_REISSUED:${added.map((c) => c.code).join(',')}`, kind: 'lender_approval', severity: 'warning', gate, page: null, title: `Re-issued offer: ${added.length} new condition${added.length === 1 ? '' : 's'}`, detail: `New on this offer: ${added.map((c) => `${conditionName(c.code)}: ${clipText(c.text, 160)}`).join(' | ')}. The new expiry replaces the old one; tell the client what changed.` });
   }
   // A special condition that asks for something before completion: an issue each, cleared by the evidence.
   for (const c of o.conditions.filter((x) => !x.standard && !/retention|retained|withh[eo]ld/i.test(x.text) && /(prior to|before) (completion|the advance|release)|evidence|confirm(ation)?|occupier|undertak|satisf/i.test(x.text))) {
-    out.push({ code: `OFFER_CONDITION:${c.code}`, kind: 'mortgage_condition_outstanding', severity: 'warning', gate: 'completion', page: c.locator?.page ?? null, title: `Offer condition ${c.code}: ${c.text.slice(0, 80)}`, detail: `"${c.text.slice(0, 400)}". Get what it asks for and confirm it to the lender before the certificate of title.` });
+    out.push({ code: `OFFER_CONDITION:${c.code}`, kind: 'mortgage_condition_outstanding', severity: 'warning', gate: 'completion', page: c.locator?.page ?? null, title: `${conditionName(c.code)}: ${clipText(c.text, 140)}`, detail: `"${c.text.slice(0, 400)}". Get what it asks for and confirm it to the lender before the certificate of title.` });
   }
   return out;
 }

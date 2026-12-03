@@ -38,3 +38,19 @@ export async function dismissTask(user: SessionUser, matterId: string, ref: stri
 export async function restoreTask(user: SessionUser, id: string): Promise<void> {
   await query(`update task_dismissal set restored_at = now() where id = $1 and tenant_id = $2 and restored_at is null`, [id, user.tenantId]);
 }
+
+/** The tasks on these cases this person has clicked, keyed "matterId|ref"; null when the table is not there yet (migration 144). */
+export async function seenRefs(userId: string, matterIds: string[]): Promise<Set<string> | null> {
+  if (!matterIds.length) return new Set();
+  try {
+    const rows = await query<{ matter_id: string; ref: string }>(`select matter_id, ref from task_seen where user_id = $1 and matter_id = any($2::uuid[])`, [userId, matterIds]);
+    return new Set(rows.map((r) => `${r.matter_id}|${r.ref}`));
+  } catch {
+    return null;
+  }
+}
+
+/** A task clicked: it stops showing as new for this person. */
+export async function markTaskSeen(user: SessionUser, matterId: string, ref: string): Promise<void> {
+  await query(`insert into task_seen (user_id, matter_id, ref, tenant_id) values ($1, $2, $3, $4) on conflict do nothing`, [user.userId, matterId, ref, user.tenantId]).catch(() => {});
+}

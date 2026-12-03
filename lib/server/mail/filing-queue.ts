@@ -2,6 +2,7 @@ import { query } from '../db';
 import { readQueue, queueCounts, sweepForRead, recheckSenderAddress, enqueueMessage, QUEUE_PAGE, type QueueUser, type QueueRow } from './queue';
 import { caseCards, explainMatch, senderOnCase } from './case-cards';
 import { liveMatterIds } from '../matching';
+import { fraudSigns } from './fraud';
 
 /**
  * The filing queue as the Email page and the sidebar see it. Rows come from the
@@ -58,6 +59,8 @@ export async function shapeRows(user: QueueUser, rows: QueueRow[]) {
       hasAttachments: r.has_attachments,
       webLink: r.web_link,
       sender: r.sender,
+      // Behind a warning on the Email page until a person chooses Ignore, Escalate To Fee Earner or to file it anyway.
+      fraud: (() => { const signs = fraudSigns(r); return signs.length ? signs : null; })(),
       suggestions: candidates.map((c) => ({
         matterId: c.matterId,
         matterRef: c.matterRef,

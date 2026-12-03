@@ -1,4 +1,5 @@
 'use client';
+import { templateCode } from '@/lib/template-codes';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Paperclip, Search } from '@/app/shared/icons';
 import { BusyButton } from '@/app/shared/engine/BusyButton';
@@ -89,7 +90,8 @@ export default function EmailTemplates() {
       setEngine(r.engine ?? {});
       // Opened from an envelope on the flowchart (?t=<template key>): that template, selected.
       const want = typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('t') : null;
-      const hit = want ? (r.templates ?? []).find((t) => t.name === want) : null;
+      // The case's own version where the firm has one, else the template it is a version of.
+      const hit = want ? (r.templates ?? []).find((t) => t.name === want) ?? (r.templates ?? []).find((t) => t.name === want.split('__')[0]) : null;
       if (hit) setSel(hit.id);
     }
     catch (e: any) { setErr(e?.message || 'Could not load templates.'); setTemplates((cur) => cur ?? []); }
@@ -106,7 +108,7 @@ export default function EmailTemplates() {
     for (const t of templates ?? []) {
       const info = engine[t.name];
       if (tab !== 'All' && tabOf(t, info) !== tab) continue;
-      const hay = `${label(t)} ${info?.when ?? ''} ${info?.to ?? ''} ${t.subjectTemplate ?? ''} ${t.bodyTemplate}`.toLowerCase();
+      const hay = `${templateCode(t.name) ?? ''} ${label(t)} ${info?.when ?? ''} ${info?.to ?? ''} ${t.subjectTemplate ?? ''} ${t.bodyTemplate}`.toLowerCase();
       if (!words.every((w) => hay.includes(w))) continue;
       const sec = t.category === 'Engine' ? (info?.kind ?? 'Updates') : (t.category || 'General');
       m.set(sec, [...(m.get(sec) ?? []), t]);
@@ -187,7 +189,7 @@ export default function EmailTemplates() {
           <div style={{ fontSize: 10.5, fontWeight: 800, color: '#94a3b8', textTransform: 'uppercase', letterSpacing: '.05em', padding: '8px 9px 4px' }}>{sec} <span style={{ fontWeight: 600 }}>{list.length}</span></div>
           {list.map((t) => (
             <button key={t.id} onClick={() => setSel(t.id)} style={{ display: 'block', width: '100%', textAlign: 'left', padding: '8px 9px', border: 'none', borderRadius: 8, background: sel === t.id ? '#F2EEFC' : 'transparent', cursor: 'pointer', marginBottom: 2 }}>
-              <div style={{ fontSize: 13, fontWeight: 600, color: '#0f172a' }}>{label(t)}</div>
+              <div style={{ fontSize: 13, fontWeight: 600, color: '#0f172a' }}>{t.category === 'Engine' && templateCode(t.name) && <span style={{ marginRight: 6, fontSize: 11, fontWeight: 800, color: '#5A27E0', background: '#f5f3ff', border: '1px solid #ddd6fe', borderRadius: 6, padding: '1px 6px', fontVariantNumeric: 'tabular-nums', letterSpacing: 0.2 }}>{templateCode(t.name)}</span>}{label(t)}</div>
               <div style={{ fontSize: 10.5, color: '#94a3b8' }}>{t.category === 'Engine' ? (engine[t.name]?.to ?? 'Engine') : t.category}</div>
             </button>
           ))}
@@ -207,7 +209,7 @@ export default function EmailTemplates() {
             <div style={card}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                 {cur.category === 'Engine'
-                  ? <strong style={{ fontSize: 14, flex: 1, minWidth: 180 }}>{engineName(cur.name)}</strong>
+                  ? <strong style={{ fontSize: 14, flex: 1, minWidth: 180 }}>{templateCode(cur.name) && <span style={{ marginRight: 6, fontSize: 11, fontWeight: 800, color: '#5A27E0', background: '#f5f3ff', border: '1px solid #ddd6fe', borderRadius: 6, padding: '1px 6px', fontVariantNumeric: 'tabular-nums', letterSpacing: 0.2 }}>{templateCode(cur.name)}</span>}{engineName(cur.name)}</strong>
                   : <span style={{ display: 'flex', gap: 8, flex: 1, minWidth: 260 }}>
                       <input value={cur.name} onChange={(e) => set({ name: e.target.value })} onBlur={() => void save(cur)} placeholder="Name" style={{ ...input, fontWeight: 700, flex: 2 }} />
                       <input value={cur.category} onChange={(e) => set({ category: e.target.value })} onBlur={() => void save(cur)} placeholder="Category" style={{ ...input, flex: 1 }} />

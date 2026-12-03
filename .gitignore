@@ -18,3 +18,8 @@ tsconfig.tsbuildinfo
 .env*.local
 eng.traineddata
 .next-smoke/
+.next-demo/
+
+# Local demo data: seed scripts and the stand-in mailbox's files (never committed)
+scripts/dev-demo-*
+.dev-mailbox/

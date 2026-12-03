@@ -126,7 +126,7 @@ export function devEmailThread() {
   const jane = { name: 'Jane Smith', address: 'jane.smith@example.com' };
   const alex = { name: 'Alex Carter', address: 'alex@yourfirm.co.uk' };
   const subject = 'Re: 14 Oak Street, Leeds – contract for signature';
-  return {
+  const thread = {
     subject: '14 Oak Street, Leeds – contract for signature',
     messages: [
       { id: 'quoted-1', documentId: null, from: jane, to: [alex], cc: [], date: at(3, 16, 40), subject: '14 Oak Street, Leeds – contract for signature', body: 'Hi Alex,\n\nThe estate agent says the buyer is ready to go. When do I need to sign the contract, and do I need to come into the office?\n\nThanks,\nJane', attachments: [], mine: false, quoted: true },
@@ -136,6 +136,12 @@ export function devEmailThread() {
       { id: DEV_EMAIL_DOC, documentId: DEV_EMAIL_DOC, from: jane, to: [alex], cc: [{ name: 'Tom Smith', address: 'tom.smith@example.com' }], date: at(0, 8, 45), subject, body: 'Hi Alex,\n\nSigned contract attached. The TR1 is in the post today, witnessed by our neighbour. Is there anything else you need from us before exchange?\n\nJane', attachments: [{ name: 'Signed contract – 14 Oak Street.pdf', documentId: '55555555-5555-4555-8555-555555555555' }], mine: false, quoted: false },
     ],
   };
+  const withJane = [
+    { id: '44444444-4444-4444-8444-444444444431', documentId: '44444444-4444-4444-8444-444444444431', from: jane, to: [alex], cc: [], date: at(20, 11, 5), subject: 'Selling 14 Oak Street', body: 'Hi Alex, we have accepted an offer on 14 Oak Street and would like you to act for us. The agent is Linley & Simpson.', attachments: [], mine: false, quoted: false },
+    { id: '44444444-4444-4444-8444-444444444432', documentId: '44444444-4444-4444-8444-444444444432', from: alex, to: [jane], cc: [], date: at(19, 9, 40), subject: 'Re: Selling 14 Oak Street', body: 'Thank you, Jane. Our client care letter and the ID check link are attached; please complete the ID check on your phone.', attachments: [{ name: 'Client care letter.pdf', documentId: null }], mine: true, quoted: false },
+    { id: '44444444-4444-4444-8444-444444444433', documentId: '44444444-4444-4444-8444-444444444433', from: jane, to: [alex], cc: [], date: at(12, 18, 20), subject: 'Fixtures and fittings form', body: 'Form attached. We are leaving the curtains but taking the garden shed.', attachments: [{ name: 'TA10 – 14 Oak Street.pdf', documentId: null }], mine: false, quoted: false },
+  ];
+  return { ...thread, withParty: { who: jane, messages: [...withJane, ...thread.messages.filter((m) => !m.quoted)] } };
 }
 
 /**

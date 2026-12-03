@@ -1,5 +1,5 @@
 import { NextRequest, after } from 'next/server';
-import { dismissedRefs } from '@/lib/server/task-dismissal';
+import { dismissedRefs, seenRefs } from '@/lib/server/task-dismissal';
 import { recheckLockedDocuments } from '@/lib/server/document-unlock';
 import { z } from 'zod';
 import { assertFeature } from '@/lib/server/config';
@@ -53,6 +53,9 @@ export async function GET(req: NextRequest) {
       for (const i of items) if (i.openedBy && name.has(i.openedBy)) i.openedBy = name.get(i.openedBy)!;
     }
     for (const i of items) (i as { assistantCan?: boolean }).assistantCan = assistantMay(i.kind);
+    // New, like unread email: which of these this person has clicked (one indexed lookup). Before migration 144, all count as seen.
+    const seen = await seenRefs(user.userId, [...new Set(items.map((i) => i.matterId))]);
+    for (const i of items) (i as { seen?: boolean }).seen = !seen || seen.has(`${i.matterId}|${i.ref.type}:${i.ref.id}`);
     // A file wrongly flagged as password-protected clears itself in the background (reading goes after the response).
     after(async () => { await recheckLockedDocuments(user.tenantId, 10).catch(() => null); });
     return ok({ ...buckets(items), viewerRole: user.role, scope: all ? 'all' : who === user.userId ? 'mine' : 'colleague', matters, ownerLabels: OWNER_LABEL });

@@ -9,6 +9,10 @@ import { queryOne, query } from './db';
 import { tenantSelfAddresses } from './matching';
 import { refreshAccessToken } from './oauth';
 import { config } from './config';
+import { devMailboxClient, devMailboxOn } from './dev-mailbox';
+
+/** Said wherever a mailbox is needed and none is connected: what is wrong and what to do. Matched by MAILBOX_NOT_CONNECTED. */
+export const MAILBOX_NOT_CONNECTED_MESSAGE = 'Your Microsoft 365 mailbox is not connected. Connect it from the Email page (Connect Microsoft 365), then try again.';
 
 interface UserTokenRow {
   id: string;
@@ -23,7 +27,7 @@ async function ensureAccessToken(userId: string): Promise<string> {
     [userId]
   );
   if (!row || !row.graph_access_token) {
-    throw new Error('Graph account not connected for this user');
+    throw new Error(MAILBOX_NOT_CONNECTED_MESSAGE);
   }
 
   const expires = row.token_expires_at ? new Date(row.token_expires_at).getTime() : 0;
@@ -44,6 +48,8 @@ async function ensureAccessToken(userId: string): Promise<string> {
 }
 
 export async function graphClientForUser(userId: string): Promise<Client> {
+  // Local development without a connected mailbox: the stand-in mailbox (dev-mailbox.ts) answers instead.
+  if (devMailboxOn() && !(await queryOne<{ t: string | null }>(`select graph_access_token as t from app_user where id = $1`, [userId]))?.t) return devMailboxClient();
   const token = await ensureAccessToken(userId);
   return Client.init({ authProvider: (done) => done(null, token) });
 }

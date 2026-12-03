@@ -241,7 +241,7 @@ export function AppShell({ me, children }: { me: Me | null; children: React.Reac
             {/* Whoever is looking over the shoulder can see this is a setup account. */}
             {me.isDeveloper && <span className="sh-dev">Developer</span>}
             <span className="sh-av" title={me.email}>{initials(me.displayName || me.email)}</span>
-            <button className="sh-out" onClick={() => { window.location.href = '/api/v1/auth/logout'; }}>Sign Out</button>
+            <button className="sh-out" onClick={() => { try { sessionStorage.removeItem('conveyi:me'); } catch { /* storage off */ } window.location.href = '/api/v1/auth/logout'; }}>Sign Out</button>
           </div>
         )}
       </header>

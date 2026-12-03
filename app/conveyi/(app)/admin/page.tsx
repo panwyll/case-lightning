@@ -6,7 +6,7 @@ import { BaselineCard, FeesEditor, FirmDetails, FirmSetup, MySignature, PortalDo
 import { RefreshButton } from '@/app/shared/RefreshButton';
 import { RulesPanel } from './RulesPanel';
 
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { fallbackMatterRef } from '@/lib/ref-name';
 import EmailTemplates from './EmailTemplates';
 import NewMatter from './NewMatter';
@@ -460,6 +460,8 @@ function MatterPicker({ selected, onSelect }: { selected: MatterHit | null; onSe
   );
 }
 
+const ME_CACHE = 'conveyi:me';
+
 function AdminPageInner() {
   const [me, setMe] = useState<{ userId?: string; role: string; email: string; displayName: string | null; tenantName?: string } | null>(null);
   const [meLoading, setMeLoading] = useState(true);
@@ -512,9 +514,17 @@ function AdminPageInner() {
       history.replaceState(null, '', window.location.pathname + window.location.search);
     }
     api<{ userId?: string; role: string; email: string; displayName: string | null; tenantName?: string }>('/me')
-      .then(setMe)
-      .catch(() => {})
+      .then((m) => { setMe(m); try { sessionStorage.setItem(ME_CACHE, JSON.stringify(m)); } catch { /* storage off */ } })
+      .catch(() => { setMe(null); try { sessionStorage.removeItem(ME_CACHE); } catch { /* storage off */ } })
       .finally(() => setMeLoading(false));
+  }, []);
+  // Who is signed in is remembered for this browser tab, so moving between pages shows the page at once instead of a
+  // "Logging you in…" screen every time; /me above still checks, and a session that has ended goes to sign-in.
+  useLayoutEffect(() => {
+    try {
+      const cached = sessionStorage.getItem(ME_CACHE);
+      if (cached) { setMe((cur) => cur ?? JSON.parse(cached)); setMeLoading(false); }
+    } catch { /* storage off or unreadable: wait for /me */ }
   }, []);
   // Never leave a non-admin parked on an admin-only tab.
   useEffect(() => {

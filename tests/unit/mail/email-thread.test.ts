@@ -155,3 +155,18 @@ test('thread: conversation ids group ahead of subjects', () => {
   assert.deepEqual(t.messages.map((m) => m.id), ['a', 'c']);
   assert.deepEqual(t.messages.map((m) => m.mine), [false, true]);
 });
+
+test('with the other party: every filed email from or to them on the case, any conversation, oldest first', () => {
+  const meta = (conversationId: string, date: string, subject: string, from: string, to: string) => ({ from: { name: from.split('@')[0], address: from }, to: [{ name: null, address: to }], cc: [], date, subject, conversationId, direction: from.endsWith('ourfirm.co.uk') ? 'out' : 'in', fresh: subject, attachments: [] });
+  const rows = [
+    row('a', '', meta('C1', '2026-09-28T10:00:00Z', 'Mortgage offer', 'lender@bank.co.uk', 'alex@ourfirm.co.uk')),
+    row('b', '', meta('C2', '2026-09-27T10:00:00Z', 'Valuation booked', 'lender@bank.co.uk', 'alex@ourfirm.co.uk')),
+    row('c', '', meta('C3', '2026-09-29T10:00:00Z', 'Certificate of title', 'alex@ourfirm.co.uk', 'lender@bank.co.uk')),
+    row('d', '', meta('C4', '2026-09-29T11:00:00Z', 'Viewing feedback', 'agent@agents.co.uk', 'alex@ourfirm.co.uk')),
+  ];
+  const t = buildThread(rows, 'a', self)!;
+  assert.equal(t.withParty?.who.address, 'lender@bank.co.uk');
+  assert.deepEqual(t.withParty?.messages.map((m) => m.id), ['b', 'a', 'c']);
+  // One we sent: the party is who it went to.
+  assert.deepEqual(buildThread(rows, 'c', self)!.withParty?.messages.map((m) => m.id), ['b', 'a', 'c']);
+});
