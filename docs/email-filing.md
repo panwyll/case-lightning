@@ -181,6 +181,13 @@ covered about an hour and silently dropped the rest.
 - **A sweep fills the gaps.** The first time a mailbox is seen, twelve inbox pages are
   swept into the queue (the backlog from before the subscription). Every first-page load
   also sweeps one page of the newest mail, so a lapsed subscription never leaves a hole.
+  What the firm chose for its past email on Set Up changes the first sweep (`queue.ts sweepForRead`):
+  - **Use Email From Now On:** no backlog at all, and the newest-page sweeps never reach back before the choice.
+  - **File The Last Two Weeks By Hand:** the last 14 days of each person's inbox, newest day first, a day at a time
+    on each visit to the Email page (`sweepHistory`, `email_queue_sweep.history_until`, migration 145). The page says
+    it is still bringing them in and keeps reading while it is open. Each email carries its likely case as usual;
+    nothing is filed without a person.
+  - **Scan Recent Mail**, or no choice made: the twelve pages, as above.
 - **Filing resolves it.** Linking a thread to a case or setting it aside marks its rows
   resolved; undoing a set-aside puts them back.
 - **The badge is a count** of open rows that are case mail, the same rows the page shows,

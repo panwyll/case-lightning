@@ -139,12 +139,12 @@ export async function enqueueMessage(
  * Page the inbox and enqueue what is not on the queue yet. `pages` inbox pages of 25,
  * newest first; stops early on a page that added nothing once the backlog is in.
  */
-export async function sweepInbox(user: QueueUser, opts: { pages: number; stopWhenNothingNew?: boolean }): Promise<number> {
+export async function sweepInbox(user: QueueUser, opts: { pages: number; stopWhenNothingNew?: boolean; window?: { after: string; before: string } | null }): Promise<number> {
   let nextLink: string | null = null;
   let added = 0;
   const known = await knownParties(user.tenantId);
   for (let p = 0; p < opts.pages; p++) {
-    const page: { messages: GraphMessage[]; nextLink: string | null } = await listInboxMessages(user.userId, { top: 25, nextLink, withBody: true });
+    const page: { messages: GraphMessage[]; nextLink: string | null } = await listInboxMessages(user.userId, { top: 25, nextLink, withBody: true, window: opts.window ?? null });
     const messages = page.messages;
     if (!messages.length) break;
     const ids = messages.map((m) => m.id as string);
@@ -225,6 +225,19 @@ export async function sweepForRead(user: QueueUser, opts: { throttleMs?: number 
     [user.tenantId, user.userId]
   ).catch(() => null);
   if (!s?.full_swept_at) {
+    // What the firm chose for its past email when it set up (setup page): from now on only, or the last two weeks to
+    // file by hand. The two weeks come in a day at a time, on the Email page only, so no load waits on all of it.
+    const history = await emailHistoryChoice(user.tenantId);
+    if (history === 'forward') {
+      // From now on: no backlog. New mail reaches the queue through the new-mail notification and the sweeps after this.
+      await markSwept(user);
+      return;
+    }
+    if (history === 'two_weeks') {
+      if (opts.throttleMs) { await sweepInbox(user, { pages: 1 }); return; } // the badge: just the newest page
+      if (await sweepHistory(user)) await markSwept(user);
+      return;
+    }
     await sweepInbox(user, { pages: BACKLOG_PAGES });
     await query(
       `insert into email_queue_sweep (tenant_id, user_id, full_swept_at, recent_swept_at) values ($1,$2,now(),now())
@@ -235,8 +248,60 @@ export async function sweepForRead(user: QueueUser, opts: { throttleMs?: number 
   }
   // The badge asks on every shell load; one Graph page every few minutes is plenty there.
   if (opts.throttleMs && s.recent_swept_at && Date.now() - new Date(s.recent_swept_at).getTime() < opts.throttleMs) return;
-  await sweepInbox(user, { pages: 1 });
+  // A firm using its email from now on never has mail from before it chose brought in by the newest-page sweep.
+  const forward = (await emailHistoryChoice(user.tenantId)) === 'forward';
+  await sweepInbox(user, { pages: 1, window: forward ? { after: new Date(s.full_swept_at).toISOString(), before: new Date(Date.now() + 60_000).toISOString() } : null });
   await query(`update email_queue_sweep set recent_swept_at = now() where tenant_id = $1 and user_id = $2`, [user.tenantId, user.userId]);
+}
+
+/** How much past email the firm brings into the queue: none (from now on), two weeks to file by hand, or the usual backlog. */
+async function emailHistoryChoice(tenantId: string): Promise<'forward' | 'two_weeks' | null> {
+  const r = await queryOne<{ s: Record<string, boolean> | null }>(`select onboarding_state as s from tenant where id = $1`, [tenantId]).catch(() => null);
+  if (r?.s?.emailHistory) return 'two_weeks';
+  if (r?.s?.emailForward) return 'forward';
+  return null;
+}
+
+async function markSwept(user: QueueUser): Promise<void> {
+  await query(
+    `insert into email_queue_sweep (tenant_id, user_id, full_swept_at, recent_swept_at) values ($1,$2,now(),now())
+     on conflict (tenant_id, user_id) do update set full_swept_at = now(), recent_swept_at = now()`,
+    [user.tenantId, user.userId]
+  );
+}
+
+/** How far back "file the last two weeks by hand" goes. */
+export const HISTORY_DAYS = 14;
+
+/**
+ * The last two weeks of the inbox into the queue, newest day first, a day per step and a few seconds per call; where it
+ * got to is kept (email_queue_sweep.history_until, migration 145), so each visit to the Email page carries on. True once
+ * it reaches two weeks back. Before the migration there is nowhere to keep the place: the usual backlog is read instead.
+ */
+async function sweepHistory(user: QueueUser): Promise<boolean> {
+  const row = await queryOne<{ history_until: Date | null }>(`select history_until from email_queue_sweep where tenant_id = $1 and user_id = $2`, [user.tenantId, user.userId]).catch(() => undefined);
+  if (row === undefined) { await sweepInbox(user, { pages: BACKLOG_PAGES }); return true; }
+  const floor = Date.now() - HISTORY_DAYS * 86_400_000;
+  let until = row?.history_until ? new Date(row.history_until).getTime() : Date.now() + 60_000;
+  const started = Date.now();
+  while (until > floor && Date.now() - started < 8_000) {
+    const after = Math.max(floor, until - 86_400_000);
+    await sweepInbox(user, { pages: 20, window: { after: new Date(after).toISOString(), before: new Date(until).toISOString() } });
+    until = after;
+    await query(
+      `insert into email_queue_sweep (tenant_id, user_id, history_until, recent_swept_at) values ($1,$2,$3,now())
+       on conflict (tenant_id, user_id) do update set history_until = $3, recent_swept_at = now()`,
+      [user.tenantId, user.userId, new Date(until).toISOString()]
+    );
+  }
+  return until <= floor;
+}
+
+/** Whether this mailbox's two weeks of history are still coming in (the Email page says so). */
+export async function historyPending(user: QueueUser): Promise<boolean> {
+  if ((await emailHistoryChoice(user.tenantId)) !== 'two_weeks') return false;
+  const r = await queryOne<{ full_swept_at: Date | null }>(`select full_swept_at from email_queue_sweep where tenant_id = $1 and user_id = $2`, [user.tenantId, user.userId]).catch(() => null);
+  return !r?.full_swept_at;
 }
 
 /** A thread went on a case, or was set aside: its rows leave the queue. */

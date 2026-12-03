@@ -14,7 +14,7 @@ import MailboxScan from '../admin/MailboxScan';
 import { paths } from '@/lib/paths';
 
 type System = 'intouch' | 'leap' | 'other' | 'none';
-interface Status { caseSystem: System | null; systemConnected: boolean; systemCases: number; email: 'forward' | 'scan' | null }
+interface Status { caseSystem: System | null; systemConnected: boolean; systemCases: number; email: 'forward' | 'history' | 'scan' | null }
 interface Side { id: string; ref: string; address: string | null; names: string[] }
 interface Pair { keep: Side; other: Side }
 
@@ -39,7 +39,10 @@ const CSS = `
 .su-side b{display:block;font-size:13px;color:#0f172a}
 .su-side span{display:block;font-size:12.5px;color:#64748b}
 .su-acts{display:flex;gap:8px;flex-wrap:wrap}
-.su-link{font:inherit;font-weight:700;color:#5A27E0;background:none;border:0;padding:0;cursor:pointer}
+.su-link{font:inherit;font-weight:700;color:#5A27E0;background:none;border:0;padding:0;cursor:pointer;text-decoration:none}
+.su-opts{margin:6px 0 0;padding-left:18px;font-size:13.5px;color:#475569;line-height:1.55;max-width:64ch;display:grid;gap:4px}
+.su-opts li{display:list-item;list-style:disc}
+.su-opts b{color:#0f172a}
 @media (max-width:700px){.su-pair{grid-template-columns:1fr}}
 `;
 
@@ -74,9 +77,10 @@ export default function SetupPage() {
     }
   };
 
-  const setEmail = async (how: 'forward' | 'scan') => {
+  const setEmail = async (how: 'forward' | 'history' | 'scan') => {
     try {
-      const r = await api<{ status: Status }>('/admin/onboarding', { method: 'POST', body: JSON.stringify({ action: 'state', patch: how === 'scan' ? { emailScan: true } : { emailForward: true } }) });
+      const patch = how === 'scan' ? { emailScan: true } : how === 'history' ? { emailHistory: true, emailForward: false } : { emailForward: true, emailHistory: false };
+      const r = await api<{ status: Status }>('/admin/onboarding', { method: 'POST', body: JSON.stringify({ action: 'state', patch }) });
       setS(r.status);
       return true;
     } catch (e: unknown) {
@@ -149,16 +153,29 @@ export default function SetupPage() {
                     ) : (
                       <>
                         <p className="su-p">Outlook is connected through your Microsoft sign-in. From now on, new email is filed to its case in {name} as it arrives, and any it isn&apos;t sure of waits in Email To File for someone to assign. {name} stays the record of where each case is.</p>
-                        {s.email !== 'scan' && <p className="su-p" style={{ marginTop: 8 }}>Your past email is left as it is. If you want the threads already under way linked to their cases, so replies on them are filed too, scan your recent mail as well.</p>}
                         {!s.email && (
-                          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 12 }}>
-                            <BusyButton className="eg-btn primary" busyLabel="Saving…" doneLabel="Saved" onClick={() => setEmail('forward')}>Use Email From Now On</BusyButton>
-                            <BusyButton className="eg-btn" busyLabel="Saving…" doneLabel="Saved" onClick={() => setEmail('scan')}>Also Scan Recent Mail</BusyButton>
-                          </div>
+                          <>
+                            <p className="su-p" style={{ marginTop: 8 }}>What about the email you already have?</p>
+                            <ul className="su-opts">
+                              <li><b>Leave it.</b> Only email from now on comes into CONVEYi.</li>
+                              <li><b>File the last two weeks by hand.</b> Your inbox from the last 14 days goes into Email To File, each with the case it most likely belongs to, for you to confirm or set aside.</li>
+                              <li><b>Scan it.</b> CONVEYi links the threads already under way to their {name} cases, so replies on them are filed too. You check the matches.</li>
+                            </ul>
+                            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 12 }}>
+                              <BusyButton className="eg-btn primary" busyLabel="Saving…" doneLabel="Saved" onClick={() => setEmail('forward')}>Use Email From Now On</BusyButton>
+                              <BusyButton className="eg-btn" busyLabel="Saving…" doneLabel="Saved" onClick={() => setEmail('history')}>File The Last Two Weeks By Hand</BusyButton>
+                              <BusyButton className="eg-btn" busyLabel="Saving…" doneLabel="Saved" onClick={() => setEmail('scan')}>Scan Recent Mail</BusyButton>
+                            </div>
+                          </>
                         )}
                         {s.email === 'forward' && (
                           <p className="su-p" style={{ marginTop: 8 }}>
-                            Done. <button type="button" className="su-link" onClick={() => void setEmail('scan')}>Scan Recent Mail As Well</button>
+                            Done. Your past email is left as it is.
+                          </p>
+                        )}
+                        {s.email === 'history' && (
+                          <p className="su-p" style={{ marginTop: 8 }}>
+                            The last two weeks of each person&apos;s inbox comes into Email To File when they open it, newest first. Each email shows the case it most likely belongs to. <a className="su-link" href={paths.email}>Open Email To File</a>
                           </p>
                         )}
                         {s.email === 'scan' && <div style={{ marginTop: 10 }}><MailboxScan /></div>}

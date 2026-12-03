@@ -1,5 +1,5 @@
 import { query } from '../db';
-import { readQueue, queueCounts, sweepForRead, recheckSenderAddress, enqueueMessage, QUEUE_PAGE, type QueueUser, type QueueRow } from './queue';
+import { readQueue, queueCounts, sweepForRead, recheckSenderAddress, enqueueMessage, historyPending, QUEUE_PAGE, type QueueUser, type QueueRow } from './queue';
 import { caseCards, explainMatch, senderOnCase } from './case-cards';
 import { liveMatterIds } from '../matching';
 import { fraudSigns } from './fraud';
@@ -23,7 +23,9 @@ export async function filingQueue(user: QueueUser, q: { cursor?: string | null; 
   }
 
   const items = await shapeRows(user, rows);
-  return { items, nextCursor, toFile: counts.toFile, bulk: counts.bulk };
+  // Still bringing in the last two weeks (the firm chose to file them by hand): the page says so.
+  const backfilling = q.cursor ? false : await historyPending(user).catch(() => false);
+  return { items, nextCursor, toFile: counts.toFile, bulk: counts.bulk, backfilling };
 }
 
 /** Queue rows as the Email page shows them: live cases only, each with its case card and the words that explain the match. */

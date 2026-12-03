@@ -7,3 +7,6 @@ alter table onboarding_case add column if not exists matched_matter_id uuid refe
 
 comment on column tenant.case_system is 'intouch | leap | other | none: where the firm keeps its cases.';
 comment on column onboarding_case.matched_matter_id is 'The existing case (usually from the case system) this mailbox case is, when sure.';
+
+-- Where "file the last two weeks by hand" has got to in each mailbox (mail/queue.ts sweepHistory).
+alter table email_queue_sweep add column if not exists history_until timestamptz;

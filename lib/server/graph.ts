@@ -219,7 +219,7 @@ export async function getMessageForCheck(userId: string, messageId: string): Pro
  */
 export async function listInboxMessages(
   userId: string,
-  opts?: { top?: number; nextLink?: string | null; search?: string | null; withBody?: boolean }
+  opts?: { top?: number; nextLink?: string | null; search?: string | null; withBody?: boolean; /** Received in [after, before): one stretch of the inbox's history. */ window?: { after: string; before: string } | null }
 ): Promise<{ messages: any[]; nextLink: string | null }> {
   const client = await graphClientForUser(userId);
   // `withBody` adds the whole body as plain text (Graph converts it), for matching on more
@@ -235,7 +235,11 @@ export async function listInboxMessages(
     let req = textBody(client.api("/me/mailFolders('inbox')/messages").select(select).top(opts?.top ?? 40));
     // $search and $orderby are mutually exclusive in Graph — search returns by relevance.
     if (opts?.search) req = req.search(`"${opts.search.replace(/"/g, '')}"`);
-    else req = req.orderby('receivedDateTime desc');
+    else {
+      // A filter and an order on the same property is one Graph accepts.
+      if (opts?.window) req = req.filter(`receivedDateTime ge ${new Date(opts.window.after).toISOString()} and receivedDateTime lt ${new Date(opts.window.before).toISOString()}`);
+      req = req.orderby('receivedDateTime desc');
+    }
     const page = await req.get();
     return { messages: page.value ?? [], nextLink: page['@odata.nextLink'] ?? null };
   };

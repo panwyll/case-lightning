@@ -1,7 +1,7 @@
 'use client';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { RefreshButton } from '@/app/shared/RefreshButton';
-import { api } from '@/app/shared/engine/api';
+import { api, forgetApiCache } from '@/app/shared/engine/api';
 import { paths } from '@/lib/paths';
 import { useAttention } from '@/app/shared/epa/useAttention';
 import { Paperclip, Check, Mail, AlertTriangle, Loader, Shield } from '@/app/shared/icons';
@@ -100,6 +100,8 @@ export default function EmailToFile() {
   useAttention(sel ? { item: `email:${sel}`, kind: 'filing' } : null);
   const [tab, setTab] = useState<'cases' | 'bulk'>('cases');
   const [totals, setTotals] = useState<{ toFile: number; bulk: number } | null>(null);
+  /** The firm chose to file its last two weeks by hand: they are still coming in, a day at a time. */
+  const [backfilling, setBackfilling] = useState(false);
   const [mailboxes, setMailboxes] = useState<Array<{ userId: string; name: string; self: boolean }>>([]);
   const [mailbox, setMailbox] = useState<string | null>(null); // null = my own
   const [nextCursor, setNextCursor] = useState<string | null>(null);
@@ -114,7 +116,8 @@ export default function EmailToFile() {
 
   const load = useCallback(async () => {
     try {
-      const r = await api<{ items: Item[]; nextCursor: string | null; toFile: number; bulk: number }>(`/mail/unfiled${mailbox ? `?mailbox=${mailbox}` : ''}`);
+      const r = await api<{ items: Item[]; nextCursor: string | null; toFile: number; bulk: number; backfilling?: boolean }>(`/mail/unfiled${mailbox ? `?mailbox=${mailbox}` : ''}`);
+      setBackfilling(!!r.backfilling);
       setItems(r.items);
       setNextCursor(r.nextCursor);
       setTotals({ toFile: r.toFile, bulk: r.bulk });
@@ -128,6 +131,12 @@ export default function EmailToFile() {
     }
   }, [mailbox]);
   useEffect(() => { setItems(null); setSel(null); void load(); }, [load]);
+  // Each read brings in a few more days of the two weeks: keep reading while the page is open, until they are all in.
+  useEffect(() => {
+    if (!backfilling) return;
+    const t = setTimeout(() => { forgetApiCache(); void load(); }, 3000);
+    return () => clearTimeout(t);
+  }, [backfilling, items, load]);
   useEffect(() => { api<{ mailboxes: Array<{ userId: string; name: string; self: boolean }> }>('/mail/mailboxes').then((r) => setMailboxes(r.mailboxes)).catch(() => {}); }, []);
 
   /** The next page of the queue, appended. */
@@ -235,6 +244,7 @@ export default function EmailToFile() {
       <style>{`@keyframes ef-spin { to { transform: rotate(360deg) } } .ef-loading{display:flex;align-items:center;gap:8px;margin:12px 12px 0;font-size:12.5px;font-weight:600;color:#5A27E0}`}</style>
       {info && !err && <div className="eg-note" style={{ color: '#166534', background: '#f0fdf4', border: '1px solid #bbf7d0', borderRadius: 8, padding: '8px 10px', fontSize: 12.5 }}>{info}</div>}
       {items === null && !err && !noMailbox && <div className="eg-sub">Loading…</div>}
+      {backfilling && !noMailbox && <div className="eg-sub" role="status">Bringing in the last two weeks of your inbox. More appear here as they come in.</div>}
       {noMailbox && (
         <div className="ef-done">
           <b>Mailbox not connected.</b>
