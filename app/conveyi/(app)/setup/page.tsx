@@ -14,7 +14,7 @@ import MailboxScan from '../admin/MailboxScan';
 import { paths } from '@/lib/paths';
 
 type System = 'intouch' | 'leap' | 'other' | 'none';
-interface Status { caseSystem: System | null; systemConnected: boolean; systemCases: number }
+interface Status { caseSystem: System | null; systemConnected: boolean; systemCases: number; email: 'forward' | 'scan' | null }
 interface Side { id: string; ref: string; address: string | null; names: string[] }
 interface Pair { keep: Side; other: Side }
 
@@ -39,6 +39,7 @@ const CSS = `
 .su-side b{display:block;font-size:13px;color:#0f172a}
 .su-side span{display:block;font-size:12.5px;color:#64748b}
 .su-acts{display:flex;gap:8px;flex-wrap:wrap}
+.su-link{font:inherit;font-weight:700;color:#5A27E0;background:none;border:0;padding:0;cursor:pointer}
 @media (max-width:700px){.su-pair{grid-template-columns:1fr}}
 `;
 
@@ -73,6 +74,17 @@ export default function SetupPage() {
     }
   };
 
+  const setEmail = async (how: 'forward' | 'scan') => {
+    try {
+      const r = await api<{ status: Status }>('/admin/onboarding', { method: 'POST', body: JSON.stringify({ action: 'state', patch: how === 'scan' ? { emailScan: true } : { emailForward: true } }) });
+      setS(r.status);
+      return true;
+    } catch (e: unknown) {
+      setErr(e instanceof Error ? e.message : 'Could not save that.');
+      return false;
+    }
+  };
+
   const decide = async (p: Pair, action: 'merge' | 'apart') => {
     try {
       await api('/matters/same-case', { method: 'POST', body: JSON.stringify({ keepId: p.keep.id, otherId: p.other.id, action }) });
@@ -98,7 +110,7 @@ export default function SetupPage() {
         <>
           <section className="su-card" aria-labelledby="su-where">
             <h2 className="su-h" id="su-where">Where do you keep your cases?</h2>
-            <p className="su-p">If your firm runs its cases in InTouch or LEAP, CONVEYi takes them from there first and then matches your email to them, so no case is made twice.</p>
+            <p className="su-p">If your firm runs its cases in InTouch or LEAP, CONVEYi takes them from there and files your email to them, so no case is made twice.</p>
             <div className="su-choices" role="group" aria-label="Where you keep your cases">
               {CHOICES.map(([key, label]) => (
                 <button key={key} id={`su-${key}`} type="button" className="su-choice" aria-pressed={s.caseSystem === key} disabled={!!saving} onClick={() => void choose(key)}>
@@ -129,12 +141,29 @@ export default function SetupPage() {
               </section>
               <section className="su-card">
                 <div className="su-step">
-                  <span className="su-n" aria-hidden="true">2</span>
+                  <span className={`su-n${s.email ? ' done' : ''}`} aria-hidden="true">2</span>
                   <div style={{ flex: 1, minWidth: 0 }}>
-                    <h2 className="su-h">Match Your Email To Your Cases</h2>
-                    {!s.systemConnected
-                      ? <p className="su-p">Connect {name} first. Your email is then filed to the cases it brings in.</p>
-                      : <div style={{ marginTop: 10 }}><MailboxScan onImported={() => { void api('/admin/onboarding', { method: 'POST', body: JSON.stringify({ action: 'state', patch: { matched: true } }) }).then(load); }} /></div>}
+                    <h2 className="su-h">Your Email</h2>
+                    {!s.systemConnected ? (
+                      <p className="su-p">Connect {name} first.</p>
+                    ) : (
+                      <>
+                        <p className="su-p">Outlook is connected through your Microsoft sign-in. From now on, new email is filed to its case in {name} as it arrives, and any it isn&apos;t sure of waits in Email To File for someone to assign. {name} stays the record of where each case is.</p>
+                        {s.email !== 'scan' && <p className="su-p" style={{ marginTop: 8 }}>Your past email is left as it is. If you want the threads already under way linked to their cases, so replies on them are filed too, scan your recent mail as well.</p>}
+                        {!s.email && (
+                          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 12 }}>
+                            <BusyButton className="eg-btn primary" busyLabel="Saving…" doneLabel="Saved" onClick={() => setEmail('forward')}>Use Email From Now On</BusyButton>
+                            <BusyButton className="eg-btn" busyLabel="Saving…" doneLabel="Saved" onClick={() => setEmail('scan')}>Also Scan Recent Mail</BusyButton>
+                          </div>
+                        )}
+                        {s.email === 'forward' && (
+                          <p className="su-p" style={{ marginTop: 8 }}>
+                            Done. <button type="button" className="su-link" onClick={() => void setEmail('scan')}>Scan Recent Mail As Well</button>
+                          </p>
+                        )}
+                        {s.email === 'scan' && <div style={{ marginTop: 10 }}><MailboxScan /></div>}
+                      </>
+                    )}
                   </div>
                 </div>
               </section>

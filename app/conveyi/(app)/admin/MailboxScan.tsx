@@ -262,7 +262,7 @@ export default function MailboxScan({ onImported }: { onImported?: (count: numbe
                         {c.confidence != null && ` · ${Math.round(c.confidence * 100)}% confident`}
                       </div>
                       {c.matched_matter_id ? (
-                        <div style={{ fontSize: 12.5, color: '#047857', marginTop: 5, fontWeight: 600 }}>Its emails go to {c.matched_ref ?? 'the case'}{system ? ` in ${system}` : ''}</div>
+                        <div style={{ fontSize: 12.5, color: '#047857', marginTop: 5, fontWeight: 600 }}>Linked to {c.matched_ref ?? 'the case'}{system ? ` in ${system}` : ''}</div>
                       ) : <input
                         value={refEdit[c.id] ?? c.proposed_matter_ref ?? ''}
                         onChange={(e) => setRefEdit((p) => ({ ...p, [c.id]: e.target.value }))}
@@ -293,11 +293,11 @@ export default function MailboxScan({ onImported }: { onImported?: (count: numbe
       {(!job || ['COMPLETED', 'FAILED', 'CANCELLED'].includes(status ?? '')) && (
         <div style={card}>
           <div style={{ fontSize: 16, fontWeight: 800, color: '#0f172a' }}>
-            {onboarded.length ? 'Scan your mailbox again' : matching ? 'Match your email to your cases' : 'Find your live cases'}
+            {onboarded.length ? 'Scan your mailbox again' : matching ? 'Link your recent email to your cases' : 'Find your live cases'}
           </div>
           <div style={{ fontSize: 13.5, color: '#475569', marginTop: 4, lineHeight: 1.5 }}>
             {matching
-              ? `CONVEYi reads your recent mail and files each thread to the case it belongs to in ${system}, so each case picks up the other side’s solicitor and its history. Anything in your email that isn’t in ${system} is shown apart for you to decide. Nothing is sent, and nothing leaves your mailbox.`
+              ? `CONVEYi looks through your recent mail only to work out which threads belong to which ${system} case, and links them, so replies on them are filed to that case. Nothing in them is read into the case and nothing is sent. Anything that isn’t in ${system} is shown apart for you to decide.`
               : 'CONVEYi reads your recent mail and works out which threads belong to the same transaction, with the property and the other side’s solicitor. You review what it found and choose which to keep. Nothing is sent, and nothing leaves your mailbox.'}
           </div>
           {status === 'FAILED' && job?.error && (
@@ -344,7 +344,7 @@ export default function MailboxScan({ onImported }: { onImported?: (count: numbe
             {proposed.length === 0
               ? 'Nothing in your recent mail looked like an active conveyance. If your cases are older than the scanned window, subscribing lifts the limit on how far back we look.'
               : matching
-                ? `Their emails are filed to the case in ${system}. Untick any we have matched wrongly.`
+                ? `Their threads are linked to the case in ${system}. Untick any we have matched wrongly.`
                 : 'Untick anything that isn’t a real case. You can edit a reference before importing.'}
           </div>
 
@@ -384,11 +384,13 @@ export default function MailboxScan({ onImported }: { onImported?: (count: numbe
         <div style={{ ...card, background: '#f6fdf9', border: '1px solid #bbf7d0' }}>
           <div style={{ fontSize: 16, fontWeight: 800, color: '#065f46' }}>
             {filedTo
-              ? `Emails filed to ${filedTo} case${filedTo === 1 ? '' : 's'}${system ? ` from ${system}` : ''}${onboarded.length > filedTo ? `, and ${onboarded.length - filedTo} new case${onboarded.length - filedTo === 1 ? '' : 's'} added` : ''}`
+              ? `Threads linked to ${filedTo} case${filedTo === 1 ? '' : 's'}${system ? ` from ${system}` : ''}${onboarded.length > filedTo ? `, and ${onboarded.length - filedTo} new case${onboarded.length - filedTo === 1 ? '' : 's'} added` : ''}`
               : `${onboarded.length} case${onboarded.length === 1 ? '' : 's'} imported from your mailbox`}
           </div>
           <div style={{ fontSize: 13, color: '#047857', marginTop: 3 }}>
-            Every email in those threads is now filed against the right case, with the parties and key dates pulled out.
+            {filedTo
+              ? 'Replies on those threads are filed to their case as they arrive.'
+              : 'Every email in those threads is now filed against the right case, with the parties and key dates pulled out.'}
           </div>
           <a href={paths.cases} style={{ ...primaryLink, marginTop: 12 }}>See your case board →</a>
         </div>

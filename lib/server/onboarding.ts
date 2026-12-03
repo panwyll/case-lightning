@@ -551,8 +551,7 @@ async function enrichMatter(user: SessionUser, matterId: string, c: CaseRow): Pr
   // Turn the outstanding items the extractor just produced into real, actionable tasks on the
   // matter — so an imported case lands with its to-do list already populated. Reuses the
   // extraction above (no extra AI), batch-inserts, and never blocks provisioning.
-  // A case that came from the case system already has its tasks there and in the engine: its email adds no more.
-  const seeded = c.matched_matter_id ? 0 : await seedTasksFromOutstanding(user, matterId, extracted.outstanding, { max: 8 }).catch(() => 0);
+  const seeded = await seedTasksFromOutstanding(user, matterId, extracted.outstanding, { max: 8 }).catch(() => 0);
   for (const item of extracted.timeline) {
     await query(
       `insert into matter_timeline_event (tenant_id, matter_id, event_type, title, details, source_ref)
@@ -598,8 +597,8 @@ async function provisionNextApproved(user: SessionUser, job: OnboardingJob): Pro
         const propertyAddress = String(edits.propertyAddress ?? c.property_address ?? '').trim();
         if (!propertyAddress) throw new Error('No property address to provision.');
         const matterRef = String(edits.matterRef ?? c.proposed_matter_ref ?? '').trim();
-        // Already one of the firm's cases (matched at the scan, else the same address written the same way): its emails
-        // are filed to that case, and nothing new is made.
+        // Already one of the firm's cases (matched at the scan, else the same address written the same way): its threads
+        // are linked to that case, and nothing new is made.
         const dup = c.matched_matter_id
           ? await queryOne<{ id: string }>(`select id from matter where id = $1 and tenant_id = $2 and status <> 'MERGED'`, [c.matched_matter_id, user.tenantId])
           : await queryOne<{ id: string }>(
@@ -609,12 +608,6 @@ async function provisionNextApproved(user: SessionUser, job: OnboardingJob): Pro
         let matterId: string;
         if (dup) {
           matterId = dup.id;
-          // The email fills what the case system left blank (the other side's solicitor, the agent); never overwrites it.
-          await query(
-            `update matter set counterparty_solicitor = coalesce(counterparty_solicitor, $3), counterparty_agent = coalesce(counterparty_agent, $4), updated_at = now()
-              where id = $1 and tenant_id = $2`,
-            [matterId, user.tenantId, c.counterparty_solicitor ?? null, c.counterparty_agent ?? null]
-          ).catch(() => {});
         } else {
           const created = await timed('createMatter', () =>
             createMatter(user, {
@@ -654,6 +647,13 @@ async function provisionNextApproved(user: SessionUser, job: OnboardingJob): Pro
   );
   if (toEnrich.length) {
     for (const c of toEnrich) {
+      // A case from the firm's case system is the record: the scan only says which threads are that case. Their history is
+      // not read into it (no summary, tasks or files from the email); replies on those threads are filed as they arrive.
+      if (c.matched_matter_id) {
+        await query(`update onboarding_case set status = 'ONBOARDED', error = 'linked: threads linked to an existing case', updated_at = now() where id = $1`, [c.id]);
+        await query(`update onboarding_job set cases_onboarded = cases_onboarded + 1, updated_at = now() where id = $1`, [job.id]);
+        continue;
+      }
       try {
         // Capture the enrich summary (tasks seeded / outstanding / msgs) so "no tasks" is
         // diagnosable — it's written to the case error field and shown on the done screen.

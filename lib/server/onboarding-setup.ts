@@ -31,6 +31,8 @@ export interface OnboardingStatus {
   caseSystem: CaseSystem | null;
   systemConnected: boolean;
   systemCases: number;
+  /** With a case system: email from now on only, or past mail scanned too (to link threads already under way). */
+  email: 'forward' | 'scan' | null;
 }
 
 export const CASE_SYSTEMS = ['intouch', 'leap', 'other', 'none'] as const;
@@ -92,7 +94,7 @@ export async function getOnboardingStatus(tenantId: string): Promise<OnboardingS
   const steps: OnboardingStep[] = [
     ...(systemName ? [{ key: 'casesystem' as const, title: `Connect ${systemName}`, detail: `Your cases come across from ${systemName} with their files.`, done: !!system?.connected }] : []),
     systemName
-      ? { key: 'matter', title: 'Match your email to your cases', detail: `Scan your recent mail and file each thread to its case in ${systemName}.`, done: !!state.matched || false }
+      ? { key: 'matter', title: 'Set up your email', detail: `New email is filed to its case in ${systemName} as it arrives. Scanning past mail is optional.`, done: !!state.emailForward || !!state.emailScan }
       : { key: 'matter', title: 'Find your live cases', detail: 'Scan your recent mail and let CONVEYi pull out the transactions it finds.', done: matterCount > 0 },
     { key: 'firm', title: 'Name your firm', detail: 'So letters and emails go out under the right name.', done: !isDefault(t?.name) },
     { key: 'workspace', title: 'Set up your workspace', detail: 'Seed the conveyancing workflow, document templates and starter automations.', done: !!(seeded?.workflow_seeded && docCount > 0 && autoCount > 0) || !!state.workspace },
@@ -116,6 +118,7 @@ export async function getOnboardingStatus(tenantId: string): Promise<OnboardingS
     caseSystem,
     systemConnected: !!system?.connected,
     systemCases: system?.cases ?? 0,
+    email: state.emailScan ? 'scan' : state.emailForward ? 'forward' : null,
   };
 }
 
