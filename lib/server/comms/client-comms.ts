@@ -69,7 +69,17 @@ export interface CommsDeps {
   /** The approved report on title as the firm's Word document (their Doc Packs template), and kept on the case. */
   renderReport?(tenantId: string, matterId: string, body: string): Promise<{ bytes: Buffer; fileName: string }>;
   contactInfo(tenantId: string, matterId: string): Promise<MatterContactInfo>;
-  whatsapp: { sendText(to: string, body: string): Promise<{ messageId: string | null }> } | null;
+  whatsapp: {
+    sendText(to: string, body: string, tenantId?: string): Promise<{ messageId: string | null }>;
+    /** Whether this firm has WhatsApp at all. Absent: yes. */
+    available?(tenantId: string): Promise<boolean>;
+    /** The client wrote to the firm on WhatsApp within Meta's 24 hours, so the firm may write freely. Absent: open for an opted-in client. */
+    windowOpen?(tenantId: string, to: string): Promise<boolean>;
+    /** Outside the 24 hours: the approved template telling them there is an update ([first name, what it is about]); null when none is approved. */
+    nudge?(tenantId: string, to: string, params: [string, string]): Promise<{ messageId: string | null } | null>;
+    /** Keep the message for them until they reply, then it goes on WhatsApp. */
+    hold?(tenantId: string, matterId: string, to: string, body: string, template: string): Promise<void>;
+  } | null;
   email: { send(input: { to: string | string[]; subject: string; text: string; fromUserId?: string | null; attachments?: MailAttachment[] }): Promise<{ messageId: string | null }> } | null;
   /** Fee-earner mailbox: send now, or create a draft (returns the draft/message id). */
   mailbox: { send(userId: string, to: string | string[], subject: string, bodyHtml: string, attachments?: MailAttachment[]): Promise<{ messageId: string | null }>; draft(userId: string, to: string, subject: string, bodyHtml: string): Promise<{ messageId: string | null }> } | null;
@@ -177,20 +187,43 @@ export class ProductionClientComms implements ClientComms {
     };
   }
 
-  /** Channel choice: WhatsApp only with explicit opt-in; else email; else nothing to send to. */
+  /**
+   * Channel choice. WhatsApp when the client wrote on it within Meta's 24 hours (a reply goes back where they wrote), or
+   * when they opted in and the window is open. Opted in but outside the window: Meta allows only an approved template,
+   * so that tells them there is an update, the message is held until they reply, and email carries it meanwhile.
+   * Otherwise email; otherwise nothing to send to.
+   */
   private async deliver(tenantId: string, matterId: string, info: MatterContactInfo, template: string, subject: string, text: string, attachments: MailAttachment[] = []): Promise<{ channel: 'whatsapp' | 'email' | 'mock'; messageId: string | null; address: string | null }> {
     // Every message to the client carries their portal: where things stand, what we need, their documents.
     const portal = this.deps.portalLink ? await this.deps.portalLink(tenantId, matterId).catch(() => null) : null;
     // The exchange and completion messages (every kind of case) ask how we did, with the link to the one-tap rating.
     const ask = portal && SURVEY_ASK.test(template) && this.deps.surveysOn ? await this.deps.surveysOn(tenantId).catch(() => false) : false;
     const body = portal && !text.includes(portal) ? withPortal(text, portal, ask ? (template.startsWith('completed') ? SURVEY_LINE.completed : SURVEY_LINE.exchanged) : undefined) : text;
-    if (info.clientPhone && info.clientWhatsAppOptIn && this.deps.whatsapp) {
-      try {
-        const r = await this.deps.whatsapp.sendText(info.clientPhone, body);
-        await this.deps.log({ tenantId, matterId, direction: 'OUT', channel: 'whatsapp', address: info.clientPhone, template, subject, body, providerRef: r.messageId, status: 'SENT' });
-        return { channel: 'whatsapp', messageId: r.messageId, address: info.clientPhone };
-      } catch (err) {
-        await this.deps.log({ tenantId, matterId, direction: 'OUT', channel: 'whatsapp', address: info.clientPhone, template, subject, body, providerRef: null, status: `FAILED: ${(err as Error).message}` });
+    const wa = this.deps.whatsapp;
+    const phone = info.clientPhone;
+    let nudged: { messageId: string | null } | null = null;
+    if (wa && phone && (!wa.available || (await wa.available(tenantId).catch(() => false)))) {
+      const open = wa.windowOpen ? await wa.windowOpen(tenantId, phone).catch(() => false) : info.clientWhatsAppOptIn;
+      if (open) {
+        try {
+          const r = await wa.sendText(phone, body, tenantId);
+          await this.deps.log({ tenantId, matterId, direction: 'OUT', channel: 'whatsapp', address: phone, template, subject, body, providerRef: r.messageId, status: 'SENT' });
+          return { channel: 'whatsapp', messageId: r.messageId, address: phone };
+        } catch (err) {
+          await this.deps.log({ tenantId, matterId, direction: 'OUT', channel: 'whatsapp', address: phone, template, subject, body, providerRef: null, status: `FAILED: ${(err as Error).message}` });
+        }
+      } else if (info.clientWhatsAppOptIn && wa.nudge && wa.hold) {
+        try {
+          const about = `${info.transaction ?? 'purchase'} of ${(info.propertyAddress ?? '').split(',')[0] || 'your property'}`;
+          nudged = await wa.nudge(tenantId, phone, [info.clientFirstName || 'there', about]);
+          if (nudged) {
+            await wa.hold(tenantId, matterId, phone, body, template);
+            await this.deps.log({ tenantId, matterId, direction: 'OUT', channel: 'whatsapp', address: phone, template: 'conveyi_case_update', subject, body: `Told them there is an update (the message goes when they reply): ${subject}`, providerRef: nudged.messageId, status: 'SENT' });
+          }
+        } catch (err) {
+          await this.deps.log({ tenantId, matterId, direction: 'OUT', channel: 'whatsapp', address: phone, template: 'conveyi_case_update', subject, body, providerRef: null, status: `FAILED: ${(err as Error).message}` });
+          nudged = null;
+        }
       }
     }
     const to = clientRecipients(info);
@@ -214,6 +247,8 @@ export class ProductionClientComms implements ClientComms {
         return { channel: 'email', messageId: r.messageId, address };
       }
     }
+    // No email for them: the update template went, and the message waits for their reply on WhatsApp.
+    if (nudged && phone) return { channel: 'whatsapp', messageId: nudged.messageId, address: phone };
     throw new Error('No client channel available (no opted-in WhatsApp number, no email address, or no sender configured).');
   }
 

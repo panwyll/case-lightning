@@ -29,7 +29,9 @@ export async function resendClientMessage(tenantId: string, matterId: string, me
   try {
     if (row.channel === 'whatsapp') {
       if (!deps.whatsapp) throw new Error('WhatsApp is not configured.');
-      out = { channel: 'whatsapp', ...(await deps.whatsapp.sendText(row.address, row.body)) };
+      // Meta allows free text only within 24 hours of the client's last message.
+      if (deps.whatsapp.windowOpen && !(await deps.whatsapp.windowOpen(tenantId, row.address))) throw Object.assign(new Error('WhatsApp allows a message like this only within 24 hours of the client writing to you. Send it by email, or wait for them to reply.'), { status: 409 });
+      out = { channel: 'whatsapp', ...(await deps.whatsapp.sendText(row.address, row.body, tenantId)) };
     } else if (deps.mailbox && info.feeEarnerUserId) {
       try { out = { channel: 'email', ...(await deps.mailbox.send(info.feeEarnerUserId, row.address, subject, (info.signature ? signedHtml(row.body, info.signature) : toHtml(row.body)))) }; }
       catch (err) { if (!deps.email) throw err; out = { channel: 'email', ...(await deps.email.send({ to: row.address, subject, text: info.signature ? signedText(row.body, info.signature) : row.body, fromUserId: info.feeEarnerUserId })) }; }

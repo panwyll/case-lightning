@@ -21,12 +21,57 @@ export class WhatsAppClient {
     private cfg: WhatsAppConfig,
     private transport: WhatsAppTransport = async (url, init) => {
       const r = await fetch(url, init);
-      return { status: r.status, text: () => r.text() };
+      return { status: r.status, text: () => r.text(), arrayBuffer: () => r.arrayBuffer() } as { status: number; text(): Promise<string> };
     }
   ) {}
 
+  private get root(): string {
+    return `https://graph.facebook.com/${this.cfg.apiVersion ?? 'v21.0'}`;
+  }
   private get base(): string {
-    return `https://graph.facebook.com/${this.cfg.apiVersion ?? 'v21.0'}/${this.cfg.phoneNumberId}`;
+    return `${this.root}/${this.cfg.phoneNumberId}`;
+  }
+
+  private async get<T>(url: string): Promise<T> {
+    const res = await this.transport(url, { method: 'GET', headers: { authorization: `Bearer ${this.cfg.accessToken}` } });
+    const text = await res.text();
+    if (res.status >= 400) throw new Error(metaError(res.status, text));
+    return JSON.parse(text || '{}') as T;
+  }
+
+  /** The number as Meta has it: proves the ID and the token belong together. */
+  async phoneInfo(): Promise<{ displayPhone: string | null; verifiedName: string | null; quality: string | null }> {
+    const r = await this.get<{ display_phone_number?: string; verified_name?: string; quality_rating?: string }>(`${this.base}?fields=display_phone_number,verified_name,quality_rating`);
+    return { displayPhone: r.display_phone_number ?? null, verifiedName: r.verified_name ?? null, quality: r.quality_rating ?? null };
+  }
+
+  /** Where a template stands at Meta (APPROVED, PENDING, REJECTED), or null when the account has none by that name. */
+  async templateStatus(wabaId: string, name: string): Promise<string | null> {
+    const r = await this.get<{ data?: Array<{ name?: string; status?: string; language?: string }> }>(`${this.root}/${wabaId}/message_templates?name=${encodeURIComponent(name)}&fields=name,status,language`);
+    return r.data?.find((t) => t.name === name)?.status ?? null;
+  }
+
+  /** Submit a utility template for Meta's approval. */
+  async createTemplate(wabaId: string, t: { name: string; language: string; body: string; example: string[] }): Promise<{ status: string | null }> {
+    const res = await this.transport(`${this.root}/${wabaId}/message_templates`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${this.cfg.accessToken}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ name: t.name, language: t.language, category: 'UTILITY', components: [{ type: 'BODY', text: t.body, example: { body_text: [t.example] } }] }),
+    });
+    const text = await res.text();
+    if (res.status >= 400) throw new Error(metaError(res.status, text));
+    return { status: (JSON.parse(text || '{}') as { status?: string }).status ?? 'PENDING' };
+  }
+
+  /** A photo or document a client sent: its bytes, from Meta's short-lived media link (which takes the same token). */
+  async downloadMedia(mediaId: string): Promise<{ bytes: Buffer; mimeType: string }> {
+    const meta = await this.get<{ url?: string; mime_type?: string }>(`${this.root}/${mediaId}`);
+    if (!meta.url) throw new Error('Meta gave no link for that file.');
+    const res = await this.transport(meta.url, { method: 'GET', headers: { authorization: `Bearer ${this.cfg.accessToken}` } });
+    if (res.status >= 400) throw new Error(`The file could not be fetched from Meta (${res.status}).`);
+    const r = res as unknown as { arrayBuffer?: () => Promise<ArrayBuffer> };
+    const bytes = r.arrayBuffer ? Buffer.from(await r.arrayBuffer()) : Buffer.from(await res.text(), 'binary');
+    return { bytes, mimeType: meta.mime_type ?? 'application/octet-stream' };
   }
 
   /** Free-form text (allowed inside the 24h customer-service window; otherwise Meta requires an approved template). */
@@ -37,7 +82,7 @@ export class WhatsAppClient {
       body: JSON.stringify({ messaging_product: 'whatsapp', recipient_type: 'individual', to: normaliseE164(to), type: 'text', text: { preview_url: false, body } }),
     });
     const text = await res.text();
-    if (res.status >= 400) throw new Error(`WhatsApp send failed (${res.status}): ${text.slice(0, 300)}`);
+    if (res.status >= 400) throw new Error(metaError(res.status, text));
     const parsed = JSON.parse(text || '{}') as { messages?: Array<{ id: string }> };
     return { messageId: parsed.messages?.[0]?.id ?? null };
   }
@@ -55,7 +100,7 @@ export class WhatsAppClient {
       }),
     });
     const text = await res.text();
-    if (res.status >= 400) throw new Error(`WhatsApp template send failed (${res.status}): ${text.slice(0, 300)}`);
+    if (res.status >= 400) throw new Error(metaError(res.status, text));
     const parsed = JSON.parse(text || '{}') as { messages?: Array<{ id: string }> };
     return { messageId: parsed.messages?.[0]?.id ?? null };
   }
@@ -100,6 +145,63 @@ export function parseInbound(payload: unknown): InboundMessage[] {
     }
   }
   return out;
+}
+
+/** Meta's error in its own words ("(#131047) Re-engagement message"), with the status. */
+export function metaError(status: number, text: string): string {
+  try {
+    const e = (JSON.parse(text) as { error?: { message?: string; code?: number; error_data?: { details?: string } } }).error;
+    if (e?.message) return `WhatsApp said: ${e.error_data?.details ?? e.message}${e.code ? ` (code ${e.code})` : ''}`;
+  } catch { /* not JSON */ }
+  return `WhatsApp refused it (${status}): ${text.slice(0, 300)}`;
+}
+
+/** A client message as filed: words, or a photo or document (with its caption), from a number. */
+export interface InboundItem {
+  from: string;
+  messageId: string;
+  text: string;
+  timestamp: string;
+  profileName: string | null;
+  /** The business number it was sent to (Meta's phone_number_id): which firm it is for. */
+  toPhoneNumberId: string | null;
+  media: { id: string; mimeType: string | null; fileName: string | null } | null;
+}
+
+/** A delivery report: sent, delivered, read, or failed (with Meta's reason). */
+export interface InboundStatus { messageId: string; status: string; recipient: string; error: string | null }
+
+/** Everything in a Meta webhook payload: client messages (words, photos, documents) and delivery reports. */
+export function parseWebhook(payload: unknown): { messages: InboundItem[]; statuses: InboundStatus[] } {
+  const messages: InboundItem[] = [];
+  const statuses: InboundStatus[] = [];
+  type Value = { metadata?: { phone_number_id?: string }; messages?: Array<Record<string, any>>; statuses?: Array<Record<string, any>>; contacts?: Array<{ wa_id?: string; profile?: { name?: string } }> };
+  const entries = ((payload as { entry?: unknown[] })?.entry ?? []) as Array<{ changes?: Array<{ value?: Value }> }>;
+  for (const e of entries) {
+    for (const ch of e.changes ?? []) {
+      const v = ch.value;
+      const names = new Map((v?.contacts ?? []).map((c) => [c.wa_id ?? '', c.profile?.name ?? null]));
+      for (const m of v?.messages ?? []) {
+        const from = String(m.from ?? '');
+        const base = { from, messageId: String(m.id ?? ''), timestamp: String(m.timestamp ?? ''), profileName: names.get(from) ?? null, toPhoneNumberId: v?.metadata?.phone_number_id ?? null };
+        if (m.type === 'text') {
+          const body = String(m.text?.body ?? '');
+          if (body.trim()) messages.push({ ...base, text: body, media: null });
+        } else if (m.type === 'image' || m.type === 'document') {
+          const media = m[m.type] ?? {};
+          if (media.id) messages.push({ ...base, text: String(media.caption ?? ''), media: { id: String(media.id), mimeType: media.mime_type ?? null, fileName: media.filename ?? null } });
+        } else if (m.type === 'button' || m.type === 'interactive') {
+          const body = String(m.button?.text ?? m.interactive?.button_reply?.title ?? '');
+          if (body.trim()) messages.push({ ...base, text: body, media: null });
+        }
+      }
+      for (const st of v?.statuses ?? []) {
+        const err = st.errors?.[0];
+        statuses.push({ messageId: String(st.id ?? ''), status: String(st.status ?? ''), recipient: String(st.recipient_id ?? ''), error: err ? `${err.error_data?.details ?? err.title ?? err.message ?? 'failed'}${err.code ? ` (code ${err.code})` : ''}` : null });
+      }
+    }
+  }
+  return { messages, statuses };
 }
 
 export function normaliseE164(phone: string): string {

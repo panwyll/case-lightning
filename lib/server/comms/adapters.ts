@@ -12,6 +12,7 @@ import { emitMatterEvent } from '../events';
 import { addDraftReady } from '../worklist';
 import { claudeLlm } from '../engine/llm';
 import { WhatsAppClient } from './whatsapp';
+import { holdForReply, sendUpdateNudge, whatsappFor, windowOpen } from './whatsapp-firm';
 import { resolveCounterparty } from '../engine/counterparty';
 import { ClientQaService, ProductionChaser, ProductionClientComms, type CommsDeps, type MatterContactInfo } from './client-comms';
 
@@ -119,7 +120,18 @@ export function productionCommsDeps(): CommsDeps {
       await fileGeneratedDocx(tenantId, matterId, out.fileName, out.bytes).catch(() => {});
       return out;
     },
-    whatsapp: wa ? { sendText: (to, body) => wa.sendText(to, body) } : null,
+    // Each firm's own number (whatsapp-firm.ts), else the deployment's one number.
+    whatsapp: {
+      sendText: async (to, body, tenantId) => {
+        const client = tenantId ? (await whatsappFor(tenantId))?.client : wa;
+        if (!client) throw new Error('WhatsApp is not connected for this firm.');
+        return client.sendText(to, body);
+      },
+      available: async (tenantId) => !!(await whatsappFor(tenantId)),
+      windowOpen: (tenantId, to) => windowOpen(tenantId, to),
+      nudge: (tenantId, to, params) => sendUpdateNudge(tenantId, to, params),
+      hold: (tenantId, matterId, to, body, template) => holdForReply(tenantId, matterId, to, body, template),
+    },
     email: resend
       ? {
           send: async ({ to, subject, text, attachments }) => {

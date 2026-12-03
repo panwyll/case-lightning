@@ -42,6 +42,7 @@ export const paths = {
   account: `${APP_BASE}/account`,
   admin: `${APP_BASE}/admin`,
   leap: `${APP_BASE}/integrations/leap`,
+  whatsapp: `${APP_BASE}/integrations/whatsapp`,
 
   // ── getting in ──
   signIn: `${APP_BASE}/sign-in`,
