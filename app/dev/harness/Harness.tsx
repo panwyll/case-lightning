@@ -11,6 +11,7 @@ import { ENGINE_CSS } from '@/app/shared/engine/ui';
 import { StepReview } from '@/app/shared/engine/StepReview';
 import EmailTemplates from '@/app/conveyi/(app)/admin/EmailTemplates';
 import { EmailThread } from '@/app/shared/engine/EmailThread';
+import { TaskMapping } from '@/app/conveyi/(app)/integrations/intouch/TaskMapping';
 
 const MATTER = '22222222-2222-4222-8222-222222222222';
 /** lib/server/dev-harness.ts DEV_EMAIL_DOC: the email the #thread view opens. */
@@ -55,6 +56,7 @@ export function Harness() {
         : typeof window !== 'undefined' && window.location.hash === '#thread' ? <ThreadPanes />
         : typeof window !== 'undefined' && (window.location.hash === '#email-task' || window.location.hash === '#task-page') ? <EmailTask />
         : typeof window !== 'undefined' && window.location.hash === '#templates' ? <EmailTemplates />
+        : typeof window !== 'undefined' && window.location.hash === '#taskmap' ? <TaskMapping canManage />
         : typeof window !== 'undefined' && window.location.hash.startsWith('#docpacks') ? <DocPacks />
         : view === 'tasks' ? <HarnessTasks /> : <CasePanel section={view === 'flow' ? 'flow' : 'tasks'} />}
     </div>

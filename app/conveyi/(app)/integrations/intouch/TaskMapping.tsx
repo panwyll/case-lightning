@@ -46,20 +46,20 @@ export function TaskMapping({ canManage }: { canManage: boolean }) {
             ? 'You have changed the mapping. Approve it again to use the changes.'
             : 'Check each match, then approve. Until you do, CONVEYi neither reads the tasks you tick in InTouch nor ticks any off.'}
       </p>
-      <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0,1fr) minmax(0,1.4fr)', gap: '6px 14px', alignItems: 'center' }}>
+      <style>{`.tm-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.4fr) max-content;gap:6px 14px;align-items:center}.tm-src{font-size:12px;white-space:nowrap}@media (max-width:640px){.tm-grid{grid-template-columns:minmax(0,1fr) minmax(0,1.4fr)}.tm-src{grid-column:2;margin:-4px 0 6px}.tm-gap{display:none}}`}</style>
+      <div className="tm-grid">
         <span className="eg-sub" style={{ fontWeight: 800 }}>Step In CONVEYi</span>
         <span className="eg-sub" style={{ fontWeight: 800 }}>Your InTouch Task</span>
+        <span className="tm-gap" />
         {rows.map((s) => (
           <div key={s.key} style={{ display: 'contents' }}>
             <span style={{ fontSize: 13, fontWeight: 600 }}>{s.label}</span>
-            <span style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-              <select className="eg-sel" style={{ flex: '1 1 200px', minWidth: 0 }} disabled={!canManage} value={s.value} onChange={(e) => setEdits({ ...edits, [s.key]: e.target.value })} aria-label={`InTouch task for ${s.label}`}>
-                {r.names.map((n) => <option key={n} value={n}>{n}</option>)}
-                {s.value !== 'none' && !r.names.includes(s.value) && <option value={s.value}>{s.value}</option>}
-                <option value="none">No InTouch Task</option>
-              </select>
-              <span className="eg-sub" style={{ fontSize: 12, whiteSpace: 'nowrap' }}>{SOURCE[s.value === 'none' && s.source !== 'chosen' ? 'none' : s.source]}</span>
-            </span>
+            <select className="eg-sel" style={{ width: '100%', minWidth: 0 }} disabled={!canManage} value={s.value} onChange={(e) => setEdits({ ...edits, [s.key]: e.target.value })} aria-label={`InTouch task for ${s.label}`}>
+              {r.names.map((n) => <option key={n} value={n}>{n}</option>)}
+              {s.value !== 'none' && !r.names.includes(s.value) && <option value={s.value}>{s.value}</option>}
+              <option value="none">No InTouch Task</option>
+            </select>
+            <span className="eg-sub tm-src">{SOURCE[s.value === 'none' && s.source !== 'chosen' ? 'none' : s.source]}</span>
           </div>
         ))}
       </div>
