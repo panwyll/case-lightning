@@ -9,7 +9,7 @@ import { TaskMapping } from './TaskMapping';
 import { CreateCases } from './CreateCases';
 
 /**
- * InTouch — connection status, what it has brought in, and the one switch that matters:
+ * InTouch: how to connect it, connection status, what it has brought in, and the one switch that matters:
  * whether the engine pushes milestones to the client's portal. Reading from InTouch is
  * harmless; writing to something a client sees is not, so it is off until an admin
  * turns it on deliberately.
@@ -47,6 +47,11 @@ const CSS = `
 .it-hook{display:flex;gap:8px;align-items:center;margin-top:6px;max-width:760px}
 .it-hook input{flex:1;min-width:0;padding:8px 10px;border:1px solid #cbd5e1;border-radius:8px;font-size:12.5px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;color:#0f172a;background:#f8fafc}
 @media (max-width:700px){.it-form{grid-template-columns:1fr}}
+.it-how{margin-top:12px;max-width:760px;font-size:13.5px;line-height:1.55;color:#0f172a}
+.it-how ol{margin:10px 0 12px;padding-left:22px;display:grid;gap:6px;list-style:decimal}
+.it-how li{display:list-item;list-style:decimal}
+.it-how li::marker{font-weight:700;color:#475569}
+.it-plan{margin:0;padding:10px 12px;border:1px solid #fde68a;background:#fffbeb;border-radius:8px}
 `;
 
 interface Form { apiBaseUrl: string; apiToken: string }
@@ -66,7 +71,7 @@ function ConnectForm({ s, busy, onConnect }: { s: Status; busy: boolean; onConne
   );
 }
 
-/** The URL the admin pastes into InTouch — InTouch has no API to register it. */
+/** The URL the admin pastes into InTouch, which has no API to register it. */
 function WebhookUrl({ url }: { url: string }) {
   const [copied, setCopied] = useState(false);
   const copy = async () => {
@@ -85,7 +90,23 @@ function WebhookUrl({ url }: { url: string }) {
         <input id="it-webhook" readOnly value={url} onFocus={(e) => e.currentTarget.select()} />
         <button className="eg-btn" type="button" onClick={copy}>{copied ? <><Check /> Copied</> : 'Copy'}</button>
       </div>
-      <div className="eg-sub" style={{ marginTop: 6 }}>Add it in InTouch under Settings &gt; API for Form Completion, Matter State Change and Task State Change.</div>
+      <div className="eg-sub" style={{ marginTop: 6 }}>In InTouch, open API Management and add this URL as a webhook for Form Completion, Matter State Change and Task State Change. Without it, changes still come across every 15 minutes.</div>
+    </div>
+  );
+}
+
+/** How a firm connects InTouch, shown until it is connected. */
+function HowToConnect({ canManage }: { canManage: boolean }) {
+  return (
+    <div className="it-how">
+      <p className="it-plan"><b>You need InTouch Premium or Enterprise.</b> InTouch only gives API access on those plans. If you are on another plan, ask your InTouch account manager about upgrading before you start.</p>
+      <ol>
+        <li>In InTouch, open <b>API Management &gt; Keys</b> and create a key. If you cannot see API Management, ask whoever looks after InTouch at your firm.</li>
+        <li>Paste the key below and click <b>Connect</b>. We read one of your matters to check the key works.</li>
+        <li>Copy the webhook URL that appears here into InTouch under <b>API Management</b>, for Form Completion, Matter State Change and Task State Change.</li>
+        <li>Check the <b>Task Mapping</b> against your InTouch workflow and click <b>Approve Mapping</b>. Until then we leave your InTouch tasks alone.</li>
+      </ol>
+      <p className="eg-sub" style={{ margin: 0 }}>Your matters start coming across as soon as you connect. Cases already under way wait for someone to confirm where they are before anything is sent.{canManage ? '' : ' Only an admin can connect InTouch.'}</p>
     </div>
   );
 }
@@ -161,6 +182,7 @@ export default function InTouchPage() {
               </span>
             </div>
             {c?.statusDetail && <div className={c.status === 'ERROR' ? 'eg-err' : 'eg-sub'} style={{ marginTop: 8 }}>{c.statusDetail}</div>}
+            {!connected && <HowToConnect canManage={!!s.canManage} />}
             {!connected && s.canManage && (
               <ConnectForm s={s} busy={busy === 'Connect'} onConnect={(f) => act('Connect', () => api('/integrations/intouch/connect', { method: 'POST', body: JSON.stringify(f) }))} />
             )}
@@ -202,12 +224,10 @@ export default function InTouchPage() {
                 <CreateCases markers={(c!.createMarkers ?? {}) as never} canManage={!!s.canManage} />
               </div>
 
-              {c!.tasksWriteback && (
-                <div className="eg-card" style={{ padding: 14, marginBottom: 12 }}>
-                  <b>Task Mapping</b>
-                  <TaskMapping canManage={!!s.canManage} />
-                </div>
-              )}
+              <div className="eg-card" style={{ padding: 14, marginBottom: 12 }}>
+                <b>Task Mapping</b>
+                <TaskMapping canManage={!!s.canManage} />
+              </div>
 
               <div className="eg-card" style={{ padding: 14 }}>
                 <b>What Has Come Across</b>
