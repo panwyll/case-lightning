@@ -141,7 +141,7 @@ export type Command = CommandBody & { completion?: Completion | null };
 type CommandBody =
   | { type: 'enrol'; actor: Actor; transactionType?: TransactionType | null; attorneys?: string[] | null; officers?: string[] | null; executors?: string[] | null; occupiers?: string[] | null; sdlt?: { firstTimeBuyer: boolean; additionalProperty: boolean; nonUkResident: boolean; mixedUse?: boolean; linkedConsiderationPennies?: number | null } | null; requireProofOfFunds?: boolean | null; requireExchangeAuthority?: boolean | null; parties?: number | null; hasExistingMortgage?: boolean | null; considerationPennies?: number | null; hasLender: boolean; requiredSearches?: SearchType[]; targetExchangeDate?: string | null; targetCompletionDate?: string | null; counterpartyType?: CounterpartyType | null; shadowMode?: boolean; shapes?: CaseShape[] | null; partyNames?: string[] | null; /** Taken on part-way through: placed from its history before anything is sent. */ placing?: string | null }
   | { type: 'start_placement'; actor: Actor; reason: string }
-  | { type: 'confirm_placement'; actor: Actor; steps: string[]; note?: string | null }
+  | { type: 'confirm_placement'; actor: Actor; steps: string[]; note?: string | null; /** A purchase's funding, when the person says it (the case system does not): true = a mortgage, false = cash. */ hasLender?: boolean | null }
   /** The firm's own case system shows these steps done (a ticked InTouch task): preselected for the person who confirms where the case is. Records nothing as done. */
   | { type: 'report_steps_done'; actor: Actor; source: string; steps: Array<{ step: string; label: string }> }
   | { type: 'mark_manual_handling'; actor: Actor; reason: string; detail?: string }
@@ -168,6 +168,8 @@ type CommandBody =
   | { type: 'set_shadow_mode'; actor: Actor; shadowMode: boolean; reason?: string | null }
   // ── eventualities (docs/engine-eventualities.md) ──
   | { type: 'abandon_matter'; actor: Actor; reason: AbandonReason; detail?: string | null }
+  /** The firm's case system (InTouch, LEAP) shows the matter cancelled: it is the record, so the case here is abandoned too. */
+  | { type: 'record_cancelled_elsewhere'; actor: Actor; source: string; detail?: string | null }
   | { type: 'record_contract_filed'; documentId: string; points: number }
   | { type: 'raise_contract_review'; documentId: string; summary: string; citations?: Citation[]; /** What the contract read says, for the rules (findings.ts). */ terms?: (Pick<ContractFacts, 'pricePennies' | 'depositPennies' | 'depositHolder' | 'noticeToCompleteDays' | 'specialConditions'> & Partial<Omit<ContractFacts, 'pricePennies' | 'depositPennies' | 'depositHolder' | 'noticeToCompleteDays' | 'specialConditions' | 'completionDate' | 'chattelsPricePennies' | 'fixturesListPresent'>> & { completionDate?: string | null; chattelsPricePennies?: number | null; fixturesListPresent?: boolean | null }) | null }
   | { type: 'set_clients'; actor: Actor; names: string[]; reason?: string | null }
@@ -1098,9 +1100,11 @@ function decideCore(s: MatterState, cmd: Command, ctx: DecideContext): NewEvent[
       const bad = steps.filter((x) => !isManualStep(x));
       if (bad.length) reject(`"${bad[0]}" is not a step that can be marked done.`, 400);
       const note = cmd.note?.trim() || 'Done before CONVEYi took the case on';
+      // How a purchase is funded, which the case system does not say: answered here, as Something Happened would record it.
+      const funding = cmd.hasLender != null && isPurchase(s) && !s.exchange.exchangedAt && !!s.hasLender !== cmd.hasLender ? fundingEvents(s, cmd.actor, cmd.hasLender, 'Confirmed when the case was taken on') : [];
       // Each step done outside CONVEYi, as Mark Complete records it; facts it would ask for are left to the file.
       const done: NewEvent[] = steps.filter((x) => !s.manualSteps?.[x]).map((step) => ({ type: 'step_completed_manually', actor: cmd.actor, payload: { step, note, documentIds: [], facts: null, skipReason: (MANUAL_STEP_REQUIRED[step] ?? []).length ? 'Confirmed when the case was taken on' : null } }));
-      return [...done, { type: 'placement_confirmed', actor: cmd.actor, payload: { steps, note } }];
+      return [...funding, ...done, { type: 'placement_confirmed', actor: cmd.actor, payload: { steps, note } }];
     }
     case 'add_party': {
       requireEnrolled(s);
@@ -1799,6 +1803,16 @@ function decideCore(s: MatterState, cmd: Command, ctx: DecideContext): NewEvent[
       const held = heldOnAbandon(s).map((h, n): NewEvent => ({ type: 'refund_due', actor: SYSTEM, payload: { refundId: `RF-${moneyOf(s).refunds.length + n + 1}`, toRole: h.toRole, to: null, amountPennies: h.amountPennies, reason: h.reason } }));
       return [{ type: 'matter_abandoned', actor: cmd.actor, payload: { reason: cmd.reason, detail: cmd.detail ?? null, stage: s.stage } }, ...held];
     }
+    case 'record_cancelled_elsewhere': {
+      requireEnrolled(s);
+      // The firm cancelled it in its own system: that is the record, as a person abandoning it here would be. Never once
+      // contracts are exchanged (an exchanged contract ends only by rescission, a person's step) nor after completion.
+      if (s.completion.confirmedAt) reject('The matter has completed; it cannot be cancelled.');
+      if (s.exchange.exchangedAt) reject('Contracts are exchanged: a cancellation in the case system is for a person to look at, not to abandon on.');
+      const source = cmd.source.trim() || 'the case system';
+      const held = heldOnAbandon(s).map((h, n): NewEvent => ({ type: 'refund_due', actor: SYSTEM, payload: { refundId: `RF-${moneyOf(s).refunds.length + n + 1}`, toRole: h.toRole, to: null, amountPennies: h.amountPennies, reason: h.reason } }));
+      return [{ type: 'matter_abandoned', actor: EXTERNAL, payload: { reason: 'other', detail: `Cancelled in ${source}${cmd.detail?.trim() ? `: ${cmd.detail.trim()}` : ''}`, stage: s.stage } }, ...held];
+    }
     case 'record_contract_filed': {
       requireEnrolled(s);
       return [{ type: 'contract_filed', actor: EXTERNAL, payload: { documentId: cmd.documentId, points: cmd.points }, sourceDocumentId: cmd.documentId }];
@@ -1887,11 +1901,7 @@ function decideCore(s: MatterState, cmd: Command, ctx: DecideContext): NewEvent[
       if (s.exchange.exchangedAt) reject('Contracts are exchanged; the funding is fixed.');
       if (!!s.hasLender === cmd.hasLender) reject(cmd.hasLender ? 'This purchase already has a mortgage.' : 'This is already a cash purchase.');
       if (!cmd.reason?.trim()) reject('Say why the funding changed.', 400);
-      const funded: NewEvent[] = [{ type: 'funding_changed', actor: cmd.actor, payload: { hasLender: cmd.hasLender, reason: cmd.reason.trim() } }];
-      // The funds were evidenced for the old plan: a mortgage dropped means the whole price from the clients' own money; one added means the lender must know where the deposit comes from.
-      if (s.proofOfFunds.status !== 'not_started' && !openOf(s, 'source_of_funds', 'Funds: re-evidence')) funded.push(issue(s, nextIssueId(s), 'source_of_funds', `Funds: re-evidence for ${cmd.hasLender ? 'a mortgage purchase' : 'a cash purchase'}`, cmd.hasLender ? 'The purchase now has a mortgage: the deposit and costs are still the clients\' own money to evidence, and the lender will ask where the deposit comes from.' : 'The purchase is now cash: the whole price, SDLT and costs come from the clients\' own money. Evidence the new total with a further proof-of-funds round.', 'exchange'));
-      funded.push(...lapseExchangeAuthority(s, cmd.hasLender ? 'the purchase is now funded by a mortgage' : 'the purchase is now a cash purchase'));
-      return funded;
+      return fundingEvents(s, cmd.actor, cmd.hasLender, cmd.reason.trim());
     }
     case 'record_survey_plan': {
       requireEnrolled(s);
@@ -3532,6 +3542,15 @@ function depositConsequences(s: MatterState, held: number, contractDeposit: numb
 }
 
 /** The client's authority to exchange was given on the deal as it stood: a change to the price, the date or the parties means asking again. */
+/** A purchase's funding changed (or was first said): the mortgage step appears or goes, and what was evidenced for the old plan is looked at again. */
+function fundingEvents(s: MatterState, actor: Actor, hasLender: boolean, reason: string): NewEvent[] {
+  const funded: NewEvent[] = [{ type: 'funding_changed', actor, payload: { hasLender, reason } }];
+  // The funds were evidenced for the old plan: a mortgage dropped means the whole price from the clients' own money; one added means the lender must know where the deposit comes from.
+  if (s.proofOfFunds.status !== 'not_started' && !openOf(s, 'source_of_funds', 'Funds: re-evidence')) funded.push(issue(s, nextIssueId(s), 'source_of_funds', `Funds: re-evidence for ${hasLender ? 'a mortgage purchase' : 'a cash purchase'}`, hasLender ? 'The purchase now has a mortgage: the deposit and costs are still the clients\' own money to evidence, and the lender will ask where the deposit comes from.' : 'The purchase is now cash: the whole price, SDLT and costs come from the clients\' own money. Evidence the new total with a further proof-of-funds round.', 'exchange'));
+  funded.push(...lapseExchangeAuthority(s, hasLender ? 'the purchase is now funded by a mortgage' : 'the purchase is now a cash purchase'));
+  return funded;
+}
+
 function lapseExchangeAuthority(s: MatterState, why: string): NewEvent[] {
   if (s.exchange.exchangedAt || s.clientDecisions.exchange_authority?.decision !== 'authorised') return [];
   return [{ type: 'client_decision_lapsed', actor: SYSTEM, payload: { subject: 'exchange_authority', reason: why } }];

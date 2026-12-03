@@ -7,6 +7,7 @@
  * nothing arriving from InTouch can write a payment or a send event however it is shaped.
  */
 import { linkToSameCase } from '../../case-candidates';
+import { transactionTypeFor } from './sync';
 import crypto from 'node:crypto';
 import { query, queryOne, runAsSystem } from '../../db';
 import { putBlob } from '../../blob-store';
@@ -192,7 +193,7 @@ export async function disconnectInTouch(tenantId: string): Promise<void> {
 }
 
 /** InTouch's side → the matter track the rest of CaseLightning uses. */
-const TRACK: Record<string, 'PURCHASE' | 'SALE'> = { purchase: 'PURCHASE', sale: 'SALE', remortgage: 'PURCHASE', transfer: 'PURCHASE', unknown: 'PURCHASE' };
+const TRACK: Record<string, 'PURCHASE' | 'SALE' | 'REMORTGAGE'> = { purchase: 'PURCHASE', sale: 'SALE', remortgage: 'REMORTGAGE', transfer: 'PURCHASE', unknown: 'PURCHASE' };
 
 const CONTACT_ROLE: Record<InTouchParty['role'], string> = {
   client: 'CLIENT',
@@ -294,7 +295,8 @@ export class PgInTouchMirrorStore implements InTouchMirrorStore {
     }).then(async (res) => {
       // A case InTouch has had for more than a couple of days is under way: placed from its files before anything is sent.
       const underWay = !!c.createdAt && Date.now() - Date.parse(c.createdAt) > 2 * 86_400_000;
-      if (res.created) await enrolIfUntracked(tenantId, res.matterId, extras.createdBy ?? 'system', { placing: underWay ? 'Taken on from InTouch part-way through' : null }).catch(() => {});
+      // The transaction as InTouch has it (template and tenure): a leasehold purchase, a remortgage, a transfer of equity.
+      if (res.created) await enrolIfUntracked(tenantId, res.matterId, extras.createdBy ?? 'system', { placing: underWay ? 'Taken on from InTouch part-way through' : null, transactionType: transactionTypeFor(c) }).catch(() => {});
       return res;
     });
   }
@@ -377,12 +379,12 @@ export class PgInTouchMirrorStore implements InTouchMirrorStore {
     return rows.length === 1 ? rows[0].id : null;
   }
 
-  async seen(tenantId: string, kind: 'identity_check' | 'form' | 'document' | 'milestone' | 'task_in', externalId: string): Promise<boolean> {
+  async seen(tenantId: string, kind: 'identity_check' | 'form' | 'document' | 'milestone' | 'task_in' | 'status_in', externalId: string): Promise<boolean> {
     const r = await runAsSystem(() => queryOne<{ id: string }>(`select id from intouch_applied where tenant_id = $1 and kind = $2 and external_id = $3`, [tenantId, kind, externalId]));
     return !!r;
   }
 
-  async markSeen(tenantId: string, matterId: string, kind: 'identity_check' | 'form' | 'document' | 'milestone' | 'task_in', externalId: string, detail?: string | null): Promise<void> {
+  async markSeen(tenantId: string, matterId: string, kind: 'identity_check' | 'form' | 'document' | 'milestone' | 'task_in' | 'status_in', externalId: string, detail?: string | null): Promise<void> {
     await runAsSystem(() =>
       query(`insert into intouch_applied (tenant_id, matter_id, kind, external_id, detail) values ($1,$2,$3,$4,$5) on conflict (tenant_id, kind, external_id) do nothing`, [tenantId, matterId, kind, externalId, detail ?? null])
     );

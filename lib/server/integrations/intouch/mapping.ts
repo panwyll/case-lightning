@@ -143,6 +143,7 @@ export function toCase(raw: unknown): InTouchCase {
     status: caseStatus(pick(raw, ['state', 'status', 'caseStatus'])),
     side: sideFrom(template),
     tenure: /leasehold/.test(tenure) ? 'leasehold' : /freehold/.test(tenure) ? 'freehold' : 'unknown',
+    saleAndPurchase: /sale.*purchas|purchas.*sale/.test(norm(template)),
     propertyAddress: address,
     postcode,
     pricePennies: toPennies(pick(raw, ['pricePennies', 'price', 'purchasePrice', 'salePrice', 'property.price', 'consideration'])),

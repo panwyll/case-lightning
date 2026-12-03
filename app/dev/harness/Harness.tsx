@@ -14,6 +14,7 @@ import { EmailThread } from '@/app/shared/engine/EmailThread';
 import { TaskMapping } from '@/app/conveyi/(app)/integrations/intouch/TaskMapping';
 import InTouchPage from '@/app/conveyi/(app)/integrations/intouch/page';
 import SetupPage from '@/app/conveyi/(app)/setup/page';
+import { PlacementForm } from '@/app/shared/engine/PlacementForm';
 
 const MATTER = '22222222-2222-4222-8222-222222222222';
 /** lib/server/dev-harness.ts DEV_EMAIL_DOC: the email the #thread view opens. */
@@ -61,6 +62,7 @@ export function Harness() {
         : typeof window !== 'undefined' && window.location.hash === '#taskmap' ? <TaskMapping canManage />
         : typeof window !== 'undefined' && window.location.hash === '#intouch' ? <InTouchPage />
         : typeof window !== 'undefined' && window.location.hash === '#setup' ? <SetupPage />
+        : typeof window !== 'undefined' && window.location.hash === '#placement' ? <PlacementForm s={{ transactionType: 'freehold_purchase', hasLender: false, requiredSearches: ['LLC1', 'CON29'], idCheck: { status: 'reviewed' }, reportedSteps: { title: { source: 'InTouch', label: 'Title checked' } } }} busy={false} onSubmit={async () => null} />
         : typeof window !== 'undefined' && window.location.hash.startsWith('#docpacks') ? <DocPacks />
         : view === 'tasks' ? <HarnessTasks /> : <CasePanel section={view === 'flow' ? 'flow' : 'tasks'} />}
     </div>

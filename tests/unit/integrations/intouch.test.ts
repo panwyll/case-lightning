@@ -530,3 +530,89 @@ test('no double work: a case is created, a task ticked off, a file uploaded and 
   await h.client.fileEmail(caseId, { at: '2026-10-18T09:00:00Z', subject: 'Your searches', text: 'Searches are back.' });
   assert.ok(h.itouch.calls.some((c) => c.method === 'POST' && c.path.endsWith('/folder/emails')));
 });
+
+// ───────────────────────────── InTouch is the record: the transaction, and a matter that ends ─────────────────────────────
+
+test('the transaction the engine runs is read from the template and tenure', async () => {
+  const { transactionTypeFor } = await import('../../../lib/server/integrations/intouch/sync');
+  const of = (templateName: string, tenure?: string) => transactionTypeFor(toCase({ ...MATTER, templateName, ...(tenure ? { tenure } : {}) }));
+  assert.equal(of('Leasehold Purchase'), 'leasehold_purchase');
+  assert.equal(of('Freehold Purchase'), 'freehold_purchase');
+  assert.equal(of('Purchase', 'Leasehold'), 'leasehold_purchase');
+  assert.equal(of('Leasehold Sale'), 'leasehold_sale');
+  assert.equal(of('Sale'), 'freehold_sale');
+  assert.equal(of('Remortgage'), 'remortgage', 'not a purchase');
+  assert.equal(of('Transfer of Equity'), 'transfer_of_equity', 'not a purchase');
+  assert.equal(of('Something Else'), null);
+  assert.equal(toCase({ ...MATTER, templateName: 'Sale & Purchase' }).saleAndPurchase, true);
+  assert.equal(toCase({ ...MATTER, templateName: 'Freehold Purchase' }).saleAndPurchase, false);
+});
+
+function setState(h: ReturnType<typeof harness>, guid: string, state: string, lastUpdated: string) {
+  const raw = h.itouch.cases.get(guid)!.raw as Record<string, unknown>;
+  raw.state = state;
+  raw.lastUpdated = lastUpdated;
+}
+
+test('a matter cancelled in InTouch is abandoned here, once, and nothing is chased on it', async () => {
+  const h = harness();
+  const guid = h.itouch.seed({ reference: 'CX1', lastUpdated: '2026-09-10T09:00:00Z' });
+  await syncInTouch(h.deps, TENANT);
+  const matterId = (await h.store.matterByCaseId(TENANT, guid))!.matterId;
+  await enrol(h.deps, matterId);
+  setState(h, guid, 'Cancelled', '2026-09-12T09:00:00Z');
+  await syncInTouch(h.deps, TENANT, { full: true });
+  const s = await h.engine.getState(TENANT, matterId);
+  assert.ok(s.abandoned, 'abandoned on InTouch\'s word');
+  assert.match(s.abandoned!.detail ?? '', /Cancelled in InTouch/);
+  await syncInTouch(h.deps, TENANT, { full: true }); // a second read of the same cancellation is not refused, and changes nothing
+  assert.equal((await h.engine.getState(TENANT, matterId)).abandoned?.at, s.abandoned!.at, 'once');
+});
+
+test('a matter cancelled in InTouch that was never brought across is left alone', async () => {
+  const h = harness();
+  h.itouch.seed({ reference: 'OLD-CX', state: 'Cancelled', lastUpdated: '2026-09-10T09:00:00Z' });
+  const out = await syncInTouch(h.deps, TENANT);
+  assert.equal(h.store.matters.size, 0);
+  assert.equal(out.errors.length, 0);
+});
+
+test('the engine never abandons on the case system\'s word after exchange or completion', async () => {
+  const h = harness();
+  await h.engine.run(TENANT, 'm-done', { type: 'enrol', actor: ALICE, hasLender: false, requiredSearches: [] });
+  const s = await h.engine.getState(TENANT, 'm-done');
+  assert.equal(s.abandoned, null);
+  await assert.rejects(h.engine.run(TENANT, 'm-done', { type: 'abandon_matter', actor: 'system', reason: 'other' } as never), /person/, 'abandoning by hand is still a person');
+  await h.engine.run(TENANT, 'm-done', { type: 'record_cancelled_elsewhere', actor: 'system', source: 'InTouch' });
+  assert.ok((await h.engine.getState(TENANT, 'm-done')).abandoned);
+});
+
+test('a matter completed in InTouch is a line to record completion, not a completion', async () => {
+  const h = harness();
+  const guid = h.itouch.seed({ reference: 'CP1', lastUpdated: '2026-09-10T09:00:00Z' });
+  await syncInTouch(h.deps, TENANT);
+  const matterId = (await h.store.matterByCaseId(TENANT, guid))!.matterId;
+  await enrol(h.deps, matterId);
+  setState(h, guid, 'Completed', '2026-09-12T09:00:00Z');
+  await syncInTouch(h.deps, TENANT, { full: true });
+  const s = await h.engine.getState(TENANT, matterId);
+  assert.equal(s.completion.confirmedAt, null, 'nothing recorded on its word');
+  const note = Object.values(s.notes).at(-1)!;
+  assert.equal(note.actions.find((a) => a.command)?.command?.type, 'record_completion');
+  assert.ok(note.decisionEventId, 'a person approves it');
+  await syncInTouch(h.deps, TENANT, { full: true });
+  assert.equal(Object.keys((await h.engine.getState(TENANT, matterId)).notes).length, Object.keys(s.notes).length, 'once');
+});
+
+test('a sale and purchase in InTouch asks for the client\'s sale to be linked', async () => {
+  const h = harness();
+  const guid = h.itouch.seed({ reference: 'SP1', templateName: 'Sale & Purchase', lastUpdated: '2026-09-10T09:00:00Z' });
+  // The store enrols as the production one does when it creates the case.
+  const upsert = h.store.upsertMatter.bind(h.store);
+  h.store.upsertMatter = async (t: string, c: InTouchCase) => { const r = await upsert(t, c); if (r.created) await enrol(h.deps, r.matterId); return r; };
+  await syncInTouch(h.deps, TENANT);
+  const s = await h.engine.getState(TENANT, (await h.store.matterByCaseId(TENANT, guid))!.matterId);
+  const sale = Object.values(s.issues).find((i) => i.kind === 'chain_dependency');
+  assert.ok(sale, 'a task to link the sale');
+  assert.equal(sale!.gate, 'exchange');
+});

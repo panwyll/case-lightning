@@ -20,7 +20,8 @@ export function clientNamesOf(track: string | null, buyers: string[] | null, sel
 /** Enrol one matter if it is open and not yet on the engine. Returns true when it enrolled it. */
 /** `funding`: what the New Case form said; otherwise a lender on the matter means a mortgage (a purchase) or one to pay off (a sale or remortgage). */
 /** `placing`: the case was taken on part-way through (why, in a few words): it is placed from its history before anything is sent. */
-export async function enrolIfUntracked(tenantId: string, matterId: string, actor: string = SYSTEM, funding: { hasLender?: boolean; hasExistingMortgage?: boolean; placing?: string | null } = {}): Promise<boolean> {
+/** `transactionType`: what the firm's case system says the matter is (a leasehold purchase, a transfer of equity), where the track alone cannot. */
+export async function enrolIfUntracked(tenantId: string, matterId: string, actor: string = SYSTEM, funding: { hasLender?: boolean; hasExistingMortgage?: boolean; placing?: string | null; transactionType?: TransactionType | null } = {}): Promise<boolean> {
   const m = await runAsSystem(() =>
     queryOne<{ status: string | null; track: string | null; lender: string | null; exchange_target_date: string | null; completion_target_date: string | null; enrolled: string | null; buyer_names: string[] | null; seller_names: string[] | null }>(
       `select m.status, m.track, m.lender, m.buyer_names, m.seller_names, m.exchange_target_date::text, m.completion_target_date::text, s.state->>'enrolled' as enrolled
@@ -36,8 +37,9 @@ export async function enrolIfUntracked(tenantId: string, matterId: string, actor
   await runAsSystem(() => engine().run(tenantId, matterId, {
     type: 'enrol',
     actor,
-    transactionType: transactionTypeOf(m.track),
-    hasLender: funding.hasLender ?? (m.track === 'SALE' ? false : !!m.lender),
+    transactionType: funding.transactionType ?? transactionTypeOf(m.track),
+    // A remortgage is a new lender by definition.
+    hasLender: funding.hasLender ?? ((funding.transactionType ?? transactionTypeOf(m.track)) === 'remortgage' ? true : m.track === 'SALE' ? false : !!m.lender),
     hasExistingMortgage: funding.hasExistingMortgage ?? (m.track === 'SALE' ? !!m.lender : m.track === 'REMORTGAGE'),
     targetExchangeDate: m.exchange_target_date,
     targetCompletionDate: m.completion_target_date,

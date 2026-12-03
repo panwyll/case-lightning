@@ -36,6 +36,8 @@ export interface InTouchCase {
   status: InTouchCaseStatus;
   side: InTouchTransactionSide;
   tenure: 'freehold' | 'leasehold' | 'unknown';
+  /** The template is a sale and purchase: one InTouch matter for what are two cases here (the purchase mirrors; the sale is linked). */
+  saleAndPurchase?: boolean;
   propertyAddress: string | null;
   postcode: string | null;
   pricePennies: number | null;

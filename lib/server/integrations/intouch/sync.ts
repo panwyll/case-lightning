@@ -30,7 +30,7 @@ import type { DocumentClassification } from '../../engine/ports';
 import type { InTouchCase, InTouchDocument, InTouchParty, InTouchSyncSummary, InTouchWebhookEvent } from './types';
 import { milestoneFor } from './mapping';
 import { approvedStepForTask, lineForTick, mappingApproved, placementStepsFor } from './task-steps';
-import { SYSTEM } from '../../engine/types';
+import { SYSTEM, type TransactionType } from '../../engine/types';
 import type { InTouchMilestone } from './endpoints';
 
 export interface InTouchMirrorRef {
@@ -55,8 +55,8 @@ export interface InTouchMirrorStore {
   /** Our user for InTouch's fee earner (matched by email), or null. */
   feeEarnerToUser(tenantId: string, fe: InTouchCase['feeEarner']): Promise<string | null>;
   /** Has this InTouch fact already been applied? Keyed on the InTouch resource id. */
-  seen(tenantId: string, kind: 'identity_check' | 'form' | 'document' | 'milestone' | 'task_in', externalId: string): Promise<boolean>;
-  markSeen(tenantId: string, matterId: string, kind: 'identity_check' | 'form' | 'document' | 'milestone' | 'task_in', externalId: string, detail?: string | null): Promise<void>;
+  seen(tenantId: string, kind: 'identity_check' | 'form' | 'document' | 'milestone' | 'task_in' | 'status_in', externalId: string): Promise<boolean>;
+  markSeen(tenantId: string, matterId: string, kind: 'identity_check' | 'form' | 'document' | 'milestone' | 'task_in' | 'status_in', externalId: string, detail?: string | null): Promise<void>;
   setMilestone(tenantId: string, matterId: string, milestone: string): Promise<void>;
   casesWatermark(tenantId: string): Promise<string | null>;
   setCasesWatermark(tenantId: string, iso: string): Promise<void>;
@@ -97,6 +97,64 @@ export function isEnrollableCase(c: InTouchCase): boolean {
   return c.status === 'instructed' || c.status === 'active';
 }
 
+/** The transaction the engine runs for an InTouch matter, from its template and tenure; null where InTouch does not say. */
+export function transactionTypeFor(c: Pick<InTouchCase, 'side' | 'tenure'>): TransactionType | null {
+  const lease = c.tenure === 'leasehold';
+  switch (c.side) {
+    case 'purchase': return lease ? 'leasehold_purchase' : 'freehold_purchase';
+    case 'sale': return lease ? 'leasehold_sale' : 'freehold_sale';
+    case 'remortgage': return 'remortgage';
+    case 'transfer': return 'transfer_of_equity';
+    default: return null;
+  }
+}
+
+/**
+ * A matter mirrored here that InTouch now shows ended. InTouch is the record: cancelled there is abandoned here, by the
+ * engine (record_cancelled_elsewhere), so nothing is chased on a deal that has gone; once contracts are exchanged that is
+ * never done on the case system's word, and a person is told instead. Completed there is a line for a person to approve
+ * (Record Completion), because completion starts the SDLT and registration deadlines and asks for its facts. Each once.
+ */
+export async function applyCaseEnded(deps: InTouchSyncDeps, tenantId: string, c: InTouchCase, out: InTouchSyncSummary): Promise<void> {
+  if (c.status !== 'cancelled' && c.status !== 'completed') return;
+  const ref = await deps.store.matterByCaseId(tenantId, c.id);
+  if (!ref) return; // never mirrored: an old matter, nothing to do
+  const key = `${c.id}:${c.status}`;
+  if (await deps.store.seen(tenantId, 'status_in', key)) return;
+  const s = await deps.engine.getState(tenantId, ref.matterId);
+  if (!s.enrolled || s.abandoned || s.completion.confirmedAt) {
+    await deps.store.markSeen(tenantId, ref.matterId, 'status_in', key, c.status);
+    return;
+  }
+  if (c.status === 'cancelled') {
+    if (!s.exchange.exchangedAt) {
+      await deps.engine.run(tenantId, ref.matterId, { type: 'record_cancelled_elsewhere', actor: SYSTEM, source: 'InTouch', detail: `matter ${c.reference || c.id}` });
+    } else {
+      // Exchanged: a contract that ends needs a person (rescission, a notice to complete). Automation stops meanwhile.
+      if (!s.manualHandling.required) await deps.engine.run(tenantId, ref.matterId, { type: 'mark_manual_handling', actor: SYSTEM, reason: 'InTouch shows this matter cancelled after exchange', detail: 'Check the position with the other side. Abandon the case here only once the contract has ended.' });
+      await deps.engine.run(tenantId, ref.matterId, { type: 'raise_issue', actor: SYSTEM, kind: 'other', title: 'Cancelled in InTouch after exchange', detail: `InTouch shows matter ${c.reference || c.id} cancelled, but contracts are exchanged here. Confirm the position with the other side's solicitor.`, gate: 'completion' }).catch((err) => deps.log('cancelled-after-exchange issue not raised', err));
+    }
+  } else {
+    if (!deps.systemUserId) return; // the line needs someone to file it under: tried again next sync
+    await deps.engine.recordCaseSystemTicks(tenantId, ref.matterId, { actor: deps.systemUserId, source: 'InTouch', lines: [{ task: 'Matter completed', summary: 'Completion has taken place', command: { type: 'record_completion' } }] });
+  }
+  await deps.store.markSeen(tenantId, ref.matterId, 'status_in', key, c.status);
+}
+
+/**
+ * A sale and purchase is one matter in InTouch and two cases here. The purchase mirrors; InTouch does not give the sale's
+ * address, so the sale is opened or linked by a person from the case's Chain card, and a task says so (it holds exchange,
+ * as the client's sale does).
+ */
+async function askForTheSale(deps: InTouchSyncDeps, tenantId: string, matterId: string, c: InTouchCase): Promise<void> {
+  if (!c.saleAndPurchase) return;
+  await deps.engine.run(tenantId, matterId, {
+    type: 'raise_issue', actor: SYSTEM, kind: 'chain_dependency', title: "Sale and purchase: link the client's sale",
+    detail: `InTouch holds ${c.reference || 'this matter'} as one sale and purchase, so only the purchase came across. Open the client's sale from the Chain card on this case (or link it if it is already here), so the two move together.`,
+    gate: 'exchange',
+  }).catch((err) => deps.log('sale and purchase task not raised', err));
+}
+
 /** One full sync pass for a firm. Safe to run on a schedule and after a webhook. */
 export async function syncInTouch(deps: InTouchSyncDeps, tenantId: string, opts: { full?: boolean } = {}): Promise<InTouchSyncSummary> {
   const out = empty();
@@ -112,6 +170,8 @@ export async function syncInTouch(deps: InTouchSyncDeps, tenantId: string, opts:
     for (const c of page.items) {
       try {
         if (!isEnrollableCase(c)) {
+          // Ended in InTouch: a case mirrored here follows it (applyCaseEnded); one never mirrored is left alone.
+          await applyCaseEnded(deps, tenantId, c, out).catch((err) => out.errors.push(`case ${c.id}: ${(err as Error).message}`));
           out.skipped += 1;
           continue;
         }
@@ -121,7 +181,7 @@ export async function syncInTouch(deps: InTouchSyncDeps, tenantId: string, opts:
         const parties = await deps.api.caseParties(c.id);
         const clientNames = parties.filter((p) => p.role === 'client' || p.role === 'joint_client').map((p) => p.name).filter(Boolean);
         const { matterId, created } = await deps.store.upsertMatter(tenantId, c, { assignedTo, createdBy: assignedTo ?? deps.systemUserId, clientNames });
-        if (created) out.created += 1;
+        if (created) { out.created += 1; await askForTheSale(deps, tenantId, matterId, c); }
         if (parties.length) {
           await deps.store.upsertContacts(tenantId, matterId, parties);
           out.parties += parties.length;
@@ -305,13 +365,14 @@ export async function applyWebhook(deps: InTouchSyncDeps, tenantId: string, even
   if (event.type === 'matter_state_change') {
     const c = await deps.api.getCase(caseId);
     if (!c || !isEnrollableCase(c)) {
+      if (c) await applyCaseEnded(deps, tenantId, c, out).catch((err) => out.errors.push(`case ${c.id}: ${(err as Error).message}`));
       out.skipped += 1;
       return out;
     }
     const assignedTo = await deps.store.feeEarnerToUser(tenantId, c.feeEarner);
-    const { created } = await deps.store.upsertMatter(tenantId, c, { assignedTo, createdBy: assignedTo ?? deps.systemUserId });
+    const { created, matterId: upserted } = await deps.store.upsertMatter(tenantId, c, { assignedTo, createdBy: assignedTo ?? deps.systemUserId });
     out.cases += 1;
-    if (created) out.created += 1;
+    if (created) { out.created += 1; await askForTheSale(deps, tenantId, upserted, c); }
     ref = await deps.store.matterByCaseId(tenantId, c.id);
     if (!ref) return out;
     const parties = await deps.api.caseParties(c.id);
