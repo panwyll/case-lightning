@@ -94,16 +94,24 @@ export async function GET() {
 
     let cases: unknown[] = [];
     if (['AWAITING_REVIEW', 'PROVISIONING', 'COMPLETED'].includes(job.status)) {
-      cases = await query(
-        `select id, cluster_key, proposed_matter_ref, property_address, buyer_names, seller_names,
-                counterparty_solicitor, counterparty_agent, confidence, rationale, error, thread_count, message_count, status, matter_id
-         from onboarding_case
-         where job_id = $1 and status in ('PROPOSED','APPROVED','ONBOARDED','FAILED','REJECTED')
-         order by confidence desc nulls last, message_count desc`,
-        [job.id]
-      );
+      const sql = (matched: boolean) =>
+        `select oc.id, oc.cluster_key, oc.proposed_matter_ref, oc.property_address, oc.buyer_names, oc.seller_names,
+                oc.counterparty_solicitor, oc.counterparty_agent, oc.confidence, oc.rationale, oc.error, oc.thread_count, oc.message_count, oc.status, oc.matter_id
+                ${matched ? ', oc.matched_matter_id, mm.matter_ref as matched_ref, (mm.intouch_case_id is not null or mm.leap_matter_id is not null) as matched_linked' : ''}
+         from onboarding_case oc ${matched ? 'left join matter mm on mm.id = oc.matched_matter_id' : ''}
+         where oc.job_id = $1 and oc.status in ('PROPOSED','APPROVED','ONBOARDED','FAILED','REJECTED')
+         order by oc.confidence desc nulls last, oc.message_count desc`;
+      // Before migration 145 there is no match to show; the scan still works.
+      cases = await query(sql(true), [job.id]).catch(() => query(sql(false), [job.id]));
     }
-    return ok({ job, cases });
+    // Where the firm keeps its cases, and how many have come across from there: the review is then a matching of its
+    // email to those cases, and anything else is shown apart, unticked.
+    const firm = await queryOne<{ case_system: string | null; linked: number }>(
+      `select t.case_system, (select count(*)::int from matter m where m.tenant_id = t.id and (m.intouch_case_id is not null or m.leap_matter_id is not null) and m.status <> 'MERGED') as linked
+         from tenant t where t.id = $1`,
+      [user.tenantId]
+    ).catch(() => null);
+    return ok({ job, cases, caseSystem: firm?.case_system ?? null, linkedCases: firm?.linked ?? 0 });
   } catch (error) {
     return fail(error);
   }

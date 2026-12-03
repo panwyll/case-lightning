@@ -46,6 +46,10 @@ fact lands exactly once however many times a webhook fires or a sync re-reads th
 Anything a firm does in InTouch is never asked for again in CONVEYi.
 
 - **Onboarding:** a matter that comes across is enrolled at once. Nobody enrols it again here.
+- **The case is never made twice** (`case-match.ts`, `case-candidates.ts`). InTouch is the record; the mailbox adds to it.
+  - A new firm is asked first where it keeps its cases (**Set Up**, `/conveyi/setup`; `tenant.case_system`, migration 145). An InTouch firm connects InTouch before scanning its mailbox, and the scan then files each thread to the InTouch case it belongs to (`onboarding_case.matched_matter_id`): no case is created for it, its tasks are not re-seeded, and the email only fills what InTouch left blank (the other side's solicitor, the agent). Mail that matches no InTouch case is shown apart, *In your email, not in InTouch*, unticked.
+  - The other way round, an InTouch matter arriving for a case already found in the mailbox (or opened here before InTouch was connected) is linked to it rather than created (`linkToSameCase`, on the address, postcode, clients' names and the firm's reference).
+  - Only when sure: the firm's reference on both, or the same property (postcode and house, or street and a client's name), or the postcode and a client's name. Never on a name or a postcode alone; never across a different postcode, house or flat. The same postcode or street with nothing else is put to an admin as **Same Case?** on Set Up (linked from the InTouch page) with **Merge** (the InTouch case is kept; the other's emails and files move to it and its engine stops) or **Keep Apart** (never asked again).
 - **Searches and the ID check:** InTouch's API cannot order either, so the conveyancer orders them on the InTouch matter, as they do today. For a case mirrored from InTouch (when the firm's own InfoTrack is not connected to CONVEYi), the engine records each as ordered in InTouch (`EnginePorts.orderedIn`, provider `InTouch`):
   - there is no "Order the search" or "Send the client the ID check" task;
   - there is no order or client email of ours, and no stand-in search result;

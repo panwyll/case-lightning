@@ -6,6 +6,7 @@
  * a webhook has no signed-in person behind it, and the database's own enforcement means
  * nothing arriving from InTouch can write a payment or a send event however it is shaped.
  */
+import { linkToSameCase } from '../../case-candidates';
 import crypto from 'node:crypto';
 import { query, queryOne, runAsSystem } from '../../db';
 import { putBlob } from '../../blob-store';
@@ -252,11 +253,20 @@ export class PgInTouchWritebackStore implements InTouchWritebackStore {
 
 export class PgInTouchMirrorStore implements InTouchMirrorStore {
   readonly writeback = new PgInTouchWritebackStore();
-  async upsertMatter(tenantId: string, c: InTouchCase, extras: { assignedTo: string | null; createdBy: string | null }): Promise<{ matterId: string; created: boolean }> {
+  async upsertMatter(tenantId: string, c: InTouchCase, extras: { assignedTo: string | null; createdBy: string | null; clientNames?: string[] }): Promise<{ matterId: string; created: boolean }> {
     return runAsSystem(async () => {
-      const existing = await queryOne<{ id: string }>(`select id from matter where tenant_id = $1 and intouch_case_id = $2`, [tenantId, c.id]);
+      let existing = await queryOne<{ id: string }>(`select id from matter where tenant_id = $1 and intouch_case_id = $2`, [tenantId, c.id]);
       const address = c.propertyAddress ?? c.reference;
       const price = c.pricePennies == null ? null : String(c.pricePennies / 100);
+      // Already here from the mailbox (or opened before InTouch was connected)? The same case: link it, make no second.
+      if (!existing) {
+        const linked = await linkToSameCase(
+          tenantId,
+          { address: c.propertyAddress, postcode: c.postcode, names: extras.clientNames ?? [], refs: [c.firmReference, c.reference].filter((x): x is string => !!x) },
+          { column: 'intouch_case_id', id: c.id, system: 'InTouch', firmRef: c.firmReference }
+        ).catch(() => null);
+        if (linked) existing = { id: linked };
+      }
       if (existing) {
         await query(
           `update matter set property_address = coalesce($3, property_address), purchase_price = coalesce($4, purchase_price),

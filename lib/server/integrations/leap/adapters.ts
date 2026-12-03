@@ -3,6 +3,7 @@
  * mirror and write-back stores; the DocumentRepository + bytes loader that make LEAP
  * the engine's file store; the ingest bridge; and the singletons the routes use.
  */
+import { linkToSameCase } from '../../case-candidates';
 import crypto from 'node:crypto';
 import { config } from '../../config';
 import { query, queryOne, runAsAutomation, runAsSystem } from '../../db';
@@ -131,8 +132,13 @@ export function leapApi(tenantId: string): LeapApi {
 export class PgLeapMirrorStore implements LeapMirrorStore {
   async upsertMatter(tenantId: string, m: LeapMatter, extras: { assignedTo: string | null; track: 'PURCHASE' | 'SALE'; createdBy: string | null }): Promise<{ matterId: string; created: boolean }> {
     return runAsSystem(async () => {
-      const existing = await queryOne<{ id: string; assigned_to: string | null }>(`select id, assigned_to from matter where tenant_id = $1 and leap_matter_id = $2`, [tenantId, m.id]);
+      let existing = await queryOne<{ id: string; assigned_to: string | null }>(`select id, assigned_to from matter where tenant_id = $1 and leap_matter_id = $2`, [tenantId, m.id]);
       const address = m.propertyAddress ?? m.description ?? m.number;
+      // Already here from the mailbox (or opened before LEAP was connected)? The same case: link it, make no second.
+      if (!existing) {
+        const linked = await linkToSameCase(tenantId, { address: m.propertyAddress, refs: [m.number].filter(Boolean) }, { column: 'leap_matter_id', id: m.id, system: 'LEAP', firmRef: m.number }).catch(() => null);
+        if (linked) existing = await queryOne<{ id: string; assigned_to: string | null }>(`select id, assigned_to from matter where id = $1`, [linked]);
+      }
       if (existing) {
         await query(
           `update matter set property_address = $3, firm_ref = $4, exchange_target_date = $5, completion_target_date = $6, purchase_price = coalesce($7, purchase_price), assigned_to = coalesce($8, assigned_to), leap_synced_at = now(), updated_at = now(), status = case when status = 'CLOSED' then 'OPEN' else status end

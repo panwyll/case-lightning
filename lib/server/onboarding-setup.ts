@@ -14,7 +14,7 @@ import { DEFAULT_AUTOMATIONS, indexAutomation } from './automations';
 import type { SessionUser } from './types';
 
 export interface OnboardingStep {
-  key: 'matter' | 'firm' | 'workspace' | 'outlook' | 'caseflow' | 'team' | 'plan';
+  key: 'casesystem' | 'matter' | 'firm' | 'workspace' | 'outlook' | 'caseflow' | 'team' | 'plan';
   title: string;
   detail: string;
   done: boolean;
@@ -27,6 +27,25 @@ export interface OnboardingStatus {
   steps: OnboardingStep[];
   completed: number;
   total: number;
+  /** Where the firm keeps its cases (asked first), whether that system is connected, and how many cases came from it. */
+  caseSystem: CaseSystem | null;
+  systemConnected: boolean;
+  systemCases: number;
+}
+
+export const CASE_SYSTEMS = ['intouch', 'leap', 'other', 'none'] as const;
+export type CaseSystem = (typeof CASE_SYSTEMS)[number];
+/** The systems CONVEYi connects to: their cases come across first, and the mailbox is matched to them. */
+export const CONNECTABLE: Partial<Record<CaseSystem, string>> = { intouch: 'InTouch', leap: 'LEAP' };
+
+/** Where the firm keeps its cases. Before migration 145 there is nowhere to keep the answer: null. */
+export async function caseSystemOf(tenantId: string): Promise<CaseSystem | null> {
+  const r = await queryOne<{ case_system: string | null }>(`select case_system from tenant where id = $1`, [tenantId]).catch(() => null);
+  return (CASE_SYSTEMS as readonly string[]).includes(r?.case_system ?? '') ? (r!.case_system as CaseSystem) : null;
+}
+
+export async function setCaseSystem(tenantId: string, system: CaseSystem): Promise<void> {
+  await query(`update tenant set case_system = $2 where id = $1`, [tenantId, system]);
 }
 
 const isDefault = (name: string | null | undefined) => !name || /^Tenant[-\s]/i.test(name.trim());
@@ -51,13 +70,30 @@ export async function getOnboardingStatus(tenantId: string): Promise<OnboardingS
     ).catch(() => null),
   ]);
 
+  const caseSystem = await caseSystemOf(tenantId);
+  const systemName = caseSystem ? CONNECTABLE[caseSystem] : undefined;
+  const system = systemName
+    ? await queryOne<{ connected: boolean; cases: number }>(
+        caseSystem === 'intouch'
+          ? `select exists(select 1 from intouch_connection where tenant_id = $1 and status = 'CONNECTED') as connected,
+                    (select count(*)::int from matter where tenant_id = $1 and intouch_case_id is not null and status <> 'MERGED') as cases`
+          : `select exists(select 1 from leap_connection where tenant_id = $1 and status = 'CONNECTED') as connected,
+                    (select count(*)::int from matter where tenant_id = $1 and leap_matter_id is not null and status <> 'MERGED') as cases`,
+        [tenantId]
+      ).catch(() => null)
+    : null;
+
   const hasPlan = !!(billing?.comp_plan || (billing?.status && billing.status !== 'none') || (billing?.plan && billing.plan !== 'free'));
   // Order matters: the mailbox scan comes FIRST because it's the only step that shows a
   // new firm its own data. Everything else is configuration, and configuration before
   // payoff is how a trial gets abandoned. Naming the firm and provisioning can happen
   // while the scan runs.
+  // A firm with a case system connects it first: its cases are the record, and the mailbox is then matched to them.
   const steps: OnboardingStep[] = [
-    { key: 'matter', title: 'Find your live cases', detail: 'Scan your recent mail and let CONVEYi pull out the transactions it finds.', done: matterCount > 0 },
+    ...(systemName ? [{ key: 'casesystem' as const, title: `Connect ${systemName}`, detail: `Your cases come across from ${systemName} with their files.`, done: !!system?.connected }] : []),
+    systemName
+      ? { key: 'matter', title: 'Match your email to your cases', detail: `Scan your recent mail and file each thread to its case in ${systemName}.`, done: !!state.matched || false }
+      : { key: 'matter', title: 'Find your live cases', detail: 'Scan your recent mail and let CONVEYi pull out the transactions it finds.', done: matterCount > 0 },
     { key: 'firm', title: 'Name your firm', detail: 'So letters and emails go out under the right name.', done: !isDefault(t?.name) },
     { key: 'workspace', title: 'Set up your workspace', detail: 'Seed the conveyancing workflow, document templates and starter automations.', done: !!(seeded?.workflow_seeded && docCount > 0 && autoCount > 0) || !!state.workspace },
     // The add-in install can't be detected from here, so this step is acknowledged by the
@@ -77,6 +113,9 @@ export async function getOnboardingStatus(tenantId: string): Promise<OnboardingS
     steps,
     completed,
     total: steps.length,
+    caseSystem,
+    systemConnected: !!system?.connected,
+    systemCases: system?.cases ?? 0,
   };
 }
 

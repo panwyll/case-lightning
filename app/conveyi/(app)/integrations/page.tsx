@@ -50,6 +50,7 @@ export default function ToolsPage() {
       <style>{ENGINE_CSS + CSS}</style>
       <div className="eg-top"><h1 className="eg-h1">Tools</h1></div>
       <div className="ig-grid" style={{ marginBottom: 4 }}>
+        <a className="ig-card" href={paths.setup}><h2 className="ig-name">Set Up</h2></a>
         <a className="ig-card" href={`${paths.admin}?tab=audit`}><h2 className="ig-name">Audit log</h2></a>
         <a className="ig-card" href={`${paths.admin}?tab=actions`}><h2 className="ig-name">Actions</h2></a>
         <a className="ig-card" href={paths.rules}><h2 className="ig-name">Rules</h2></a>

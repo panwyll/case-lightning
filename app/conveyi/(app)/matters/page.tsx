@@ -172,6 +172,7 @@ export default function CaseViewPage() {
       )}
       {err && <div className="eg-err">{err}</div>}
       {!rows && !err && <div className="eg-sub">Loading…</div>}
+      {rows && rows.length === 0 && scope === 'all' && <div className="cv-none">No cases yet. <a href={paths.setup} style={{ color: '#5A27E0', fontWeight: 700 }}>Set Up CONVEYi</a> to bring them in from your case system or your email.</div>}
       {listOpen && wantFinished && !finished && <div className="eg-sub">Loading…</div>}
       {listOpen && rows && list.length === 0 && (!wantFinished || finished) && <div className="cv-none">No cases match.</div>}
       {listOpen && list.length > 0 && <div className="cv-list">{list.map((r) => (

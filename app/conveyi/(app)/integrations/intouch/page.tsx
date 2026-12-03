@@ -7,6 +7,7 @@ import { fmtWhen } from '@/app/shared/engine/types';
 import { ArrowLeft, Check } from '@/app/shared/icons';
 import { TaskMapping } from './TaskMapping';
 import { CreateCases } from './CreateCases';
+import { paths } from '@/lib/paths';
 
 /**
  * InTouch: how to connect it, connection status, what it has brought in, and the one switch that matters:
@@ -127,6 +128,9 @@ export default function InTouchPage() {
   useEffect(() => {
     void load();
   }, [load]);
+  // Cases that might be one case found twice (in InTouch and in the email): put to the admin on Set Up.
+  const [twice, setTwice] = useState(0);
+  useEffect(() => { api<{ pairs: unknown[] }>('/matters/same-case').then((r) => setTwice(r.pairs.length)).catch(() => setTwice(0)); }, []);
 
   const act = async (label: string, fn: () => Promise<unknown>) => {
     setBusy(label);
@@ -192,6 +196,12 @@ export default function InTouchPage() {
 
           {connected && (
             <>
+              {twice > 0 && (
+                <div className="eg-card" style={{ padding: 14, marginBottom: 12, borderColor: '#fde68a', background: '#fffbeb' }}>
+                  <b>Same Case?</b>
+                  <div className="eg-sub" style={{ marginTop: 4 }}>{twice} case{twice === 1 ? '' : 's'} in InTouch may also be here from your email. <a href={paths.setup} style={{ color: '#5A27E0', fontWeight: 700 }}>Check Them</a></div>
+                </div>
+              )}
               <div className="eg-card" style={{ padding: 14, marginBottom: 12 }}>
                 <b>Client Milestones</b>
                 <div style={{ height: 8 }} />

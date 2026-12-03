@@ -18,7 +18,9 @@
 import { saveEmailAttachmentsToMatter } from './files';
 import { query, queryOne } from './db';
 import { listMailSince, listThreadMessages, describeGraphError } from './graph';
-import { extractPostcodes, isNoiseAddress } from './matching';
+import { extractFirmRef, extractPostcodes, isNoiseAddress } from './matching';
+import { findSameCase, type CaseFacts } from './case-match';
+import { openCases, type OpenCase } from './case-candidates';
 import { proposeMatter, extractFacts, upsertChunks } from './ai';
 import { createMatter } from './matter';
 import { seedTasksFromOutstanding } from './tasks';
@@ -55,6 +57,21 @@ interface CaseRow {
   counterparty_agent: string | null;
   conversation_ids: string[];
   edits: Record<string, unknown> | null;
+  matched_matter_id?: string | null;
+}
+
+/**
+ * Whether migration 145 (onboarding_case.matched_matter_id) has run. Until it has, the scan works as before: it just
+ * cannot remember a match, so every case found is offered as new.
+ */
+let hasMatchColumn = true;
+let MATCH_COL = ', matched_matter_id';
+async function checkMatchColumn(): Promise<void> {
+  const r = await queryOne<{ ok: boolean }>(
+    `select exists(select 1 from information_schema.columns where table_name = 'onboarding_case' and column_name = 'matched_matter_id') as ok`
+  ).catch(() => null);
+  hasMatchColumn = r?.ok !== false;
+  MATCH_COL = hasMatchColumn ? ', matched_matter_id' : '';
 }
 
 // Safety bounds so a noisy / huge mailbox stays cheap and timeout-safe.
@@ -306,6 +323,28 @@ function buildDigest(
   return parts.join('\n---\n').slice(0, 8000);
 }
 
+/** What a proposed case says about itself, for matching against the firm's cases: the firm's reference is read off the
+ *  mail ("our ref" on what the firm sent, "your ref" on what it received), the postcode from the address or the thread. */
+export function clusterFacts(
+  p: { propertyAddress?: string | null; buyerNames?: string[] | null; sellerNames?: string[] | null },
+  msgs: Array<{ subject: string | null; from_address: string | null; body_preview: string | null; postcodes?: string[] | null }>,
+  own: string
+): CaseFacts {
+  const refs = new Set<string>();
+  for (const m of msgs) {
+    const r = extractFirmRef(`${m.subject ?? ''}\n${m.body_preview ?? ''}`, { outbound: (m.from_address ?? '').toLowerCase() === own });
+    if (r) refs.add(r);
+  }
+  const threadPostcodes = new Set(msgs.flatMap((m) => m.postcodes ?? []));
+  return {
+    address: p.propertyAddress ?? null,
+    // The thread's postcode only when it names one property: a chain's threads carry the other one too.
+    postcode: threadPostcodes.size === 1 ? [...threadPostcodes][0] : null,
+    names: [...(p.buyerNames ?? []), ...(p.sellerNames ?? [])],
+    refs: [...refs],
+  };
+}
+
 async function proposeNextClusters(user: SessionUser, job: OnboardingJob): Promise<void> {
   const clusters = await query<{ cluster_key: string; cnt: number; convs: string[] | null }>(
     `select cluster_key,
@@ -326,12 +365,15 @@ async function proposeNextClusters(user: SessionUser, job: OnboardingJob): Promi
   }
 
   const own = user.email.toLowerCase();
+  // The firm's cases already here (from its case system, or an earlier scan): a cluster that is one of them is matched
+  // to it rather than proposed as a new case.
+  const existing = await openCases(user.tenantId).catch(() => [] as OpenCase[]);
 
   // The per-cluster proposal is dominated by one LLM round-trip, so run a bounded
   // number of clusters in parallel rather than strictly one after another.
   const deadline = Date.now() + PROPOSE_SLICE_MS;
   for (let i = 0; i < clusters.length; i += PROPOSE_CONCURRENCY) {
-    await Promise.all(clusters.slice(i, i + PROPOSE_CONCURRENCY).map((c) => proposeCluster(user, job, c, own)));
+    await Promise.all(clusters.slice(i, i + PROPOSE_CONCURRENCY).map((c) => proposeCluster(user, job, c, own, existing)));
     if (Date.now() > deadline) break; // remaining clusters carry to the next slice
   }
 }
@@ -340,7 +382,8 @@ async function proposeCluster(
   user: SessionUser,
   job: OnboardingJob,
   c: { cluster_key: string; cnt: number; convs: string[] | null },
-  own: string
+  own: string,
+  existing: OpenCase[] = []
 ): Promise<void> {
   {
     const msgs = await query<{
@@ -405,12 +448,14 @@ async function proposeCluster(
 
     const isCase = !!proposal && proposal.isConveyancingCase && (proposal.confidence ?? 0) >= MIN_CONFIDENCE;
     const rationale = proposal?.rationale ?? (proposeError ? `AI proposal failed — ${proposeError}` : 'Not recognised as a conveyancing case.');
+    // Already one of the firm's cases? Matched only when sure (case-match.ts); a maybe is left for the person to judge.
+    const matched = isCase ? findSameCase(clusterFacts(proposal!, msgs, own), existing).same : null;
 
     await query(
       `insert into onboarding_case
         (job_id, tenant_id, cluster_key, proposed_matter_ref, property_address, buyer_names, seller_names,
-         counterparty_solicitor, counterparty_agent, confidence, rationale, thread_count, message_count, conversation_ids, status)
-       values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)
+         counterparty_solicitor, counterparty_agent, confidence, rationale, thread_count, message_count, conversation_ids, status${hasMatchColumn ? ', matched_matter_id' : ''})
+       values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15${hasMatchColumn ? ',$16' : ''})
        on conflict (job_id, cluster_key) do nothing`,
       [
         job.id,
@@ -434,6 +479,7 @@ async function proposeCluster(
         c.cnt,
         convs,
         isCase ? 'PROPOSED' : 'REJECTED',
+        ...(hasMatchColumn ? [matched?.id ?? null] : []),
       ]
     );
 
@@ -505,7 +551,8 @@ async function enrichMatter(user: SessionUser, matterId: string, c: CaseRow): Pr
   // Turn the outstanding items the extractor just produced into real, actionable tasks on the
   // matter — so an imported case lands with its to-do list already populated. Reuses the
   // extraction above (no extra AI), batch-inserts, and never blocks provisioning.
-  const seeded = await seedTasksFromOutstanding(user, matterId, extracted.outstanding, { max: 8 }).catch(() => 0);
+  // A case that came from the case system already has its tasks there and in the engine: its email adds no more.
+  const seeded = c.matched_matter_id ? 0 : await seedTasksFromOutstanding(user, matterId, extracted.outstanding, { max: 8 }).catch(() => 0);
   for (const item of extracted.timeline) {
     await query(
       `insert into matter_timeline_event (tenant_id, matter_id, event_type, title, details, source_ref)
@@ -538,7 +585,7 @@ async function provisionNextApproved(user: SessionUser, job: OnboardingJob): Pro
   // ── Phase A: shells for APPROVED cases that don't have a matter yet ──
   const toShell = await query<CaseRow>(
     `select id, cluster_key, proposed_matter_ref, property_address, buyer_names, seller_names,
-            counterparty_solicitor, counterparty_agent, conversation_ids, edits
+            counterparty_solicitor, counterparty_agent, conversation_ids, edits${MATCH_COL}
      from onboarding_case
      where job_id = $1 and status = 'APPROVED' and matter_id is null
      order by created_at asc limit $2`,
@@ -551,14 +598,23 @@ async function provisionNextApproved(user: SessionUser, job: OnboardingJob): Pro
         const propertyAddress = String(edits.propertyAddress ?? c.property_address ?? '').trim();
         if (!propertyAddress) throw new Error('No property address to provision.');
         const matterRef = String(edits.matterRef ?? c.proposed_matter_ref ?? '').trim();
-        // De-dup guard: if a matter already exists for this property, link to it.
-        const dup = await queryOne<{ id: string }>(
-          `select id from matter where tenant_id = $1 and lower(property_address) = lower($2) limit 1`,
-          [user.tenantId, propertyAddress]
-        );
+        // Already one of the firm's cases (matched at the scan, else the same address written the same way): its emails
+        // are filed to that case, and nothing new is made.
+        const dup = c.matched_matter_id
+          ? await queryOne<{ id: string }>(`select id from matter where id = $1 and tenant_id = $2 and status <> 'MERGED'`, [c.matched_matter_id, user.tenantId])
+          : await queryOne<{ id: string }>(
+              `select id from matter where tenant_id = $1 and lower(property_address) = lower($2) and status <> 'MERGED' limit 1`,
+              [user.tenantId, propertyAddress]
+            );
         let matterId: string;
         if (dup) {
           matterId = dup.id;
+          // The email fills what the case system left blank (the other side's solicitor, the agent); never overwrites it.
+          await query(
+            `update matter set counterparty_solicitor = coalesce(counterparty_solicitor, $3), counterparty_agent = coalesce(counterparty_agent, $4), updated_at = now()
+              where id = $1 and tenant_id = $2`,
+            [matterId, user.tenantId, c.counterparty_solicitor ?? null, c.counterparty_agent ?? null]
+          ).catch(() => {});
         } else {
           const created = await timed('createMatter', () =>
             createMatter(user, {
@@ -590,7 +646,7 @@ async function provisionNextApproved(user: SessionUser, job: OnboardingJob): Pro
   // ── Phase B: enrich shelled cases (have a matter, not yet ONBOARDED) ──
   const toEnrich = await query<CaseRow & { matter_id: string }>(
     `select id, cluster_key, proposed_matter_ref, property_address, buyer_names, seller_names,
-            counterparty_solicitor, counterparty_agent, conversation_ids, edits, matter_id
+            counterparty_solicitor, counterparty_agent, conversation_ids, edits, matter_id${MATCH_COL}
      from onboarding_case
      where job_id = $1 and status = 'APPROVED' and matter_id is not null
      order by created_at asc limit $2`,
@@ -634,6 +690,7 @@ async function provisionNextApproved(user: SessionUser, job: OnboardingJob): Pro
 /** Advance a job by exactly one bounded slice and return its fresh state. */
 export async function advanceJob(user: SessionUser, job: OnboardingJob): Promise<OnboardingJob> {
   resetTrace();
+  await checkMatchColumn();
   try {
     const slice = (async () => {
       switch (job.status) {

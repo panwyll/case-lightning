@@ -106,6 +106,8 @@ export async function mergeMatters(user: SessionUser, keepId: string, mergeId: s
 
     // Mark the merged matter as merged (drops off the OPEN board).
     await c.query(`update matter set status = 'MERGED', merged_into = $1, updated_at = now() where id = $2`, [keepId, mergeId]);
+    // Its engine stops: the timer sweep visits every unfinished case, merged or not, and would otherwise chase on it.
+    await c.query(`update matter_engine_state set finished_at = coalesce(finished_at, now()) where matter_id = $1`, [mergeId]);
   });
 
   // Audit it.

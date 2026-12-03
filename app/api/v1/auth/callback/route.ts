@@ -190,7 +190,7 @@ export async function GET(req: NextRequest) {
              graph_refresh_token=$4, token_expires_at=$5 where id=$6`,
           [email, name, token.access_token, token.refresh_token ?? null, expiresAt, existing.rows[0]!.id]
         );
-        return { id: existing.rows[0]!.id, created: false };
+        return { id: existing.rows[0]!.id, created: false, first: false };
       }
       // An account an admin created ahead of time: claim it by email, keeping the role and
       // access they set. The placeholder object id becomes the real one.
@@ -204,7 +204,7 @@ export async function GET(req: NextRequest) {
              graph_refresh_token=$4, token_expires_at=$5 where id=$6`,
           [oid, name, token.access_token, token.refresh_token ?? null, expiresAt, pending.rows[0]!.id]
         );
-        return { id: pending.rows[0]!.id, created: false };
+        return { id: pending.rows[0]!.id, created: false, first: false };
       }
       // First user in a tenant becomes ADMIN (the firm owner); everyone after is a
       // CONVEYANCER until an admin promotes them.
@@ -221,7 +221,7 @@ export async function GET(req: NextRequest) {
          values ($1,$2,$3,$4,$5,$6,$7,$8) returning id`,
         [tenant.id, oid, email, name, role, token.access_token, token.refresh_token ?? null, expiresAt]
       );
-      return { id: created.rows[0]!.id, created: true };
+      return { id: created.rows[0]!.id, created: true, first: seatCount === 0 };
     });
 
     // If this address was invited to the firm, apply the invited role and mark the invite
@@ -245,8 +245,9 @@ export async function GET(req: NextRequest) {
     // brand-new firm still opens on Get started.
     const wanted = req.cookies.get(OAUTH_NEXT_COOKIE)?.value;
     const next = wanted && wanted.startsWith('/') && !wanted.startsWith('//') ? wanted : null;
+    // A new firm's first admin starts on Set Up: where it keeps its cases decides what comes across first.
     const dest = webFlow
-      ? `${config.appUrl}${next ?? paths.afterSignIn}`
+      ? `${config.appUrl}${user.first ? paths.setup : next ?? paths.afterSignIn}`
       : `${config.appUrl}/addin/auth-complete#s=${session}`;
     const res = NextResponse.redirect(dest);
     if (webFlow) res.cookies.delete(OAUTH_FLOW_COOKIE);

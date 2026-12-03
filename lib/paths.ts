@@ -52,6 +52,8 @@ export const paths = {
    * whether or not the engine is following it yet. Not Today, which only knows tracked ones.
    */
   afterSignIn: `${APP_BASE}/matters`,
+  /** Where a new firm's first admin lands: where it keeps its cases, then connecting them, then its email. */
+  setup: `${APP_BASE}/setup`,
 
   // ── public: marketing, signup, and the client-facing form ──
   home: '/',

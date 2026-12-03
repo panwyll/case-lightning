@@ -42,7 +42,7 @@ export interface InTouchMirrorRef {
 
 export interface InTouchMirrorStore {
   /** Upsert the matter row from InTouch's view of it. Returns whether we just created it. */
-  upsertMatter(tenantId: string, c: InTouchCase, extras: { assignedTo: string | null; createdBy: string | null }): Promise<{ matterId: string; created: boolean }>;
+  upsertMatter(tenantId: string, c: InTouchCase, extras: { assignedTo: string | null; createdBy: string | null; clientNames?: string[] }): Promise<{ matterId: string; created: boolean }>;
   matterByCaseId(tenantId: string, intouchCaseId: string): Promise<InTouchMirrorRef | null>;
   /**
    * The one open InTouch-mirrored matter of this firm with a contact at this email, or
@@ -117,9 +117,11 @@ export async function syncInTouch(deps: InTouchSyncDeps, tenantId: string, opts:
         }
         out.cases += 1;
         const assignedTo = await deps.store.feeEarnerToUser(tenantId, c.feeEarner);
-        const { matterId, created } = await deps.store.upsertMatter(tenantId, c, { assignedTo, createdBy: assignedTo ?? deps.systemUserId });
-        if (created) out.created += 1;
+        // The parties first: the clients' names tell a case already found in the mailbox from a neighbour's.
         const parties = await deps.api.caseParties(c.id);
+        const clientNames = parties.filter((p) => p.role === 'client' || p.role === 'joint_client').map((p) => p.name).filter(Boolean);
+        const { matterId, created } = await deps.store.upsertMatter(tenantId, c, { assignedTo, createdBy: assignedTo ?? deps.systemUserId, clientNames });
+        if (created) out.created += 1;
         if (parties.length) {
           await deps.store.upsertContacts(tenantId, matterId, parties);
           out.parties += parties.length;
