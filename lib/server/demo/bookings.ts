@@ -11,6 +11,7 @@ import { config } from '../config';
 import { busyFromIcs, inviteIcs } from './ics';
 import { googleBusy } from './google';
 import { DEMO_HOURS, demoSlots, type Busy, type SlotDay } from './slots';
+import { CONTACT_EMAIL } from '@/lib/company';
 
 const env = (k: string) => process.env[k]?.trim() || undefined;
 
@@ -150,7 +151,7 @@ export async function bookDemo(input: BookingInput, now = new Date()): Promise<{
   const email = input.email.toLowerCase();
   const recent = await runAsSystem(() => queryOne<{ n: number }>(
     `select count(*)::int as n from demo_booking where lower(email) = $1 and (created_at > now() - interval '1 day' or (status = 'booked' and ends_at > now()))`, [email]));
-  if ((recent?.n ?? 0) >= 3) throw new DemoBookingError(`You already have demos booked. Email ${DEMO_HOST.email} to change one.`, 429);
+  if ((recent?.n ?? 0) >= 3) throw new DemoBookingError(`You already have demos booked. Email ${CONTACT_EMAIL} to change one.`, 429);
   const token = crypto.randomBytes(24).toString('base64url');
   const end = new Date(start.getTime() + DEMO_HOURS.minutes * 60_000);
   let row: Row | null;

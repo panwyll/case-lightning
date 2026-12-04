@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import { NavHeader, SiteFooter, ctaHref, ROUTES } from '../../_components/shared';
+import { CONTACT_EMAIL, REGISTERED_OFFICE } from '@/lib/company';
 
 export const metadata: Metadata = {
   title: 'Privacy Policy — CaseLightning',
@@ -11,8 +12,7 @@ const PAGE_SOURCE = 'privacy';
 
 // Last reviewed: 4 December 2026. Have it reviewed by a qualified person when the Service changes.
 const LEGAL_ENTITY = 'AIFTRC LTD (company number 17313284)';
-const CONTACT_EMAIL = 'pete@caselightning.co.uk';
-const POSTAL = '7c Belvedere Grove, London SW19 7RQ';
+const POSTAL = REGISTERED_OFFICE;
 const EFFECTIVE = '4 December 2026';
 
 const SUBPROCESSORS: Array<[string, string, string]> = [

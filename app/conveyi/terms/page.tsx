@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import { NavHeader, SiteFooter, ctaHref, ROUTES } from '../../_components/shared';
+import { CONTACT_EMAIL, COMPANY_NO, LEGAL_ENTITY as COMPANY, REGISTERED_OFFICE } from '@/lib/company';
 
 export const metadata: Metadata = {
   title: 'Terms of Use — CaseLightning',
@@ -8,8 +9,7 @@ export const metadata: Metadata = {
 
 const PAGE_SOURCE = 'terms';
 
-const LEGAL_ENTITY = 'AIFTRC LTD (company number 17313284, 7c Belvedere Grove, London SW19 7RQ)';
-const CONTACT_EMAIL = 'pete@caselightning.co.uk';
+const LEGAL_ENTITY = `${COMPANY} (company number ${COMPANY_NO}, ${REGISTERED_OFFICE})`;
 const GOVERNING_LAW = 'England and Wales';
 const EFFECTIVE = '4 December 2026';
 
@@ -102,7 +102,7 @@ export default function TermsPage() {
 
         <H2>10. Contact</H2>
         <P>
-          {LEGAL_ENTITY} — <a className="text-violet underline" href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a>.
+          {LEGAL_ENTITY}, <a className="text-violet underline" href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a>.
         </P>
       </section>
 

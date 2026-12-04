@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import { NavHeader, SiteFooter, ctaHref, ROUTES, APPSOURCE_URL } from '../../_components/shared';
+import { CONTACT_EMAIL } from '@/lib/company';
 
 export const metadata: Metadata = {
   title: 'Support — CONVEYi',
@@ -15,9 +16,9 @@ const PAGE_SOURCE = 'support';
 // fill the brackets in before either submission.
 const LEGAL_ENTITY = 'AIFTRC LTD';
 const COMPANY_NO = '17313284';
-const SUPPORT_EMAIL = '[support@caselightning.co.uk]';
-const SECURITY_EMAIL = '[security@caselightning.co.uk]';
-const PRIVACY_EMAIL = '[privacy@caselightning.co.uk]';
+const SUPPORT_EMAIL = CONTACT_EMAIL;
+const SECURITY_EMAIL = CONTACT_EMAIL;
+const PRIVACY_EMAIL = CONTACT_EMAIL;
 const HOURS = 'Monday to Friday, 9am–6pm UK time, excluding English bank holidays';
 
 /** What we aim to respond in. Deliberately modest and honest — a target we can hold to. */

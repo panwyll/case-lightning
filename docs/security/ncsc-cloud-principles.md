@@ -25,7 +25,7 @@ Every connection uses TLS:
 - app to database and storage
 - app to Microsoft Graph and to every connected system
 
-HTTPS is enforced with HSTS, and outbound calls verify certificates. Webhooks from outside services are signed, and
+HTTPS is enforced with HSTS, and outbound calls verify certificates. Browser connections use TLS 1.3 with hybrid post-quantum key exchange (X25519MLKEM768) where the browser supports it, provided by our host, Vercel. Stored data and stored secrets use AES-256, which is considered quantum-resistant. Webhooks from outside services are signed, and
 the signature is checked before anything in them is read.
 
 ## 2. Asset protection and resilience

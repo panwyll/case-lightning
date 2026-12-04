@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import { Shield, CheckCircle } from '@/app/shared/icons';
 import { ctaHref, ROUTES, Cta, NavHeader, SiteFooter } from '../../_components/shared';
+import { LEGAL_ENTITY, COMPANY_NO, REGISTERED_OFFICE, CONTACT_EMAIL } from '@/lib/company';
 
 export const metadata: Metadata = {
   title: 'Security & data protection: CONVEYi',
@@ -11,10 +12,8 @@ const PAGE_SOURCE = 'security';
 
 // NOTE TO OPERATOR: values in [square brackets] are facts only you can supply. Each is hidden from the page until it
 // is filled in, so a reviewer never sees a placeholder. Same convention as /conveyi/privacy.
-const LEGAL_ENTITY = 'AIFTRC LTD'; // matches ProviderName in the add-in manifest
-const COMPANY_NO = '17313284'; // verified against Companies House
 const ICO_REG = '[ICO registration number]';
-const CYBER_ESSENTIALS = '[Cyber Essentials certificate number]';
+const CYBER_ESSENTIALS = '[Cyber Essentials Plus certificate number]';
 const DB_REGION = 'UK (London)';
 const APPSOURCE_URL = 'https://appsource.microsoft.com/en-gb/product/office/WA200011627';
 const certified = !CYBER_ESSENTIALS.startsWith('[');
@@ -40,67 +39,68 @@ const whenTurnedOn: Array<[string, string, string, string]> = [
 ];
 
 const permissions: Array<[string, string]> = [
-  ['User.Read', 'Sign-in: name and email.'],
-  ['Mail.ReadWrite', 'Read and file case email in the person’s own mailbox. Prepare drafts.'],
-  ['Mail.Send', 'Send approved messages, and message types an admin has set to send automatically (off by default).'],
-  ['MailboxSettings.ReadWrite', 'Apply Outlook categories to case email.'],
-  ['Files.ReadWrite', 'Case folders in the person’s own OneDrive.'],
-  ['Team.ReadBasic.All, ChannelMessage.Send', 'Optional. Case updates to a Teams channel the firm chooses. Unused unless turned on.'],
-  ['offline_access', 'Filing and chasing between sign-ins.'],
+  ['User.Read', 'Signs the person in and reads their name and email address.'],
+  ['Mail.ReadWrite', 'Reads case email in the person’s own mailbox, files it to the right case, and prepares draft replies for them to check.'],
+  ['Mail.Send', 'Sends a message once a person has approved it, or one your admin has chosen to let go automatically. Automatic sending is off unless your admin turns it on.'],
+  ['MailboxSettings.ReadWrite', 'Colours case email in Outlook with categories, so it is easy to spot.'],
+  ['Files.ReadWrite', 'Keeps the case folders in the person’s own OneDrive.'],
+  ['Team.ReadBasic.All, ChannelMessage.Send', 'Optional. Posts case updates to a Microsoft Teams channel your firm chooses. Not used unless turned on.'],
+  ['offline_access', 'Lets CONVEYi keep filing and chasing while the person is not signed in.'],
 ];
 
 const notRequested: Array<[string, string]> = [
-  ['Files.ReadWrite.All', 'No access to other people’s files'],
-  ['Sites.ReadWrite.All', 'No SharePoint access'],
-  ['Mail.Read.Shared', 'No access to other people’s mailboxes'],
-  ['Directory and admin scopes', 'None'],
-  ['Application permissions', 'None: nothing runs as the whole organisation'],
+  ['Files.ReadWrite.All', 'CONVEYi cannot see other people’s files.'],
+  ['Sites.ReadWrite.All', 'CONVEYi does not touch SharePoint.'],
+  ['Mail.Read.Shared', 'CONVEYi cannot read other people’s mailboxes.'],
+  ['Directory and admin permissions', 'CONVEYi cannot change your Microsoft 365 users or settings.'],
+  ['Application permissions', 'Nothing runs with access to your whole organisation. CONVEYi only ever acts as one signed-in person.'],
 ];
 
 const how: Array<[string, string]> = [
-  ['Sign-in', 'Microsoft 365 (Entra ID), or a one-time link sent by email.'],
-  ['Email', 'Read in each person’s own mailbox and filed to the case. The mailbox is not copied.'],
-  ['Case systems', 'InTouch and LEAP, through a key the firm issues and can revoke. The case system stays the record.'],
-  ['Clients', 'Portal opened by link plus a code sent to the client’s email. WhatsApp only on the firm’s own number, if connected.'],
-  ['Outgoing messages', 'Approved by a person by default. An admin can let named message types send automatically, and turn them off again.'],
+  ['Signing in', 'Each person signs in with their usual Microsoft 365 work account, so your firm’s own sign-in rules apply, including two-step verification. A person can also sign in with a one-time link sent to their work email.'],
+  ['Email', 'CONVEYi reads the case email in each person’s own mailbox and files it to the right case. Your mailboxes stay in your Microsoft 365. We keep a copy only of the email filed to a case.'],
+  ['Case management systems', 'If your firm uses InTouch or LEAP, CONVEYi connects to it with an access key that your firm creates and can cancel at any time. Your case management system remains the official record of your cases.'],
+  ['Clients', 'Clients follow their case on a private web page. It opens from a link we send them, and they also need a code emailed to them, so a forwarded link alone is not enough. If your firm connects its own WhatsApp Business number, clients can message you there too.'],
+  ['Messages going out', 'Nothing is sent to a client or the other side without a person at your firm approving it first. Your admin can choose to let particular routine messages, such as a chase, go automatically, and can switch that off again at any time.'],
 ];
 
 const stored: Array<[string, string]> = [
-  ['Case record', 'Reference, address, parties, stage, key dates and figures'],
-  ['Documents', 'Copies of files filed to a case: email attachments, case system files, client uploads'],
-  ['Extracted facts', 'What was read from each document, with the page it came from'],
-  ['Email', 'Messages filed to a case, and messages sent from it'],
-  ['Audit log', 'Every action, with who took it and when'],
-  ['Tokens', 'Microsoft sign-in tokens, encrypted'],
+  ['Case details', 'The reference, property address, parties, stage of the transaction, key dates and figures.'],
+  ['Documents', 'Copies of the documents filed to each case: email attachments, documents from your case management system and files clients upload. We keep a copy so the document can be read and opened from the case.'],
+  ['What was read', 'The facts CONVEYi read from each document, with the page each one came from, so a person can check it.'],
+  ['Email', 'The emails filed to a case, and the messages sent from it.'],
+  ['Audit trail', 'A record of every action taken on a case, who took it and when.'],
+  ['Sign-in tokens', 'The digital keys that let CONVEYi act for each person in Microsoft 365. They are stored encrypted (see below).'],
 ];
 
 const encryption: Array<[string, string]> = [
-  ['In transit', 'TLS on every connection. HSTS enforced.'],
-  ['At rest', 'Database and file storage encrypted by the hosting provider.'],
-  ['Secrets', 'Microsoft tokens and connected-system keys (InTouch, LEAP, InfoTrack, WhatsApp) encrypted again with AES-256-GCM.'],
-  ['Files', 'Private bucket, reachable only through the app. Sent to clients as a code-protected link.'],
-  ['Sessions', 'Signed, httpOnly, secure cookies. Seven-day expiry. Ended on the server at sign-out.'],
-  ['Users', 'Removing a person ends their access and deletes their tokens.'],
+  ['In transit', 'Everything sent between your computer and CONVEYi, and between CONVEYi and the services it uses, is encrypted (HTTPS using TLS). Browsers are told never to connect without it.'],
+  ['Quantum-safe connections', 'Connections from a browser use TLS 1.3 with post-quantum key exchange (ML-KEM, the standard published by the US National Institute of Standards and Technology), in browsers that support it, including current Chrome and Edge. Data intercepted today cannot be decrypted later by a future quantum computer.'],
+  ['Stored data', 'The database and file storage are encrypted on disk by our hosting provider, using AES-256.'],
+  ['Passwords and keys', 'We hold no passwords. The Microsoft sign-in tokens and the access keys for connected systems (InTouch, LEAP, InfoTrack, WhatsApp) are encrypted a second time by us, with AES-256-GCM, before they are stored. AES-256 is considered safe against quantum computers.'],
+  ['Files', 'Kept in private storage that can only be reached through CONVEYi. A document sent to a client goes as a link that needs the code emailed to them.'],
+  ['Signing out', 'A session lasts at most seven days. Signing out ends it on our side as well, so a copied session cannot be reused.'],
+  ['People leaving', 'Removing a person in CONVEYi ends their access straight away and deletes their sign-in tokens.'],
 ];
 
 const separation: Array<[string, string]> = [
-  ['Between firms', 'Every record carries its firm. Every query is scoped to the signed-in person’s firm, taken from the session.'],
-  ['Both sides of a transaction', 'One person cannot be assigned to both cases.'],
-  ['AI requests', 'Built from one firm’s case at a time.'],
+  ['Between firms', 'Every record is labelled with the firm it belongs to, and every request is limited to the signed-in person’s firm. One firm cannot see another firm’s cases, documents or audit trail.'],
+  ['Acting for both sides', 'When your firm acts for both buyer and seller, CONVEYi will not let the same person be assigned to both cases.'],
+  ['AI', 'Each request to an AI provider is built from one case at a time, from one firm. One firm’s data never forms part of an answer for another.'],
 ];
 
 const standards: Array<[string, string]> = [
-  ['OWASP ASVS Level 1', 'Self-assessed, December 2026. Findings fixed or tracked. Report on request.'],
-  ['NCSC Cloud Security Principles', 'Statement against all fourteen principles. On request.'],
-  ['Cyber Essentials', certified ? `Certified, certificate ${CYBER_ESSENTIALS}.` : 'Certification in progress.'],
-  ['Penetration test', 'Planned, with Cyber Essentials Plus.'],
+  ['OWASP ASVS Level 1', 'OWASP is the leading open standard for web application security. Level 1 is the baseline for any service holding personal data. We last checked CONVEYi against it in December 2026. Every finding is either fixed or recorded with a plan. We will send you the review on request.'],
+  ['NCSC Cloud Security Principles', 'The UK National Cyber Security Centre’s fourteen principles for judging a cloud service. We have a written statement against each one, which we will send on request.'],
+  ['Cyber Essentials Plus', certified ? `Certified, certificate ${CYBER_ESSENTIALS}. Cyber Essentials Plus is the government-backed scheme in which an independent assessor tests our systems.` : 'In progress. Cyber Essentials Plus is the government-backed scheme in which an independent assessor tests our systems, going beyond the self-assessed Cyber Essentials.'],
+  ['Penetration test', 'An outside firm will test CONVEYi by trying to break in, alongside the Cyber Essentials Plus assessment.'],
 ];
 
 const leaving: Array<[string, string]> = [
-  ['Email and folders', 'Remain in your Microsoft 365 and OneDrive.'],
-  ['Case system', 'InTouch or LEAP remains the record.'],
-  ['Deletion', 'On closure we delete cases, documents, extracted facts, search index and audit log.'],
-  ['Immediate cut-off', 'Remove CONVEYi in Microsoft Entra (Enterprise applications) and revoke any case system key.'],
+  ['Your email and folders', 'These were always in your own Microsoft 365 and OneDrive, and stay there.'],
+  ['Your case system', 'If you use InTouch or LEAP, your cases were there all along.'],
+  ['Deleting your data', 'When you close your account we delete your firm’s cases, documents, extracted facts, search index and audit trail from our database and storage.'],
+  ['Cutting access at once', 'Your IT administrator removes CONVEYi in Microsoft Entra (under Enterprise applications) and cancels any case management system key. Access stops immediately.'],
 ];
 
 const jumpLinks: Array<[string, string]> = [
@@ -152,7 +152,7 @@ function Badges() {
       <div className={box}>
         <Shield size={22} className={`shrink-0 ${certified ? 'text-violet' : 'text-ink-soft'}`} aria-hidden="true" />
         <span className="min-w-0">
-          <span className="block text-sm font-semibold text-ink">Cyber Essentials</span>
+          <span className="block text-sm font-semibold text-ink">Cyber Essentials Plus</span>
           <span className="block text-sm text-ink-soft">{certified ? `Certified, ${CYBER_ESSENTIALS}` : 'Certification in progress'}</span>
         </span>
       </div>
@@ -207,7 +207,7 @@ export default function SecurityPage() {
           <h1 className="font-serif text-5xl font-semibold leading-tight tracking-tight md:text-6xl">
             Security and data protection
           </h1>
-          <p className="mt-5 text-lg text-ink-soft">For IT and compliance reviewers. Updated December 2026.</p>
+          <p className="mt-5 text-lg text-ink-soft">How CONVEYi protects your firm’s and your clients’ data, written for partners, compliance officers and IT. Updated December 2026.</p>
           <Badges />
           <nav className="mt-7 flex flex-wrap gap-x-5 gap-y-2 text-sm font-medium text-ink-soft">
             {jumpLinks.map(([href, label]) => (
@@ -226,7 +226,7 @@ export default function SecurityPage() {
         </Section>
 
         <Section id="where" title="Data we store">
-          <p>Database and private file storage in {DB_REGION}. Mailboxes stay in your Microsoft 365.</p>
+          <p>Everything below is held in our database and private file storage in {DB_REGION}. Your mailboxes are not copied: they stay in your own Microsoft 365.</p>
           <Facts rows={stored} />
         </Section>
 
@@ -235,16 +235,16 @@ export default function SecurityPage() {
         </Section>
 
         <Section id="permissions" title="Microsoft permissions">
-          <p>Delegated only: CONVEYi can do what the signed-in person can do, in their own mailbox and OneDrive. Microsoft verified publisher.</p>
+          <p>When someone at your firm first signs in, Microsoft asks them, or your IT administrator, to approve what CONVEYi may do. Every permission is “delegated”: CONVEYi can only do what that person could already do themselves, in their own mailbox and OneDrive. Microsoft has verified us as the publisher, so the approval screen shows our company name.</p>
           <Facts rows={permissions} />
-          <p className="pt-2">Not requested:</p>
+          <p className="pt-2">What we do not ask for:</p>
           <Facts rows={notRequested} />
         </Section>
 
         <Section id="subprocessors" title="Sub-processors">
-          <p>AI providers process content in the USA. Data sent through the Anthropic API is not used for training.</p>
+          <p>The outside companies that may handle your data on our behalf, what for and where. The AI providers process content in the United States under their data processing terms. Anthropic does not use data sent through its API to train its models, and your documents are never used to train anything.</p>
           <Table head={['Provider', 'Purpose', 'Data', 'Region']} rows={subProcessors} />
-          <p className="pt-2">Only when the firm turns the feature on:</p>
+          <p className="pt-2">Used only if your firm turns the feature on:</p>
           <Table head={['Provider', 'Purpose', 'Data', 'Region']} rows={whenTurnedOn} />
           <p className="text-base">
             InTouch and LEAP are the firm’s own providers, reached with the firm’s key. A firm can use its own Anthropic key.
@@ -257,7 +257,7 @@ export default function SecurityPage() {
 
         <Section id="standards" title="Security standards">
           <Facts rows={standards} />
-          <p className="text-base">Both are self-assessments. Neither is a certification.</p>
+          <p className="text-base">The OWASP and NCSC reviews are our own assessments. Cyber Essentials Plus is the independent check.</p>
         </Section>
 
         <Section id="exit" title="Exit">
@@ -267,14 +267,14 @@ export default function SecurityPage() {
         <Section id="paperwork" title="Documents">
           <Facts
             rows={[
-              ['Data processing agreement', 'Yours or ours.'],
-              ['Security questionnaires', 'Completed on request.'],
-              ['Microsoft', 'Verified publisher in Microsoft Entra. Outlook add-in listed on Microsoft AppSource.'],
+              ['Data processing agreement', 'We will sign yours, or provide ours.'],
+              ['Security questionnaires', 'Send yours and we will complete it.'],
+              ['Microsoft', 'Verified publisher in Microsoft Entra. The Outlook add-in is listed on Microsoft AppSource.'],
+              ['Cyber Essentials Plus', certified ? `Certificate ${CYBER_ESSENTIALS}.` : 'Certification in progress.'],
               // Hidden until filled in: a page for compliance reviewers must never show a placeholder.
-              ['Cyber Essentials', certified ? `Certificate ${CYBER_ESSENTIALS}.` : 'Certification in progress.'],
               ...(!ICO_REG.startsWith('[') ? [['ICO registration', `${ICO_REG}.`]] : []),
-              ['Breach notification', 'Without undue delay, with what happened and the response.'],
-              ['Company', `${LEGAL_ENTITY}, registered in England and Wales, no. ${COMPANY_NO}.`],
+              ['If something goes wrong', 'If there is a data breach affecting your firm, we tell you without undue delay, with what happened and what we are doing about it, so you can meet your own reporting duties.'],
+              ['Company', `${LEGAL_ENTITY}, registered in England and Wales, company no. ${COMPANY_NO}. Registered office: ${REGISTERED_OFFICE}.`],
             ]}
           />
           <p className="text-base">
@@ -283,6 +283,9 @@ export default function SecurityPage() {
         </Section>
 
         <Section id="contact" title="Contact">
+          <p>
+            Security and data protection questions: <a href={`mailto:${CONTACT_EMAIL}`} className="underline decoration-violet/40 underline-offset-4 hover:text-ink">{CONTACT_EMAIL}</a>.
+          </p>
           <div>
             <Cta label="Get In Touch" href={ctaHref(ROUTES.signup, PAGE_SOURCE, 'security_contact')} dataCta="security_contact" size="lg" />
           </div>
