@@ -17,10 +17,11 @@ export async function GET(req: NextRequest) {
     assertFeature('db');
     const secret = process.env.CRON_SECRET;
     if (secret && req.headers.get('authorization') !== `Bearer ${secret}`) {
-      return fail(new Error('Unauthorized'));
+      return fail(Object.assign(new Error('Unauthorized'), { status: 401 }));
     }
     const startedAt = Date.now();
-    await query('refresh materialized view mv_usage_daily');
+    // Through its owner (migration 148): the app's own login does not own the view. Before 148, refresh it directly.
+    await query('select refresh_usage_daily()').catch(() => query('refresh materialized view mv_usage_daily'));
     return ok({ refreshed: 'mv_usage_daily', tookMs: Date.now() - startedAt });
   } catch (error) {
     return fail(error);

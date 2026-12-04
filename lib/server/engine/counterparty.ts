@@ -129,3 +129,24 @@ export async function wallEnforced(): Promise<boolean> {
   );
   return !!r && !r.bypass && !r.su && r.policy;
 }
+
+/**
+ * Tables this database role cannot see at all: row-level security on and no policy that lets it in. Empty on a role
+ * that bypasses row-level security. On the app's own role (conveyi_app) anything listed is a table a migration
+ * locked down and `select open_locked_tables_to_app()` (148) has not yet opened: the app would find it empty.
+ */
+export async function appBlindTables(): Promise<string[]> {
+  const rows = await query<{ t: string }>(
+    `select c.relname as t from pg_class c join pg_namespace s on s.oid = c.relnamespace
+      where s.nspname = 'public' and c.relkind in ('r', 'p') and c.relrowsecurity
+        and not (select rolbypassrls or rolsuper from pg_roles where rolname = current_user)
+        and not exists (
+          select 1 from pg_policies p
+           where p.schemaname = 'public' and p.tablename = c.relname and p.permissive = 'PERMISSIVE'
+             and p.policyname <> 'automation_access'
+             and ('public' = any(p.roles) or exists (select 1 from pg_roles pr where pr.rolname = any(p.roles) and pg_has_role(current_user, pr.oid, 'member')))
+        )
+      order by 1`
+  );
+  return rows.map((r) => r.t);
+}

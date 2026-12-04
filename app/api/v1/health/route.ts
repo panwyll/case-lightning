@@ -1,6 +1,6 @@
 import { missingFor } from '@/lib/server/config';
 import { ok } from '@/lib/server/http';
-import { wallEnforced } from '@/lib/server/engine/counterparty';
+import { appBlindTables, wallEnforced } from '@/lib/server/engine/counterparty';
 import { productionPorts } from '@/lib/server/engine/adapters';
 import { project } from '@/lib/server/engine/projection';
 import { matterWork } from '@/lib/server/engine/work';
@@ -30,11 +30,14 @@ export async function GET() {
   // The ethical wall (migration 068) is row-level security; a role with BYPASSRLS or
   // superuser would silently skip it. Report it so ops can see the wall is real.
   const wall = missingFor('db').length === 0 ? await wallEnforced().catch(() => null) : null;
+  // Tables the app's role cannot see at all (migration 148): should always be empty.
+  const appBlind = missingFor('db').length === 0 ? await appBlindTables().catch(() => null) : null;
   const engine = engineCheck();
   return ok({
     ok: engine === 'ok',
     engine,
     wallEnforced: wall,
+    appBlind,
     features: {
       db: missingFor('db').length === 0,
       auth: missingFor('auth').length === 0,
