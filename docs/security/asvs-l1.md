@@ -57,10 +57,10 @@ password rules in V2.1 and V2.4 do not apply.
 |---|---|---|
 | 3.1.1 | Session token never in the URL | **Pass**: the token is in a cookie. The Outlook add-in sends it as a bearer header, and it is handed over in the URL fragment, which never reaches a server. |
 | 3.2.1 | New token on sign-in | **Pass**: a fresh signed token is made on every sign-in. |
-| 3.2.2–3.2.3 | Token strength and storage | **Pass**: HS256 JWT signed with a server secret, in an `httpOnly`, `secure`, `SameSite=Lax` cookie. |
+| 3.2.2 to 3.2.3 | Token strength and storage | **Pass**: HS256 JWT signed with a server secret, in an `httpOnly`, `secure`, `SameSite=Lax` cookie. |
 | 3.3.1 | Sign-out and expiry end the session | **Fixed**: sign-out only cleared the cookie, so a copied token kept working until it expired (7 days). Sessions now carry an id. Sign-out records that id in `revoked_session` (migration 147), and a revoked id is refused (`lib/server/session.ts`). Before migration 147 runs, sign-out works as it did before. |
 | 3.3.x | Removed user loses access | **Pass**: a removed person's session is refused within 15 seconds (`access_removed_at`), and their tokens are deleted. |
-| 3.4.1–3.4.3 | Cookie attributes | **Pass**: `Secure`, `HttpOnly` and `SameSite=Lax` are set on the session and OAuth cookies. |
+| 3.4.1 to 3.4.3 | Cookie attributes | **Pass**: `Secure`, `HttpOnly` and `SameSite=Lax` are set on the session and OAuth cookies. |
 | 3.5.x | OAuth state | **Pass**: Microsoft sign-in, admin consent and the prospect scan each set a random `state` in an `httpOnly` cookie and check it on return. |
 
 ## V4 Access control
