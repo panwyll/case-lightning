@@ -1,4 +1,5 @@
 import type { Metadata } from 'next';
+import { Shield, CheckCircle } from '@/app/shared/icons';
 import { ctaHref, ROUTES, Cta, NavHeader, SiteFooter } from '../../_components/shared';
 
 export const metadata: Metadata = {
@@ -15,6 +16,8 @@ const COMPANY_NO = '17313284'; // verified against Companies House
 const ICO_REG = '[ICO registration number]';
 const CYBER_ESSENTIALS = '[Cyber Essentials certificate number]';
 const DB_REGION = 'UK (London)';
+const APPSOURCE_URL = 'https://appsource.microsoft.com/en-gb/product/office/WA200011627';
+const certified = !CYBER_ESSENTIALS.startsWith('[');
 
 /**
  * Every third party that touches customer data, taken from the code (ai.ts, embeddings.ts, graph.ts, blob-store.ts,
@@ -89,6 +92,7 @@ const separation: Array<[string, string]> = [
 const standards: Array<[string, string]> = [
   ['OWASP ASVS Level 1', 'Self-assessed, December 2026. Findings fixed or tracked. Report on request.'],
   ['NCSC Cloud Security Principles', 'Statement against all fourteen principles. On request.'],
+  ['Cyber Essentials', certified ? `Certified, certificate ${CYBER_ESSENTIALS}.` : 'Certification in progress.'],
   ['Penetration test', 'Planned, with Cyber Essentials Plus.'],
 ];
 
@@ -117,6 +121,42 @@ function Section({ id, title, children }: { id: string; title: string; children:
       <h2 className="font-serif text-3xl font-semibold tracking-tight md:text-4xl">{title}</h2>
       <div className="mt-5 space-y-4 text-lg leading-relaxed text-ink-soft">{children}</div>
     </section>
+  );
+}
+
+/** Microsoft's four squares, for the verified publisher badge. */
+function MicrosoftMark() {
+  return (
+    <svg viewBox="0 0 21 21" width="22" height="22" aria-hidden="true" className="shrink-0">
+      <rect x="0" y="0" width="10" height="10" fill="#F25022" />
+      <rect x="11" y="0" width="10" height="10" fill="#7FBA00" />
+      <rect x="0" y="11" width="10" height="10" fill="#00A4EF" />
+      <rect x="11" y="11" width="10" height="10" fill="#FFB900" />
+    </svg>
+  );
+}
+
+function Badges() {
+  const box = 'flex min-w-0 items-center gap-3 rounded-xl border border-line bg-white/70 px-4 py-3';
+  return (
+    <div className="mt-8 grid gap-3 sm:grid-cols-2">
+      <a href={APPSOURCE_URL} target="_blank" rel="noopener noreferrer" className={`${box} transition hover:border-violet/50`}>
+        <MicrosoftMark />
+        <span className="min-w-0">
+          <span className="flex items-center gap-1.5 text-sm font-semibold text-ink">
+            Microsoft Verified Publisher <CheckCircle size={16} className="text-violet" aria-hidden="true" />
+          </span>
+          <span className="block text-sm text-ink-soft underline decoration-violet/40 underline-offset-4">Outlook add-in on AppSource</span>
+        </span>
+      </a>
+      <div className={box}>
+        <Shield size={22} className={`shrink-0 ${certified ? 'text-violet' : 'text-ink-soft'}`} aria-hidden="true" />
+        <span className="min-w-0">
+          <span className="block text-sm font-semibold text-ink">Cyber Essentials</span>
+          <span className="block text-sm text-ink-soft">{certified ? `Certified, ${CYBER_ESSENTIALS}` : 'Certification in progress'}</span>
+        </span>
+      </div>
+    </div>
   );
 }
 
@@ -168,6 +208,7 @@ export default function SecurityPage() {
             Security and data protection
           </h1>
           <p className="mt-5 text-lg text-ink-soft">For IT and compliance reviewers. Updated December 2026.</p>
+          <Badges />
           <nav className="mt-7 flex flex-wrap gap-x-5 gap-y-2 text-sm font-medium text-ink-soft">
             {jumpLinks.map(([href, label]) => (
               <a key={href} href={href} className="underline decoration-violet/40 underline-offset-4 hover:text-ink">
@@ -228,9 +269,9 @@ export default function SecurityPage() {
             rows={[
               ['Data processing agreement', 'Yours or ours.'],
               ['Security questionnaires', 'Completed on request.'],
-              ['Microsoft', 'Verified publisher in Microsoft Entra.'],
+              ['Microsoft', 'Verified publisher in Microsoft Entra. Outlook add-in listed on Microsoft AppSource.'],
               // Hidden until filled in: a page for compliance reviewers must never show a placeholder.
-              ...(!CYBER_ESSENTIALS.startsWith('[') ? [['Cyber Essentials', `Certificate ${CYBER_ESSENTIALS}.`]] : []),
+              ['Cyber Essentials', certified ? `Certificate ${CYBER_ESSENTIALS}.` : 'Certification in progress.'],
               ...(!ICO_REG.startsWith('[') ? [['ICO registration', `${ICO_REG}.`]] : []),
               ['Breach notification', 'Without undue delay, with what happened and the response.'],
               ['Company', `${LEGAL_ENTITY}, registered in England and Wales, no. ${COMPANY_NO}.`],
