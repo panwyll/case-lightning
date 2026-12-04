@@ -8,10 +8,10 @@ export const metadata: Metadata = {
 
 const PAGE_SOURCE = 'terms';
 
-const LEGAL_ENTITY = '[Legal entity name]';
-const CONTACT_EMAIL = '[support@yourdomain]';
+const LEGAL_ENTITY = 'AIFTRC LTD (company number 17313284, 7c Belvedere Grove, London SW19 7RQ)';
+const CONTACT_EMAIL = 'pete@caselightning.co.uk';
 const GOVERNING_LAW = 'England and Wales';
-const EFFECTIVE = '[Effective date]';
+const EFFECTIVE = '4 December 2026';
 
 function H2({ children }: { children: React.ReactNode }) {
   return <h2 className="mt-10 text-2xl font-semibold">{children}</h2>;
@@ -27,12 +27,8 @@ export default function TermsPage() {
 
       <section className="mx-auto max-w-3xl px-6 pt-16 pb-16 md:pt-24">
         <h1 className="text-3xl font-bold md:text-4xl">Terms of Use</h1>
-        <p className="mt-3 text-sm text-ink/50">Effective {EFFECTIVE} · last reviewed [date]</p>
+        <p className="mt-3 text-sm text-ink/50">Effective {EFFECTIVE}</p>
 
-        <div className="mt-6 rounded-xl border border-amber-300/60 bg-amber-50 p-4 text-sm text-amber-900">
-          <strong>Draft for review.</strong> Complete the bracketed details and have these terms
-          reviewed by a qualified person before publication.
-        </div>
 
         <P>
           These Terms of Use govern your access to and use of CaseLightning / CONVEYi (the “Service”),
@@ -90,8 +86,8 @@ export default function TermsPage() {
         <P>
           To the extent permitted by law, we are not liable for indirect or consequential loss, or for
           loss arising from your reliance on AI output without review. Nothing in these terms excludes
-          liability that cannot lawfully be excluded. Our total liability is limited as set out in your
-          subscription agreement [or: to the fees paid in the preceding 12 months].
+          liability that cannot lawfully be excluded. Our total liability is limited to the fees you paid in
+          the 12 months before the claim.
         </P>
 
         <H2>8. Termination</H2>

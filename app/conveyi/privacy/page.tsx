@@ -9,13 +9,11 @@ export const metadata: Metadata = {
 
 const PAGE_SOURCE = 'privacy';
 
-// NOTE TO OPERATOR: items in [square brackets] must be completed and the whole
-// document reviewed by a qualified person before relying on it. Last reviewed: [date].
-const LEGAL_ENTITY = '[Legal entity name]';
-const CONTACT_EMAIL = '[privacy@yourdomain]';
-const ICO_REG = '[ICO registration number]';
-const POSTAL = '[Registered address]';
-const EFFECTIVE = '[Effective date]';
+// Last reviewed: 4 December 2026. Have it reviewed by a qualified person when the Service changes.
+const LEGAL_ENTITY = 'AIFTRC LTD (company number 17313284)';
+const CONTACT_EMAIL = 'pete@caselightning.co.uk';
+const POSTAL = '7c Belvedere Grove, London SW19 7RQ';
+const EFFECTIVE = '4 December 2026';
 
 const SUBPROCESSORS: Array<[string, string, string]> = [
   ['Microsoft (Microsoft 365 / Graph / OneDrive)', 'Hosts your mailbox, files and the data the add-in reads and writes. Your emails and documents stay in your own organisation’s Microsoft 365 tenant.', 'EU/UK or tenant region'],
@@ -25,6 +23,7 @@ const SUBPROCESSORS: Array<[string, string, string]> = [
   ['Voyage AI / OpenAI (embeddings)', 'Converts case text into vector embeddings for retrieval. Only the configured provider is used.', 'USA'],
   ['Supabase (PostgreSQL)', 'Stores case records, identifiers, embeddings, audit logs and metering. EU region recommended.', 'EU'],
   ['Vercel', 'Hosts and serves the application and APIs.', 'EU/US edge'],
+  ['Meta (WhatsApp Business Platform)', 'Carries WhatsApp messages between a firm and its clients when the firm uses WhatsApp: the client’s phone number and the message text.', 'EU/USA'],
   ['Stripe', 'Processes subscription billing. Receives billing contact and payment data, not case content.', 'USA/EU'],
 ];
 
@@ -42,13 +41,8 @@ export default function PrivacyPage() {
 
       <section className="mx-auto max-w-3xl px-6 pt-16 pb-16 md:pt-24">
         <h1 className="text-3xl font-bold md:text-4xl">Privacy Policy</h1>
-        <p className="mt-3 text-sm text-ink/50">Effective {EFFECTIVE} · last reviewed [date]</p>
+        <p className="mt-3 text-sm text-ink/50">Effective {EFFECTIVE}</p>
 
-        <div className="mt-6 rounded-xl border border-amber-300/60 bg-amber-50 p-4 text-sm text-amber-900">
-          <strong>Draft for review.</strong> This policy is a complete first draft grounded in how
-          CaseLightning actually processes data, but the bracketed details and the document as a whole
-          must be reviewed by a qualified person before publication.
-        </div>
 
         <P>
           This policy explains how {LEGAL_ENTITY} (“we”, “us”) processes personal data through
@@ -64,7 +58,7 @@ export default function PrivacyPage() {
           <strong> firm is the data controller</strong> and we act as a <strong>processor</strong> on
           its behalf under our customer terms / data processing agreement. For account, billing and
           support data about the firm and its users, we are the controller. Our registered details:
-          {' '}{LEGAL_ENTITY}, {POSTAL}, ICO registration {ICO_REG}.
+          {' '}{LEGAL_ENTITY}, {POSTAL}.
         </P>
 
         <H2>What data we process</H2>
@@ -167,7 +161,7 @@ export default function PrivacyPage() {
           OneDrive or LEAP account remain under your control. Disconnecting LEAP stops all further
           reading and write-back at once; anything already written into your LEAP file — tasks, file
           notes, draft documents — stays in your file, because it is your record. Audit logs are kept
-          for [retention period].
+          for six years.
         </P>
 
         <H2>Your rights</H2>
