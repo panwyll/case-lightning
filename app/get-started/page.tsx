@@ -128,8 +128,8 @@ export default function GetStartedPage() {
             stops — there’s no subscription running in the background to cancel.
           </p>
           <p className="mt-4 text-lg leading-relaxed text-ink-soft">
-            Your emails and documents stay in your firm’s own Microsoft 365 tenant throughout, and
-            drafts wait in your Drafts folder for a human to send.{' '}
+            Your mailbox stays in your firm’s own Microsoft 365 throughout, and nothing goes to a
+            client until someone at your firm approves it.{' '}
             <a href={ROUTES.pricing} className="underline decoration-violet/40 underline-offset-4 hover:text-ink">
               See what it costs after that
             </a>

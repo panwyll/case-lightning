@@ -4,6 +4,7 @@
  * thread, creating draft-only replies, and the per-case OneDrive folder. No send
  * endpoint exists by design.
  */
+import { openToken, sealToken } from './crypto';
 import { Client, GraphError, ResponseType } from '@microsoft/microsoft-graph-client';
 import { queryOne, query } from './db';
 import { tenantSelfAddresses } from './matching';
@@ -26,6 +27,7 @@ async function ensureAccessToken(userId: string): Promise<string> {
     `select id, graph_access_token, graph_refresh_token, token_expires_at from app_user where id = $1`,
     [userId]
   );
+  if (row) { row.graph_access_token = openToken(row.graph_access_token); row.graph_refresh_token = openToken(row.graph_refresh_token); }
   if (!row || !row.graph_access_token) {
     throw new Error(MAILBOX_NOT_CONNECTED_MESSAGE);
   }
@@ -42,7 +44,7 @@ async function ensureAccessToken(userId: string): Promise<string> {
   const newExpires = new Date(Date.now() + refreshed.expires_in * 1000).toISOString();
   await query(
     `update app_user set graph_access_token = $1, graph_refresh_token = $2, token_expires_at = $3 where id = $4`,
-    [refreshed.access_token, refreshed.refresh_token ?? row.graph_refresh_token, newExpires, userId]
+    [sealToken(refreshed.access_token), sealToken(refreshed.refresh_token ?? row.graph_refresh_token), newExpires, userId]
   );
   return refreshed.access_token;
 }

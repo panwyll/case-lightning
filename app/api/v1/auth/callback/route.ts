@@ -1,3 +1,4 @@
+import { sealToken } from '@/lib/server/crypto';
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { assertFeature, config } from '@/lib/server/config';
@@ -188,7 +189,7 @@ export async function GET(req: NextRequest) {
         await client.query(
           `update app_user set email=$1, display_name=$2, graph_access_token=$3,
              graph_refresh_token=$4, token_expires_at=$5 where id=$6`,
-          [email, name, token.access_token, token.refresh_token ?? null, expiresAt, existing.rows[0]!.id]
+          [email, name, sealToken(token.access_token), sealToken(token.refresh_token), expiresAt, existing.rows[0]!.id]
         );
         return { id: existing.rows[0]!.id, created: false, first: false };
       }
@@ -202,7 +203,7 @@ export async function GET(req: NextRequest) {
         await client.query(
           `update app_user set entra_object_id=$1, display_name=coalesce(display_name, $2), graph_access_token=$3,
              graph_refresh_token=$4, token_expires_at=$5 where id=$6`,
-          [oid, name, token.access_token, token.refresh_token ?? null, expiresAt, pending.rows[0]!.id]
+          [oid, name, sealToken(token.access_token), sealToken(token.refresh_token), expiresAt, pending.rows[0]!.id]
         );
         return { id: pending.rows[0]!.id, created: false, first: false };
       }
@@ -219,7 +220,7 @@ export async function GET(req: NextRequest) {
         `insert into app_user
           (tenant_id, entra_object_id, email, display_name, role, graph_access_token, graph_refresh_token, token_expires_at)
          values ($1,$2,$3,$4,$5,$6,$7,$8) returning id`,
-        [tenant.id, oid, email, name, role, token.access_token, token.refresh_token ?? null, expiresAt]
+        [tenant.id, oid, email, name, role, sealToken(token.access_token), sealToken(token.refresh_token), expiresAt]
       );
       return { id: created.rows[0]!.id, created: true, first: seatCount === 0 };
     });

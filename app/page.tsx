@@ -33,7 +33,7 @@ const principles = [
   },
   {
     title: 'Yours, end to end',
-    body: 'Your documents stay in your own tenant. GDPR-compliant by design, fully audited, nothing copied to a third-party system.',
+    body: 'Your mailbox stays in your own tenant. GDPR-compliant by design and fully audited, with case documents held encrypted in the EU.',
   },
 ];
 

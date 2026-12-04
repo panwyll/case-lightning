@@ -16,15 +16,18 @@ const POSTAL = '7c Belvedere Grove, London SW19 7RQ';
 const EFFECTIVE = '4 December 2026';
 
 const SUBPROCESSORS: Array<[string, string, string]> = [
-  ['Microsoft (Microsoft 365 / Graph / OneDrive)', 'Hosts your mailbox, files and the data the add-in reads and writes. Your emails and documents stay in your own organisation’s Microsoft 365 tenant.', 'EU/UK or tenant region'],
+  ['Microsoft (Microsoft 365 / Graph / OneDrive)', 'Hosts your mailbox and OneDrive, which CONVEYi reads and writes with each signed-in person’s own permissions. Your mailbox stays in your own organisation’s Microsoft 365 tenant.', 'EU/UK or tenant region'],
   ['LEAP (leap.build)', 'Where a LEAP firm’s cases, parties, documents, tasks and file notes live. We read from and write to your firm’s own LEAP account under a connection your firm authorises and can revoke. LEAP is your provider, not ours.', 'Your LEAP region (UK)'],
   ['Anthropic (Claude)', 'Generates email drafts, summaries, classifications and document text from the case content sent for each request.', 'USA'],
-  ['Groq (failover only)', 'Used only if no Anthropic key is configured, to generate the same outputs. Avoid in production by configuring Anthropic.', 'USA'],
+  ['Groq', 'Transcribes recorded calls and WhatsApp voice notes; generates the same outputs as Anthropic only if Anthropic is unavailable.', 'USA'],
   ['Voyage AI / OpenAI (embeddings)', 'Converts case text into vector embeddings for retrieval. Only the configured provider is used.', 'USA'],
-  ['Supabase (PostgreSQL)', 'Stores case records, identifiers, embeddings, audit logs and metering. EU region recommended.', 'EU'],
+  ['Supabase (PostgreSQL and file storage)', 'Stores case records, identifiers, copies of the documents filed on each case (in private, access-controlled storage), extracted facts, embeddings, audit logs and metering.', 'EU'],
   ['Vercel', 'Hosts and serves the application and APIs.', 'EU/US edge'],
   ['Meta (WhatsApp Business Platform)', 'Carries WhatsApp messages between a firm and its clients when the firm uses WhatsApp: the client’s phone number and the message text.', 'EU/USA'],
   ['Stripe', 'Processes subscription billing. Receives billing contact and payment data, not case content.', 'USA/EU'],
+  ['Resend', 'Sends system email when a person’s own mailbox cannot be used.', 'USA'],
+  ['TrueLayer or GoCardless', 'Open banking for proof of funds, when a firm uses it: the bank statements a client chooses to share.', 'UK/EU'],
+  ['InfoTrack', 'Orders searches and ID checks, when a firm connects its InfoTrack account: the details each order needs.', 'UK'],
 ];
 
 function H2({ children }: { children: React.ReactNode }) {
@@ -83,12 +86,12 @@ export default function PrivacyPage() {
 
         <H2>Where your data lives</H2>
         <P>
-          Your emails and documents remain in your firm’s own Microsoft 365 tenant — we read and write
-          via Microsoft Graph using least-privilege permissions scoped to the signed-in user’s mailbox
-          and OneDrive — and, where your firm uses LEAP, in its own LEAP account. Case records,
-          identifiers, embeddings and audit logs are stored in our
-          database. Data is logically isolated per firm (tenant): one firm can never access another’s
-          cases or content.
+          Your mailbox stays in your firm’s own Microsoft 365 tenant. We read and write through
+          Microsoft Graph with permissions scoped to the signed-in person’s own mailbox and OneDrive,
+          and, where your firm uses LEAP or InTouch, with a connection to its own account. Case records,
+          identifiers, copies of the documents filed on each case, extracted facts, embeddings and audit
+          logs are stored in our database and private file storage in the EU, encrypted at rest. Data is
+          isolated per firm (tenant): one firm can never access another’s cases or content.
         </P>
 
         <H2>If your firm connects LEAP</H2>

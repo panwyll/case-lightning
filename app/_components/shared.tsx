@@ -100,7 +100,7 @@ export function SiteFooter() {
         </nav>
       </div>
       <p className="mx-auto mt-8 max-w-6xl text-xs text-ink-soft/70">
-        © {new Date().getFullYear()} {BRAND}, a {PARENT_BRAND} product. GDPR-compliant. Your emails and documents stay in your own Microsoft 365 tenant.
+        © {new Date().getFullYear()} {BRAND}, a {PARENT_BRAND} product. GDPR-compliant. Your mailbox stays in your own Microsoft 365.
       </p>
     </footer>
   );

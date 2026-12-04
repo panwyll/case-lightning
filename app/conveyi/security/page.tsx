@@ -2,57 +2,68 @@ import type { Metadata } from 'next';
 import { ctaHref, ROUTES, Cta, NavHeader, SiteFooter } from '../../_components/shared';
 
 export const metadata: Metadata = {
-  title: 'Security & data protection — CONVEYi',
+  title: 'Security & data protection: CONVEYi',
   description:
-    'How CONVEYi handles your firm’s data: what stays in your Microsoft 365 tenant, what we store, our sub-processors, the Graph permissions we request and why, and how to get a DPA. Written for IT and compliance reviewers.',
+    'How CONVEYi handles your firm’s data: how it works, what we store and where, encryption, the Microsoft permissions we ask for and why, sub-processors, and how to leave. Written for IT and compliance reviewers.',
 };
 
 const PAGE_SOURCE = 'security';
 
-// NOTE TO OPERATOR: items in [square brackets] are facts only you can supply — fill them
-// in before pointing a firm's IT department at this page. Same convention as /conveyi/privacy.
+// NOTE TO OPERATOR: values in [square brackets] are facts only you can supply. Each is hidden from the page until it
+// is filled in, so a reviewer never sees a placeholder. Same convention as /conveyi/privacy.
 const LEGAL_ENTITY = 'AIFTRC LTD'; // matches ProviderName in the add-in manifest
 const COMPANY_NO = '17313284'; // verified against Companies House
 const ICO_REG = '[ICO registration number]';
+const CYBER_ESSENTIALS = '[Cyber Essentials certificate number]';
 const DB_REGION = 'EU';
 
-// Every third party that touches customer data, taken from the code rather than from
-// memory: ai.ts (Anthropic + Groq), embeddings.ts (Voyage/OpenAI), graph.ts (Microsoft),
-// billing.ts (Stripe), db.ts (Supabase), the waitlist route (Resend) and Vercel hosting.
+/**
+ * Every third party that touches customer data, taken from the code (ai.ts, embeddings.ts, graph.ts, blob-store.ts,
+ * billing.ts, comms/, open-banking/, integrations/). The second group only applies when a firm turns that feature on.
+ */
 const subProcessors: Array<[string, string, string, string]> = [
-  ['Anthropic (Claude)', 'Drafting, summarising, triage classification', 'Email content and case facts for the message being worked on', 'USA'],
-  ['Groq', 'Call-note transcription; AI failover if Anthropic is unavailable', 'Call audio you record; email content only when failover is active', 'USA'],
-  ['Voyage AI or OpenAI', 'Embeddings for case-file search', 'Chunks of case documents and emails', 'USA'],
-  ['Microsoft', 'Outlook and OneDrive via Microsoft Graph', 'Stays inside your own Microsoft 365 tenant', 'Your tenant’s region'],
-  ['Supabase', 'Application database (Postgres)', 'Case records, extracted facts, audit log', DB_REGION],
-  ['Vercel', 'Application hosting', 'Request data in transit', 'EU/US edge'],
-  ['Stripe', 'Subscription billing', 'Billing contact and payment details — we never see card numbers', 'USA / EU'],
-  ['Resend', 'Transactional and waitlist email', 'Email address and message content we send you', 'USA'],
+  ['Anthropic (Claude)', 'Reading documents and email, drafting replies and reports', 'The content being worked on and the case facts it needs', 'USA'],
+  ['Groq', 'Transcribing recorded calls and voice notes; AI failover if Anthropic is unavailable', 'Audio you record or a client sends; content only when failover is active', 'USA'],
+  ['Voyage AI or OpenAI', 'Search across a case file', 'Passages from case documents and email', 'USA'],
+  ['Microsoft', 'Outlook and OneDrive through Microsoft Graph', 'Stays in your own Microsoft 365', 'Your tenant’s region'],
+  ['Supabase', 'Database and private file storage', 'Case records, extracted facts, copies of case documents, audit log', DB_REGION],
+  ['Vercel', 'Application hosting', 'Requests in transit', 'EU and US edge'],
+  ['Stripe', 'Subscription billing', 'Billing contact and payment details (we never see card numbers)', 'USA and EU'],
+  ['Resend', 'System email when a mailbox cannot be used', 'The address and the message', 'USA'],
+];
+const whenTurnedOn: Array<[string, string, string, string]> = [
+  ['Meta (WhatsApp)', 'Client messages on your own WhatsApp Business number', 'Messages, files and voice notes your clients send, and what you send them', 'EU and USA'],
+  ['TrueLayer or GoCardless', 'Open banking for proof of funds', 'Bank statements the client chooses to share', 'UK and EU'],
+  ['InfoTrack', 'Ordering searches and ID checks', 'The details each order needs', 'UK'],
 ];
 
 const permissions: Array<[string, string]> = [
-  ['Mail.ReadWrite', 'Read the thread you have open and create a draft reply. There is no permission that lets CONVEYi send on its own.'],
-  ['Mail.Send', 'Only used when a human clicks Send in the pane, or for a rule your firm has explicitly switched on.'],
-  ['MailboxSettings.ReadWrite', 'Create and colour the triage categories (Reply / Action / Delegate) in your mailbox.'],
-  ['Files.ReadWrite', 'Your own OneDrive — the case folder. Scoped to /me only.'],
-  ['User.Read', 'Your name and email, to sign you in.'],
-  ['Team.ReadBasic.All, ChannelMessage.Send', 'Optional: post a case summary to a Teams channel. Unused unless you turn it on.'],
+  ['User.Read', 'Sign the person in, with their name and email.'],
+  ['Mail.ReadWrite', 'Read case email in the person’s own mailbox, file it to the right case, and prepare drafts.'],
+  ['Mail.Send', 'Send a message a person at your firm approved, or one your admin has set to go by itself (off unless switched on).'],
+  ['MailboxSettings.ReadWrite', 'Colour case email with Outlook categories.'],
+  ['Files.ReadWrite', 'The person’s own OneDrive: the case folders.'],
+  ['Team.ReadBasic.All, ChannelMessage.Send', 'Optional: post case updates to a Teams channel your firm chooses. Unused unless turned on.'],
+  ['offline_access', 'Keep filing and chasing between sign-ins.'],
 ];
 
 const notRequested = [
-  'Files.ReadWrite.All — we cannot see other people’s files',
-  'Sites.ReadWrite.All — we do not touch SharePoint',
-  'Mail.Read.Shared — we cannot read other people’s mailboxes',
-  'Directory or admin-level permissions of any kind',
+  'Files.ReadWrite.All: we cannot see other people’s files',
+  'Sites.ReadWrite.All: we do not touch SharePoint',
+  'Mail.Read.Shared: we cannot read other people’s mailboxes',
+  'Directory or admin permissions of any kind',
+  'Application permissions: nothing runs as your whole organisation',
 ];
 
 const jumpLinks: Array<[string, string]> = [
+  ['#how', 'How it works'],
   ['#where', 'Where data lives'],
+  ['#encryption', 'Encryption'],
   ['#permissions', 'Permissions'],
   ['#subprocessors', 'Sub-processors'],
   ['#tenancy', 'Separation'],
-  ['#exit', 'Exit & portability'],
-  ['#paperwork', 'DPA & paperwork'],
+  ['#exit', 'Leaving'],
+  ['#paperwork', 'Paperwork'],
 ];
 
 function Section({ id, title, children }: { id: string; title: string; children: React.ReactNode }) {
@@ -64,6 +75,29 @@ function Section({ id, title, children }: { id: string; title: string; children:
   );
 }
 
+function Table({ head, rows }: { head?: string[]; rows: string[][] }) {
+  return (
+    <div className="overflow-x-auto">
+      <table className="mt-2 w-full border-collapse text-base">
+        {head && (
+          <thead>
+            <tr className="border-b border-line text-left text-sm uppercase tracking-wide text-ink-soft">
+              {head.map((h) => <th key={h} className="py-2 pr-4 font-semibold">{h}</th>)}
+            </tr>
+          </thead>
+        )}
+        <tbody>
+          {rows.map((r) => (
+            <tr key={r[0]} className="border-b border-line align-top">
+              {r.map((c, i) => <td key={i} className={i === 0 ? 'py-3 pr-4 font-semibold text-ink' : 'py-3 pr-4 text-ink-soft'}>{c}</td>)}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
 export default function SecurityPage() {
   return (
     <main className="bg-paper text-ink antialiased">
@@ -71,13 +105,12 @@ export default function SecurityPage() {
 
       <section className="px-6 pt-16 pb-4 md:pt-24">
         <div className="mx-auto max-w-3xl">
-          <p className="text-sm font-semibold uppercase tracking-[0.18em] text-violet">Security &amp; data protection</p>
-          <h1 className="mt-4 font-serif text-5xl font-semibold leading-tight tracking-tight md:text-6xl">
-            Your files never leave your firm.
+          <h1 className="font-serif text-5xl font-semibold leading-tight tracking-tight md:text-6xl">
+            How CONVEYi handles your firm’s data.
           </h1>
           <p className="mt-5 text-lg text-ink-soft">
-            Written for the person your firm asks to check this before you buy. If you need something
-            that isn’t here, ask and we’ll answer properly rather than send you a brochure.
+            Written for the person your firm asks to check this before you sign up. If you need something
+            that isn’t here, ask and we’ll answer it properly.
           </p>
           <nav className="mt-7 flex flex-wrap gap-x-5 gap-y-2 text-sm font-medium text-ink-soft">
             {jumpLinks.map(([href, label]) => (
@@ -90,137 +123,124 @@ export default function SecurityPage() {
       </section>
 
       <div className="mx-auto max-w-3xl px-6 pb-12">
+        <Section id="how" title="How it works">
+          <p>
+            Each fee earner signs in with their Microsoft 365 account. CONVEYi reads the email in their own mailbox that
+            belongs to a case, files it to that case, and reads what arrives (searches, offers, contracts, the client’s
+            replies) to keep the case moving. What needs a person becomes a task on the Tasks list, with a reply or a
+            document drafted for them to approve.
+          </p>
+          <p>
+            If your firm uses InTouch or LEAP, CONVEYi connects to it with a key your firm creates and can withdraw at any
+            time, and that system stays the record of your cases. Clients see their case on a portal that opens with a
+            code emailed to them, and they can message you on WhatsApp if your firm connects its own number.
+          </p>
+          <p>
+            <strong className="font-semibold text-ink">By default nothing goes out without a person.</strong> Every
+            message to a client or the other side is approved first. Your admin can let specific kinds of message go by
+            themselves (a chase, for example), one at a time, and switch them back at any time.
+          </p>
+        </Section>
+
         <Section id="where" title="Where your data lives">
           <p>
-            CONVEYi is an Outlook add-in, not a portal. Your emails and documents stay
-            in <strong className="font-semibold text-ink">your own Microsoft 365 tenant</strong> — the mailbox
-            and OneDrive you already pay Microsoft for. We do not copy your document library onto our
-            servers, and we do not need you to migrate anything to start.
+            Your mailbox stays in your own Microsoft 365. CONVEYi works inside it with each person’s own permissions and
+            does not copy the mailbox anywhere.
           </p>
-          <p>What we <em>do</em> store, in our own database, is the case record that makes matching work:</p>
+          <p>What we keep, in our database and private file storage in the {DB_REGION}:</p>
           <ul className="ml-5 list-disc space-y-1">
-            <li>Case records — reference, address, parties, stage, key dates and figures</li>
-            <li>Email metadata and extracted facts for messages matched to a case</li>
-            <li>Search index chunks derived from case documents and emails</li>
-            <li>An audit log of every action taken, for your own accountability trail</li>
-            <li>Your Microsoft sign-in tokens, so the add-in can act on your behalf</li>
+            <li>The case record: reference, address, parties, stage, key dates and figures</li>
+            <li>Copies of the documents filed on each case (email attachments, files from your case system, client uploads), so they can be read and opened from the case</li>
+            <li>What was read from each document, with the page it came from</li>
+            <li>The email that was filed to a case, and the messages sent from it</li>
+            <li>An audit log of every action and who took it</li>
+            <li>The sign-in tokens CONVEYi uses to act for each person, encrypted</li>
+          </ul>
+        </Section>
+
+        <Section id="encryption" title="Encryption and access">
+          <ul className="ml-5 list-disc space-y-2">
+            <li><strong className="font-semibold text-ink">In transit:</strong> everything travels over HTTPS (TLS).</li>
+            <li><strong className="font-semibold text-ink">At rest:</strong> the database and file storage are encrypted at rest by our hosting provider.</li>
+            <li><strong className="font-semibold text-ink">Keys and tokens:</strong> Microsoft sign-in tokens and the keys for connected systems (InTouch, LEAP, InfoTrack, WhatsApp) are encrypted again by us with AES-256-GCM before they are stored.</li>
+            <li><strong className="font-semibold text-ink">Files:</strong> stored in a private bucket that nothing outside CONVEYi can open. A file goes to a client as a link that asks for a code sent to their email, or as an attachment if the client asks for that.</li>
+            <li><strong className="font-semibold text-ink">Inside your firm:</strong> people see the cases your firm has; admins decide who is an admin. Removing someone in CONVEYi ends their access and deletes their tokens.</li>
           </ul>
         </Section>
 
         <Section id="permissions" title="What we ask Microsoft for, and why">
           <p>
-            Least privilege is the design, not an afterthought. Every permission below is delegated —
-            CONVEYi can only ever do what the signed-in user could already do themselves.
+            Every permission is delegated: CONVEYi can only do what the signed-in person could already do themselves, in
+            their own mailbox and OneDrive. CONVEYi is a Microsoft verified publisher, so the consent screen shows our
+            verified company name.
           </p>
-          <div className="overflow-x-auto">
-            <table className="mt-2 w-full border-collapse text-base">
-              <tbody>
-                {permissions.map(([scope, why]) => (
-                  <tr key={scope} className="border-b border-line align-top">
-                    <td className="py-3 pr-5 font-mono text-sm font-semibold text-ink whitespace-nowrap">{scope}</td>
-                    <td className="py-3 text-ink-soft">{why}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <Table rows={permissions.map(([a, b]) => [a, b])} />
           <p className="pt-2">Deliberately <strong className="font-semibold text-ink">not</strong> requested:</p>
           <ul className="ml-5 list-disc space-y-1">
             {notRequested.map((n) => <li key={n}>{n}</li>)}
           </ul>
         </Section>
 
-        <Section id="drafts" title="It drafts. It does not send.">
-          <p>
-            By default every reply CONVEYi produces lands in your Outlook Drafts for a human to read,
-            edit and send. Automatic sending exists, but it is off unless your firm turns it on, is
-            configured rule by rule, and can be switched off at any time. Nothing goes to a client
-            without someone at your firm deciding it should.
-          </p>
-        </Section>
-
         <Section id="subprocessors" title="Sub-processors">
           <p>
-            These are the third parties that may process your data, what for, and where. AI providers
-            process content in the United States; if that is a problem for your firm, tell us before
-            you buy rather than after.
+            The third parties that may process your data, what for, and where. The AI providers process content in the
+            United States. Anthropic does not train its models on data sent through its API, and your files are never used
+            to train anything.
           </p>
-          <div className="overflow-x-auto">
-            <table className="mt-2 w-full border-collapse text-base">
-              <thead>
-                <tr className="border-b border-line text-left text-sm uppercase tracking-wide text-ink-soft">
-                  <th className="py-2 pr-4 font-semibold">Provider</th>
-                  <th className="py-2 pr-4 font-semibold">Purpose</th>
-                  <th className="py-2 pr-4 font-semibold">Data</th>
-                  <th className="py-2 font-semibold">Region</th>
-                </tr>
-              </thead>
-              <tbody>
-                {subProcessors.map(([name, purpose, data, region]) => (
-                  <tr key={name} className="border-b border-line align-top">
-                    <td className="py-3 pr-4 font-semibold text-ink">{name}</td>
-                    <td className="py-3 pr-4 text-ink-soft">{purpose}</td>
-                    <td className="py-3 pr-4 text-ink-soft">{data}</td>
-                    <td className="py-3 text-ink-soft whitespace-nowrap">{region}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <Table head={['Provider', 'Purpose', 'Data', 'Region']} rows={subProcessors} />
+          <p className="pt-2">Only when your firm turns the feature on:</p>
+          <Table head={['Provider', 'Purpose', 'Data', 'Region']} rows={whenTurnedOn} />
           <p className="text-base">
-            If you bring your own Anthropic API key, that firm’s drafting runs against your Anthropic
-            account rather than ours.
+            Your own case system (InTouch or LEAP) is your provider rather than ours: we connect to it with your key.
+            A firm can bring its own Anthropic key, and its AI work then runs on its own Anthropic account.
           </p>
         </Section>
 
         <Section id="tenancy" title="Separation between firms">
           <p>
-            Every record carries the firm it belongs to, and every query is scoped to the signed-in
-            user’s firm. One firm cannot see another firm’s cases, documents or audit trail. AI
-            prompts are built from a single firm’s data at a time — your files are never used to train
-            a model, and never form part of another firm’s answer.
+            Every record carries the firm it belongs to, and every query is scoped to the signed-in person’s firm. One firm
+            cannot see another firm’s cases, documents or audit trail. When your firm acts on both sides of a transaction,
+            the two cases are walled off from each other in the database itself, so neither team sees the other’s file.
           </p>
+          <p>AI requests are built from one firm’s case at a time and never form part of another firm’s answer.</p>
         </Section>
 
         <Section id="exit" title="Leaving, and getting your data out">
           <p>
-            The awkward question first: if you stop paying, what happens to your files? Very little,
-            because the files were never ours. Your case folders, saved emails and drafts are already in your OneDrive and
-            stay exactly where they are.
+            Your email stays in your mailbox and your case folders stay in your OneDrive. If you use InTouch or LEAP, your
+            cases were there all along.
           </p>
           <p>
-            Ask us to delete your account and we remove your firm’s records from our database —
-            cases, extracted facts, search index and audit log. Deleting a single case cascades to
-            its documents, facts and triage records the same way.
+            Ask us to close your account and we delete your firm’s data from our database and file storage: cases,
+            documents, extracted facts, search index and audit log. To cut access straight away, your IT admin removes
+            CONVEYi in Microsoft Entra (Enterprise applications) and withdraws any case system key.
           </p>
         </Section>
 
         <Section id="paperwork" title="Paperwork your firm will want">
           <ul className="ml-5 list-disc space-y-2">
-            <li><strong className="font-semibold text-ink">Data Processing Agreement</strong> — available on request; we will sign yours or provide ours.</li>
-            {/* Hidden until filled in — a public page aimed at compliance reviewers must not
-                show them an unfilled [placeholder]. */}
-            {!ICO_REG.startsWith('[') && (
-              <li><strong className="font-semibold text-ink">ICO registration</strong> — {ICO_REG}.</li>
-            )}
-            <li><strong className="font-semibold text-ink">Cyber insurance</strong> — certificate available on request.</li>
-            <li><strong className="font-semibold text-ink">Security questionnaire</strong> — send yours over; we complete them rather than refusing.</li>
-            <li><strong className="font-semibold text-ink">Company</strong> — {LEGAL_ENTITY}, registered in England &amp; Wales, no. {COMPANY_NO}.</li>
-            <li><strong className="font-semibold text-ink">Privacy policy</strong> — <a href="/conveyi/privacy" className="underline decoration-violet/40 underline-offset-4 hover:text-ink">the full UK GDPR notice</a>, including your rights as a data subject.</li>
+            <li><strong className="font-semibold text-ink">Data processing agreement:</strong> we sign yours or provide ours.</li>
+            <li><strong className="font-semibold text-ink">Security questionnaires:</strong> send yours over and we complete it.</li>
+            <li><strong className="font-semibold text-ink">Microsoft:</strong> verified publisher in Microsoft Entra.</li>
+            {/* Hidden until filled in: a page for compliance reviewers must never show a placeholder. */}
+            {!CYBER_ESSENTIALS.startsWith('[') && <li><strong className="font-semibold text-ink">Cyber Essentials:</strong> certificate {CYBER_ESSENTIALS}.</li>}
+            {!ICO_REG.startsWith('[') && <li><strong className="font-semibold text-ink">ICO registration:</strong> {ICO_REG}.</li>}
+            <li><strong className="font-semibold text-ink">A breach:</strong> we tell you without undue delay, with what happened and what we are doing, so you can meet your own duties.</li>
+            <li><strong className="font-semibold text-ink">Company:</strong> {LEGAL_ENTITY}, registered in England and Wales, no. {COMPANY_NO}.</li>
+            <li><strong className="font-semibold text-ink">Privacy policy:</strong> <a href="/conveyi/privacy" className="underline decoration-violet/40 underline-offset-4 hover:text-ink">the full UK GDPR notice</a>, including your rights as a data subject.</li>
           </ul>
           <p>
-            If you are Lexcel-accredited, your supplier due-diligence obligations are exactly what this
-            page is written to satisfy. Ask for anything missing.
+            If you are Lexcel-accredited, this page is written to answer your supplier due diligence. Ask for anything
+            missing.
           </p>
         </Section>
 
         <Section id="contact" title="Ask us something">
           <p>
-            Security questions get a real answer from someone who has read the code, usually the same
-            day. Get in touch and say what your firm needs.
+            Security questions get a real answer from someone who has read the code, usually the same day.
           </p>
           <div className="pt-2">
-            <Cta label="Get in touch" href={ctaHref(ROUTES.signup, PAGE_SOURCE, 'security_contact')} dataCta="security_contact" size="lg" />
+            <Cta label="Get In Touch" href={ctaHref(ROUTES.signup, PAGE_SOURCE, 'security_contact')} dataCta="security_contact" size="lg" />
           </div>
         </Section>
       </div>

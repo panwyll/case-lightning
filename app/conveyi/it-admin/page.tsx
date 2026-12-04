@@ -2,7 +2,7 @@ import { config } from '@/lib/server/config';
 import { paths } from '@/lib/paths';
 
 export const dynamic = 'force-dynamic';
-export const metadata = { title: 'Approve CONVEYi — IT Admin' };
+export const metadata = { title: 'Approve CONVEYi: IT Admin' };
 
 /**
  * The page a firm's IT admin is sent to when Microsoft 365 blocks staff from approving
@@ -63,7 +63,7 @@ export default function ItAdminPage() {
               </li>
             ))}
           </ul>
-          <p className="ia-note">Delegated only: CONVEYi acts in the mailbox and OneDrive of each person who signs in, never anyone else’s. Needs a Global, Application or Cloud Application Administrator.</p>
+          <p className="ia-note">Delegated only: CONVEYi acts in the mailbox and OneDrive of each person who signs in, and nobody else’s. CONVEYi is a Microsoft verified publisher ({'AIFTRC LTD'}). Approving needs a Global, Application or Cloud Application Administrator.</p>
           <a className="ia-btn" href="/api/v1/auth/login?admin=1">
             <svg width="17" height="17" viewBox="0 0 23 23" aria-hidden="true"><path fill="#f35325" d="M1 1h10v10H1z"/><path fill="#81bc06" d="M12 1h10v10H12z"/><path fill="#05a6f0" d="M1 12h10v10H1z"/><path fill="#ffba08" d="M12 12h10v10H12z"/></svg>
             Approve With Microsoft
@@ -73,9 +73,10 @@ export default function ItAdminPage() {
         <div className="ia-box">
           <h2 className="ia-h2">Before You Approve</h2>
           <ul className="ia-facts">
-            <li><b>Your email and documents stay in your Microsoft 365.</b> We keep the case record that makes matching work (reference, address, parties, stage, key dates) and an audit log.</li>
-            <li><b>AI.</b> The content of the message being worked on is sent to Anthropic (Claude) to draft or label it. All sub-processors and where they are: <a href="/conveyi/security#subprocessors">Security</a>.</li>
-            <li><b>Paperwork.</b> A data processing agreement on request (yours or ours), and we complete security questionnaires.</li>
+            <li><b>Your mailbox stays in your Microsoft 365.</b> We keep the case record, copies of the documents filed on each case, and an audit log, encrypted in private storage in the EU.</li>
+            <li><b>Nothing goes out without a person</b> unless your admin switches a kind of message to go by itself.</li>
+            <li><b>AI.</b> The content being worked on is sent to Anthropic (Claude) to read or draft it. Anthropic does not train on it. All sub-processors and where they are: <a href="/conveyi/security#subprocessors">Security</a>.</li>
+            <li><b>Paperwork.</b> A data processing agreement (yours or ours), and we complete security questionnaires. The full answers: <a href="/conveyi/security">Security And Data Protection</a>.</li>
             <li><b>To remove it later.</b> Microsoft Entra admin centre, Enterprise applications, open the app, Properties, Delete. Our access ends within the hour.</li>
           </ul>
         </div>
