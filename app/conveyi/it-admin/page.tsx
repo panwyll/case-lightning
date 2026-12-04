@@ -73,7 +73,7 @@ export default function ItAdminPage() {
         <div className="ia-box">
           <h2 className="ia-h2">Before You Approve</h2>
           <ul className="ia-facts">
-            <li><b>Your mailbox stays in your Microsoft 365.</b> We keep the case record, copies of the documents filed on each case, and an audit log, encrypted in private storage in the EU.</li>
+            <li><b>Your mailbox stays in your Microsoft 365.</b> We keep the case record, copies of the documents filed on each case, and an audit log, encrypted in private storage in London, UK.</li>
             <li><b>Nothing goes out without a person</b> unless your admin switches a kind of message to go by itself.</li>
             <li><b>AI.</b> The content being worked on is sent to Anthropic (Claude) to read or draft it. Anthropic does not train on it. All sub-processors and where they are: <a href="/conveyi/security#subprocessors">Security</a>.</li>
             <li><b>Paperwork.</b> A data processing agreement (yours or ours), and we complete security questionnaires. The full answers: <a href="/conveyi/security">Security And Data Protection</a>.</li>

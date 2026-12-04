@@ -15,7 +15,7 @@ const LEGAL_ENTITY = 'AIFTRC LTD'; // matches ProviderName in the add-in manifes
 const COMPANY_NO = '17313284'; // verified against Companies House
 const ICO_REG = '[ICO registration number]';
 const CYBER_ESSENTIALS = '[Cyber Essentials certificate number]';
-const DB_REGION = 'EU';
+const DB_REGION = 'UK (London)';
 
 /**
  * Every third party that touches customer data, taken from the code (ai.ts, embeddings.ts, graph.ts, blob-store.ts,
@@ -147,7 +147,7 @@ export default function SecurityPage() {
             Your mailbox stays in your own Microsoft 365. CONVEYi works inside it with each person’s own permissions and
             does not copy the mailbox anywhere.
           </p>
-          <p>What we keep, in our database and private file storage in the {DB_REGION}:</p>
+          <p>What we keep, in our database and private file storage in London, UK:</p>
           <ul className="ml-5 list-disc space-y-1">
             <li>The case record: reference, address, parties, stage, key dates and figures</li>
             <li>Copies of the documents filed on each case (email attachments, files from your case system, client uploads), so they can be read and opened from the case</li>

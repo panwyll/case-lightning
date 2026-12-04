@@ -21,7 +21,7 @@ const SUBPROCESSORS: Array<[string, string, string]> = [
   ['Anthropic (Claude)', 'Generates email drafts, summaries, classifications and document text from the case content sent for each request.', 'USA'],
   ['Groq', 'Transcribes recorded calls and WhatsApp voice notes; generates the same outputs as Anthropic only if Anthropic is unavailable.', 'USA'],
   ['Voyage AI / OpenAI (embeddings)', 'Converts case text into vector embeddings for retrieval. Only the configured provider is used.', 'USA'],
-  ['Supabase (PostgreSQL and file storage)', 'Stores case records, identifiers, copies of the documents filed on each case (in private, access-controlled storage), extracted facts, embeddings, audit logs and metering.', 'EU'],
+  ['Supabase (PostgreSQL and file storage)', 'Stores case records, identifiers, copies of the documents filed on each case (in private, access-controlled storage), extracted facts, embeddings, audit logs and metering.', 'UK (London)'],
   ['Vercel', 'Hosts and serves the application and APIs.', 'EU/US edge'],
   ['Meta (WhatsApp Business Platform)', 'Carries WhatsApp messages between a firm and its clients when the firm uses WhatsApp: the client’s phone number and the message text.', 'EU/USA'],
   ['Stripe', 'Processes subscription billing. Receives billing contact and payment data, not case content.', 'USA/EU'],
@@ -90,7 +90,7 @@ export default function PrivacyPage() {
           Microsoft Graph with permissions scoped to the signed-in person’s own mailbox and OneDrive,
           and, where your firm uses LEAP or InTouch, with a connection to its own account. Case records,
           identifiers, copies of the documents filed on each case, extracted facts, embeddings and audit
-          logs are stored in our database and private file storage in the EU, encrypted at rest. Data is
+          logs are stored in our database and private file storage in London, UK, encrypted at rest. Data is
           isolated per firm (tenant): one firm can never access another’s cases or content.
         </P>
 
