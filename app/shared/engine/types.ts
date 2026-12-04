@@ -376,20 +376,20 @@ export const KIND_LABEL: Record<string, string> = {
   mortgage: 'Mortgage Offer',
   title: 'Title Register',
   id_check: 'ID / AML',
-  report_on_title: 'Report On Title — Approve Draft',
-  contract: 'Contract — Approve For Signature',
+  report_on_title: 'Report On Title: Approve Draft',
+  contract: 'Contract: Approve For Signature',
   escalation: 'Escalation',
-  bank_details: 'Bank Details — Confirm By Phone',
-  auto_clear: 'Passed The Rules — Confirm',
+  bank_details: 'Bank Details: Confirm By Phone',
+  auto_clear: 'Passed The Rules: Confirm',
   requisition: 'HMLR Requisition',
-  proof_of_funds: 'Proof Of Funds — Sign Off',
+  proof_of_funds: 'Proof Of Funds: Sign Off',
   management_pack: 'Management Pack (LPE1)',
-  note_actions: 'Note Or Call — What To Record',
+  note_actions: 'Note Or Call: What To Record',
 };
 
 export const VERIFICATION_METHOD_LABEL: Record<string, string> = {
   phone_callback_known_number: 'Phone call-back to a number already on file',
-  lawyer_checker_match: 'Lawyer Checker (or equivalent) match — reference required',
+  lawyer_checker_match: 'Lawyer Checker (or equivalent) match: reference required',
   in_person: 'Confirmed in person',
   video_call_known_contact: 'Video call with a known contact',
 };
