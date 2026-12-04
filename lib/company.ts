@@ -8,5 +8,5 @@
  */
 export const LEGAL_ENTITY = 'AIFTRC LTD';
 export const COMPANY_NO = '17313284';
-export const REGISTERED_OFFICE = '7c Belvedere Grove, London SW19 7RQ';
+export const REGISTERED_OFFICE = '128 City Road, London EC1V 2NX';
 export const CONTACT_EMAIL = 'admin@caselightning.co.uk';
