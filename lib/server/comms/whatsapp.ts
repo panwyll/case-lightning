@@ -187,7 +187,7 @@ export function parseWebhook(payload: unknown): { messages: InboundItem[]; statu
         if (m.type === 'text') {
           const body = String(m.text?.body ?? '');
           if (body.trim()) messages.push({ ...base, text: body, media: null });
-        } else if (m.type === 'image' || m.type === 'document') {
+        } else if (m.type === 'image' || m.type === 'document' || m.type === 'audio') {
           const media = m[m.type] ?? {};
           if (media.id) messages.push({ ...base, text: String(media.caption ?? ''), media: { id: String(media.id), mimeType: media.mime_type ?? null, fileName: media.filename ?? null } });
         } else if (m.type === 'button' || m.type === 'interactive') {

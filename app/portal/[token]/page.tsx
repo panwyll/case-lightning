@@ -129,9 +129,10 @@ interface Msg { id: string; subject: string; body: string; at: string }
 interface Faq { id: string; q: string; a: string }
 interface HelpSection { stage: string; label: string; current: boolean; faqs: Faq[] }
 type Brand = { logoUrl: string | null; colour: string | null };
+type WhatsAppState = { available: boolean; on: boolean; phoneEnd: string | null; firmNumber: string | null };
 type Ctx =
   | { status: 'locked'; firmName: string; propertyAddress: string; codeTo: string[]; brand?: Brand }
-  | { status: 'open'; firmName: string; brand?: Brand; propertyAddress: string; clientNames: string | null; handler: { name: string | null; email: string | null; phone: string | null }; firmPhone: string | null; view: View | null; documents: Doc[]; history: Msg[]; help: HelpSection[]; feedback: { milestone: string; kind: 'csat' | 'nps' } | null }
+  | { status: 'open'; firmName: string; brand?: Brand; propertyAddress: string; clientNames: string | null; handler: { name: string | null; email: string | null; phone: string | null }; firmPhone: string | null; view: View | null; documents: Doc[]; history: Msg[]; help: HelpSection[]; feedback: { milestone: string; kind: 'csat' | 'nps' } | null; whatsapp?: WhatsAppState | null }
   | { status: 'gone' }
   | { status: 'error' };
 
@@ -201,6 +202,9 @@ export default function ClientPortal() {
   const [rated, setRated] = useState<{ reviewUrl: string | null } | null>(null);
   const [asking, setAsking] = useState<string | null>(null);
   const [answers, setAnswers] = useState<Record<string, boolean>>({});
+  const [waPhone, setWaPhone] = useState('');
+  const [waAgree, setWaAgree] = useState(false);
+  const [wa, setWa] = useState<WhatsAppState | null>(null);
   const codeInput = useRef<HTMLInputElement | null>(null);
   const picker = useRef<HTMLInputElement | null>(null);
   const pickRole = useRef<{ role: string | null; task: string | null }>({ role: null, task: null });
@@ -265,6 +269,14 @@ export default function ClientPortal() {
     if (!r.ok) throw new Error(j?.error?.message ?? j?.error ?? 'It did not send. Please try again.');
     setAsking(null); setDone('Thank you. We have your answers.');
     await load();
+  });
+  /** Updates on WhatsApp, on (with their mobile and their agreement) or off. */
+  const setWhatsApp = (on: boolean) => run('wa', async () => {
+    const r = await fetch(`/api/v1/portal/${token}/whatsapp`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ on, phone: waPhone || undefined, agree: waAgree }) });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(j?.error?.message ?? j?.error ?? 'That did not work. Please try again.');
+    setWa(j);
+    setWaAgree(false);
   });
   const choose = (role: string | null, task: string | null) => { pickRole.current = { role, task }; picker.current?.click(); };
 
@@ -540,6 +552,33 @@ export default function ClientPortal() {
         )}
       </div>
       )}
+
+      {cur === 'help' && (wa ?? ctx.whatsapp)?.available && (() => {
+        const w = (wa ?? ctx.whatsapp)!;
+        return (
+          <div className="card">
+            <h2>Updates On WhatsApp</h2>
+            {w.on ? (
+              <>
+                <div className="ok"><Check size={18} />On. We send updates about your case to your mobile ending {w.phoneEnd}{w.firmNumber ? `, from ${w.firmNumber}` : ''}.</div>
+                <p className="line">You can reply to us there too.</p>
+                <button className="btn small" disabled={!!busy} onClick={() => void setWhatsApp(false)}>{busy === 'wa' ? <><Loader size={16} className="spin" />Turning Off…</> : 'Turn Off'}</button>
+              </>
+            ) : (
+              <>
+                <p className="line">Get updates about your case on WhatsApp{w.firmNumber ? ` from ${w.firmNumber}` : ''}, and message {ctx.handler.name ?? 'us'} there.</p>
+                <label className="line" htmlFor="wa-mobile" style={{ display: 'block', fontWeight: 700 }}>Your mobile number</label>
+                <input id="wa-mobile" className="search" inputMode="tel" autoComplete="tel" placeholder="07700 900123" value={waPhone} onChange={(e) => setWaPhone(e.target.value)} />
+                <label className="line" style={{ display: 'flex', gap: 10, alignItems: 'flex-start', cursor: 'pointer' }}>
+                  <input id="wa-agree" type="checkbox" checked={waAgree} onChange={(e) => setWaAgree(e.target.checked)} style={{ marginTop: 4 }} />
+                  <span>I agree to {ctx.firmName} sending me updates about this case on WhatsApp. I can turn this off here at any time.</span>
+                </label>
+                <button className="btn primary" disabled={!!busy || !waAgree || waPhone.replace(/\D/g, '').length < 10} onClick={() => void setWhatsApp(true)}>{busy === 'wa' ? <><Loader size={18} className="spin" />Turning On…</> : 'Turn On WhatsApp Updates'}</button>
+              </>
+            )}
+          </div>
+        );
+      })()}
     </>
   );
 }

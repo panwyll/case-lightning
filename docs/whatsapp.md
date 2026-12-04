@@ -41,6 +41,16 @@ Each message is kept once (Meta retries), the client's 24 hours are noted, and a
 - From a number on no case, or on several: it waits under **From Numbers On No Case** on the WhatsApp page, to be
   filed to a case (then read as above) or set aside. Nothing is answered unasked.
 
+- A voice note is filed on the case to listen to, transcribed (Groq Whisper, `ai.ts transcribeAudio`) and read as
+  the message. One that cannot be transcribed still comes to a person, who is asked to listen to it.
+
+## The client's agreement
+
+Meta asks a business to have a person's agreement before it writes to them first. A client turns updates on from their
+portal (Help → Updates On WhatsApp): their mobile, and a box they tick agreeing to updates about the case from the firm.
+That is kept on the case's timeline with the date and the number (`WHATSAPP_CONSENT`), and they can turn it off the
+same way. A fee earner can also record it on the case's contacts when the client agrees by phone or email.
+
 Meta is answered at once and the filing runs after, so a slow read never makes Meta send it again. A message whose
 filing failed stays on the waiting list rather than being lost.
 

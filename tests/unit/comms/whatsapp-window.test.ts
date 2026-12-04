@@ -119,3 +119,10 @@ test('a template is submitted as a utility template with its example, and a file
   assert.equal(calls.at(-1)!.url, 'https://lookaside.example/m-doc');
   assert.equal(calls.at(-1)!.init.headers.authorization, 'Bearer tok');
 });
+
+test('a voice note is read as a file to transcribe, with the number it came to', () => {
+  const { messages } = parseWebhook({ entry: [{ changes: [{ value: { metadata: { phone_number_id: '555' }, messages: [{ from: '447700900123', id: 'v1', timestamp: '1', type: 'audio', audio: { id: 'm-voice', mime_type: 'audio/ogg; codecs=opus' } }] } }] }] });
+  assert.equal(messages.length, 1);
+  assert.deepEqual(messages[0].media, { id: 'm-voice', mimeType: 'audio/ogg; codecs=opus', fileName: null });
+  assert.equal(messages[0].text, '');
+});

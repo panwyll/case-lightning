@@ -14,6 +14,7 @@ import { infotrackClientFor } from '@/lib/server/integrations/infotrack-adapters
 import { PORTAL_HOURS, feedbackDue, countPortalOpen, openPortal, portalAccess, portalCookie, portalCookieName, portalDocuments, portalHistory, sendPortalCode, verifyPortalCode } from '@/lib/server/client-portal';
 import { DEV_BRAND, DEV_PORTAL_CODE, devPortalContext, isDevPortal } from '@/lib/server/dev-portal';
 import { DEV_CASE } from '@/lib/server/dev-portal-case';
+import { portalWhatsApp } from '@/lib/server/comms/whatsapp-firm';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -30,7 +31,7 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ tok
     const { token } = await params;
     if (isDevPortal(token)) {
       if ((await cookies()).get('cp_dev')?.value !== '1') return ok({ status: 'locked', firmName: DEV_CASE.firmName, propertyAddress: DEV_CASE.propertyAddress, codeTo: ['p••••@demo.test'], brand: DEV_BRAND });
-      return ok(await devPortalContext());
+      return ok({ ...(await devPortalContext()), whatsapp: { available: true, on: false, phoneEnd: null, firmNumber: '+44 113 496 0000' } });
     }
     const row = await openPortal(token);
     if (!row) return ok({ status: 'gone' });
@@ -67,6 +68,8 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ tok
       view,
       documents,
       history,
+      // Updates on WhatsApp: offered when the firm has it; the client turns them on with their agreement.
+      whatsapp: await portalWhatsApp(row.tenant_id, row.matter_id).catch(() => null),
     });
   } catch (error) {
     return fail(error);

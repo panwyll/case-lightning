@@ -233,6 +233,7 @@ export async function fileInbound(tenantId: string, inboundId: string, matterId:
   if (!m) throw Object.assign(new Error('That case was not found.'), { status: 404 });
   const who = r.profile_name || m.contact || `+${r.phone}`;
   const filedNames: string[] = [];
+  let spoken: string | null = null;
   if (r.media) {
     const wa = client ?? (await whatsappFor(tenantId))?.client;
     if (!wa) throw new Error('WhatsApp is not connected, so the file cannot be fetched.');
@@ -246,27 +247,36 @@ export async function fileInbound(tenantId: string, inboundId: string, matterId:
     ));
     await putBlob(tenantId, doc!.id, bytes);
     filedNames.push(name);
-    const { ingestFiledDocument } = await import('../engine/ingest-hook');
-    await ingestFiledDocument(tenantId, matterId, doc!.id).catch((err) => console.error('[whatsapp] file not read', (err as Error).message));
-    const { emitMatterEvent } = await import('../events');
-    await runAsSystem(() => emitMatterEvent({
-      tenantId, matterId, eventType: 'WHATSAPP_FILE', title: `${who} sent ${name} on WhatsApp`, details: r.body ?? null,
-      notify: { kind: 'DOC_RECEIVED', headline: `${who} sent ${name} on WhatsApp`, did: 'Filed it on the case and read it', action: 'Check it is what was needed', dedupKey: `whatsapp:${inboundId}` },
-    })).catch(() => {});
+    if (mimeType.startsWith('audio/')) {
+      // A voice note is words: transcribed, and read as the message (below). Kept on the case to listen to. Never dropped:
+      // when it cannot be transcribed, the message says so and a person listens.
+      const { transcribeAudio } = await import('../ai');
+      spoken = await transcribeAudio({ buffer: bytes, mimeType, fileName: name }).then((t) => (t ? `Voice note: "${t}"` : null)).catch(() => null)
+        ?? `${who} sent a voice note on WhatsApp that could not be transcribed. Listen to it on the case (${name}).`;
+    } else {
+      const { ingestFiledDocument } = await import('../engine/ingest-hook');
+      await ingestFiledDocument(tenantId, matterId, doc!.id).catch((err) => console.error('[whatsapp] file not read', (err as Error).message));
+      const { emitMatterEvent } = await import('../events');
+      await runAsSystem(() => emitMatterEvent({
+        tenantId, matterId, eventType: 'WHATSAPP_FILE', title: `${who} sent ${name} on WhatsApp`, details: r.body ?? null,
+        notify: { kind: 'DOC_RECEIVED', headline: `${who} sent ${name} on WhatsApp`, did: 'Filed it on the case and read it', action: 'Check it is what was needed', dedupKey: `whatsapp:${inboundId}` },
+      })).catch(() => {});
+    }
   }
-  if (r.body?.trim()) {
+  const words = [r.body?.trim(), spoken].filter(Boolean).join('\n\n');
+  if (words) {
     const { engine, productionPorts } = await import('../engine/adapters');
-    const text = `From: ${who} (+${r.phone}), on WhatsApp\nDate: ${r.received_at.toISOString()}\n\n${r.body}`;
+    const text = `From: ${who} (+${r.phone}), on WhatsApp\nDate: ${r.received_at.toISOString()}\n\n${words}`;
     const doc = await productionPorts().documents.createGenerated({ tenantId, matterId, docType: 'WHATSAPP', fileName: `WhatsApp ${r.received_at.toISOString().slice(0, 16).replace('T', ' ')}.txt`, content: text, createdBy: m.handler });
     // Read as an email is: what it says becomes lines, and a reply is drafted for a person to approve. It goes back on
     // WhatsApp, inside the 24 hours their message opened.
     await runAsSystem(() => engine().recordNote(tenantId, matterId, {
-      text: r.body!.slice(0, 20_000), kind: 'email', actor: m.handler, documentId: doc.id,
+      text: words.slice(0, 20_000), kind: 'email', actor: m.handler, documentId: doc.id,
       from: { address: `+${r.phone}`, name: who, relation: RELATION[m.role ?? ''] ?? 'unknown' },
       surface: true, subject: 'WhatsApp message', attachments: filedNames,
     }));
   }
-  await logMessage({ tenantId, matterId, direction: 'IN', address: r.phone, template: null, body: r.body ?? (filedNames.length ? `(sent ${filedNames.join(', ')})` : ''), providerRef: null, status: 'RECEIVED' });
+  await logMessage({ tenantId, matterId, direction: 'IN', address: r.phone, template: null, body: words || (filedNames.length ? `(sent ${filedNames.join(', ')})` : ''), providerRef: null, status: 'RECEIVED' });
   await runAsSystem(() => query(`update whatsapp_inbound set matter_id = $3, filed_at = now() where id = $1 and tenant_id = $2`, [inboundId, tenantId, matterId]));
 }
 
@@ -290,4 +300,39 @@ export async function recordStatus(tenantId: string, s: InboundStatus): Promise<
     `update client_message set status = $3 where tenant_id = $1 and channel = 'whatsapp' and provider_ref = $2`,
     [tenantId, s.messageId, `FAILED: ${s.error ?? 'WhatsApp could not deliver it'}`]
   )).catch(() => {});
+}
+
+/** What the client's portal shows about WhatsApp: whether the firm has it, whether this client has it on, and to which number. */
+export async function portalWhatsApp(tenantId: string, matterId: string): Promise<{ available: boolean; on: boolean; phoneEnd: string | null; firmNumber: string | null }> {
+  const wa = await whatsappFor(tenantId).catch(() => null);
+  if (!wa) return { available: false, on: false, phoneEnd: null, firmNumber: null };
+  const c = await runAsSystem(() => queryOne<{ phone: string | null; whatsapp_opt_in: boolean }>(
+    `select phone, whatsapp_opt_in from matter_contact where matter_id = $1 and tenant_id = $2 and role = 'CLIENT' order by last_seen_at desc nulls last limit 1`, [matterId, tenantId]
+  )).catch(() => null);
+  const digits = c?.phone ? normaliseE164(c.phone) : null;
+  return { available: true, on: !!c?.whatsapp_opt_in && !!digits, phoneEnd: digits ? digits.slice(-4) : null, firmNumber: wa.connection?.displayPhone ?? null };
+}
+
+/**
+ * The client turns WhatsApp updates on (with their mobile, and their agreement, which Meta asks a business to have)
+ * or off, from their portal. Recorded on the case's timeline with when and the number, as the record of consent.
+ */
+export async function setClientWhatsApp(tenantId: string, matterId: string, input: { on: boolean; phone?: string | null }): Promise<void> {
+  const c = await runAsSystem(() => queryOne<{ id: string; phone: string | null }>(
+    `select id, phone from matter_contact where matter_id = $1 and tenant_id = $2 and role = 'CLIENT' order by last_seen_at desc nulls last limit 1`, [matterId, tenantId]
+  ));
+  if (!c) throw Object.assign(new Error('We could not find you on this case. Please call us.'), { status: 404 });
+  let phone = c.phone;
+  if (input.on) {
+    const digits = normaliseE164(input.phone ?? c.phone ?? '');
+    if (!/^\d{10,15}$/.test(digits) || (digits.startsWith('44') && !/^447\d{9}$/.test(digits))) throw Object.assign(new Error('Enter your mobile number, like 07700 900123.'), { status: 400 });
+    phone = `+${digits}`;
+  }
+  await runAsSystem(() => query(`update matter_contact set phone = $2, whatsapp_opt_in = $3 where id = $1`, [c.id, phone, input.on]));
+  const { emitMatterEvent } = await import('../events');
+  await runAsSystem(() => emitMatterEvent({
+    tenantId, matterId, eventType: 'WHATSAPP_CONSENT',
+    title: input.on ? `The client turned on WhatsApp updates (${phone})` : 'The client turned off WhatsApp updates',
+    details: input.on ? 'On their portal, agreeing to updates about this case on WhatsApp.' : 'On their portal. Updates go by email.',
+  })).catch(() => {});
 }
