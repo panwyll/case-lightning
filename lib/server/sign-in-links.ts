@@ -21,7 +21,7 @@ import { createHash, randomBytes, timingSafeEqual } from 'crypto';
 import { Resend } from 'resend';
 import { query, queryOne, runAsSystem } from './db';
 import { config } from './config';
-import { paths } from '../paths';
+import { paths, safeNextPath } from '../paths';
 
 /** How long a link lives. Long enough to walk to another device, short enough to matter. */
 const TTL_MINUTES = 15;
@@ -71,7 +71,7 @@ export async function requestSignInLink(emailRaw: string, opts: { next?: string 
     // No user: stop here, silently. The caller cannot tell this branch from the other.
     if (!users.length) return { accepted: true as const };
 
-    const next = opts.next && opts.next.startsWith('/') && !opts.next.startsWith('//') ? opts.next : null;
+    const next = safeNextPath(opts.next);
     let devLink: string | null = null;
     for (const user of users) {
       const token = randomBytes(32).toString('base64url');
@@ -116,7 +116,7 @@ export async function redeemSignInLink(token: string): Promise<{ userId: string;
     const claimed = await queryOne<{ id: string }>(`update sign_in_link set used_at = now() where id = $1 and used_at is null returning id`, [row.id]);
     if (!claimed) throw Object.assign(new Error('That sign-in link has already been used. Ask for a new one.'), { status: 400 });
 
-    const next = row.next_path && row.next_path.startsWith('/') && !row.next_path.startsWith('//') ? row.next_path : paths.afterSignIn;
+    const next = safeNextPath(row.next_path) ?? paths.afterSignIn;
     return { userId: row.user_id, tenantId: row.tenant_id, next };
   });
 }

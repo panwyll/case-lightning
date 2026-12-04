@@ -3,8 +3,9 @@
  * The cookie holds only { userId }; the full SessionUser is loaded from the DB.
  */
 import { SignJWT, jwtVerify } from 'jose';
+import { randomUUID } from 'node:crypto';
 import { cookies, headers } from 'next/headers';
-import { queryOne, bindDbUser, registerRequestUserResolver } from './db';
+import { query, queryOne, bindDbUser, registerRequestUserResolver, runAsSystem } from './db';
 import { config } from './config';
 import type { SessionUser } from './types';
 
@@ -26,7 +27,8 @@ async function sessionFromRequest(): Promise<{ userId: string; actorId: string |
   if (!token) return null;
   const hit = tokenUserCache.get(token);
   if (hit !== undefined) return hit;
-  const verified = await verifySession(token);
+  const v = await verifySession(token);
+  const verified = v && !(await isRevoked(v.jti)) ? { userId: v.userId, actorId: v.actorId } : null;
   if (tokenUserCache.size > 500) tokenUserCache.clear();
   tokenUserCache.set(token, verified);
   return verified;
@@ -55,18 +57,61 @@ function secret(): Uint8Array {
 export async function signSession(userId: string, actorId?: string | null): Promise<string> {
   return new SignJWT(actorId ? { userId, actorId } : { userId })
     .setProtectedHeader({ alg: 'HS256' })
+    .setJti(randomUUID())
     .setIssuedAt()
     .setExpirationTime('7d')
     .sign(secret());
 }
 
-export async function verifySession(token: string): Promise<{ userId: string; actorId: string | null } | null> {
+export async function verifySession(token: string): Promise<{ userId: string; actorId: string | null; jti: string | null; exp: number | null } | null> {
   try {
     const { payload } = await jwtVerify(token, secret());
-    return typeof payload.userId === 'string' ? { userId: payload.userId, actorId: typeof payload.actorId === 'string' ? payload.actorId : null } : null;
+    if (typeof payload.userId !== 'string') return null;
+    return { userId: payload.userId, actorId: typeof payload.actorId === 'string' ? payload.actorId : null, jti: typeof payload.jti === 'string' ? payload.jti : null, exp: typeof payload.exp === 'number' ? payload.exp : null };
   } catch {
     return null;
   }
+}
+
+/** Whether migration 147 has run. Until it has, sign-out only clears the cookie, as before, and no one is refused. */
+let revocable: boolean | null = null;
+async function canRevoke(): Promise<boolean> {
+  if (revocable) return true;
+  // As the system: a lookup made while working out who the request is must not ask who the request is.
+  const r = await runAsSystem(() => queryOne<{ ok: boolean }>(`select to_regclass('revoked_session') is not null as ok`)).catch(() => null);
+  revocable = !!r?.ok;
+  return revocable;
+}
+
+/** Revoked for good; live checked again after a few seconds, as the user row is (SESSION_USER_TTL_MS). */
+const revokedCache = new Map<string, number>();
+const liveCache = new Map<string, number>();
+async function isRevoked(jti: string | null): Promise<boolean> {
+  if (!jti) return false;
+  if (revokedCache.has(jti)) return true;
+  const live = liveCache.get(jti);
+  if (live && Date.now() - live < 15_000) return false;
+  if (!(await canRevoke())) return false;
+  const hit = await runAsSystem(() => queryOne<{ jti: string }>(`select jti from revoked_session where jti = $1`, [jti])).catch(() => null);
+  if (hit) { if (revokedCache.size > 2000) revokedCache.clear(); revokedCache.set(jti, Date.now()); }
+  else { if (liveCache.size > 2000) liveCache.clear(); liveCache.set(jti, Date.now()); }
+  return !!hit;
+}
+
+/** Sign-out: the session's token is refused from now until it would have expired. Old rows are cleared as it goes. */
+export async function revokeSession(token: string | null | undefined): Promise<void> {
+  if (!token) return;
+  const v = await verifySession(token);
+  if (!v?.jti) return;
+  revokedCache.set(v.jti, Date.now());
+  liveCache.delete(v.jti);
+  tokenUserCache.delete(token);
+  if (!(await canRevoke())) return;
+  const expires = new Date((v.exp ?? Math.floor(Date.now() / 1000) + 7 * 86400) * 1000).toISOString();
+  await runAsSystem(async () => {
+    await query(`insert into revoked_session (jti, user_id, expires_at) values ($1, $2, $3) on conflict (jti) do nothing`, [v.jti, v.userId, expires]);
+    await query(`delete from revoked_session where expires_at < now()`).catch(() => {});
+  });
 }
 
 /** Reads the session cookie and loads the current user, or null if unauthenticated. */
@@ -87,6 +132,7 @@ export async function getSessionUser(): Promise<SessionUser | null> {
 
   const verified = await verifySession(token);
   if (!verified) return null;
+  if (await isRevoked(verified.jti)) return null;
 
   const cacheKey = `${verified.userId}:${verified.actorId ?? ''}`;
   const cached = sessionUserCache.get(cacheKey);

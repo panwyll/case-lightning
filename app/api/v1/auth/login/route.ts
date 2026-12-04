@@ -3,6 +3,7 @@ import { assertFeature } from '@/lib/server/config';
 import { getAdminConsentUrl, getAuthUrl } from '@/lib/server/oauth';
 import { OAUTH_STATE_COOKIE, OAUTH_FLOW_COOKIE, OAUTH_NEXT_COOKIE } from '@/lib/server/session';
 import { fail } from '@/lib/server/http';
+import { safeNextPath } from '@/lib/paths';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -48,8 +49,8 @@ export async function GET(req: NextRequest) {
     }
     // ?next carries the page the sign-in wall interrupted. Only ever a path on this
     // site — an absolute URL here would be an open redirect.
-    const next = req.nextUrl.searchParams.get('next');
-    if (next && next.startsWith('/') && !next.startsWith('//')) {
+    const next = safeNextPath(req.nextUrl.searchParams.get('next'));
+    if (next) {
       res.cookies.set(OAUTH_NEXT_COOKIE, next, { path: '/', httpOnly: true, sameSite: 'lax', secure: true, maxAge: 600 });
     }
     return res;

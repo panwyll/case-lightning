@@ -3,6 +3,7 @@ import { cookies } from 'next/headers';
 import { runAsSystem } from '@/lib/server/db';
 import { fileBytes } from '@/lib/server/engine/file-finder';
 import { openPortal, portalAccess, portalCookieName, portalDocuments } from '@/lib/server/client-portal';
+import { fileHeaders } from '@/lib/server/file-headers';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -18,6 +19,6 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ toke
   const f = await runAsSystem(() => fileBytes(row.tenant_id, id));
   if (!f) return new NextResponse('This file is not available. Please call us.', { status: 404 });
   const name = listed.from === 'us' ? listed.name : f.name;
-  const inline = req.nextUrl.searchParams.get('view') === '1' && /pdf|image\//.test(f.contentType);
-  return new NextResponse(new Uint8Array(f.bytes), { headers: { 'content-type': f.contentType, 'content-disposition': `${inline ? 'inline' : 'attachment'}; filename="${name.replace(/["\r\n]/g, '')}"`, 'cache-control': 'private, no-store', 'x-content-type-options': 'nosniff' } });
+  const inline = req.nextUrl.searchParams.get('view') === '1';
+  return new NextResponse(new Uint8Array(f.bytes), { headers: fileHeaders(f.contentType, name, { inline }) });
 }

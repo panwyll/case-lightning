@@ -62,6 +62,7 @@ const jumpLinks: Array<[string, string]> = [
   ['#permissions', 'Permissions'],
   ['#subprocessors', 'Sub-processors'],
   ['#tenancy', 'Separation'],
+  ['#standards', 'Standards'],
   ['#exit', 'Leaving'],
   ['#paperwork', 'Paperwork'],
 ];
@@ -200,9 +201,26 @@ export default function SecurityPage() {
           <p>
             Every record carries the firm it belongs to, and every query is scoped to the signed-in person’s firm. One firm
             cannot see another firm’s cases, documents or audit trail. When your firm acts on both sides of a transaction,
-            the two cases are walled off from each other in the database itself, so neither team sees the other’s file.
+            the system will not let the same person handle both cases.
           </p>
           <p>AI requests are built from one firm’s case at a time and never form part of another firm’s answer.</p>
+        </Section>
+
+        <Section id="standards" title="Security standards">
+          <p>
+            We review CONVEYi against the OWASP Application Security Verification Standard at Level 1, the baseline
+            for a web app that holds personal data. The last review was in December 2026. What it found is either fixed
+            or written down with what we are doing about it. Ask and we will send you the
+            review.
+          </p>
+          <p>
+            How we run the service follows the NCSC Cloud Security Principles. Our statement against each of the
+            fourteen principles is yours on request.
+          </p>
+          <p>
+            Neither is a certificate: they are our own checks, written so your IT team can test them. A penetration
+            test by an outside firm is planned alongside Cyber Essentials Plus.
+          </p>
         </Section>
 
         <Section id="exit" title="Leaving, and getting your data out">

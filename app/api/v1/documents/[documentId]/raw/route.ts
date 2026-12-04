@@ -10,6 +10,7 @@ import { queryOne } from '@/lib/server/db';
 import { fail } from '@/lib/server/http';
 import { leapDocumentBytes } from '@/lib/server/integrations/leap/adapters';
 import { statementText, type StatementFacts } from '@/lib/server/engine/proof-of-funds';
+import { fileHeaders } from '@/lib/server/file-headers';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -59,7 +60,7 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ doc
     if (!bytes) return new NextResponse('This file could not be fetched from OneDrive. It may have been moved or deleted there; file it again from the email or the case folder.', { status: 404, headers: { 'content-type': 'text/plain; charset=utf-8' } });
     return new NextResponse(new Uint8Array(bytes), {
       status: 200,
-      headers: { 'content-type': mime ?? 'application/octet-stream', 'content-disposition': `inline; filename="${(doc.file_name ?? 'document').replace(/"/g, '')}"`, 'cache-control': 'private, max-age=60' },
+      headers: fileHeaders(mime, doc.file_name, { cache: 'private, max-age=60' }),
     });
   } catch (error) {
     return fail(error);

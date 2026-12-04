@@ -76,3 +76,13 @@ export function isProtectedPath(pathname: string): boolean {
   const seg = pathname.slice(APP_BASE.length + 1).split('/')[0];
   return (PROTECTED_SEGMENTS as readonly string[]).includes(seg);
 }
+
+/**
+ * A page to go back to after sign-in, only ever a path on this site. "//host" and "/\host" are read by browsers as
+ * another site, so both are refused, as is anything carrying a control character.
+ */
+export function safeNextPath(next: string | null | undefined): string | null {
+  if (!next || !next.startsWith('/') || next.startsWith('//') || next.includes('\\')) return null;
+  if (/[\u0000-\u001f\u007f]/.test(next)) return null;
+  return next;
+}

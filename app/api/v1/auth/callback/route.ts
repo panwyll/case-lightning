@@ -7,7 +7,7 @@ import { transaction } from '@/lib/server/db';
 import { signSession, SESSION_COOKIE, OAUTH_STATE_COOKIE, OAUTH_FLOW_COOKIE, OAUTH_NEXT_COOKIE } from '@/lib/server/session';
 import { ensureSubscription } from '@/lib/server/subscriptions';
 import { applyInviteOnJoin } from '@/lib/server/invites';
-import { paths } from '@/lib/paths';
+import { paths, safeNextPath } from '@/lib/paths';
 
 /** "chloe@delaney-webb.co.uk" → "Delaney Webb"; a personal mailbox gives nothing, and the firm names itself in Get started. */
 function firmNameFromEmail(email: string): string | null {
@@ -245,7 +245,7 @@ export async function GET(req: NextRequest) {
     // Somebody sent here by the sign-in wall goes back to the page they asked for; a
     // brand-new firm still opens on Get started.
     const wanted = req.cookies.get(OAUTH_NEXT_COOKIE)?.value;
-    const next = wanted && wanted.startsWith('/') && !wanted.startsWith('//') ? wanted : null;
+    const next = safeNextPath(wanted);
     // A new firm's first admin starts on Set Up: where it keeps its cases decides what comes across first.
     const dest = webFlow
       ? `${config.appUrl}${user.first ? paths.setup : next ?? paths.afterSignIn}`

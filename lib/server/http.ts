@@ -64,7 +64,17 @@ export function fail(error: unknown) {
   // describeGraphError also covers plain Errors (falls back to name) and unknown
   // throwables, so the client never receives an empty error string.
   record(error, 500, describeGraphError(error));
+  // A database or programming error says too much about the inside (tables, columns, a stack's wording): it is
+  // logged in full above and the browser gets a plain line. A plain Error thrown on purpose keeps its own words.
+  if (isInternal(error)) return NextResponse.json({ error: 'Something went wrong on our side. It has been logged.' }, { status: 500 });
   return NextResponse.json({ error: describeGraphError(error) }, { status: 500 });
+}
+
+function isInternal(error: unknown): boolean {
+  if (!(error instanceof Error)) return false;
+  const code = (error as { code?: unknown }).code;
+  if (typeof code === 'string' && /^[0-9A-Z]{5}$/.test(code)) return true; // a Postgres SQLSTATE
+  return error instanceof TypeError || error instanceof ReferenceError || error instanceof SyntaxError || error instanceof RangeError;
 }
 
 /** A server-side failure (5xx) goes to the owner's error log, with the route read off its stack. */
