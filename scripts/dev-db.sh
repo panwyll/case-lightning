@@ -34,6 +34,8 @@ if [[ -f scripts/dev-demo-cases.ts ]]; then
 else
   DATABASE_URL="$URL" npx tsx scripts/dev-book.ts
 fi
+# The two cases for showing what the reading catches: a contract pack and an ID check (scripts/dev-showcase.ts).
+DATABASE_URL="$URL" npx tsx scripts/dev-showcase.ts
 # Tells a running dev server's stand-in mailbox (lib/server/dev-mailbox.ts) to forget drafts made before the reset.
 mkdir -p .dev-mailbox && touch .dev-mailbox/reset-at
 echo "Demo state rebuilt in $((SECONDS - t0))s. Refresh the page (sign in: http://localhost:3000/api/v1/dev/sign-in)."

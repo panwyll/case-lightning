@@ -765,13 +765,16 @@ function buildChecklistItems(s: MatterState, d: DecisionState, checks: string[],
     const f = rp.facts as IdCheckFacts | undefined;
     const party = d.subject && s.partyChecks[d.subject] ? s.partyChecks[d.subject].label : x.matter.buyerNames?.[0] ?? x.matter.sellerNames?.[0] ?? 'the client';
     const names = mismatch('buyer_names') ?? mismatch('seller_names');
+    const nameFlags = (f?.flags ?? []).filter((fl) => /NAME/i.test(fl.code));
+    const addressFlags = (f?.flags ?? []).filter((fl) => /ADDRESS/i.test(fl.code));
     return [
       item(`The check on ${party} ${f?.outcome === 'clear' ? 'came back clear' : f?.outcome === 'fail' ? 'failed' : 'was referred'}`, f?.outcome === 'clear' ? 'ok' : 'flag', [
         { text: `${f?.provider && !/^sandbox|^mock/i.test(f.provider) ? `${f.provider}: ` : ''}${f?.outcome === 'clear' ? 'verified' : f?.outcome === 'fail' ? 'not verified' : 'not verified electronically; needs documents or a manual check'}`, documentId: docId },
         ...(f?.flags ?? []).map((fl) => flagEv(fl)),
       ]),
-      item('Names on the ID match the instruction, the contract and the title exactly', names ? 'flag' : x.crosschecks.some((c) => /names/.test(c.check) && c.status === 'match') ? 'ok' : 'open', names ? [{ text: names.message, warn: true }] : []),
-      item('Address on the proof of address matches the correspondence address', 'open'),
+      // The provider's own reading of the name or the address outweighs a loose match between the documents ("Jon" and "Jonathan" read alike).
+      item('Names on the ID match the instruction, the contract and the title exactly', names || nameFlags.length ? 'flag' : x.crosschecks.some((c) => /names/.test(c.check) && c.status === 'match') ? 'ok' : 'open', [...(names ? [{ text: names.message, warn: true }] : []), ...nameFlags.map((fl) => flagEv(fl))]),
+      item('Address on the proof of address matches the correspondence address', addressFlags.length ? 'flag' : 'open', addressFlags.map((fl) => flagEv(fl))),
       item('Document in date and not flagged as tampered', 'open'),
       ...(f?.flags.some((fl) => /PEP|SANCTION/i.test(fl.code)) ? [item('PEP or sanctions hit: escalate, never approve alone', 'flag')] : []),
     ];

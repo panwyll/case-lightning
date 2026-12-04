@@ -177,7 +177,8 @@ const CSS = `
   .dp-brief{grid-template-rows:auto auto;border-right:0;border-bottom:1px solid #e6e8ee}
   .dp-scroll{overflow:visible;padding:14px 16px}
   .dp-actions{position:sticky;bottom:0;z-index:3;box-shadow:0 -2px 10px rgba(16,24,40,.06);padding:8px 12px calc(8px + env(safe-area-inset-bottom,0px))}
-  .dp-opts{flex-wrap:nowrap;overflow-x:auto;padding-bottom:2px}
+  .dp-actions{min-width:0;max-width:100%}
+  .dp-opts{flex-wrap:nowrap;overflow-x:auto;padding-bottom:2px;min-width:0;max-width:100%}
   .dp-src{height:72vh}
 }
 
