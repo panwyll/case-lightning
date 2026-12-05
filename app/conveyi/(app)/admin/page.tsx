@@ -2,7 +2,7 @@
 import { REFERRALS_ENABLED } from '@/lib/flags';
 import { Spin } from '@/app/shared/engine/BusyButton';
 import { BackLink } from '@/app/shared/BackLink';
-import { BaselineCard, FeesEditor, FirmDetails, FirmSetup, MySignature, PortalDomainCard } from './FirmDetails';
+import { BaselineCard, FeesEditor, FirmDetails, FirmSetup, MySignature, MyWhatsApp, PortalDomainCard } from './FirmDetails';
 import { RefreshButton } from '@/app/shared/RefreshButton';
 import { RulesPanel } from './RulesPanel';
 
@@ -691,7 +691,7 @@ function AdminPageInner() {
   const [status, setStatus] = useState('');
   const [templates, setTemplates] = useState<Template[]>([]);
   const [policy, setPolicy] = useState<any>(null);
-  const [firmTab, setFirmTab] = useState<'details' | 'signature'>(() => (typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('sub') === 'signature' ? 'signature' : 'details'));
+  const [firmTab, setFirmTab] = useState<'details' | 'signature' | 'whatsapp'>(() => { const sub = typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('sub') : null; return sub === 'signature' || sub === 'whatsapp' ? sub : 'details'; });
   const [audit, setAudit] = useState<any[]>([]);
   const [auditNext, setAuditNext] = useState<string | null>(null);
   const [auditMore, setAuditMore] = useState(false);
@@ -1274,11 +1274,11 @@ function AdminPageInner() {
         {tab === 'firm' && (
           <>
             <div role="tablist" style={{ display: 'flex', gap: 4, borderBottom: '1px solid #e6e8ee', marginBottom: 14 }}>
-              {([['details', 'Firm Details'], ['signature', 'Email Signature']] as const).map(([k, l]) => (
+              {([['details', 'Firm Details'], ['signature', 'Email Signature'], ['whatsapp', 'My WhatsApp']] as const).map(([k, l]) => (
                 <button key={k} role="tab" aria-selected={firmTab === k} onClick={() => setFirmTab(k)} style={{ padding: '8px 12px', fontSize: 13, fontWeight: 600, color: firmTab === k ? '#5A27E0' : '#64748b', border: 0, background: 'none', cursor: 'pointer', borderBottom: `2px solid ${firmTab === k ? '#5A27E0' : 'transparent'}`, marginBottom: -1, fontFamily: 'inherit' }}>{l}</button>
               ))}
             </div>
-            {firmTab === 'details' ? <><FirmDetails canEdit={me?.role === 'ADMIN'} />{me?.role === 'ADMIN' && <PortalDomainCard canEdit />}<FirmSetup /><FeesEditor /><BaselineCard canEdit={me?.role === 'ADMIN'} /></> : <MySignature />}
+            {firmTab === 'details' ? <><FirmDetails canEdit={me?.role === 'ADMIN'} />{me?.role === 'ADMIN' && <PortalDomainCard canEdit />}<FirmSetup /><FeesEditor /><BaselineCard canEdit={me?.role === 'ADMIN'} /></> : firmTab === 'whatsapp' ? <MyWhatsApp /> : <MySignature />}
           </>
         )}
         {tab === 'rules' && <RulesPanel canApprove={me?.role === 'ADMIN'} canPropose={me?.role === 'ADMIN' || me?.role === 'CONVEYANCER'} />}

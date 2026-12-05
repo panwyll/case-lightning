@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { SCENARIOS, stepsFor, type ScenarioContext } from '../../../lib/server/engine/scenarios/library';
+import { SCENARIOS, SANDBOX_CAST, stepsFor, type ScenarioContext } from '../../../lib/server/engine/scenarios/library';
 import { blockingDecisions } from '../../../lib/server/engine/types';
 import { harness, TENANT, MATTER as MAIN, USER } from './helpers';
 
@@ -9,6 +9,7 @@ const SALE = '99999999-9999-4999-8999-999999999999';
 
 function context(h: ReturnType<typeof harness>, flagged: boolean, MATTER = MAIN, others: Record<string, ScenarioContext> = {}): ScenarioContext {
   const ctx: ScenarioContext = {
+    cast: SANDBOX_CAST,
     svc: h.svc, tenantId: TENANT, matterId: MATTER, userId: USER, flagged,
     async doc({ docType, facts }) { return h.ports.documents.seed({ tenantId: TENANT, matterId: MATTER, docType, extractedFacts: facts }).id; },
     async companion() { return (others[SALE] ??= context(h, flagged, SALE, others)); },

@@ -12,6 +12,7 @@
  * serves real and sandbox matters alike and nothing depends on remembering to use a
  * different service.
  */
+import { localOnly } from '../local-demo';
 import { query, queryOne, runOutsideAutomation } from '../db';
 import { putBlob } from '../blob-store';
 import type { ClientComms, EnginePorts, ThirdPartyChaser } from './ports';
@@ -74,7 +75,9 @@ export function sandboxGuard(base: EnginePorts): EnginePorts {
   const pick = async <T>(tenantId: string, matterId: string, real: T, mock: T): Promise<T> => ((await isSandboxMatter(tenantId, matterId)) ? mock : real);
   // Reading is not an outward effect: a scenario's own file (it carries its facts) is read by the fixture, but a real file a
   // person uploads to a sandbox is read for real — otherwise it is never read and the step it answers never moves.
-  const pickDoc = async <T>(doc: { tenantId: string; matterId: string; extractedFacts: unknown }, real: T, mock: T): Promise<T> => (doc.extractedFacts != null && (await isSandboxMatter(doc.tenantId, doc.matterId)) ? mock : real);
+  // On a demo server (localhost, the hosted dev server) the demo's own files carry their facts too (lib/server/demo-readings.ts),
+  // so a demo reads the same with or without an AI key: what is on the page is what the demo was written to show.
+  const pickDoc = async <T>(doc: { tenantId: string; matterId: string; extractedFacts: unknown }, real: T, mock: T): Promise<T> => (doc.extractedFacts != null && (localOnly() || (await isSandboxMatter(doc.tenantId, doc.matterId))) ? mock : real);
   return {
     ...base,
     extractor: {

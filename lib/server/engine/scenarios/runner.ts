@@ -10,10 +10,12 @@ import { engine } from '../adapters';
 import { rememberSandbox } from '../sandbox';
 import type { DecisionKind, DecisionOption } from '../types';
 import { blockingDecisions } from '../types';
-import { SANDBOX_MARK } from './fixtures';
-import { scenarioById, stepsFor, type ScenarioContext } from './library';
+import { sandboxed } from './fixtures';
+import { scenarioById, stepsFor, SANDBOX_CAST, type ScenarioCast, type ScenarioContext } from './library';
 
-export interface RunInput { tenantId: string; userId: string; scenarioId: string; stopAt?: string | null; flagged?: boolean; shapes?: string[]; /** step: create the case and run only the first step; every later step is Next Step on the case, and every decision is the person's */ mode?: 'run' | 'step' }
+export interface RunInput { tenantId: string; userId: string; scenarioId: string; stopAt?: string | null; flagged?: boolean; shapes?: string[]; /** step: create the case and run only the first step; every later step is Next Step on the case, and every decision is the person's */ mode?: 'run' | 'step';
+  /** A demo's own people and case (dev-demo-ladder.ts): the sandbox names otherwise. The case is still a sandbox while it runs. */
+  cast?: Partial<ScenarioCast>; matter?: { ref?: string; address?: string } }
 export interface RunResult { matterId: string; matterRef: string; steps: Array<{ id: string; label: string; ok: boolean; error?: string }>; stoppedAt: string | null }
 
 const ADDRESSES = ['12 Example Street, Sampletown, SB1 2CD', 'Flat 3, 7 Specimen Court, Sampletown, SB2 4EF', '41 Placeholder Road, Sampletown, SB3 6GH', '9 Fixture Lane, Sampletown, SB4 8JK'];
@@ -27,15 +29,16 @@ export async function runScenario(input: RunInput): Promise<RunResult> {
 
   // The sandbox matter: a real row, plainly labelled, quarantined before it exists.
   const n = await queryOne<{ n: string }>(`select count(*)::text as n from matter where tenant_id = $1 and sandbox`, [input.tenantId]);
-  const matterRef = `SANDBOX-${String(Number(n?.n ?? '0') + 1).padStart(3, '0')}`;
-  const address = ADDRESSES[Number(n?.n ?? '0') % ADDRESSES.length];
+  const matterRef = input.matter?.ref ?? `SANDBOX-${String(Number(n?.n ?? '0') + 1).padStart(3, '0')}`;
+  const address = input.matter?.address ?? ADDRESSES[Number(n?.n ?? '0') % ADDRESSES.length];
+  const cast: ScenarioCast = { ...SANDBOX_CAST, ...input.cast, address: input.matter?.address ?? input.cast?.address };
   const side = scenario.transactionType.endsWith('sale') ? 'seller' : scenario.transactionType === 'transfer_of_equity' ? 'owner' : 'buyer';
-  const buyers = side === 'buyer' ? ['Sandbox Buyer'] : side === 'owner' ? ['Sandbox Owner A', 'Sandbox Owner B'] : [];
-  const sellers = side === 'seller' ? ['Sandbox Seller'] : [];
+  const buyers = side === 'buyer' ? [cast.buyer] : side === 'owner' ? ['Sandbox Owner A', 'Sandbox Owner B'] : [];
+  const sellers = side === 'seller' ? [cast.seller] : [];
   const row = await queryOne<{ id: string }>(
     `insert into matter (tenant_id, matter_ref, property_address, buyer_names, seller_names, created_by, folder_path, transaction_type, sandbox, sandbox_scenario, assigned_to, lender)
      values ($1, $2, $3, $4, $5, $6, '', $7, true, $8, $6, $9) returning id`,
-    [input.tenantId, matterRef, address, buyers, sellers, input.userId, scenario.transactionType, `${scenario.id}${flagged ? ':flagged' : ''}`, scenario.hasLender ? 'Mock Building Society' : null]
+    [input.tenantId, matterRef, address, buyers, sellers, input.userId, scenario.transactionType, `${scenario.id}${flagged ? ':flagged' : ''}`, scenario.hasLender ? cast.lender : null]
   );
   const matterId = row!.id;
   rememberSandbox(input.tenantId, matterId);
@@ -44,7 +47,8 @@ export async function runScenario(input: RunInput): Promise<RunResult> {
     const first = await stepScenario({ tenantId: input.tenantId, userId: input.userId, matterId });
     return { matterId, matterRef, steps: first.ran ? [{ id: first.ran.id, label: first.ran.label, ok: true }] : [], stoppedAt: first.ran?.id ?? null };
   }
-  const ctx = contextFor(input.tenantId, input.userId, matterId, flagged);
+  // A run with its own cast is a presenter's story, taken out of the sandbox afterwards: its documents are not marked as invented.
+  const ctx = contextFor(input.tenantId, input.userId, matterId, flagged, cast, !input.cast);
   const done: RunResult['steps'] = [];
   let stoppedAt: string | null = null;
   for (const s of steps) {
@@ -65,12 +69,13 @@ export async function runScenario(input: RunInput): Promise<RunResult> {
 }
 
 /** The scenario context over a sandbox matter: fixture documents, the person's decisions taken by the script, verified bank details, commands. */
-function contextFor(tenantId: string, userId: string, matterId: string, flagged: boolean): ScenarioContext {
+function contextFor(tenantId: string, userId: string, matterId: string, flagged: boolean, cast: ScenarioCast = SANDBOX_CAST, marked = true): ScenarioContext {
   const svc = engine();
   const ctx: ScenarioContext = {
+    cast,
     svc, tenantId, matterId, userId, flagged,
     async doc({ docType, fileName, facts, body }) {
-      const text = body.includes(SANDBOX_MARK) ? body : `${SANDBOX_MARK}\n\n${body}`;
+      const text = marked ? sandboxed(body) : body;
       const bytes = Buffer.from(text, 'utf8');
       const d = await queryOne<{ id: string }>(
         `insert into document (tenant_id, matter_id, source_type, storage_path, file_name, mime_type, size_bytes, hash_sha256, doc_type, extracted_facts, extraction_confidence, created_by)
@@ -110,7 +115,7 @@ function contextFor(tenantId: string, userId: string, matterId: string, flagged:
         );
         rememberSandbox(tenantId, row!.id);
       }
-      return contextFor(tenantId, userId, row!.id, flagged);
+      return contextFor(tenantId, userId, row!.id, flagged, cast, marked);
     },
     async settle() {
       for (let i = 0; i < 12; i++) {
@@ -118,7 +123,7 @@ function contextFor(tenantId: string, userId: string, matterId: string, flagged:
         const d = Object.values(state.decisions).find((x) => x.status === 'pending' && (x.kind === 'auto_clear' || x.kind === 'proposal'));
         if (!d) return;
         await svc.openDecisionSource(tenantId, matterId, d.eventId, userId);
-        await svc.resolveDecision(tenantId, matterId, d.eventId, userId, 'approve', 'Sandbox scenario: approved by the script.');
+        await svc.resolveDecision(tenantId, matterId, d.eventId, userId, 'approve', cast.approvedNote);
       }
     },
   };

@@ -35,9 +35,11 @@ async function loadEnv() {
   }
 }
 
+/** The options: the command line, or what stageCases() was given when the demo reset runs it in the dev server. */
+let ARGV: string[] = process.argv;
 const arg = (name: string) => {
-  const i = process.argv.indexOf(`--${name}`);
-  return i > -1 ? process.argv[i + 1] ?? '' : null;
+  const i = ARGV.indexOf(`--${name}`);
+  return i > -1 ? ARGV[i + 1] ?? '' : null;
 };
 
 /** How far each case goes. Purchases climb the whole ladder; sales and remortgages their own. */
@@ -67,12 +69,12 @@ const planArg = (v: string | null): Plan | null => {
   return { t: t as Target, todo: flags.includes('todo'), stale: flags.includes('stale'), atRisk: flags.includes('atrisk'), oursLate: flags.includes('ourslate'), suggest: flags.includes('suggest') };
 };
 
-async function main() {
-  await loadEnv();
-  if (process.env.VERCEL_ENV === 'production') throw new Error('Refusing to run on a production environment.');
+async function main(cli: boolean) {
+  if (cli) await loadEnv();
+  if (process.env.VERCEL_ENV === 'production' && process.env.CONVEYI_DEMO_ENV !== '1') throw new Error('Refusing to run on a production environment.');
   const tenantArg = arg('tenant');
   const confirmHost = arg('confirm-host');
-  const dryRun = process.argv.includes('--dry-run');
+  const dryRun = ARGV.includes('--dry-run');
   if (!tenantArg) throw new Error('Usage: npm run cases:stage -- --tenant "<firm name or id>" --confirm-host <db host> [--dry-run]');
   const dbHost = new URL(process.env.DATABASE_URL ?? 'postgres://unset').hostname;
   if (confirmHost !== dbHost) throw new Error(`This would write to the database at ${dbHost}. Re-run with --confirm-host ${dbHost} if that is the one you mean.`);
@@ -141,7 +143,7 @@ async function main() {
     clock = new Date();
     for (const m of matters) await svc.tick(tenant.id, m.id).catch(() => {});
   }
-  await pool().end();
+  if (cli) await pool().end();
 
   /**
    * What the engine proposed along the way (a search order, a client update, an acknowledgement) a person approved
@@ -377,4 +379,10 @@ async function main() {
   }
 }
 
-main().catch((e) => { console.error(e instanceof Error ? e.message : e); process.exit(1); });
+/** The same staging from inside the app (the demo reset, lib/server/demo-reset.ts): argv as on the command line. */
+export async function stageCases(argv: string[]): Promise<void> {
+  ARGV = ['', '', ...argv];
+  try { await main(false); } finally { ARGV = process.argv; }
+}
+
+if (/stage-cases\.ts$/.test(process.argv[1] ?? '')) main(true).catch((e) => { console.error(e instanceof Error ? e.message : e); process.exit(1); });

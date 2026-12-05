@@ -14,6 +14,7 @@ interface Status {
   canManage: boolean;
   connection: { status: string; statusDetail: string | null; phoneNumberId: string; wabaId: string; displayPhone: string | null; verifiedName: string | null; templateStatus: string | null; connectedAt: string; webhookUrl: string | null; verifyToken: string | null } | null;
   template: { name: string; body: string };
+  templates: Array<{ name: string; label: string; body: string; status: string | null }>;
 }
 interface Waiting { id: string; phone: string; profileName: string | null; body: string | null; hasFile: boolean; receivedAt: string }
 interface Hit { id: string; matterRef: string; propertyAddress: string }
@@ -178,17 +179,23 @@ export default function WhatsAppPage() {
 
           {connected && (
             <div className="eg-card" style={{ padding: 14, marginBottom: 12 }}>
-              <b>Update Template</b>
-              <div className="eg-sub" style={{ marginTop: 4, maxWidth: '64ch' }}>Meta lets you message a client freely only within 24 hours of their last message. Outside that, this template tells them there is an update, and the update itself goes when they reply. Email still carries it meanwhile.</div>
-              <blockquote style={{ margin: '10px 0', padding: '8px 12px', borderLeft: '3px solid #cbd5e1', fontSize: 13, color: '#0f172a', background: '#f8fafc', maxWidth: 640 }}>{s.template.body.replace('{{1}}', 'Sam').replace('{{2}}', 'purchase of 12 High Street')}</blockquote>
-              <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
-                <span className={`eg-chip ${c?.templateStatus === 'APPROVED' ? 'ok' : c?.templateStatus === 'REJECTED' ? 'bad' : 'pending'}`}>{c?.templateStatus ? TEMPLATE_WORDS[c.templateStatus] ?? c.templateStatus : 'Not Submitted'}</span>
-                {s.canManage && c?.templateStatus !== 'APPROVED' && (
-                  <BusyButton className="eg-btn" busyLabel="Asking Meta…" doneLabel="Done" onClick={async () => { try { await api('/integrations/whatsapp/template', { method: 'POST' }); await load(); return true; } catch (e: unknown) { setErr(e instanceof Error ? e.message : 'Meta did not take the template.'); return false; } }}>
-                    {c?.templateStatus ? 'Check Again' : 'Submit To Meta'}
+              <b>Templates</b>
+              {s.templates.map((t) => (
+                <div key={t.name} style={{ marginTop: 12 }}>
+                  <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
+                    <b style={{ fontSize: 13 }}>{t.label}</b>
+                    <span className={`eg-chip ${t.status === 'APPROVED' ? 'ok' : t.status?.startsWith('REJECTED') ? 'bad' : 'pending'}`}>{t.status ? TEMPLATE_WORDS[t.status] ?? (t.status.startsWith('REJECTED') ? 'Rejected By Meta' : t.status) : 'Not Submitted'}</span>
+                  </div>
+                  <blockquote style={{ margin: '6px 0 0', padding: '8px 12px', borderLeft: '3px solid #cbd5e1', fontSize: 13, color: '#0f172a', background: '#f8fafc', maxWidth: 640 }}>{t.body}</blockquote>
+                </div>
+              ))}
+              {s.canManage && s.templates.some((t) => t.status !== 'APPROVED') && (
+                <div style={{ marginTop: 12 }}>
+                  <BusyButton className="eg-btn" busyLabel="Asking Meta…" doneLabel="Done" onClick={async () => { try { await api('/integrations/whatsapp/template', { method: 'POST' }); await load(); return true; } catch (e: unknown) { setErr(e instanceof Error ? e.message : 'Meta did not take the templates.'); return false; } }}>
+                    {s.templates.some((t) => t.status) ? 'Check Again' : 'Submit To Meta'}
                   </BusyButton>
-                )}
-              </div>
+                </div>
+              )}
             </div>
           )}
 

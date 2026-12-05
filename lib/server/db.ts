@@ -94,9 +94,12 @@ export function currentDbUser(): string | null {
 const { Pool } = pg;
 type QueryResultRow = pg.QueryResultRow;
 
-let _pool: pg.Pool | null = null;
+// One pool per process. In development Next.js bundles each route on its own, so a module-level pool became one pool
+// per route, and with connections kept open they filled Postgres's 100 slots: kept on globalThis, there is one.
+const shared = globalThis as unknown as { __conveyiPool?: pg.Pool | null };
 
 export function pool(): pg.Pool {
+  let _pool = shared.__conveyiPool ?? null;
   if (!_pool) {
     if (!config.databaseUrl) {
       throw new Error('DATABASE_URL is not set; database features are unavailable.');
@@ -123,9 +126,10 @@ export function pool(): pg.Pool {
       connectionString,
       ssl: isLocal ? false : { rejectUnauthorized: false },
       max: 5,
-      // Locally, keep connections open: the 10 s default meant a reconnect on almost every click of a demo.
-      ...(isLocal ? { max: 10, idleTimeoutMillis: 0 } : {}),
+      // Locally, keep connections open for a while: the 10 s default meant a reconnect on almost every click of a demo.
+      ...(isLocal ? { max: 10, idleTimeoutMillis: 10 * 60_000 } : {}),
     });
+    shared.__conveyiPool = _pool;
     // An idle connection the server dropped (a restart, a rebuilt local database) is discarded by the pool; without a
     // listener, Node treats the error as unhandled and the whole process goes down.
     _pool.on('error', (err) => console.warn('[db] idle connection closed:', err.message));

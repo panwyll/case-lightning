@@ -129,6 +129,58 @@ export function PortalDomainCard({ canEdit }: { canEdit: boolean }) {
   );
 }
 
+type MyWa = { phone: string | null; alerts: boolean; summary: 'off' | 'daily' | 'weekly'; confirmed: boolean; confirmCode: string | null; available: boolean; canSummary: boolean; firmNumber: string | null; ready: boolean };
+
+/** Your own WhatsApp (staff-whatsapp.ts): urgent alerts on your cases and, for admins, the firm's summary. */
+export function MyWhatsApp() {
+  const [w, setW] = useState<MyWa | null>(null);
+  const [phone, setPhone] = useState('');
+  const [err, setErr] = useState<string | null>(null);
+  useEffect(() => { api<MyWa>('/me/whatsapp').then((r) => { setW(r); setPhone(r.phone ? `+${r.phone}` : ''); }).catch(() => setW(null)); }, []);
+  if (!w) return null;
+  const save = async () => {
+    try {
+      const r = await api<Pick<MyWa, 'phone' | 'alerts' | 'summary' | 'confirmed' | 'confirmCode'>>('/me/whatsapp', { method: 'PATCH', body: JSON.stringify({ phone: phone.trim() || null, alerts: w.alerts, summary: w.summary }) });
+      setW({ ...w, ...r }); setPhone(r.phone ? `+${r.phone}` : ''); setErr(null);
+      return true;
+    } catch (e: unknown) { setErr(e instanceof Error ? e.message : 'Could not save.'); return false; }
+  };
+  return (
+    <div className="fd">
+      <style>{CSS}</style>
+      <div className="fd-h">My WhatsApp</div>
+      {!w.available && <div className="fd-a"><span className="fd-meta">Your firm has not connected WhatsApp yet (Tools → WhatsApp).</span></div>}
+      <div className="fd-grid">
+        <label className="fd-row"><span>Mobile</span>
+          <span style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
+            <input className="fd-in" inputMode="tel" placeholder="07700 900123" value={phone} onChange={(e) => setPhone(e.target.value)} style={{ maxWidth: 200 }} />
+            {w.phone && (w.confirmed ? <span className="fd-meta">Confirmed</span> : w.confirmCode && <span className="fd-meta" style={{ color: '#b45309' }}>Not Confirmed: send <b>CONFIRM {w.confirmCode}</b> from this phone to {w.firmNumber ?? 'your firm\'s WhatsApp number'}</span>)}
+          </span>
+        </label>
+        <label className="fd-row"><span>Urgent Alerts</span>
+          <select className="fd-in" value={w.alerts ? 'on' : 'off'} onChange={(e) => setW({ ...w, alerts: e.target.value === 'on' })} style={{ maxWidth: 380 }}>
+            <option value="off">Off</option>
+            <option value="on">On: Critical Cases, Payment Holds, Dates At Risk</option>
+          </select>
+        </label>
+        {w.canSummary && (
+          <label className="fd-row"><span>Firm Summary</span>
+            <select className="fd-in" value={w.summary} onChange={(e) => setW({ ...w, summary: e.target.value as MyWa['summary'] })} style={{ maxWidth: 380 }}>
+              <option value="off">Off</option>
+              <option value="daily">Daily, 8am On Working Days</option>
+              <option value="weekly">Weekly, 8am On Mondays</option>
+            </select>
+          </label>
+        )}
+      </div>
+      <div className="fd-a">
+        <BusyButton className="fd-btn" busyLabel="Saving…" doneLabel="Saved" onClick={save}>Save</BusyButton>
+        {err && <span className="fd-note" style={{ color: '#b91c1c' }}>{err}</span>}
+      </div>
+    </div>
+  );
+}
+
 /** Your own signature: paste a rendered one (from Gmail, Outlook, a signature generator) or write it here; empty means the firm's standard. */
 export function MySignature() {
   const ref = useRef<HTMLDivElement | null>(null);

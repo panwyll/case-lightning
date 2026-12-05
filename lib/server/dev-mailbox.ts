@@ -15,6 +15,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import nodePath from 'node:path';
+import os from 'node:os';
 import type { Client } from '@microsoft/microsoft-graph-client';
 import { localOnly } from './local-demo';
 import { query } from './db';
@@ -27,7 +28,9 @@ type Store = { drafts: Map<string, Record<string, unknown>>; files: Map<string, 
 const g = globalThis as unknown as { __devMailbox?: Store };
 const store: Store = (g.__devMailbox ??= { drafts: new Map(), files: new Map(), sent: [] });
 /** A rebuild of the local database (npm run dev:db) touches .dev-mailbox/reset-at: drafts and files made since are forgotten. */
-const resetAt = (): number => { try { return fs.statSync(nodePath.join(process.cwd(), '.dev-mailbox', 'reset-at')).mtimeMs; } catch { return 0; } };
+/** Where .dev-mailbox lives: the project on this machine; the writable temp folder on the hosted dev server. */
+export const mailboxRoot = (): string => (process.env.VERCEL ? os.tmpdir() : process.cwd());
+const resetAt = (): number => { try { return fs.statSync(nodePath.join(mailboxRoot(), '.dev-mailbox', 'reset-at')).mtimeMs; } catch { return 0; } };
 let resetSeen = resetAt();
 function forgetIfReset(): void {
   const at = resetAt();
@@ -37,7 +40,17 @@ function forgetIfReset(): void {
 }
 
 /** The files attached to a stand-in email: one folder per message id, the file name as the attachment id. */
-const ATTACHMENTS = nodePath.join(process.cwd(), '.dev-mailbox', 'attachments');
+const ATTACHMENTS = nodePath.join(mailboxRoot(), '.dev-mailbox', 'attachments');
+/** The hosted dev server starts with an empty temp folder: the demo's attachments are written there on first use. */
+let attachmentsReady: Promise<void> | null = null;
+function ensureAttachments(): Promise<void> {
+  if (!process.env.VERCEL || fs.existsSync(ATTACHMENTS)) return Promise.resolve();
+  const step = 'demo-attachments'; // a local (gitignored) file: resolved when it runs, so a build without it still builds
+  attachmentsReady ??= import(`../../scripts/dev-${step}.ts`)
+    .then((m: { writeAttachments: (root: string) => number }) => { m.writeAttachments(mailboxRoot()); })
+    .catch(() => { attachmentsReady = null; });
+  return attachmentsReady;
+}
 const TYPES: Record<string, string> = { '.pdf': 'application/pdf', '.png': 'image/png', '.jpg': 'image/jpeg', '.txt': 'text/plain', '.docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' };
 function attachmentsOf(messageId: string, withBytes: boolean) {
   const dir = nodePath.join(ATTACHMENTS, messageId.replace(/[^\w.-]/g, '_'));
@@ -87,6 +100,7 @@ function asMessage(r: Row) {
 
 async function handle(method: string, rawPath: string, opts: { filter: string | null }, body: unknown): Promise<unknown> {
   forgetIfReset();
+  await ensureAttachments();
   const path = rawPath.replace(/^https?:\/\/[^/]+\/v1\.0/, '').split('?')[0].replace(/mailFolders\('([^']+)'\)/, 'mailFolders/$1');
   const parts = path.split('/').filter(Boolean); // e.g. me, messages, {id}, attachments
 

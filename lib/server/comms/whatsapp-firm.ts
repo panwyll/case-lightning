@@ -18,6 +18,8 @@ import { config } from '../config';
 import { decryptSecret, encryptSecret } from '../crypto';
 import { putBlob } from '../blob-store';
 import { WhatsAppClient, normaliseE164, type InboundItem, type InboundStatus } from './whatsapp';
+import { answerClient, clientIntent, passedOnReply, type ClientIntent } from './client-answers';
+import { devWhatsAppOn, devWhatsAppTransport } from '../dev-whatsapp';
 
 /** The template that tells a client there is an update, outside Meta's 24 hours. Submitted from the WhatsApp page. */
 export const UPDATE_TEMPLATE = {
@@ -73,7 +75,10 @@ export async function connectionByVerifyToken(tenantId: string, token: string): 
 }
 
 export const clientOf = (c: Pick<WhatsAppConnection, 'phoneNumberId' | 'accessToken' | 'appSecret' | 'verifyToken'>): WhatsAppClient =>
-  new WhatsAppClient({ phoneNumberId: c.phoneNumberId, accessToken: c.accessToken, appSecret: c.appSecret, verifyToken: c.verifyToken });
+  // On localhost the connection talks to a stand-in for Meta (dev-whatsapp.ts): nothing leaves the machine.
+  devWhatsAppOn()
+    ? new WhatsAppClient({ phoneNumberId: c.phoneNumberId, accessToken: c.accessToken, appSecret: c.appSecret, verifyToken: c.verifyToken }, devWhatsAppTransport)
+    : new WhatsAppClient({ phoneNumberId: c.phoneNumberId, accessToken: c.accessToken, appSecret: c.appSecret, verifyToken: c.verifyToken });
 
 /** The firm's WhatsApp, connected; else the deployment's one number when set; else none. */
 export async function whatsappFor(tenantId: string): Promise<{ client: WhatsAppClient; connection: WhatsAppConnection | null } | null> {
@@ -126,7 +131,22 @@ export async function submitUpdateTemplate(tenantId: string): Promise<string | n
   let status = await client.templateStatus(c.wabaId, UPDATE_TEMPLATE.name).catch(() => null);
   if (!status) status = (await client.createTemplate(c.wabaId, UPDATE_TEMPLATE)).status;
   await runAsSystem(() => query(`update whatsapp_connection set template_status = $2, updated_at = now() where tenant_id = $1`, [tenantId, status]));
+  // The firm's own people's templates (an urgent alert; the summary is ready) go with it (staff-whatsapp.ts).
+  const { STAFF_ALERT_TEMPLATE, SUMMARY_TEMPLATE } = await import('./staff-whatsapp');
+  const all: Record<string, string | null> = { [UPDATE_TEMPLATE.name]: status };
+  for (const t of [STAFF_ALERT_TEMPLATE, SUMMARY_TEMPLATE]) {
+    let s = await client.templateStatus(c.wabaId, t.name).catch(() => null);
+    if (!s) s = await client.createTemplate(c.wabaId, t).then((r) => r.status).catch((err: Error) => `REJECTED: ${err.message.slice(0, 200)}`);
+    all[t.name] = s;
+  }
+  await runAsSystem(() => query(`update whatsapp_connection set templates = $2::jsonb, updated_at = now() where tenant_id = $1`, [tenantId, JSON.stringify(all)])).catch(() => {});
   return status;
+}
+
+/** Where each of the firm's templates stands at Meta, as last read (migration 147). */
+export async function templateStatuses(tenantId: string): Promise<Record<string, string | null>> {
+  const r = await runAsSystem(() => queryOne<{ templates: Record<string, string | null> | null; template_status: string | null }>(`select templates, template_status from whatsapp_connection where tenant_id = $1`, [tenantId])).catch(() => null);
+  return { [UPDATE_TEMPLATE.name]: r?.template_status ?? null, ...(r?.templates ?? {}) };
 }
 
 /** Whether the firm may write to this number freely now: they wrote to it within Meta's 24 hours. */
@@ -136,7 +156,7 @@ export async function windowOpen(tenantId: string, phone: string): Promise<boole
 }
 
 /** Keep a message for a client until they reply (then it goes on WhatsApp). */
-export async function holdForReply(tenantId: string, matterId: string, phone: string, body: string, template: string | null): Promise<void> {
+export async function holdForReply(tenantId: string, matterId: string | null, phone: string, body: string, template: string | null): Promise<void> {
   await runAsSystem(() => query(`insert into whatsapp_pending (tenant_id, matter_id, phone, body, template) values ($1,$2,$3,$4,$5)`, [tenantId, matterId, normaliseE164(phone), body, template]));
 }
 
@@ -194,7 +214,7 @@ const RELATION: Record<string, 'client' | 'other_side' | 'agent' | 'lender' | 'c
  * One message a client sent: kept once (Meta retries), their 24 hours noted, anything held for them sent, and filed to
  * their case when the number is on exactly one; otherwise it waits on the WhatsApp page.
  */
-export async function receiveInbound(tenantId: string, item: InboundItem, client: WhatsAppClient): Promise<'filed' | 'waiting' | 'duplicate'> {
+export async function receiveInbound(tenantId: string, item: InboundItem, client: WhatsAppClient): Promise<'filed' | 'waiting' | 'duplicate' | 'staff'> {
   const phone = normaliseE164(item.from);
   const row = await runAsSystem(() => queryOne<{ id: string }>(
     `insert into whatsapp_inbound (tenant_id, wa_message_id, phone, profile_name, body, media) values ($1,$2,$3,$4,$5,$6::jsonb)
@@ -207,9 +227,17 @@ export async function receiveInbound(tenantId: string, item: InboundItem, client
     [tenantId, phone]
   ));
   await releaseHeld(tenantId, phone, client).catch((err) => console.error('[whatsapp] held messages not sent', (err as Error).message));
+  // One of the firm's own people (replying to an alert or for their summary): their reply opened the window and released
+  // what was held for them. It is not client correspondence, so it is never filed or listed.
+  const { isStaffPhone, confirmStaffPhone } = await import('./staff-whatsapp');
+  if (await confirmStaffPhone(tenantId, phone, item.text, client).catch(() => false) || await isStaffPhone(tenantId, phone)) {
+    await runAsSystem(() => query(`update whatsapp_inbound set set_aside_at = now() where id = $1`, [row.id]));
+    return 'staff';
+  }
   const match = await matterForPhone(tenantId, phone);
   if (!match) return 'waiting';
-  await fileInbound(tenantId, row.id, match.matterId, client);
+  // Arrived from a number on exactly this one case: the only way a message is ever answered automatically.
+  await fileInbound(tenantId, row.id, match.matterId, client, { arrived: true });
   return 'filed';
 }
 
@@ -218,7 +246,7 @@ export async function receiveInbound(tenantId: string, item: InboundItem, client
  * as an email's are read (lines, a reply drafted for a person to approve). Used on arrival, and when a person files one
  * that came from a number on no case.
  */
-export async function fileInbound(tenantId: string, inboundId: string, matterId: string, client?: WhatsAppClient | null): Promise<void> {
+export async function fileInbound(tenantId: string, inboundId: string, matterId: string, client?: WhatsAppClient | null, opts: { arrived?: boolean } = {}): Promise<void> {
   const r = await runAsSystem(() => queryOne<{ phone: string; profile_name: string | null; body: string | null; media: { id: string; mimeType: string | null; fileName: string | null } | null; received_at: Date; filed_at: Date | null }>(
     `select phone, profile_name, body, media, received_at, filed_at from whatsapp_inbound where id = $1 and tenant_id = $2`, [inboundId, tenantId]
   ));
@@ -264,10 +292,31 @@ export async function fileInbound(tenantId: string, inboundId: string, matterId:
     }
   }
   const words = [r.body?.trim(), spoken].filter(Boolean).join('\n\n');
+  let loggedIn = false;
   if (words) {
     const { engine, productionPorts } = await import('../engine/adapters');
     const text = `From: ${who} (+${r.phone}), on WhatsApp\nDate: ${r.received_at.toISOString()}\n\n${words}`;
     const doc = await productionPorts().documents.createGenerated({ tenantId, matterId, docType: 'WHATSAPP', fileName: `WhatsApp ${r.received_at.toISOString().slice(0, 16).replace('T', ' ')}.txt`, content: text, createdBy: m.handler });
+    // A client's plain question (where things are, how long, what is waiting on them, a file already sent) is answered
+    // at once from their portal, and kept on the case: no task. Anything else goes to their fee earner as below, and
+    // they are told it has.
+    const wa = client ?? (await whatsappFor(tenantId))?.client ?? null;
+    // Only a message that arrived from a client's own number on this case (exactly, not a near match, and never one a
+    // person filed here by hand) is answered or told it was passed on: anything said back describes this case.
+    if (opts.arrived && wa && r.body && !r.media && (await isClientOf(tenantId, matterId, r.phone))) {
+      // Their message first, so the case's message history reads in order.
+      await logMessage({ tenantId, matterId, direction: 'IN', address: r.phone, template: null, body: words, providerRef: null, status: 'RECEIVED' });
+      loggedIn = true;
+      const answered = await answerClientMessage(tenantId, matterId, r.phone, who, r.body, wa).catch((err) => {
+        console.error('[whatsapp] client answer failed', (err as Error).message);
+        return false;
+      });
+      if (answered) {
+        await runAsSystem(() => query(`update whatsapp_inbound set matter_id = $3, filed_at = now() where id = $1 and tenant_id = $2`, [inboundId, tenantId, matterId]));
+        return;
+      }
+      await tellPassedOn(tenantId, matterId, r.phone, r.body, wa).catch((err) => console.error('[whatsapp] holding reply failed', (err as Error).message));
+    }
     // Read as an email is: what it says becomes lines, and a reply is drafted for a person to approve. It goes back on
     // WhatsApp, inside the 24 hours their message opened.
     await runAsSystem(() => engine().recordNote(tenantId, matterId, {
@@ -276,8 +325,73 @@ export async function fileInbound(tenantId: string, inboundId: string, matterId:
       surface: true, subject: 'WhatsApp message', attachments: filedNames,
     }));
   }
-  await logMessage({ tenantId, matterId, direction: 'IN', address: r.phone, template: null, body: words || (filedNames.length ? `(sent ${filedNames.join(', ')})` : ''), providerRef: null, status: 'RECEIVED' });
+  if (!loggedIn) await logMessage({ tenantId, matterId, direction: 'IN', address: r.phone, template: null, body: words || (filedNames.length ? `(sent ${filedNames.join(', ')})` : ''), providerRef: null, status: 'RECEIVED' });
   await runAsSystem(() => query(`update whatsapp_inbound set matter_id = $3, filed_at = now() where id = $1 and tenant_id = $2`, [inboundId, tenantId, matterId]));
+}
+
+/** Whether a number is, exactly, one of this case's clients' numbers. */
+export async function isClientOf(tenantId: string, matterId: string, phone: string): Promise<boolean> {
+  const rows = await runAsSystem(() => query<{ phone: string }>(
+    `select phone from matter_contact where tenant_id = $1 and matter_id = $2 and role = 'CLIENT' and phone is not null`, [tenantId, matterId]
+  )).catch(() => []);
+  return sameClientNumber(rows.map((r) => r.phone), phone);
+}
+
+/** Exact match after normalising (07700… and +447700… are the same number; 9 trailing digits in common are not). */
+export const sameClientNumber = (numbers: string[], phone: string): boolean => {
+  const want = normaliseE164(phone);
+  return !!want && numbers.some((n) => normaliseE164(n) === want);
+};
+
+const INTENT_WORDS: Record<ClientIntent, string> = { status: 'where things are', timing: 'how long things take', waiting_on_me: 'what is waiting on them', files: 'documents sent to them' };
+
+/**
+ * Answer a client's plain question from their portal (client-answers.ts), on WhatsApp inside the 24 hours their message
+ * opened, and keep both on the case's timeline. False when it needs a person after all.
+ */
+async function answerClientMessage(tenantId: string, matterId: string, phone: string, who: string, body: string, wa: WhatsAppClient): Promise<boolean> {
+  const intent = clientIntent(body);
+  if (!intent) return false;
+  const { engine } = await import('../engine/adapters');
+  const state = await runAsSystem(() => engine().getState(tenantId, matterId));
+  if (!state.enrolled) return false;
+  const { clientPortalView } = await import('../engine/client-portal');
+  const { caseBrief, clientStatusAnswer } = await import('../engine/brief');
+  const { commsDeps } = await import('./adapters');
+  const { ensurePortal, portalDocuments } = await import('../client-portal');
+  const now = new Date();
+  const status = clientStatusAnswer(caseBrief(state, now), now);
+  const info = await commsDeps().contactInfo(tenantId, matterId);
+  const reply = answerClient(intent, {
+    view: clientPortalView(state, now),
+    firstName: info.clientFirstName,
+    feeEarner: info.feeEarnerName ?? info.firmName,
+    portalUrl: await runAsSystem(() => ensurePortal(tenantId, matterId)).catch(() => null),
+    documents: await portalDocuments({ tenant_id: tenantId, matter_id: matterId }).catch(() => []),
+    quietReason: status.canAnswer ? null : status.reason,
+    now,
+  });
+  if (!reply) return false;
+  const sent = await wa.sendText(phone, reply);
+  await logMessage({ tenantId, matterId, direction: 'OUT', address: phone, template: `answer:${intent}`, body: reply, providerRef: sent.messageId, status: 'SENT (answered from the case)' });
+  const { emitMatterEvent } = await import('../events');
+  await runAsSystem(() => emitMatterEvent({
+    tenantId, matterId, eventType: 'WHATSAPP_ANSWERED',
+    title: `${who} asked on WhatsApp about ${INTENT_WORDS[intent]}, and was answered from the case`,
+    details: `They wrote: "${body.slice(0, 500)}"\n\nAnswered:\n${reply}`,
+  })).catch(() => {});
+  return true;
+}
+
+/** Tell a client their message has gone to their fee earner (not for a plain "thanks"). */
+async function tellPassedOn(tenantId: string, matterId: string, phone: string, body: string, wa: WhatsAppClient): Promise<void> {
+  const { isAcknowledgement } = await import('../engine/notes');
+  if (isAcknowledgement(body)) return;
+  const { commsDeps } = await import('./adapters');
+  const info = await commsDeps().contactInfo(tenantId, matterId);
+  const reply = passedOnReply(info.clientFirstName, info.feeEarnerName ?? info.firmName);
+  const sent = await wa.sendText(phone, reply);
+  await logMessage({ tenantId, matterId, direction: 'OUT', address: phone, template: 'passed_on', body: reply, providerRef: sent.messageId, status: 'SENT' });
 }
 
 /** Messages from numbers on no case (or on more than one), for a person to file or set aside. */

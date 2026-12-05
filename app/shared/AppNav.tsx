@@ -17,7 +17,7 @@ import { Mail, ClipboardList, Home, MailPlus, FileText, Users, Building, Scale, 
  */
 export type AdminTab = 'mywork' | 'billing' | 'workload' | 'templates' | 'docpacks' | 'team' | 'firm' | 'rules' | 'policy' | 'actions' | 'audit' | 'help';
 
-export interface Me { role: string; displayName: string | null; email: string; isDeveloper?: boolean; actor?: { displayName: string | null; email: string } | null }
+export interface Me { role: string; displayName: string | null; email: string; isDeveloper?: boolean; demo?: boolean; actor?: { displayName: string | null; email: string } | null }
 
 interface NavItem {
   key: string;
@@ -100,7 +100,13 @@ export const SHELL_CSS = `
 .sh-viewas button{border:1px solid #f59e0b;background:#fff;color:#78350f;border-radius:999px;padding:3px 10px;font-size:12px;font-weight:700;cursor:pointer;font-family:inherit}
 .sh-tour{margin-left:auto;background:none;border:0;color:#5A27E0;font:inherit;font-size:13px;font-weight:700;cursor:pointer;padding:6px 10px;border-radius:8px}
 .sh-tour:hover,.sh-tour.on{background:#ede9fe}
-.sh-tour+.sh-me{margin-left:12px}
+.sh-tour+.sh-me,.sh-reseed+.sh-me{margin-left:12px}
+.sh-reseed{margin-left:6px;display:inline-flex;align-items:center;gap:6px;background:#fff;border:1px solid #e2e8f0;color:#334155;font:inherit;font-size:13px;font-weight:700;cursor:pointer;padding:5px 10px;border-radius:8px}
+.sh-reseed:hover{border-color:#c4b5fd;color:#5A27E0}
+.sh-reseed.ask{background:#fef2f2;border-color:#fecaca;color:#b91c1c}
+.sh-reseed:disabled{cursor:progress;opacity:.75}
+.sh-spin{width:14px;height:14px;border:2px solid #c4b5fd;border-top-color:#5A27E0;border-radius:50%;animation:sh-spin .8s linear infinite}
+@keyframes sh-spin{to{transform:rotate(360deg)}}
 .sh-me{margin-left:auto;display:flex;align-items:center;gap:10px;font-size:13px;color:#475569}
 .sh-av{width:30px;height:30px;border-radius:999px;background:#ede9fe;color:#5A27E0;font-size:12px;font-weight:800;display:flex;align-items:center;justify-content:center}
 .sh-dev{font-size:10.5px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:#92400e;background:#fef3c7;border-radius:999px;padding:2px 8px}
@@ -211,6 +217,34 @@ function ShowMeAround() {
   );
 }
 
+/** Demo only: every case back to its known state (lib/server/demo-reset.ts). Asks once, then waits and reloads. */
+function Reseed() {
+  const [state, setState] = useState<'idle' | 'ask' | 'busy'>('idle');
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    if (state !== 'ask') return;
+    const t = setTimeout(() => setState('idle'), 4000);
+    return () => clearTimeout(t);
+  }, [state]);
+  const run = async () => {
+    setState('busy'); setError(null);
+    try {
+      const r = await fetch('/api/v1/dev/reseed', { method: 'POST', credentials: 'include' });
+      if (!r.ok) throw new Error(((await r.json().catch(() => null)) as { error?: string } | null)?.error ?? `Reseed failed (${r.status})`);
+      try { sessionStorage.clear(); } catch { /* storage off */ }
+      window.location.reload();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e)); setState('idle');
+    }
+  };
+  return (
+    <button className={`sh-reseed${state === 'ask' ? ' ask' : ''}`} disabled={state === 'busy'} title={error ?? undefined}
+      onClick={() => (state === 'idle' ? setState('ask') : state === 'ask' ? void run() : undefined)}>
+      {state === 'busy' ? <><span className="sh-spin" />Reseeding</> : state === 'ask' ? 'Reset Every Case?' : error ? 'Reseed Failed: Retry' : 'Reseed'}
+    </button>
+  );
+}
+
 /** An assistant's app is filing email and the cases they have been granted. */
 const ASSISTANT_KEYS = new Set(['mywork', 'email', 'matters', 'firm', 'help']);
 
@@ -235,6 +269,7 @@ export function AppShell({ me, children }: { me: Me | null; children: React.Reac
           </div>
         )}
         {me && <ShowMeAround />}
+        {me?.demo && <Reseed />}
         {me && (
           <div className="sh-me">
             <span>{me.displayName || me.email}</span>

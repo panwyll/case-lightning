@@ -182,7 +182,13 @@ export function productionCommsDeps(): CommsDeps {
         `select tenant_id from matter_contact where role = 'CLIENT' and regexp_replace(coalesce(phone,''), '[^0-9]', '', 'g') like '%' || right($1, 10) order by last_seen_at desc limit 1`,
         [digits]
       ).catch(() => null);
-      return r?.tenant_id ?? null;
+      if (r) return r.tenant_id;
+      // One of a firm's own people replying to an alert or their summary (staff-whatsapp.ts).
+      const s = await queryOne<{ tenant_id: string }>(
+        `select tenant_id from app_user where whatsapp_phone = $1 and access_removed_at is null and (whatsapp_confirmed_at is not null or whatsapp_confirm_code is not null) limit 1`,
+        [digits]
+      ).catch(() => null);
+      return s?.tenant_id ?? null;
     },
     chaseMode: config.chaseMode,
     templateOverride: async (tenantId, key) => {

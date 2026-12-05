@@ -7,13 +7,22 @@
 import { documentBytesLoader, engine, productionPorts } from './adapters';
 import { ingestDocument, type IngestReport } from './ingest';
 import { emitMatterEvent } from '../events';
-import { runAsAutomation } from '../db';
+import { query, runAsAutomation } from '../db';
 import { indexIfUnindexed } from './file-index';
 
 export async function ingestFiledDocument(tenantId: string, matterId: string, documentId: string, known?: import('./ports').DocumentClassification | null): Promise<IngestReport | null> {
   const ports = productionPorts();
-  const doc = await ports.documents.get(tenantId, documentId);
+  let doc = await ports.documents.get(tenantId, documentId);
   if (!doc) return null;
+  // Demo only: one of the demo's own attachments is read as its stored facts say (lib/server/demo-readings.ts).
+  if (!known && doc.extractedFacts == null) {
+    const demo = await (await import('../demo-readings')).demoReading(doc.fileName);
+    if (demo) {
+      await runAsAutomation(() => query(`update document set doc_type = $3, extracted_facts = $4::jsonb, extraction_confidence = $5 where id = $1 and tenant_id = $2`, [documentId, tenantId, demo.docType, JSON.stringify(demo.facts), demo.classification.confidence]));
+      doc = (await ports.documents.get(tenantId, documentId)) ?? doc;
+      known = demo.classification;
+    }
+  }
   // Ingestion is automation: it may extract, flag and clear, never write a human-gated event.
   const report = await runAsAutomation(() => ingestDocument(engine(), ports, tenantId, matterId, doc, known));
   // Read or not, every document on the case is searchable: one the engine did not read is indexed as it stands.

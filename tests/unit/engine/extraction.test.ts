@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { ClaudeExtractor, normaliseFlags, overallConfidence, referencesMatch, toMortgageFacts, toSearchFacts, toTitleFacts, toEnquiryReplyFacts, SearchExtractionSchema, ClassificationSchema } from '../../../lib/server/engine/extraction';
+import { ClaudeExtractor, isClearEntry, normaliseFlags, overallConfidence, referencesMatch, toMortgageFacts, toSearchFacts, toTitleFacts, toEnquiryReplyFacts, SearchExtractionSchema, ClassificationSchema } from '../../../lib/server/engine/extraction';
 import { FakeLlm } from '../../../lib/server/engine/llm';
 import { routeClassification, ingestDocument } from '../../../lib/server/engine/ingest';
 import { initialState } from '../../../lib/server/engine/types';
@@ -19,6 +19,22 @@ test('normaliseFlags: codes normalised, severity never below the taxonomy floor,
   assert.equal(flags[1].severity, 'info');
   assert.equal(flags[1].locator?.section, undefined);
   assert.equal(minConfidence, 0.7);
+});
+
+test('normaliseFlags: an entry the search reports as clear is not the finding (contaminated land: passed)', () => {
+  const { flags } = normaliseFlags([
+    { code: 'CONTAMINATED_LAND', severity: 'info', description: 'Contaminated land: Passed. No further action.', locator: { page: 2, section: 'Contaminated land', quote: 'Contaminated land: Passed: no further action' }, confidence: 0.95 },
+    { code: 'CONTAMINATED_LAND', severity: 'info', description: 'Site identified as contaminated land; further action recommended.', locator: { page: 2, section: '', quote: '' }, confidence: 0.9 },
+    { code: 'PLANNING_ENFORCEMENT', severity: 'info', description: 'No entries.', locator: { page: 4, section: '', quote: 'Enforcement notice served 12/03/2024' }, confidence: 0.9 },
+    { code: 'FLOOD_RISK_HIGH', severity: 'low', description: 'Flood risk: passed.', locator: { page: 3, section: '', quote: '' }, confidence: 0.9 },
+  ]);
+  assert.deepEqual(flags.map((f) => [f.code, f.severity]), [
+    ['CONTAMINATED_LAND_CLEAR', 'info'],
+    ['CONTAMINATED_LAND', 'high'],
+    ['PLANNING_ENFORCEMENT', 'high'], // the quote says served: the floor holds
+    ['FLOOD_RISK_HIGH', 'high'], // only an info entry can be clear
+  ]);
+  assert.equal(isClearEntry({ severity: 'info', description: 'No further action required.', locator: { page: 1, section: '', quote: '' } }), true);
 });
 
 test('overallConfidence: minimum of all, capped by scan quality', () => {

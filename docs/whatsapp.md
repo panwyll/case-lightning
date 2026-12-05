@@ -14,7 +14,8 @@ the conversations. `WHATSAPP_*` in the environment is only a fallback for a depl
    Meta for the number with that token before saving anything. Credentials are stored encrypted.
 5. WhatsApp → Configuration: the webhook URL and verify token the page shows (per firm), subscribed to `messages`.
    Every delivery is checked against the firm's app secret (X-Hub-Signature-256) before it is read.
-6. Submit the update template from the page (`conveyi_case_update`, utility, en_GB). Meta usually approves within a day.
+6. Submit the templates from the page: the client update (`conveyi_case_update`), the staff alert (`conveyi_staff_alert`)
+   and the summary (`conveyi_summary_ready`), all utility, en_GB. Meta usually approves within a day.
 
 ## Sending, within Meta's rules (`client-comms.ts deliver`)
 
@@ -30,6 +31,26 @@ Meta lets a business write freely only within 24 hours of the person's last mess
 Send Again on a WhatsApp message outside the 24 hours is refused with the reason. A message held more than seven days
 is not sent on a late reply: the email has carried it. Meta's delivery reports are kept: a failure shows on the
 message's record in Meta's words.
+
+## Answered at once (`client-answers.ts`)
+
+A client who writes on WhatsApp with one plain question gets the answer straight back (only when it arrived from the
+exact number of a client on that case, the only case it is on; never a message a person filed by hand), from what their portal already
+shows them, in fixed words (no model writes it). The message and the answer are kept on the case's timeline
+(`WHATSAPP_ANSWERED`) and in its message history. No task: a person had nothing to do.
+
+| They ask | They get |
+| --- | --- |
+| Where things are ("any update?") | The stage, what is done, who has each part in hand, what is waiting on them |
+| How long ("when will we exchange?") | How long each part in hand usually takes, and when we expect it back where that can fairly be said. Typical times, never a promised date (once exchanged, the completion date, which is fixed) |
+| What is waiting on them | Their portal's To Do, with the link |
+| A file | What we have sent them, on their portal's Documents. Nothing sent yet: a person decides |
+
+Everything else goes to their fee earner as below, and the client is told it has ("I have passed this to Asha, who will
+reply to you here"; not for a plain "thanks"). That is anything asking for advice or what something means for them,
+whether to do something, about a document their lawyer wrote, money, a problem, a complaint, bank details, a long
+message, or two questions at once. Where things are and how long also go to a person whenever the case has an issue
+holding it, a payment hold, or reads Critical (`clientStatusAnswer`): a cheerful automatic summary would be wrong then.
 
 ## Receiving (`receiveInbound`, `fileInbound`)
 
@@ -53,6 +74,23 @@ same way. A fee earner can also record it on the case's contacts when the client
 
 Meta is answered at once and the filing runs after, so a slow read never makes Meta send it again. A message whose
 filing failed stays on the waiting list rather than being lost.
+
+## The firm's people (`staff-whatsapp.ts`, migration 147)
+
+Each person turns these on for themselves: Firm → My WhatsApp (their mobile, and what they want). Nothing is sent to a
+number until its owner proves it by sending `CONFIRM <code>` from that phone to the firm's number. A number on any of
+the firm's open cases, or already another person's, is refused, so nothing meant for staff can reach a client. A person
+whose access is removed gets nothing; the summary goes only to admins (checked when saved and when sent).
+
+- **Urgent alerts** on their own cases, once each: a case turning Critical (which takes in a payment hold on changed
+  bank details), an issue raised as critical (a possible fraud escalated from the Email page), and an issue holding
+  exchange or completion raised within five working days of that date. Sent from the engine's follow-on work.
+- **The firm summary** (admins): live cases by band, the most at risk, completions and new instructions, at 8am on
+  working days or on Mondays (cron `whatsapp-summaries`).
+
+Inside Meta's 24 hours the words go as they are. Outside, an alert goes as the alert template (its words fit in it),
+and the summary as "your summary is ready", held and sent when they reply. A reply from a person's number releases what
+was held and is never filed or listed as client correspondence.
 
 ## Costs
 

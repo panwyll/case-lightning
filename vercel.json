@@ -40,6 +40,10 @@
     {
       "path": "/api/v1/cron/lead-scans",
       "schedule": "* * * * *"
+    },
+    {
+      "path": "/api/v1/cron/whatsapp-summaries",
+      "schedule": "0 7,8 * * 1-5"
     }
   ]
 }

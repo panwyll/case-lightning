@@ -17,23 +17,37 @@
  */
 import fs from 'node:fs';
 import crypto from 'node:crypto';
-import { execFileSync } from 'node:child_process';
 
-for (const file of ['.env.development.local']) {
-  if (!fs.existsSync(file)) continue;
-  for (const line of fs.readFileSync(file, 'utf8').split('\n')) {
-    const m = line.match(/^\s*([A-Z0-9_]+)\s*=\s*(.*)\s*$/);
-    if (m && !process.env[m[1]]) process.env[m[1]] = m[2];
+/** On the command line, the local database's settings (.env.development.local). */
+function loadLocalEnv(): void {
+  for (const file of ['.env.development.local']) {
+    if (!fs.existsSync(file)) continue;
+    for (const line of fs.readFileSync(file, 'utf8').split('\n')) {
+      const m = line.match(/^\s*([A-Z0-9_]+)\s*=\s*(.*)\s*$/);
+      if (m && !process.env[m[1]]) process.env[m[1]] = m[2];
+    }
   }
 }
-if (!/localhost|127\.0\.0\.1/.test(process.env.DATABASE_URL ?? '')) throw new Error('dev-showcase only runs against a local database.');
 
 const DAY = 86_400_000;
 const iso = (ms: number) => new Date(ms).toISOString().slice(0, 10);
 const long = (d: string) => new Date(d).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' });
 const FOOT = ['', '', 'Demonstration copy made for CONVEYi. The people, the property and the figures are made up.'];
 
-async function main() {
+/** As rungs of the demo ladder (dev-demo-ladder.ts): its refs, its client and house, and when each was instructed. */
+export interface ShowcaseOptions {
+  idRef?: string; packRef?: string; idDaysAgo?: number; packDaysAgo?: number;
+  story?: { client: string; email: string; address: string; price: string; lender: string; seller: string };
+}
+
+export async function run(opts: ShowcaseOptions = {}): Promise<void> {
+  const PACK = opts.packRef ?? 'SHOW-001', ID = opts.idRef ?? 'SHOW-002';
+  const story = opts.story;
+  // The ID check's client: the story's, else the showcase's own.
+  const idClient = story ? { name: story.client, email: story.email, address: story.address, price: story.price, passport: 'OLIVIA ROSE BENNETT', full: 'Olivia Rose Bennett', born: '1990', dob: '03/06/1990', short: 'Olivia Bennett', first: 'Olivia' }
+    : { name: 'Jon Price', email: 'jon.price@demo.test', address: '9 Kirkstall Lane, Leeds LS5 3BE', price: '£410,000', passport: 'JONATHAN EDWARD PRICE', full: 'Jonathan Edward Price', born: '1979', dob: '14/02/1979', short: 'Jonathan Price', first: 'Jon' };
+  const { isDemoDatabase } = await import('../lib/server/local-demo');
+  if (!isDemoDatabase()) throw new Error('dev-showcase only runs against a demo database: local, or the hosted demo one.');
   const { query, queryOne, runAsSystem, pool } = await import('../lib/server/db');
   const { EngineService } = await import('../lib/server/engine/service');
   const { PgEventStore } = await import('../lib/server/engine/store');
@@ -46,7 +60,7 @@ async function main() {
   const tenant = await queryOne<{ id: string; name: string }>(`select id, name from tenant where name = 'Anwyll & Co (Demo)'`);
   if (!tenant) throw new Error('No demo firm: run scripts/dev-db.sh first.');
   const T = tenant.id;
-  if (await queryOne(`select 1 from matter where tenant_id = $1 and matter_ref = 'SHOW-001'`, [T])) { console.log('The showcase cases are already there.'); process.exit(0); }
+  if (await queryOne(`select 1 from matter where tenant_id = $1 and matter_ref = $2`, [T, PACK])) { console.log('The showcase cases are already there.'); return; }
   const admin = (await queryOne<{ id: string }>(`select id from app_user where tenant_id = $1 and role = 'ADMIN' order by created_at limit 1`, [T]))!.id;
 
   // Nothing leaves the building: the engine with the fixture extractor and every sender mocked, as stage-cases.ts wires it.
@@ -98,23 +112,23 @@ async function main() {
   const contractCompletion = iso(now + 56 * DAY);
   const m1 = (await queryOne<{ id: string }>(
     `insert into matter (tenant_id, matter_ref, property_address, buyer_names, seller_names, created_by, assigned_to, transaction_type, purchase_price, lender, track, exchange_target_date, completion_target_date, created_at)
-     values ($1, 'SHOW-001', '27 Ashgrove Road, Leeds LS6 2QE', $2, $3, $4, $4, 'freehold_purchase', '£325,000', 'Northgate Building Society', 'PURCHASE', current_date + 21, current_date + 35, now() - interval '26 days') returning id`,
-    [T, ['Olivia Bennett'], ['Margaret Anne Hollis'], admin]
+     values ($1, $5, '27 Ashgrove Road, Leeds LS6 2QE', $2, $3, $4, $4, 'freehold_purchase', '£385,000', 'Northgate Building Society', 'PURCHASE', current_date + 21, current_date + 35, now() - make_interval(days => $6)) returning id`,
+    [T, ['Olivia Bennett'], ['Margaret Anne Hollis'], admin, PACK, opts.packDaysAgo ?? 26]
   ))!.id;
-  await query(`insert into matter_contact (tenant_id, matter_id, email, name, role) values ($1, $2, 'olivia.bennett@demo.test', 'Olivia Bennett', 'CLIENT')`, [T, m1]);
+  await query(`insert into matter_contact (tenant_id, matter_id, email, name, role) values ($1, $2, $3, 'Olivia Bennett', 'CLIENT')`, [T, m1, story?.email ?? 'olivia.bennett@demo.test']);
   // Instructed, ID done, searches back and accepted: through the same staging as the rest of the book.
   const host = new URL(process.env.DATABASE_URL!).hostname;
-  execFileSync('npx', ['tsx', 'scripts/stage-cases.ts', '--tenant', tenant.name, '--confirm-host', host, '--plan', 'searches_done'], { stdio: 'inherit', env: process.env });
+  await (await import('./stage-cases')).stageCases(['--tenant', tenant.name, '--confirm-host', host, '--plan', 'searches_done']);
 
   clock = new Date(now - 4 * DAY);
   const offer = await file(m1, 'Mortgage offer - Northgate Building Society.pdf', 'MORTGAGE_OFFER', [
     'NORTHGATE BUILDING SOCIETY', 'OFFER OF LOAN', '',
     `Date of offer: ${long(iso(now - 5 * DAY))}`, 'Applicant: Olivia Bennett', 'Property: 27 Ashgrove Road, Leeds LS6 2QE', '',
-    'Purchase price:            GBP 325,000', 'Amount of loan:            GBP 260,000', 'Term:                      30 years', '',
+    'Purchase price:            GBP 385,000', 'Amount of loan:            GBP 250,000', 'Term:                      30 years', '',
     `This offer is valid until ${long(offerExpiry)}. Funds will not be released after that date.`, '',
     'SPECIAL CONDITIONS', '1. Buildings insurance must be in place from completion with the Society\'s interest noted.', '2. The property must be occupied by the applicant as her main residence.',
-  ], { lender: 'Northgate Building Society', borrowerNames: ['Olivia Bennett'], propertyAddress: '27 Ashgrove Road, Leeds LS6 2QE', purchasePricePennies: 32_500_000, amountPennies: 26_000_000, expiryDate: offerExpiry, conditions: [{ code: 'SC1', text: 'Buildings insurance from completion with the Society\'s interest noted', standard: true }, { code: 'SC2', text: 'Owner-occupation as main residence', standard: true }], confidence: 0.97 },
-  [{ role: 'mortgage_offer', key: 'offer.lender', value: 'Northgate Building Society', page: 1 }, { role: 'mortgage_offer', key: 'offer.borrower.0', value: 'Olivia Bennett', page: 1 }, { role: 'mortgage_offer', key: 'offer.address', value: '27 Ashgrove Road, Leeds LS6 2QE', page: 1 }, { role: 'mortgage_offer', key: 'offer.price_pennies', value: '32500000', page: 1 }]);
+  ], { lender: 'Northgate Building Society', borrowerNames: ['Olivia Bennett'], propertyAddress: '27 Ashgrove Road, Leeds LS6 2QE', purchasePricePennies: 38_500_000, amountPennies: 25_000_000, expiryDate: offerExpiry, conditions: [{ code: 'SC1', text: 'Buildings insurance from completion with the Society\'s interest noted', standard: true }, { code: 'SC2', text: 'Owner-occupation as main residence', standard: true }], confidence: 0.97 },
+  [{ role: 'mortgage_offer', key: 'offer.lender', value: 'Northgate Building Society', page: 1 }, { role: 'mortgage_offer', key: 'offer.borrower.0', value: 'Olivia Bennett', page: 1 }, { role: 'mortgage_offer', key: 'offer.address', value: '27 Ashgrove Road, Leeds LS6 2QE', page: 1 }, { role: 'mortgage_offer', key: 'offer.price_pennies', value: '38500000', page: 1 }]);
   await svc.mortgageOfferReceived(T, m1, offer);
   await approve(m1, ['mortgage']);
 
@@ -155,7 +169,7 @@ async function main() {
     'Agreement date:        ', 'Seller:                Margaret Anne Hollis', 'Buyer:                 Olivia Bennett',
     'Property (freehold):   27 Ashgrove Road, Leeds LS6 2QE', 'Title number:          WYK812054', 'Specified incumbrances: those in the Charges Register',
     `Completion date:       ${long(contractCompletion)}`, 'Contract rate:         4% above the Bank of England base rate',
-    'Purchase price:        GBP 325,000', 'Deposit:               GBP 16,250', 'Contents price:        nil', '',
+    'Purchase price:        GBP 385,000', 'Deposit:               GBP 19,250', 'Contents price:        nil', '',
     'SPECIAL CONDITIONS', '',
     '1. This contract incorporates the Standard Conditions of Sale (Fifth Edition - 2018 Revision).',
     "2. The deposit is to be paid to the Seller's conveyancer, who shall hold it as agent for the Seller.",
@@ -167,7 +181,7 @@ async function main() {
     'Signed: ................................  Seller / Buyer',
   ], {
     sellers: ['Margaret Anne Hollis'], buyers: ['Olivia Bennett'], propertyAddress: '27 Ashgrove Road, Leeds LS6 2QE', titleNumber: 'WYK812054',
-    pricePennies: 32_500_000, depositPennies: 1_625_000, depositHolder: "the Seller's conveyancer as agent for the Seller", completionDate: contractCompletion,
+    pricePennies: 38_500_000, depositPennies: 1_925_000, depositHolder: "the Seller's conveyancer as agent for the Seller", completionDate: contractCompletion,
     chattelsPricePennies: null, vat: null, incorporatedConditions: 'Standard Conditions of Sale (Fifth Edition - 2018 Revision)', noticeToCompleteDays: 5, fixturesListPresent: false,
     specialConditions: [
       { code: 'SC2', text: "The deposit is to be paid to the Seller's conveyancer, who shall hold it as agent for the Seller.", locator: { page: 1, section: 'Special condition 2' } },
@@ -179,7 +193,7 @@ async function main() {
     indemnities: [{ text: 'The Buyer indemnifies the Seller against future breaches of the title covenants (special condition 5).', locator: { page: 1, section: 'Special condition 5' } }],
     flags: [
       { code: 'TITLE_NUMBER', severity: 'high', description: 'The title number on the contract (WYK812054) is not the one on the official copies (WYK812045)', locator: { page: 1, quote: 'Title number:          WYK812054' } },
-      { code: 'DEPOSIT', severity: 'medium', description: 'Deposit of £16,250 is 5% of the price, held as agent for the seller (special condition 2)', locator: { page: 1, section: 'Special condition 2' } },
+      { code: 'DEPOSIT', severity: 'medium', description: 'Deposit of £19,250 is 5% of the price, held as agent for the seller (special condition 2)', locator: { page: 1, section: 'Special condition 2' } },
       { code: 'COMPLETION_DATE', severity: 'high', description: `Completion date ${long(contractCompletion)} is after the mortgage offer runs out on ${long(offerExpiry)}`, locator: { page: 1, quote: 'Completion date' } },
       { code: 'NOTICE_TO_COMPLETE', severity: 'medium', description: 'Notice to complete cut to 5 working days (special condition 3)', locator: { page: 1, section: 'Special condition 3' } },
     ],
@@ -189,7 +203,7 @@ async function main() {
     { role: 'contract', key: 'contract.seller.0', value: 'Margaret Anne Hollis', page: 1 },
     { role: 'contract', key: 'contract.buyer.0', value: 'Olivia Bennett', page: 1 },
     { role: 'contract', key: 'contract.address', value: '27 Ashgrove Road, Leeds LS6 2QE', page: 1 },
-    { role: 'contract', key: 'contract.price_pennies', value: '32500000', page: 1 },
+    { role: 'contract', key: 'contract.price_pennies', value: '38500000', page: 1 },
     { role: 'contract', key: 'contract.completion_date', value: contractCompletion, page: 1 },
   ]);
   await runCrossChecks(T, m1).catch((e) => console.error('cross-checks:', (e as Error).message));
@@ -199,29 +213,29 @@ async function main() {
   clock = new Date(now - 9 * DAY);
   const m2 = (await queryOne<{ id: string }>(
     `insert into matter (tenant_id, matter_ref, property_address, buyer_names, created_by, assigned_to, transaction_type, purchase_price, lender, track, created_at)
-     values ($1, 'SHOW-002', '9 Kirkstall Lane, Leeds LS5 3BE', $2, $3, $3, 'freehold_purchase', '£410,000', 'Northgate Building Society', 'PURCHASE', now() - interval '9 days') returning id`,
-    [T, ['Jon Price'], admin]
+     values ($1, $4, $5, $2, $3, $3, 'freehold_purchase', $6, 'Northgate Building Society', 'PURCHASE', now() - make_interval(days => $7)) returning id`,
+    [T, [idClient.name], admin, ID, idClient.address, idClient.price, opts.idDaysAgo ?? 9]
   ))!.id;
-  await query(`insert into matter_contact (tenant_id, matter_id, email, name, role) values ($1, $2, 'jon.price@demo.test', 'Jon Price', 'CLIENT')`, [T, m2]);
-  await runAsSystem(() => svc.run(T, m2, { type: 'enrol', actor: admin, transactionType: 'freehold_purchase', hasLender: true, requiredSearches: ['LLC1', 'CON29', 'DRAINAGE_WATER'], partyNames: ['Jon Price'], shadowMode: false }));
+  await query(`insert into matter_contact (tenant_id, matter_id, email, name, role) values ($1, $2, $3, $4, 'CLIENT')`, [T, m2, idClient.email, idClient.name]);
+  await runAsSystem(() => svc.run(T, m2, { type: 'enrol', actor: admin, transactionType: 'freehold_purchase', hasLender: true, requiredSearches: ['LLC1', 'CON29', 'DRAINAGE_WATER'], partyNames: [idClient.name], shadowMode: false }));
   await svc.requestIdCheck(T, m2, admin);
   clock = new Date(now - 6 * 3_600_000);
-  const idReport = await file(m2, 'ID and AML report - Jon Price.pdf', 'ID_CHECK_REPORT', [
+  const idReport = await file(m2, `ID and AML report - ${idClient.name}.pdf`, 'ID_CHECK_REPORT', [
     'IDENTITY AND ANTI-MONEY LAUNDERING CHECK', 'Provider: ID Verify (demonstration)', `Completed: ${long(iso(now - DAY))}`, '',
-    'Subject as instructed:   Jon Price', 'Name on passport:        JONATHAN EDWARD PRICE', 'Date of birth:           14/02/1979',
+    `Subject as instructed:   ${idClient.name}`, `Name on passport:        ${idClient.passport}`, `Date of birth:           ${idClient.dob}`,
     'Document:                UK passport, in date, chip read, no signs of tampering', 'Likeness:                Match (selfie and passport photo)', '',
     'OUTCOME: REFER', '',
     'Address', 'Address given at instruction:  9 Elmete Grove, Leeds LS8 2JN', 'Address on proof of address:   Flat 2, 41 Cardigan Road, Leeds LS6 1DQ (bank statement, October)', 'Result: does not match', '',
     'Screening', 'Sanctions:        No match', 'Adverse media:    No match',
-    'PEP:              Possible match. A Jonathan Price, born 1979, served as a councillor on Leeds City Council (2019 to 2023). Same name and year of birth.',
+    `PEP:              Possible match. A ${idClient.short}, born ${idClient.born}, served as a councillor on Leeds City Council (2019 to 2023). Same name and year of birth.`,
   ], {
     provider: 'ID Verify (demonstration)', outcome: 'refer', confidence: 0.96,
     flags: [
-      { code: 'PEP_MATCH', severity: 'high', description: 'Possible PEP: a Jonathan Price, born 1979, was a councillor on Leeds City Council (2019 to 2023)', locator: { page: 1, quote: 'PEP:              Possible match' } },
+      { code: 'PEP_MATCH', severity: 'high', description: `Possible PEP: a ${idClient.short}, born ${idClient.born}, was a councillor on Leeds City Council (2019 to 2023)`, locator: { page: 1, quote: 'PEP:              Possible match' } },
       { code: 'ADDRESS_MISMATCH', severity: 'medium', description: 'The proof of address (Flat 2, 41 Cardigan Road, Leeds LS6 1DQ) is not the address given at instruction (9 Elmete Grove, Leeds LS8 2JN)', locator: { page: 1, section: 'Address' } },
-      { code: 'NAME_VARIANT', severity: 'low', description: 'The passport says Jonathan Edward Price; the case says Jon Price', locator: { page: 1, quote: 'JONATHAN EDWARD PRICE' } },
+      { code: 'NAME_VARIANT', severity: 'low', description: `The passport says ${idClient.full}; the case says ${idClient.name}`, locator: { page: 1, quote: idClient.passport } },
     ],
-  }, [{ role: 'id_check', key: 'id.subject.0', value: 'Jonathan Edward Price', page: 1 }]);
+  }, [{ role: 'id_check', key: 'id.subject.0', value: idClient.full, page: 1 }]);
   await svc.idCheckResultReceived(T, m2, idReport);
   await runCrossChecks(T, m2).catch(() => {});
 
@@ -231,9 +245,11 @@ async function main() {
   const s2 = await svc.getState(T, m2);
   const pending = (s: typeof s1) => Object.values(s.decisions).filter((d) => d.status === 'pending').map((d) => d.kind).join(', ');
   const issues = (s: typeof s1) => Object.values(s.issues).filter((i) => i.status === 'open').map((i) => `    - ${i.title}`).join('\n');
-  console.log(`Showcase: SHOW-001 27 Ashgrove Road (${s1.stage}; waiting: ${pending(s1)})\n${issues(s1)}`);
-  console.log(`Showcase: SHOW-002 9 Kirkstall Lane (${s2.stage}; waiting: ${pending(s2)})`);
-  await pool().end();
+  console.log(`Showcase: ${PACK} 27 Ashgrove Road (${s1.stage}; waiting: ${pending(s1)})\n${issues(s1)}`);
+  console.log(`Showcase: ${ID} ${idClient.address} (${s2.stage}; waiting: ${pending(s2)})`);
 }
 
-main().catch((e) => { console.error(e); process.exit(1); });
+if (/dev\-showcase\.ts$/.test(process.argv[1] ?? '')) {
+  loadLocalEnv();
+  run().then(() => process.exit(0), (e) => { console.error(e); process.exit(1); });
+}
