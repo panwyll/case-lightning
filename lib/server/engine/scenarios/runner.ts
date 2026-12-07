@@ -4,6 +4,7 @@
  * no CRM), flagged sandbox before the first event so every port guard sees it that way.
  */
 import crypto from 'node:crypto';
+import { flattenFacts } from '../review';
 import { putBlob } from '../../blob-store';
 import { query, queryOne } from '../../db';
 import { engine } from '../adapters';
@@ -19,6 +20,9 @@ export interface RunInput { tenantId: string; userId: string; scenarioId: string
   /** A demo's documents as real files (dev-demo-documents.ts): each fixture rendered as its PDF, under its own name. Plain text otherwise. */
   render?: DocRenderer }
 /** Renders a fixture document as the file a person would receive; null keeps the plain text. */
+/** Which register role a fixture's document type is read as (review.ts flattenFacts). */
+const REGISTER_ROLE: Array<[RegExp, string]> = [[/^TITLE$/, 'title'], [/^SEARCH/, 'search'], [/^MORTGAGE_OFFER$/, 'mortgage'], [/^(SIGNED_)?CONTRACT$/, 'contract'], [/^ID_CHECK/, 'id_check'], [/^LEASE$/, 'lease'], [/^MANAGEMENT_PACK$/, 'management_pack'], [/^PROPERTY_FORMS$|^TA\d/, 'property_forms'], [/^BANK_STATEMENT$/, 'statement'], [/^SUPPORTING_DOCUMENT$/, 'supporting_document']];
+
 export type DocRenderer = (doc: { docType: string; fileName: string; facts: unknown; body: string; cast: ScenarioCast }) => { fileName: string; bytes: Buffer; mime: string } | null;
 export interface RunResult { matterId: string; matterRef: string; steps: Array<{ id: string; label: string; ok: boolean; error?: string }>; stoppedAt: string | null }
 
@@ -90,6 +94,14 @@ function contextFor(tenantId: string, userId: string, matterId: string, flagged:
       );
       await putBlob(tenantId, d!.id, bytes, { mime: file.mime }).catch(() => {});
       names.set(d!.id, fileName);
+      // Indexed into the fact register as a real read is (pg-documents.ts writeReview), so the draft check and the
+      // outbound rules see what this document says when the engine writes from it.
+      const role = REGISTER_ROLE.find(([re]) => re.test(docType))?.[1];
+      if (role && facts) {
+        try {
+          for (const f of flattenFacts(role, facts, facts)) await query(`insert into document_fact (document_id, tenant_id, matter_id, role, key, value, page, quote, confidence, verified, extractor) values ($1, $2, $3, $4, $5, $6, $7, $8, $9, true, 'scenario')`, [d!.id, tenantId, matterId, role, f.key, f.value, f.page, f.quote, f.confidence]);
+        } catch { /* a fixture the register cannot read: the document is still filed */ }
+      }
       return d!.id;
     },
     fileName(id: string) { return names.get(id) ?? 'attached file'; },
