@@ -1,7 +1,7 @@
 import type { Metadata } from 'next';
 import { Shield, CheckCircle, Lock } from '@/app/shared/icons';
 import { ctaHref, ROUTES, Cta, NavHeader, SiteFooter } from '../../_components/shared';
-import { LEGAL_ENTITY, COMPANY_NO, REGISTERED_OFFICE, CONTACT_EMAIL, ICO_REG, ICO_REGISTER_URL } from '@/lib/company';
+import { LEGAL_ENTITY, COMPANY_NO, REGISTERED_OFFICE, CONTACT_EMAIL, ICO_REG, ICO_REGISTER_URL, ICO_ON_REGISTER } from '@/lib/company';
 
 export const metadata: Metadata = {
   title: 'Security & data protection: CONVEYi',
@@ -138,7 +138,7 @@ function MicrosoftMark() {
 function Badges() {
   const box = 'flex min-w-0 items-center gap-3 rounded-xl border border-line bg-white/70 px-4 py-3';
   return (
-    <div className="mt-8 grid gap-3 sm:grid-cols-3">
+    <div className={`mt-8 grid gap-3 ${ICO_ON_REGISTER ? 'sm:grid-cols-3' : 'sm:grid-cols-2'}`}>
       <a href={APPSOURCE_URL} target="_blank" rel="noopener noreferrer" className={`${box} transition hover:border-violet/50`}>
         <MicrosoftMark />
         <span className="min-w-0">
@@ -155,13 +155,13 @@ function Badges() {
           <span className="block text-sm text-ink-soft">{certified ? `Certified, ${CYBER_ESSENTIALS}` : 'Certification in progress'}</span>
         </span>
       </div>
-      <a href={ICO_REGISTER_URL} target="_blank" rel="noopener noreferrer" className={`${box} transition hover:border-violet/50`}>
+      {ICO_ON_REGISTER && <a href={ICO_REGISTER_URL} target="_blank" rel="noopener noreferrer" className={`${box} transition hover:border-violet/50`}>
         <Lock size={22} className="shrink-0 text-violet" aria-hidden="true" />
         <span className="min-w-0">
           <span className="block text-sm font-semibold text-ink">ICO Registered</span>
           <span className="block text-sm text-ink-soft underline decoration-violet/40 underline-offset-4">{ICO_REG} on the register</span>
         </span>
-      </a>
+      </a>}
     </div>
   );
 }
@@ -277,7 +277,7 @@ export default function SecurityPage() {
               ['Security questionnaires', 'Send yours and we will complete it.'],
               ['Microsoft', 'Verified publisher in Microsoft Entra. The Outlook add-in is listed on Microsoft AppSource.'],
               ['Cyber Essentials Plus', certified ? `Certificate ${CYBER_ESSENTIALS}.` : 'Certification in progress.'],
-              ['ICO registration', `${ICO_REG}, on the Information Commissioner’s data protection register.`],
+              ...(ICO_ON_REGISTER ? [['ICO registration', `${ICO_REG}, on the Information Commissioner’s data protection register.`]] : []),
               ['If something goes wrong', 'If there is a data breach affecting your firm, we tell you without undue delay, with what happened and what we are doing about it, so you can meet your own reporting duties.'],
               ['Company', `${LEGAL_ENTITY}, registered in England and Wales, company no. ${COMPANY_NO}. Registered office: ${REGISTERED_OFFICE}.`],
             ]}

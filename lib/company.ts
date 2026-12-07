@@ -13,3 +13,5 @@ export const CONTACT_EMAIL = 'admin@caselightning.co.uk';
 /** On the ICO's data protection register as a fee-paying controller. */
 export const ICO_REG = 'ZC321194';
 export const ICO_REGISTER_URL = `https://ico.org.uk/ESDWebPages/Entry/${ICO_REG}`;
+/** Whether the ICO has published the entry yet. Until it has, the security page shows neither the number nor the link. */
+export const ICO_ON_REGISTER = false;
