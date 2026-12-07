@@ -141,7 +141,7 @@ test('deadlines we owe: mortgage offer expiry before exchange and the 14-day SDL
   assert.equal((await h.svc.tick(TENANT, MATTER)).escalations, 0, 'once');
   const s = await h.svc.getState(TENANT, MATTER);
   const esc = pendingDecisions(s).find((d) => d.subject === 'deadline:mortgage_offer_expiry:2026-10-05')!;
-  assert.match(esc.summary, /expires on 2026-10-05 and contracts are not exchanged/);
+  assert.match(esc.summary, /expires on 5 October 2026 and contracts are not exchanged/);
   // Exchange and complete; the SDLT deadline runs from completion.
   await resolve(h, esc.eventId, 'approve', SENIOR, 'Extension requested from lender');
   await readyContract(h);

@@ -223,7 +223,7 @@ export function Waiting({ items: all, total, onChanged }: { items: WorkItem[]; /
             <House band={i.urgency} size={18} />
             <a href={paths.matter(i.matterId)} style={{ textDecoration: 'none', color: 'inherit', minWidth: 0 }}>
               <span className="line"><b>{i.what.charAt(0).toUpperCase() + i.what.slice(1)}</b>{i.dueBy ? <> by {day(i.dueBy)}</> : null}</span>
-              {i.chasesSent > 0 && <div className="meta">Chased {i.chasesSent}×</div>}
+              {i.chasesSent > 0 && <div className="meta">Chased {i.chasesSent === 1 ? 'once' : i.chasesSent === 2 ? 'twice' : `${i.chasesSent} times`}</div>}
               {i.since && <div className="meta">Asked {day(i.since)}{i.openedBy ? ` by ${i.openedBy === 'system' || i.openedBy === 'ai' ? 'the system' : i.openedBy === 'external' ? 'the other side' : i.openedBy}` : ''}</div>}
             </a>
             <span className="right">

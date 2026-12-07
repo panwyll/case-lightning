@@ -7,22 +7,50 @@ import type { EngineEvent, MatterState } from './types';
 import { profileOf } from './transactions';
 import { SIGNED_DOCUMENT_LABEL } from './types';
 
-const SEARCH_NAME: Record<string, string> = { LLC1: 'LLC1', CON29: 'CON29', DRAINAGE_WATER: 'drainage and water', ENVIRONMENTAL: 'environmental', CHANCEL: 'chancel', MINING: 'coal mining', FLOOD: 'flood risk', HIGHWAYS: 'highways', PLANNING: 'planning history' };
+export const SEARCH_NAME: Record<string, string> = { LLC1: 'LLC1', CON29: 'CON29', DRAINAGE_WATER: 'drainage and water', ENVIRONMENTAL: 'environmental', CHANCEL: 'chancel', MINING: 'coal mining', FLOOD: 'flood risk', HIGHWAYS: 'highways', PLANNING: 'planning history' };
 const gbp = (p: unknown) => (typeof p === 'number' && p > 0 ? `£${(p / 100).toLocaleString('en-GB', { minimumFractionDigits: p % 100 ? 2 : 0, maximumFractionDigits: 2 })}` : null);
 const day = (iso: unknown) => (typeof iso === 'string' && iso ? new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : null);
 const str = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim() : null);
 const list = (xs: string[]) => (xs.length <= 1 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`);
+/** A search by its type, as a sentence says it: "the CON29 search", "the drainage and water search" (never "the DRAINAGE_WATER search"). */
+export const searchName = (code: string | null | undefined): string => (code ? `the ${SEARCH_NAME[code] ?? code.replace(/_/g, ' ').toLowerCase()} search` : 'the search');
 /** An enquiry raised from an issue is keyed ISS-10-E1; the other side knows it as E1. */
 export const enquiryRef = (id: string) => id.replace(/^ISS-\d+-/, '');
 const ENQUIRY_ON: Record<string, string> = { SEARCH: 'the search', TITLE: 'the title', MORTGAGE: 'the mortgage offer', CONTRACT: 'the draft contract', ID_CHECK: 'the ID', LEASE: 'the lease', MANAGEMENT_PACK: 'the management pack', PROOF_OF_FUNDS: 'the source of funds', REQUISITION: 'the requisition' };
-/** An enquiry as a sentence names it: "enquiry E1", "follow-up 2 to enquiry E1", "our enquiry on the title" (a follow-up raised from a review, keyed TITLE-F1). */
-export function enquiryName(id: string): string {
+/**
+ * What an enquiry is about, from its own words: "Please confirm who maintains the rear boundary fence." → "who maintains
+ * the rear boundary fence"; "Boundary ownership" → "boundary ownership". Short enough for a task's title.
+ */
+export function enquiryAbout(subject: string | null | undefined): string | null {
+  let t = String(subject ?? '').split('\n')[0].trim();
+  if (!t) return null;
+  // Our own follow-ups name what they follow ("Further enquiry on the CON29 search: <note>"): the note is the point.
+  if (/^further enquiry (?:following|on|about) [^:]+$/i.test(t)) return null;
+  t = t.replace(/^(?:further enquiry|points?)\s+(?:following|on|about)\s+[^:]+:\s*/i, '');
+  t = t.replace(/^(?:please|kindly|could you(?: please)?|can you(?: please)?|we would be grateful if you (?:would|could))\s+(?:confirm|advise|provide|supply|send(?: us)?|let us know|explain|clarify|state)\s+(?:us\s+)?(?:with\s+)?/i, '');
+  // One point: the first sentence, and the first request in it ("the boiler service history and provide the certificate").
+  t = t.split(/(?<=[.?!])\s/)[0].replace(/[.?!]+$/, '').split(/,?\s+and\s+(?:please\s+)?(?:provide|confirm|supply|send|advise)\b/i)[0].trim();
+  if (t.length > 70) t = `${t.slice(0, 70).replace(/\s+\S*$/, '')}…`;
+  if (!t) return null;
+  // A sentence's capital goes, an acronym's stays ("CON29", "TA6").
+  return /^[A-Z]{2}/.test(t) ? t : t.charAt(0).toLowerCase() + t.slice(1);
+}
+
+/**
+ * An enquiry as a sentence names it: by what it asks ("the enquiry about the rear boundary fence"), or, for one we raised
+ * from a review (keyed TITLE-F1), by what it is on ("our enquiry on the title"). Never by its key ("enquiry E2",
+ * "ISS-10-E1"): the person reading knows it by its subject. Without the case, the key's number is all there is.
+ */
+export function enquiryName(id: string, s?: Pick<MatterState, 'enquiries'> | null): string {
   const ref = enquiryRef(id);
   const f = /^(.+)-F(\d+)$/.exec(ref);
-  if (!f) return `enquiry ${ref}`;
-  const on = ENQUIRY_ON[f[1]] ?? (SEARCH_NAME[f[1]] ? `the ${SEARCH_NAME[f[1]]} search` : null);
-  if (on) return `our enquiry on ${on}${f[2] === '1' ? '' : ` (${f[2]})`}`;
-  return `follow-up ${f[2]} to enquiry ${enquiryRef(f[1])}`;
+  const on = f ? ENQUIRY_ON[f[1]] ?? (SEARCH_NAME[f[1]] ? `the ${SEARCH_NAME[f[1]]} search` : null) : null;
+  if (f && on) return `our enquiry on ${on}${f[2] === '1' ? '' : ` (${f[2]})`}`;
+  const q = s?.enquiries?.[id];
+  const about = q ? enquiryAbout(q.origin?.about ?? q.subject) : null;
+  if (about) return f ? `our follow-up enquiry about ${about}` : `the enquiry about ${about}`;
+  if (f) return `the follow-up to ${enquiryName(f[1], s)}`;
+  return `enquiry ${ref}`;
 }
 
 /** Who a role is, as a sentence says it. The engine's 'seller_solicitor' is the other side's solicitor: acting for the seller, the buyer's. */
@@ -45,7 +73,7 @@ export function chaseFor(key: string, subject: string | null | undefined, s: Mat
   switch (key) {
     case 'id_check': return 'their ID';
     case 'search': return `the ${sub ? `${SEARCH_NAME[sub] ?? sub.replace(/_/g, ' ').toLowerCase()} ` : ''}search result`;
-    case 'enquiry': return sub ? `their reply to ${enquiryName(sub)}` : 'replies to our enquiries';
+    case 'enquiry': return sub ? `their reply to ${enquiryName(sub, s)}` : 'replies to our enquiries';
     case 'funds': return sub === 'lender' ? 'the mortgage advance' : 'the completion money';
     case 'registration': return 'the registration';
     case 'proof_of_funds': return 'the proof-of-funds form';
@@ -105,7 +133,7 @@ const CLIENT_SAYS: Record<string, (c: Record<string, unknown>, s: MatterState) =
   completion_statement: (c) => `Sends the client the completion statement${gbp((c.payload as Record<string, unknown> | undefined)?.balancePennies) ? `, showing ${gbp((c.payload as Record<string, unknown>).balancePennies)} to pay` : ''}, as a secure link.`,
   deposit_request: (c) => `Asks the client for the deposit${typeof c.depositAmount === 'string' ? c.depositAmount : ''}, with our bank details. Exchange cannot happen until it is in as cleared funds.`,
   balance_request: (c) => { const a = gbp((c.payload as Record<string, unknown> | undefined)?.amountPennies); return `Asks the client for the balance of the completion money${a ? ` (${a})` : ''}${str(c.completionDate) ? ` before completion on ${day(c.completionDate)}` : ''}, with our verified bank details.`; },
-  exchange_authority_request: (c) => `Asks the client to authorise exchange${typeof c.completionLine === 'string' ? c.completionLine.replace(/(\d{4}-\d{2}-\d{2})/, (d) => day(d) ?? d) : ''}. We cannot exchange without it.`,
+  exchange_authority_request: (c) => `Asks the client to authorise exchange${typeof c.completionLine === 'string' ? c.completionLine.replace(/(\d{4}-\d{2}-\d{2})/, (d) => day(d) ?? d).replace(/ with you\b/, ' with them') : ''}. We cannot exchange without it.`,
   buildings_insurance_request: (_c, s) => (profileOf(s.transactionType).hasExchange ? `Asks the client for their buildings insurance schedule: the property is theirs to insure from exchange${s.hasLender ? ', and the lender needs to see it' : ''}.` : 'Asks the client for their buildings insurance schedule: the new lender needs to see the property is insured before the remortgage completes.'),
   property_forms_request: (c) => { const f = (c.payload as Record<string, unknown> | undefined)?.forms; return `Sends the client the property forms to fill in${Array.isArray(f) && f.length ? ` (${list(f as string[])})` : ''}.`; },
   ownership_basis_request: () => 'Asks the clients how they will own the property: as joint tenants or as tenants in common.',
@@ -115,7 +143,7 @@ const CLIENT_SAYS: Record<string, (c: Record<string, unknown>, s: MatterState) =
 
 /** The event that prompted a proposal, as a person would say it. */
 const PROMPTED_BY: Record<string, string> = {
-  contract_pack_requested: 'the case left instruction', management_pack_requested: 'the case entered pre-contract', stage_advanced: 'the case moved stage',
+  contract_pack_requested: 'the case left the Instruction stage', management_pack_requested: 'the case reached the Pre-Contract stage', stage_advanced: 'the case moved to its next stage',
   search_ordered: 'the searches were ordered', search_reviewed: 'the last search was reviewed', search_cleared: 'a search came back clear', contracts_exchanged: 'contracts were exchanged',
   completion_confirmed: 'completion was confirmed', register_checked: 'the register was checked', report_on_title_sent: 'the report on title was sent', mortgage_offer_cleared: 'the mortgage offer was checked',
   completion_statement_generated: 'the completion statement was drawn up', funds_requested: 'the funds request was approved', contract_approved: 'the contract was approved',
@@ -164,7 +192,7 @@ export function proposalBrief(input: { s: MatterState; action: string; detail: R
       const last = w && chased ? day(w.chasesSentAt[chased - 1]) : null;
       return {
         headline: `We asked ${target} for ${what}${since ? ` on ${since}` : ''} and have had nothing back${chased ? `; chased ${chased === 1 ? 'once' : `${chased} times`} already, last on ${last}` : ''}. This ${chased ? `is chase ${chased + 1}` : 'is the first chase'}${role === 'client' ? ': it repeats what we need and re-sends their links and forms' : ': it repeats what we asked for and when'}.`,
-        rows: [toRow, ['Asked for', what.replace(/^./, (c) => c.toUpperCase())], ['First asked', since], ['Chased', chased ? `${chased}× (last ${last})` : 'Not yet', chased >= 2]],
+        rows: [toRow, ['Asked for', what.replace(/^./, (c) => c.toUpperCase())], ['First asked', since], ['Chased', chased ? `${chased === 1 ? 'Once' : chased === 2 ? 'Twice' : `${chased} times`} (last on ${last})` : 'Not yet', chased >= 2]],
       };
     }
     case 'acknowledgement': {
@@ -219,10 +247,10 @@ export function proposalBrief(input: { s: MatterState; action: string; detail: R
 }
 
 /** What a rules' clear cleared, from the decision's subject: "the reply to our enquiry on the title", "the CON29 search", "the mortgage offer from Halifax". */
-export function clearedThing(subject: string | null | undefined): string {
+export function clearedThing(subject: string | null | undefined, s?: Pick<MatterState, 'enquiries'> | null): string {
   const x = (subject ?? '').trim();
   if (!x) return 'the document';
-  if (/^(?:ISS-\d+-)?E\d+(?:-F\d+)?$|^[A-Z0-9_]+-F\d+$/.test(x)) return `the reply to ${enquiryName(x)}`;
+  if (/^(?:ISS-\d+-)?E\d+(?:-F\d+)?$|^[A-Z0-9_]+-F\d+$/.test(x)) return `the reply to ${enquiryName(x, s)}`;
   if (SEARCH_NAME[x]) return `the ${SEARCH_NAME[x]} search`;
   const mo = /^Mortgage offer(?: \((.+)\))?$/i.exec(x);
   if (mo) return `the mortgage offer${mo[1] ? ` from ${mo[1]}` : ''}`;

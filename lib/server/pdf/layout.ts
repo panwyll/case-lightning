@@ -58,6 +58,8 @@ export class PdfDoc {
   onEveryPage(f: (d: PdfDoc, page: number, pages: number) => void) { this.chrome.push(f); }
 
   newPage() { this.pages.push([]); this.y = this.top; }
+  /** The page the cursor is on, counted from 1. */
+  pageCount() { return this.pages.length; }
   /** Room for h points more on this page, or a new page. */
   need(h: number) { if (this.y + h > H - 56) this.newPage(); }
 

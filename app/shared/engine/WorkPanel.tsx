@@ -20,7 +20,9 @@ import { DecisionFeed } from './DecisionFeed';
 import { paths } from '@/lib/paths';
 import { DismissButton, DismissedTasks, dismissTask } from './Dismissed';
 import { UploadButton, BusyButton } from './BusyButton';
-import { STEP_UPLOADS, WAIT_ACTIONS, uploadFor, uploadForStep, type UploadOutcome } from './stepUploads';
+import { STEP_UPLOADS, WAIT_ACTIONS, directStep, uploadFor, uploadForStep, type UploadOutcome } from './stepUploads';
+import { PreviewSend } from './SendPreview';
+import { sendPlan } from '@/lib/server/engine/send-preview';
 import { TRANSACTION_LABEL, TRANSACTION_TYPES, fmtDay, fmtWhen, pretty, stageLabel, type Api, type CaseDocument, type CompletionContract, type EngineState, type EngineView, type ProfileView, type TaskContextView, type TransactionType } from './types';
 import { ContributionsForm } from './ContributionsForm';
 import { PlacementForm } from './PlacementForm';
@@ -838,6 +840,9 @@ function WorkPanelBody({ matterId, api, view, busy, err, cmd, onChanged, notice,
   const deedShares = s.coOwnership?.shares?.length ? s.coOwnership.shares.map((x) => `${x.party} ${(x.shareBp / 100).toFixed(x.shareBp % 100 ? 2 : 0)}%`).join(', ') : undefined;
   const firmAccounts = () => Object.values(s.bankDetails).filter((b) => b.payeeKind === 'firm_client_account' && b.status === 'verified');
   const dueAction = (key: string): ReactNode => {
+    // A send that carries a form or a document (the proof-of-funds form, the report on title, a held-back pack): previewed before it goes.
+    const ds = directStep(key);
+    if (ds && sendPlan(s as never, { step: key })) return <PreviewSend api={api} matterId={matterId} target={{ step: key }} sendLabel={ds.label} disabled={busy} onSend={async () => { await api(`/matters/${matterId}/engine`, { method: 'POST', body: JSON.stringify(ds.body) }); onChanged?.(); return true; }} />;
     const unreplied = Object.values(s.inboundEnquiries ?? {}).filter((q) => !q.repliedAt).map((q) => q.id);
     if (key.startsWith('funds_cleared:')) return <BusyButton className="ep-btn primary" busyLabel="Recording…" doneLabel="Cleared" disabled={busy} onClick={() => cmd({ type: 'funds_cleared', receiptId: key.slice('funds_cleared:'.length) })}>Record Cleared</BusyButton>;
     if (key.startsWith('shortfall_request:')) { const acc = firmAccounts(); return acc.length ? act('completion', 'funds_requested', 'Ask The Client', { fromRole: 'client', bankDetailsId: payFrom.firm_client_account ?? acc[0].id, amountPennies: Number(key.slice('shortfall_request:'.length)) }, { primary: true }) : <InlineBankDetails kind="firm_client_account" label="Our client account" details={s.bankDetails} busy={busy} cmd={cmd} />; }
@@ -1184,7 +1189,7 @@ function WorkPanelBody({ matterId, api, view, busy, err, cmd, onChanged, notice,
     tiles: [
       { label: 'Offer', status: s.mortgage.status, documentId: s.mortgage.documentId, focus: 'mortgage', detail: (() => {
         const w = (s.waits ?? []).find((x) => x.key === 'mortgage_offer' && x.closedAt === null);
-        if (w) return `The client is asked how it is going every two weeks until it arrives${w.chasesSentAt.length ? ` (asked ${w.chasesSentAt.length}×)` : ''}.`;
+        if (w) return `The client is asked how it is going every two weeks until it arrives${w.chasesSentAt.length ? ` (asked ${w.chasesSentAt.length === 1 ? 'once' : w.chasesSentAt.length === 2 ? 'twice' : `${w.chasesSentAt.length} times`})` : ''}.`;
         const f = s.mortgage.facts as { lender?: string; amountPennies?: number; expiryDate?: string } | null;
         const skipped = s.manualSteps?.mortgage?.skipReason;
         return [f?.amountPennies ? gbp(f.amountPennies) : null, f?.expiryDate ? `expires ${f.expiryDate}` : null, skipped ? `details skipped: ${skipped}` : null].filter(Boolean).join(' · ') || undefined;
@@ -1255,7 +1260,7 @@ function WorkPanelBody({ matterId, api, view, busy, err, cmd, onChanged, notice,
     } : null;
     const plan = s.survey.plan ?? null;
     const surveyWait = (s.waits ?? []).find((w) => w.key === 'survey' && w.closedAt === null) ?? null;
-    lane({ id: 'survey', title: 'Survey', holds: 'Holds Exchange', state: s.survey.status === 'client_satisfied' || (s.survey.status === 'not_started' && plan?.plan === 'none') ? 'done' : s.survey.status === 'not_started' ? (plan?.plan === 'booked' ? 'open' : 'idle') : s.survey.status === 'further_investigation' || s.survey.status === 'client_renegotiating' ? 'blocked' : 'open', note: s.survey.status === 'not_started' ? (plan?.plan === 'none' ? 'Not having one: the client\'s choice.' : plan?.plan === 'booked' ? `Booked${plan.date ? ` for ${fmtDay(plan.date)}` : ''}; the client is not asked again before then.` : surveyWait ? `The client is asked every week or so until they book one or say they are not having one${surveyWait.chasesSentAt.length ? ` (asked ${surveyWait.chasesSentAt.length}×)` : ''}.` : 'The client arranges this.') : `${s.survey.reports.length} report${s.survey.reports.length === 1 ? '' : 's'} on file`,
+    lane({ id: 'survey', title: 'Survey', holds: 'Holds Exchange', state: s.survey.status === 'client_satisfied' || (s.survey.status === 'not_started' && plan?.plan === 'none') ? 'done' : s.survey.status === 'not_started' ? (plan?.plan === 'booked' ? 'open' : 'idle') : s.survey.status === 'further_investigation' || s.survey.status === 'client_renegotiating' ? 'blocked' : 'open', note: s.survey.status === 'not_started' ? (plan?.plan === 'none' ? 'Not having one: the client\'s choice.' : plan?.plan === 'booked' ? `Booked${plan.date ? ` for ${fmtDay(plan.date)}` : ''}; the client is not asked again before then.` : surveyWait ? `The client is asked every week or so until they book one or say they are not having one${surveyWait.chasesSentAt.length ? ` (asked ${surveyWait.chasesSentAt.length === 1 ? 'once' : surveyWait.chasesSentAt.length === 2 ? 'twice' : `${surveyWait.chasesSentAt.length} times`})` : ''}.` : 'The client arranges this.') : `${s.survey.reports.length} report${s.survey.reports.length === 1 ? '' : 's'} on file`,
       tiles: [...([{ label: 'Report', status: s.survey.reports.length ? 'on_file' : 'not_started', href: lastReport?.documentId ? `/api/v1/documents/${lastReport.documentId}/raw` : undefined }, ...(findings ? [findings] : [])] as Tile[]), ...investigations, { label: "Client's view", status: clientView }],
       // The client can change their mind until exchange: every option stays, the one on record is ticked.
       actions: !exchanged && s.survey.status === 'not_started' ? <>

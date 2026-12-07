@@ -10,7 +10,7 @@
 import { ISSUE_KIND_SPEC } from '../issues';
 import type { EngineService } from '../service';
 import type { CaseShape } from '../shapes';
-import { openPofQueries, type DecisionKind, type DecisionOption, type TransactionType } from '../types';
+import { openPofQueries, type DecisionKind, type DecisionOption, type SearchFacts, type TransactionType } from '../types';
 import * as F from './fixtures';
 
 export interface ScenarioContext {
@@ -63,13 +63,19 @@ export interface ScenarioCast {
    * A demo's own story: which of the flagged run's problems it has. Unset, the flagged run has every one (the sandbox's
    * stress test); a demo picks the few a real case would have.
    */
-  story?: { idRefer?: boolean; giftDonorAbroad?: boolean; giftJointAccount?: boolean; knotweed?: boolean; extraFundsPennies?: number };
+  story?: {
+    idRefer?: boolean; giftDonorAbroad?: boolean; giftJointAccount?: boolean; knotweed?: boolean; extraFundsPennies?: number;
+    /** Each search's facts as the demo's own result prints them (dev-demo-papers.ts); the library's fixtures otherwise. A flagged CON29 must still carry its enforcement flag. */
+    searches?: Partial<Record<F.SearchTypeLike, SearchFacts>>;
+    /** What pays into the donor's account (a pension, not the client's salary): the library's salary otherwise. */
+    donorIncome?: F.StatementIncome[];
+  };
 }
 
 /** The flagged run's problems this cast has (lib/server/engine/scenarios: every one when the cast does not say). */
 const storyOf = (c: { flagged: boolean; cast: ScenarioCast }) => {
   const st = c.cast.story ?? {};
-  return { idRefer: c.flagged && (st.idRefer ?? true), abroad: st.giftDonorAbroad ?? true, joint: st.giftJointAccount ?? true, knotweed: c.flagged && (st.knotweed ?? true), extra: st.extraFundsPennies ?? 0 };
+  return { idRefer: c.flagged && (st.idRefer ?? true), abroad: st.giftDonorAbroad ?? true, joint: st.giftJointAccount ?? true, knotweed: c.flagged && (st.knotweed ?? true), extra: st.extraFundsPennies ?? 0, searches: st.searches ?? {}, donorIncome: st.donorIncome };
 };
 
 export const SANDBOX_CAST: ScenarioCast = { buyer: 'Sandbox Buyer', buyerEmail: 'sandbox.buyer@example.invalid', donors: ['Sandbox Donor', 'Sandbox Donor Two'], seller: 'Sandbox Seller', lender: 'Mock Building Society', bank: 'Sandbox Savings Bank', employer: 'Sandbox Employer Ltd', council: 'Sampletown Council', insurer: 'Sandbox Insurance plc', searchProvider: 'Sandbox search provider', idProvider: 'sandbox-id', titleNumber: 'AB123456', sellerLender: 'Big Bank plc', approvedNote: 'Sandbox scenario: approved by the script.' };
@@ -120,7 +126,7 @@ const searches = (types: F.SearchTypeLike[]): ScenarioStep[] => [
   }),
   ...types.map((t) => step(`search_${t.toLowerCase()}`, `${t} search result returned`, async (c) => {
     const flagged = c.flagged && t === 'CON29';
-    const doc = await c.doc({ docType: `SEARCH_${t}`, fileName: `${t}-search-result.txt`, facts: flagged ? F.searchFlagged(t) : F.searchClear(t), body: F.body(`${t} search result`, flagged ? ['3.7 Enforcement notice registered 2024 re: rear extension'] : ['No adverse entries', 'Road adopted and maintained at public expense']) });
+    const doc = await c.doc({ docType: `SEARCH_${t}`, fileName: `${t}-search-result.txt`, facts: storyOf(c).searches[t] ?? (flagged ? F.searchFlagged(t) : F.searchClear(t)), body: F.body(`${t} search result`, flagged ? ['3.7 Enforcement notice registered 2024 re: rear extension'] : ['No adverse entries', 'Road adopted and maintained at public expense']) });
     await c.svc.searchReturned(c.tenantId, c.matterId, t, doc);
   })),
   step('search_decision', 'The flagged CON29 is decided by a person', async (c) => { await c.resolve('search', 'approve', 'Enforcement notice relates to the previous owner; indemnity policy to be obtained.'); }, { flaggedOnly: true, decision: 'search' }),
@@ -161,12 +167,18 @@ const sellerForms = (leasehold: boolean): ScenarioStep[] => [
   }),
   step('seller_forms_issues', "The TA6 issues resolved: consents obtained by indemnity, the knotweed guarantee on file", async (c) => {
     const s = await c.svc.getState(c.tenantId, c.matterId);
+    // A story without knotweed (a demo's): the point the forms raise is the works, answered with the seller's papers for them.
+    const knotweed = storyOf(c).knotweed;
     for (const i of Object.values(s.issues).filter((i) => (i.title.startsWith('TA6:') || i.title.startsWith("Seller's forms:")) && (i.status === 'open' || i.status === 'negotiating'))) {
       const indemnity = i.kind === 'building_regs_missing';
-      const evidence = await c.doc({ docType: 'SUPPORTING_DOCUMENT', fileName: indemnity ? 'building-regs-indemnity-policy.txt' : 'knotweed-guarantee.txt', facts: { content: indemnity ? 'Indemnity policy' : 'Guarantee' }, body: indemnity ? 'Building regulations indemnity policy\nInsurer: Mock Legal Indemnities\nPremium: £95' : 'Knotweed treatment plan and insurance-backed guarantee' });
+      const evidence = indemnity
+        ? await c.doc({ docType: 'SUPPORTING_DOCUMENT', fileName: 'building-regs-indemnity-policy.txt', facts: { content: 'Indemnity policy' }, body: 'Building regulations indemnity policy\nInsurer: Mock Legal Indemnities\nPremium: £95' })
+        : knotweed
+          ? await c.doc({ docType: 'SUPPORTING_DOCUMENT', fileName: 'knotweed-guarantee.txt', facts: { content: 'Guarantee' }, body: 'Knotweed treatment plan and insurance-backed guarantee' })
+          : await c.doc({ docType: 'SUPPORTING_DOCUMENT', fileName: 'alterations-indemnity-policy.txt', facts: { content: 'Indemnity policy for the works done without consents' }, body: 'Indemnity policy for the works done without planning or building regulations consents' });
       await c.run(indemnity
         ? { type: 'resolve_issue', issueId: i.id, resolution: 'indemnity_policy', note: 'Building regulations indemnity policy quoted and accepted by the lender.', costPennies: 9500, paidBy: 'seller', documentId: evidence, details: { insurer: 'Mock Legal Indemnities' } }
-        : { type: 'resolve_issue', issueId: i.id, resolution: 'evidence_provided', note: 'Treatment plan and insurance-backed guarantee received; lender content.', documentId: evidence });
+        : { type: 'resolve_issue', issueId: i.id, resolution: 'evidence_provided', note: knotweed ? 'Treatment plan and insurance-backed guarantee received; lender content.' : 'The seller provided an indemnity policy for the works done without consents; lender content.', documentId: evidence });
     }
     // An indemnity policy tells the lender (the engine raises that itself); the lender confirms.
     const after = await c.svc.getState(c.tenantId, c.matterId);
@@ -226,7 +238,7 @@ const proofOfFunds = (price: number, advance: number | null): ScenarioStep[] => 
     const st = storyOf(c);
     const donorHolder = st.joint ? `${c.cast.donors[0]} & ${c.cast.donors[1]}` : c.cast.donors[0];
     const statement = await c.doc({ docType: 'BANK_STATEMENT', fileName: 'savings-statement.txt', facts: F.statement(c.cast.buyer, balance - gift + st.extra, c.cast), body: F.statementBody(F.statement(c.cast.buyer, balance - gift + st.extra, c.cast)) });
-    const donor = c.flagged ? await c.doc({ docType: 'BANK_STATEMENT', fileName: 'donor-statement.txt', facts: F.statement(donorHolder, gift, c.cast), body: F.statementBody(F.statement(donorHolder, gift, c.cast)) }) : null;
+    const donor = c.flagged ? await c.doc({ docType: 'BANK_STATEMENT', fileName: 'donor-statement.txt', facts: F.statement(donorHolder, gift, c.cast, st.donorIncome), body: F.statementBody(F.statement(donorHolder, gift, c.cast, st.donorIncome)) }) : null;
     const letter = c.flagged ? await c.doc({ docType: 'GIFT_LETTER', fileName: 'gift-letter.txt', facts: { content: 'sandbox gift letter' }, body: F.body('Gift letter', [`I, ${c.cast.donors[0]}, gift £40,000 to my child. Not repayable. No interest in the property.`]) }) : null;
     await c.svc.proofOfFundsSubmitted(c.tenantId, c.matterId, s.proofOfFunds.requestId, F.pofSubmission(price, advance, c.flagged, statement, donor, letter, c.cast, { abroad: st.abroad, joint: st.joint, extraPennies: st.extra }), { [statement]: c.fileName(statement), ...(donor ? { [donor]: c.fileName(donor) } : {}), ...(letter ? { [letter]: c.fileName(letter) } : {}) });
   }),

@@ -24,6 +24,8 @@ export interface CounterpartyStatus {
   readyToExchange: boolean;
 }
 
+/** "a, b and c". */
+const listOf = (xs: string[]) => (xs.length <= 1 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`);
 const day = (iso: string) => new Date(`${iso.slice(0, 10)}T12:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'long' });
 
 export function counterpartyStatus(s: MatterState, now: Date, to: 'seller_solicitor' | 'estate_agent' = 'seller_solicitor'): CounterpartyStatus {
@@ -77,7 +79,8 @@ export function counterpartyStatus(s: MatterState, now: Date, to: 'seller_solici
   }
 
   // What is with them (their solicitor): the other side's outstanding items, by name.
-  const fromThem = to === 'seller_solicitor' ? b.waiting.filter((w) => w.role === 'seller_solicitor').map((w) => w.what) : [];
+  // Each thing once: two waits on the same replies are one thing they owe.
+  const fromThem = to === 'seller_solicitor' ? [...new Set(b.waiting.filter((w) => w.role === 'seller_solicitor').map((w) => w.what))] : [];
   return { lines, fromThem, readyToExchange };
 }
 
@@ -99,7 +102,7 @@ export function templateCounterpartyUpdate(s: MatterState, now: Date, to: 'selle
   const side = profileOf(s.transactionType).side === 'seller' ? 'seller' : 'buyer';
   const open = to === 'seller_solicitor' ? 'Dear Colleagues,' : 'Hello,';
   const P = [open, `We act for the ${side}${property ? ` in the matter of ${property}` : ''}. Where things stand on our side:`, c.lines.map((l) => `• ${l}`).join('\n')];
-  if (c.fromThem.length) P.push(`We are waiting for ${c.fromThem.join(', ')} from you.`);
+  if (c.fromThem.length) P.push(`We are waiting for ${listOf(c.fromThem)} from you.`);
   return P.join('\n\n');
 }
 
@@ -134,9 +137,10 @@ export function dueCounterpartyNotices(s: MatterState, now: Date): Array<{ key: 
 export function counterpartyNotice(s: MatterState, now: Date, n: { key: CounterpartyMilestone; to: 'seller_solicitor' | 'estate_agent'; title: string }, property: string | null): { subject: string; body: string } {
   const c = counterpartyStatus(s, now, n.to);
   const side = profileOf(s.transactionType).side === 'seller' ? 'seller' : 'buyer';
-  const rest = c.lines.filter((l) => l.replace(/\.$/, '') !== n.title);
+  // The milestone is said once: not again in the lines under it ("We are ready to exchange." then "We are ready to exchange on our side.").
+  const rest = c.lines.filter((l) => l.replace(/\.$/, '') !== n.title && !(n.key === 'ready_to_exchange' && /^We are ready to exchange/.test(l)));
   const P = [n.to === 'seller_solicitor' ? 'Dear Colleagues,' : 'Hello,', `We act for the ${side}${property ? ` in the matter of ${property}` : ''}. ${n.title}.`];
   if (rest.length) P.push(rest.join(' '));
-  if (c.fromThem.length) P.push(`We are waiting for ${c.fromThem.join(', ')} from you.`);
-  return { subject: `${property ?? 'Our client\'s transaction'}: ${n.title.toLowerCase().replace(/^./, (x) => x.toUpperCase())}`, body: P.join('\n\n') };
+  if (c.fromThem.length) P.push(`We are waiting for ${listOf(c.fromThem)} from you.`);
+  return { subject: `${property ?? 'Our client\'s transaction'}: ${n.title.charAt(0).toLowerCase()}${n.title.slice(1)}`, body: P.join('\n\n') };
 }

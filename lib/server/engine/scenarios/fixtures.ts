@@ -100,9 +100,13 @@ export const statementBody = (f: StatementFacts): string => body('Bank statement
   `Closing balance £${((f.closingBalancePennies ?? 0) / 100).toLocaleString('en-GB', { minimumFractionDigits: 2 })}`,
 ]);
 
+/** A regular credit into an account in place of the salary (a donor's pensions): paid each month, `day` days before the month's end. */
+export interface StatementIncome { description: string; payer: string; amountPennies: number; day: number }
+
 /** A bank statement the fixture extractor reads: three months of salary in, a balance that covers what it is meant to prove. */
-export const statement = (holder: string, closingPennies: number, who: { employer: string; bank: string; council: string } = { employer: 'Sandbox Employer Ltd', bank: 'Sandbox Savings Bank', council: 'Sampletown Council' }): StatementFacts => {
+export const statement = (holder: string, closingPennies: number, who: { employer: string; bank: string; council: string } = { employer: 'Sandbox Employer Ltd', bank: 'Sandbox Savings Bank', council: 'Sampletown Council' }, income?: StatementIncome[]): StatementFacts => {
   const { employer } = who;
+  if (income?.length) return incomeStatement(holder, closingPennies, who, income);
   // A holder line naming two people reads as a joint account, as a real statement prints it.
   const end = new Date(); end.setUTCDate(1);
   const days = (n: number) => iso(new Date(end.getTime() - n * 86_400_000));
@@ -119,6 +123,23 @@ export const statement = (holder: string, closingPennies: number, who: { employe
     transactions, salaryCredits: [0, 30, 60].map((d) => ({ date: days(d + 2), amountPennies: salary, payer: employer })), confidence: 0.95,
   };
 };
+
+/** A statement whose credits are the income given (a pension, not a salary): the same outgoings, the same three months. */
+function incomeStatement(holder: string, closingPennies: number, who: { bank: string; council: string }, income: StatementIncome[]): StatementFacts {
+  const end = new Date(); end.setUTCDate(1);
+  const days = (n: number) => iso(new Date(end.getTime() - n * 86_400_000));
+  const credits = [0, 30, 60].flatMap((d) => income.map((x) => ({ date: days(d + x.day), description: x.description, amountPennies: x.amountPennies, counterparty: x.payer })));
+  const transactions = [...credits, ...[0, 30, 60].flatMap((d) => [
+    { date: days(d + 9), description: 'COUNCIL TAX', amountPennies: -18_000, counterparty: who.council },
+    { date: days(d + 14), description: 'SUPERMARKET', amountPennies: -12_500, counterparty: null },
+  ])].sort((a, b) => b.date.localeCompare(a.date));
+  const net = transactions.reduce((a, t) => a + t.amountPennies, 0);
+  return {
+    accountHolder: holder, bankName: who.bank, accountLast4: '5581', periodFrom: days(92), periodTo: days(0),
+    openingBalancePennies: closingPennies - net, closingBalancePennies: closingPennies,
+    transactions, salaryCredits: credits.map((t) => ({ date: t.date, amountPennies: t.amountPennies, payer: t.counterparty })), confidence: 0.95,
+  };
+}
 
 /** A clean draft contract, as the seller's solicitor sends it in the pack. */
 export const contract = (cast: { seller: string; buyer: string; address?: string; titleNumber?: string; pricePennies?: number } = { seller: 'Sandbox Seller', buyer: 'Sandbox Buyer' }) => ({ sellers: [cast.seller], buyers: [cast.buyer], propertyAddress: cast.address ?? '12 Example Street, Sampletown', titleNumber: cast.titleNumber ?? 'AB123456', pricePennies: cast.pricePennies ?? 30_000_000, depositPennies: Math.round((cast.pricePennies ?? 30_000_000) / 10), depositHolder: 'stakeholder', completionDate: null, chattelsPricePennies: null, vat: null, incorporatedConditions: 'Standard Conditions of Sale (5th ed.)', noticeToCompleteDays: 10, fixturesListPresent: true, specialConditions: [], indemnities: [], flags: [], confidence: 0.95 });

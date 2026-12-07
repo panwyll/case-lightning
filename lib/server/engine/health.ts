@@ -16,6 +16,8 @@
  * Every reason carries its causal chain (`why`) so the UI can explain the colour rather
  * than just show it, and a suggested next action. Pure: (state, now) → health.
  */
+import { dayDate } from './notes';
+import { enquiryName } from './proposal-words';
 import { DEFAULT_SLA, DEADLINE_LEAD, deadlineActions, dueActions, type SlaConfig } from './sla';
 import { ISSUE_KIND_SPEC, isContextKind, type Workstream } from './issues';
 import { awayNow, openIssues, openWaits, pendingDecisions, type MatterState, type Stage, type WaitState } from './types';
@@ -227,9 +229,9 @@ export function caseHealth(s: MatterState, now: Date = new Date(), sla: SlaConfi
     const escalated = w.escalations.some((e) => !e.resolvedAt);
     const chases = w.chasesSentAt.length;
     const why = [
-      `Requested ${w.openedAt.slice(0, 10)} — ${plural(age, 'working day')} ago.`,
+      `Requested ${dayDate(w.openedAt)} — ${plural(age, 'working day')} ago.`,
       `Their normal turnaround is ${plural(rule.chaseAfter, 'working day')}; we escalate at ${rule.escalateAfter}.`,
-      chases ? `${plural(chases, 'chase')} sent, most recently ${w.chasesSentAt[chases - 1].slice(0, 10)}.` : 'No chase has gone out yet.',
+      chases ? `${plural(chases, 'chase')} sent, most recently ${dayDate(w.chasesSentAt[chases - 1])}.` : 'No chase has gone out yet.',
     ];
     // Time decides the band, not how often we pressed Chase. Someone recorded as away is not late while away: a nudge at most.
     const away = rule.recipientRole === 'client' && !!awayNow(s, 'client', now);
@@ -252,7 +254,7 @@ export function caseHealth(s: MatterState, now: Date = new Date(), sla: SlaConfi
     const why = [
       `${spec.label}: ${clean(i.title)}`,
       holds ? `It holds ${holds === 'exchange' ? 'exchange' : holds === 'completion' ? 'completion' : holds}.` : 'It holds nothing, but it is open.',
-      i.enquiryIds.length ? `Tracked by ${i.enquiryIds.length === 1 ? 'enquiry' : 'enquiries'} ${i.enquiryIds.join(', ')}.` : `Raised ${i.raisedAt.slice(0, 10)}; last touched ${i.updatedAt.slice(0, 10)} (${plural(age, 'working day')} ago).`,
+      i.enquiryIds.length ? `Waiting on ${i.enquiryIds.map((q) => enquiryName(q, s)).join('; ')}.` : `Raised ${dayDate(i.raisedAt)}; last touched ${dayDate(i.updatedAt)} (${plural(age, 'working day')} ago).`,
     ];
     const suggested = spec.actions[0] ?? null;
     // "Mortgage offer expiring — Mortgage offer expires in 4 days" says it twice; when the
@@ -291,7 +293,7 @@ export function caseHealth(s: MatterState, now: Date = new Date(), sla: SlaConfi
     const why = [
       hardStop
         ? 'Bank details were recorded or changed and have not been verified out-of-band. No payment to this payee can be authorised until they are.'
-        : `The engine flagged it ${d.createdAt.slice(0, 10)}; it needs a person.`,
+        : `Flagged on ${dayDate(d.createdAt)}; it needs a person.`,
       `${plural(age, 'working day')} with no answer.`,
     ];
     if (hardStop) {

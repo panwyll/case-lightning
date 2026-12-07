@@ -54,7 +54,7 @@ test("every purchase completes inside a priority period; the lender's own checks
   const k16 = { ...base, preCompletion: { ...base.preCompletion, bankruptcySearchAt: '2026-09-25T10:00:00Z' } };
   assert.throws(() => decide(k16, cmd, ctx), /No priority search \(OS1\)/);
   const os1Expired = { ...k16, preCompletion: { ...k16.preCompletion, prioritySearchAt: '2026-08-01T10:00:00Z', prioritySearchExpiresAt: '2026-09-10' } };
-  assert.throws(() => decide(os1Expired, cmd, ctx), /priority period of the OS1 expired on 2026-09-10/);
+  assert.throws(() => decide(os1Expired, cmd, ctx), /priority period of the OS1 expired on 10 September 2026/);
   const os1 = { ...k16, preCompletion: { ...k16.preCompletion, prioritySearchAt: '2026-09-25T10:00:00Z', prioritySearchExpiresAt: '2026-10-30' } };
   assert.throws(() => decide(os1, cmd, ctx), /Buildings insurance has not been confirmed/);
   const insured = { ...os1, preCompletion: { ...os1.preCompletion, insuranceConfirmedAt: '2026-09-26T10:00:00Z' } };
@@ -178,7 +178,7 @@ test("the lender's Part 2 on the matter: the lease review compares the minimum t
   // Search age at exchange.
   const base = { ...initialState(TENANT, MATTER), enrolled: true, transactionType: 'freehold_purchase' as const, stage: 'pre_exchange' as const, hasLender: false, requireProofOfFunds: false, requireExchangeAuthority: false, requiredSearches: ['CON29' as const], exchange: { ...initialState(TENANT, MATTER).exchange, conditionsMet: true }, readiness: { ...initialState(TENANT, MATTER).readiness, contractApprovedAt: '2026-08-01T00:00:00Z', signedContractHeldAt: '2026-08-02T00:00:00Z' }, lenderRequirements: { minUnexpiredYears: null, maxSearchAgeMonths: 6, acceptsNonFamilyGift: null, requiresEws1: null, note: null, recordedAt: '2026-01-01T00:00:00Z' } };
   base.searches = { CON29: { searchType: 'CON29', status: 'cleared', cycle: 1, orderedAt: '2026-01-05T00:00:00Z', returnedAt: '2026-01-20T00:00:00Z', provider: null, documentId: 'd', decisionEventId: null, facts: null } as never };
-  assert.throws(() => decide(base, { type: 'contracts_exchanged', actor: USER, completionDate: '2026-12-01' }, ctx), /searches under 6 months old at completion, and on 2026-12-01 CON29 \(made 2026-01-20\) will be older/);
+  assert.throws(() => decide(base, { type: 'contracts_exchanged', actor: USER, completionDate: '2026-12-01' }, ctx), /searches under 6 months old at completion, and on 1 December 2026 CON29 \(made 20 January 2026\) will be older/);
   const fresh = { ...base, searches: { CON29: { ...base.searches.CON29, returnedAt: '2026-08-01T00:00:00Z' } } };
   assert.ok(decide(fresh, { type: 'contracts_exchanged', actor: USER, completionDate: '2026-12-01' }, ctx).events.some((e) => e.type === 'contracts_exchanged'), 'a search inside the limit does not hold exchange');
 });

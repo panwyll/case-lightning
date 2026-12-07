@@ -40,7 +40,7 @@ test('a target completion after the offer runs out is raised early, with the exp
   const s = await base();
   s.targetCompletionDate = '2027-03-01';
   const r = raised(s).find((x) => x.issueKind === 'mortgage_offer_expiring')!;
-  assert.match(r.title, /expires on 2027-02-01, before the target completion on 2027-03-01/);
+  assert.match(r.title, /expires on 1 February 2027, before the target completion on 1 March 2027/);
   assert.equal(r.resolveBy, '2027-02-01');
   const moved = withIssues(s);
   moved.targetCompletionDate = '2027-01-15';
@@ -52,7 +52,7 @@ test('after exchange: completion after the expiry is critical; a lapsed offer ho
   s.exchange = { ...s.exchange, exchangedAt: '2026-09-20T10:00:00Z', completionDate: '2027-02-10' };
   const before = raised(s).find((x) => x.issueKind === 'mortgage_offer_expiring')!;
   assert.equal(before.severity, 'critical');
-  assert.match(before.title, /before completion on 2027-02-10/);
+  assert.match(before.title, /before completion on 10 February 2027/);
   const after = raised(s, new Date('2027-02-03T09:00:00Z'));
   const lapsed = after.find((x) => x.issueKind === 'mortgage_offer_expired')!;
   assert.match(lapsed.title, /after exchange/);
@@ -75,7 +75,7 @@ test('a search a month from going out of date warns; once out of date it is crit
   const s = await base();
   s.searches = { LLC1: { searchType: 'LLC1', cycle: 1, status: 'cleared', orderedAt: '2026-04-01T00:00:00Z', returnedAt: '2026-04-20T00:00:00Z', documentId: 'd', facts: null } as never };
   const r = raised(s).find((x) => x.issueKind === 'search_out_of_date')!;
-  assert.match(r.title, /LLC1 search goes out of date on 2026-10-/);
+  assert.match(r.title, /LLC1 search goes out of date on \d+ October 2026/);
   assert.equal(r.severity, 'warning');
   assert.equal(r.gate, 'none', 'a warning holds nothing');
   const stale = raised(s, new Date('2026-11-01T09:00:00Z')).find((x) => x.issueKind === 'search_out_of_date')!;

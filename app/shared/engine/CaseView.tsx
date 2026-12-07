@@ -33,8 +33,12 @@ const currentGate = (m: CaseModel): string => {
   return gates.find((g) => m.gates[g] && !m.gates[g].ready) ?? gates[gates.length - 1];
 };
 const WS_CHIP: Record<string, string> = { complete: 'ok', blocked: 'bad', at_risk: 'hot', under_review: 'pending', awaiting: 'info', in_progress: 'info', not_started: 'muted', not_applicable: 'muted' };
-const WS_TEXT: Record<string, string> = { complete: 'COMPLETE', blocked: 'BLOCKED', at_risk: 'AT RISK', under_review: 'UNDER REVIEW', awaiting: 'AWAITING', in_progress: 'IN PROGRESS', not_started: 'NOT STARTED', not_applicable: 'N/A' };
-const WHO: Record<string, string> = { system: 'system (objective)', conveyancer: 'conveyancer', client: 'client', third_party: 'third party', seller_side: "seller's side", lender: 'lender', mlro: 'MLRO' };
+const WS_TEXT: Record<string, string> = { complete: 'Complete', blocked: 'Blocked', at_risk: 'At Risk', under_review: 'Under Review', awaiting: 'Awaiting', in_progress: 'In Progress', not_started: 'Not Started', not_applicable: 'Not Needed' };
+/** A date as people write it: "18 Jan 2027". */
+const dateOf = (iso: string): string => new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+/** A wait in words, not its key: "Search CON29", "Enquiry" (the case's own words are on the Tasks list). */
+const waitWords = (key: string, subject: string): string => `${key.replace(/_/g, ' ').replace(/^\w/, (c) => c.toUpperCase()).replace(/\bid\b/i, 'ID')}${subject && /^[A-Z0-9]+$/.test(subject) && !/^E\d+$/.test(subject) ? ` (${subject})` : ''}`;
+const WHO: Record<string, string> = { system: 'The Facts', conveyancer: 'Conveyancer', client: 'Client', third_party: 'Third Party', seller_side: "Seller's Side", lender: 'Lender', mlro: 'MLRO' };
 const CSS = `
 .cv .lc{display:flex;gap:4px;flex-wrap:wrap;margin:6px 0 14px}
 .cv .lc span{padding:5px 10px;border-radius:999px;font-size:11.5px;font-weight:700;border:1px solid #e2e8f0;color:#94a3b8;background:#fff}
@@ -86,16 +90,16 @@ function Readiness({ m }: { m: CaseModel }) {
   const g = m.gates[gateId];
   return (
     <>
-      <h3>Case health</h3>
+      <h3>Case Health</h3>
       <table>
-        <thead><tr><th>Workstream</th><th>Status</th><th>Detail</th><th>Waiting on</th></tr></thead>
+        <thead><tr><th>Workstream</th><th>Status</th><th>Detail</th><th>Waiting On</th></tr></thead>
         <tbody>
           {m.workstreams.filter((w) => w.status !== 'not_applicable').map((w) => (
             <tr key={w.id}>
               <td><b>{w.label}</b></td>
-              <td><span className={`eg-chip ${WS_CHIP[w.status] ?? 'muted'}`}>{WS_TEXT[w.status] ?? w.status}</span></td>
-              <td>{w.detail}{w.openIssues.length ? <div className="auth">issues: {w.openIssues.join(', ')}</div> : null}</td>
-              <td>{w.waits.map((x) => <div key={`${x.key}:${x.subject}`}>{x.key.replace(/_/g, ' ')}{x.subject ? ` ${x.subject}` : ''} · {x.sinceDays}d · chased {x.chases}×</div>)}{w.pendingDecisions.length ? <div>{w.pendingDecisions.length} decision{w.pendingDecisions.length === 1 ? '' : 's'} pending</div> : null}</td>
+              <td><span className={`eg-chip ${WS_CHIP[w.status] ?? 'muted'}`}>{WS_TEXT[w.status] ?? w.status.replace(/_/g, ' ')}</span></td>
+              <td>{w.detail}{w.openIssues.length ? <div className="auth">{w.openIssues.length === 1 ? '1 open issue' : `${w.openIssues.length} open issues`}</div> : null}</td>
+              <td>{w.waits.map((x) => <div key={`${x.key}:${x.subject}`}>{waitWords(x.key, x.subject)} · {x.sinceDays === 1 ? '1 day' : `${x.sinceDays} days`} · {x.chases === 0 ? 'not chased' : x.chases === 1 ? 'chased once' : x.chases === 2 ? 'chased twice' : `chased ${x.chases} times`}</div>)}{w.pendingDecisions.length ? <div>{w.pendingDecisions.length} decision{w.pendingDecisions.length === 1 ? '' : 's'} pending</div> : null}</td>
             </tr>
           ))}
         </tbody>
@@ -103,13 +107,13 @@ function Readiness({ m }: { m: CaseModel }) {
 
       <h3>{g.label}</h3>
       {g.ready ? (
-        <div className="ready"><b>{g.label}.</b> Every requirement is satisfied{g.machineBlockers.length ? ` · the machine still lists: ${g.machineBlockers.join('; ')}` : ''}.</div>
+        <div className="ready"><b>{g.label}.</b> Every requirement is met{g.machineBlockers.length ? ` · still open: ${g.machineBlockers.join('; ')}` : ''}.</div>
       ) : (
         <div className="why">
           <b>Not {g.label.toLowerCase()} because:</b>
           <ol>
             {g.unsatisfied.map((r) => (
-              <li key={r.id}><b>{r.label}</b> <span className="auth">· authority: {WHO[r.authority] ?? r.authority}</span>
+              <li key={r.id}><b>{r.label}</b> <span className="auth">· for: {WHO[r.authority] ?? r.authority}</span>
                 {r.blockedBy.length ? <div style={{ fontSize: 12.5 }}>{r.blockedBy.map((b) => <div key={`${b.type}:${b.id}`}>↳ {b.label}</div>)}</div> : <div style={{ fontSize: 12.5 }}>↳ {r.detail || 'not yet'}</div>}
               </li>
             ))}
@@ -119,13 +123,13 @@ function Readiness({ m }: { m: CaseModel }) {
 
       <h3>Requirements · {g.satisfied.length}/{g.satisfied.length + g.unsatisfied.length}</h3>
       <table>
-        <thead><tr><th>Requirement</th><th>Status</th><th>Who says so</th><th>Detail</th></tr></thead>
+        <thead><tr><th>Requirement</th><th>Status</th><th>Who Says So</th><th>Detail</th></tr></thead>
         <tbody>
           {m.requirements.filter((r) => r.gate === gateId && r.applies).map((r) => (
             <tr key={r.id}>
-              <td><b>{r.label}</b>{r.advisory ? <span className="auth"> · advisory</span> : null}</td>
-              <td><span className={`eg-chip ${r.satisfied ? 'ok' : r.advisory ? 'muted' : 'pending'}`}>{r.satisfied ? `satisfied${r.satisfiedAt ? ` ${r.satisfiedAt.slice(0, 10)}` : ''}` : 'open'}</span></td>
-              <td>{WHO[r.authority] ?? r.authority}{r.humanConfirmationRequired ? <div className="auth">human confirmation required</div> : null}</td>
+              <td><b>{r.label}</b>{r.advisory ? <span className="auth"> · advice only</span> : null}</td>
+              <td><span className={`eg-chip ${r.satisfied ? 'ok' : r.advisory ? 'muted' : 'pending'}`}>{r.satisfied ? `Met${r.satisfiedAt ? ` ${dateOf(r.satisfiedAt)}` : ''}` : 'Open'}</span></td>
+              <td>{WHO[r.authority] ?? r.authority}{r.humanConfirmationRequired ? <div className="auth">a person confirms it</div> : null}</td>
               <td>{r.satisfied ? r.detail : r.blockedBy.map((b) => b.label).join('; ') || r.detail}</td>
             </tr>
           ))}
@@ -136,7 +140,7 @@ function Readiness({ m }: { m: CaseModel }) {
       {m.nextActions.length === 0 ? null : (
         <table>
           <thead><tr><th>Action</th><th>Who</th><th>Unblocks</th><th>Urgency</th></tr></thead>
-          <tbody>{m.nextActions.map((a, i) => <tr key={i}><td>{a.what}</td><td>{WHO[a.who] ?? a.who}</td><td>{a.unblocks}</td><td><span className={`eg-chip ${a.urgency === 'critical' ? 'bad' : a.urgency === 'warning' ? 'pending' : 'muted'}`}>{a.urgency}</span></td></tr>)}</tbody>
+          <tbody>{m.nextActions.map((a, i) => <tr key={i}><td>{a.what}</td><td>{WHO[a.who] ?? a.who}</td><td>{a.unblocks}</td><td><span className={`eg-chip ${a.urgency === 'critical' ? 'bad' : a.urgency === 'warning' ? 'pending' : 'muted'}`}>{a.urgency.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase())}</span></td></tr>)}</tbody>
         </table>
       )}
     </>

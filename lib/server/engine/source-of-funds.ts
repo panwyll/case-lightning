@@ -17,7 +17,7 @@
  * Deterministic. Every flag is a fact about the lines, quotes them, and drafts the routine question
  * the conveyancer would ask (never suspicion: no tipping off). Thresholds are firm policy (SOF_POLICY).
  */
-import { gbp, FUND_SOURCE_LABEL, samePerson, type DraftQuery, type EvidenceDocument, type ProofOfFundsFacts, type StatementTransaction } from './proof-of-funds';
+import { dateOf, gbp, FUND_SOURCE_LABEL, samePerson, type DraftQuery, type EvidenceDocument, type ProofOfFundsFacts, type StatementTransaction } from './proof-of-funds';
 import type { Flag } from './types';
 
 export type TxCategory =
@@ -178,7 +178,7 @@ export function analyseSourceOfFunds(facts: ProofOfFundsFacts, evidence: Evidenc
   const donorNames = facts.sources.flatMap((s) => [s.gift?.donorName ?? '', s.gift?.jointDonorName ?? '']).filter(Boolean);
   const docs = evidence.filter((e) => e.statement && e.statement.transactions.length);
   const name = (d: EvidenceDocument) => d.fileName ?? d.statement?.bankName ?? d.id;
-  const cite = (d: EvidenceDocument, t: StatementTransaction | null) => ({ section: `${name(d)}${t ? ` · ${t.date} "${t.description}"` : ''}`, quote: t ? `${t.date} ${t.description} ${t.amountPennies >= 0 ? '+' : '−'}${gbp(Math.abs(t.amountPennies))}` : undefined });
+  const cite = (d: EvidenceDocument, t: StatementTransaction | null) => ({ section: `${name(d)}${t ? ` · ${dateOf(t.date)} "${t.description}"` : ''}`, quote: t ? `${t.date} ${t.description} ${t.amountPennies >= 0 ? '+' : '−'}${gbp(Math.abs(t.amountPennies))}` : undefined });
   const push = (f: Flag, q: DraftQuery | null) => { flags.push(f); if (q) queries.push(q); };
 
   // 1–2. Categories and income streams, per account.
@@ -207,7 +207,7 @@ export function analyseSourceOfFunds(facts: ProofOfFundsFacts, evidence: Evidenc
         // Explained: the money came from another of the client's accounts we can see; the review's question about it is withdrawn.
         for (const code of ['LARGE_CREDIT', 'THIRD_PARTY_CREDIT']) explainedKeys.push(`${code}:${d.id}:${idx}`);
       } else if (category === 'own_transfer') {
-        push({ code: 'OWN_ACCOUNT_NOT_PROVIDED', severity: 'medium', description: `${gbp(tx.amountPennies)} came in on ${tx.date} from another account in the client's name ("${tx.description}"); that account has not been provided.`, locator: cite(d, tx) }, { key: `OWN_ACCOUNT_NOT_PROVIDED:${d.id}:${idx}`, flagCode: 'OWN_ACCOUNT_NOT_PROVIDED', documentId: d.id, transaction: tx, question: `On ${tx.date} ${gbp(tx.amountPennies)} was moved in from another of your accounts ("${tx.description}"). Please connect that account too (or send its statements) so we can see where the money was built up.` });
+        push({ code: 'OWN_ACCOUNT_NOT_PROVIDED', severity: 'medium', description: `${gbp(tx.amountPennies)} came in on ${dateOf(tx.date)} from another account in the client's name ("${tx.description}"); that account has not been provided.`, locator: cite(d, tx) }, { key: `OWN_ACCOUNT_NOT_PROVIDED:${d.id}:${idx}`, flagCode: 'OWN_ACCOUNT_NOT_PROVIDED', documentId: d.id, transaction: tx, question: `On ${dateOf(tx.date)} ${gbp(tx.amountPennies)} was moved in from another of your accounts ("${tx.description}"). Please connect that account too (or send its statements) so we can see where the money was built up.` });
         explainedKeys.push(`LARGE_CREDIT:${d.id}:${idx}`);
       }
     });
@@ -243,7 +243,7 @@ export function analyseSourceOfFunds(facts: ProofOfFundsFacts, evidence: Evidenc
           if (tx.amountPennies < s.amountPennies * policy.donorRecentShare || category === 'income' || category === 'benefits') return;
           const before = days(tx.date, giftDate);
           if (before < 0 || before > policy.donorRecentDays) return;
-          push({ code: 'GIFT_DONOR_FUNDS_RECENT', severity: 'high', description: `${s.gift?.donorName ?? 'The donor'}'s account received ${gbp(tx.amountPennies)} on ${tx.date} ("${tx.description}"), ${before} days before the gift.`, locator: cite(d, tx) }, { key: `GIFT_DONOR_FUNDS_RECENT:${d.id}:${idx}`, flagCode: 'GIFT_DONOR_FUNDS_RECENT', documentId: d.id, transaction: tx, question: `${s.gift?.donorName ?? 'Your donor'}'s account shows ${gbp(tx.amountPennies)} arriving on ${tx.date} ("${tx.description}"), shortly before the gift. Please ask them where that money came from (for example a sale, savings moved from another account, or an inheritance) and send the evidence.` });
+          push({ code: 'GIFT_DONOR_FUNDS_RECENT', severity: 'high', description: `${s.gift?.donorName ?? 'The donor'}'s account received ${gbp(tx.amountPennies)} on ${dateOf(tx.date)} ("${tx.description}"), ${before} days before the gift.`, locator: cite(d, tx) }, { key: `GIFT_DONOR_FUNDS_RECENT:${d.id}:${idx}`, flagCode: 'GIFT_DONOR_FUNDS_RECENT', documentId: d.id, transaction: tx, question: `${s.gift?.donorName ?? 'Your donor'}'s account shows ${gbp(tx.amountPennies)} arriving on ${dateOf(tx.date)} ("${tx.description}"), shortly before the gift. Please ask them where that money came from (for example a sale, savings moved from another account, or an inheritance) and send the evidence.` });
         });
       }
       return;
@@ -261,7 +261,7 @@ export function analyseSourceOfFunds(facts: ProofOfFundsFacts, evidence: Evidenc
         const opening = st.openingBalancePennies ?? null;
         // Mostly there already when the history starts: how was it built up?
         if (opening != null && opening >= s.amountPennies * policy.predateShare && acct.months >= policy.predateMinMonths) {
-          push({ code: 'SAVINGS_PREDATE_HISTORY', severity: 'medium', description: `"${name(d)}" already held ${gbp(opening)} on ${acct.from}, the start of the ${acct.months}-month history: most of the declared savings predate it.`, locator: cite(d, null) }, { key: `SAVINGS_PREDATE_HISTORY:${d.id}`, flagCode: 'SAVINGS_PREDATE_HISTORY', documentId: d.id, transaction: null, question: `Your ${st.bankName ?? ''} account already held ${gbp(opening)} on ${acct.from}. Please tell us briefly how those savings were built up (for example from salary over which years, a previous property sale, an inheritance) and send any evidence you have, such as older statements.` });
+          push({ code: 'SAVINGS_PREDATE_HISTORY', severity: 'medium', description: `"${name(d)}" already held ${gbp(opening)} on ${dateOf(acct.from)}, the start of the ${acct.months}-month history: most of the declared savings predate it.`, locator: cite(d, null) }, { key: `SAVINGS_PREDATE_HISTORY:${d.id}`, flagCode: 'SAVINGS_PREDATE_HISTORY', documentId: d.id, transaction: null, question: `Your ${st.bankName ? `${st.bankName} ` : ''}account already held ${gbp(opening)} on ${dateOf(acct.from)}. Please tell us briefly how those savings were built up (for example from salary over which years, a previous property sale, an inheritance) and send any evidence you have, such as older statements.` });
         }
         // Growth over the history that income, own transfers and declared sources do not account for.
         // Only on lines that add up (opening + every line = closing): a partly read statement would make the gap up.
@@ -273,7 +273,7 @@ export function analyseSourceOfFunds(facts: ProofOfFundsFacts, evidence: Evidenc
           const out = -c.filter((x) => x.tx.amountPennies < 0).reduce((a, x) => a + x.tx.amountPennies, 0);
           const unexplained = growth - (explained - out);
           if (growth >= policy.largeCreditPennies && unexplained > growth * policy.unexplainedGrowthShare) {
-            push({ code: 'SAVINGS_GROWTH_UNEXPLAINED', severity: 'medium', description: `"${name(d)}" grew by ${gbp(growth)} over ${acct.months} months; income and known transfers account for ${gbp(Math.max(0, growth - unexplained))} of it.`, locator: cite(d, null) }, { key: `SAVINGS_GROWTH_UNEXPLAINED:${d.id}`, flagCode: 'SAVINGS_GROWTH_UNEXPLAINED', documentId: d.id, transaction: null, question: `Your ${st.bankName ?? ''} balance grew by ${gbp(growth)} over the period, more than the income we can see paid into it. Where did the rest come from? If money was moved in from another account, please connect or send that account too.` });
+            push({ code: 'SAVINGS_GROWTH_UNEXPLAINED', severity: 'medium', description: `"${name(d)}" grew by ${gbp(growth)} over ${acct.months} months; income and known transfers account for ${gbp(Math.max(0, growth - unexplained))} of it.`, locator: cite(d, null) }, { key: `SAVINGS_GROWTH_UNEXPLAINED:${d.id}`, flagCode: 'SAVINGS_GROWTH_UNEXPLAINED', documentId: d.id, transaction: null, question: `Your ${st.bankName ? `${st.bankName} ` : ''}balance grew by ${gbp(growth)} over the period, more than the income we can see paid into it. Where did the rest come from? If money was moved in from another account, please connect or send that account too.` });
           }
         }
       }
@@ -313,7 +313,7 @@ export function analyseSourceOfFunds(facts: ProofOfFundsFacts, evidence: Evidenc
     const historyStart = allLines.map((x) => x.tx.date).sort()[0];
     if (list.length < 2 || !first || !historyStart || days(historyStart, first) < 31 || days(first, submittedAt.slice(0, 10)) > policy.newLoanDays) continue;
     const x = list[0];
-    push({ code: 'LOAN_RECENT', severity: 'medium', description: `Repayments to ${who(x.tx)} began on ${first} (${list.length} so far): a loan taken out recently.`, locator: cite(x.d, x.tx) }, { key: `LOAN_RECENT:${payerKey(x.tx)}`, flagCode: 'LOAN_RECENT', documentId: x.d.id, transaction: x.tx, question: `Your statements show repayments to ${who(x.tx)} starting on ${first}. What is this borrowing for? If any of it is going towards the purchase, your mortgage lender will need to know.` });
+    push({ code: 'LOAN_RECENT', severity: 'medium', description: `Repayments to ${who(x.tx)} began on ${dateOf(first)} (${list.length} so far): a loan taken out recently.`, locator: cite(x.d, x.tx) }, { key: `LOAN_RECENT:${payerKey(x.tx)}`, flagCode: 'LOAN_RECENT', documentId: x.d.id, transaction: x.tx, question: `Your statements show repayments to ${who(x.tx)} starting on ${dateOf(first)}. What is this borrowing for? If any of it is going towards the purchase, your mortgage lender will need to know.` });
   }
 
   return { accounts, sources, flags, queries, explainedKeys, report: renderAnalysis(facts, accounts, sources) };

@@ -20,7 +20,7 @@ import { linkify, signedHtml, signedText, type Signature } from '../signature';
 import { z } from 'zod/v4';
 import type { ClientComms, DocumentRef, ThirdPartyChaser } from '../engine/ports';
 import type { StructuredLlm } from '../engine/llm';
-import { ACKS, CHASES, CLIENT_UPDATES, PARTY_NOTICES, SEARCH_NAMES, forTransaction, render, type Template } from './templates';
+import { ACKS, CHASES, CLIENT_UPDATES, PARTY_NOTICES, forTransaction, render, searchListOf, searchNameOf, type Template } from './templates';
 import { classifyClientQuestion, FAQ, validateFaqReply, type FaqEntry, isStatusQuestion } from './guard';
 import { clientStatusAnswer, type CaseBrief } from '../engine/brief';
 import { outboundHoldReason, type CaseRecordLite, type OutboundCtx, type OutboundKind } from '../engine/outbound-rules';
@@ -209,8 +209,8 @@ export class ProductionClientComms implements ClientComms {
       property: info.propertyAddress,
       firmName: info.feeEarnerName && info.feeEarnerName.trim().toLowerCase() === (info.firmName ?? '').trim().toLowerCase() ? '' : info.firmName,
       feeEarner: info.feeEarnerName ?? info.firmName,
-      searchName: SEARCH_NAMES[searchType] ?? 'search',
-      searchList: (Array.isArray(context.searches) ? (context.searches as string[]) : Array.isArray(payload.requiredSearches) ? (payload.requiredSearches as string[]) : null)?.map((s) => SEARCH_NAMES[s] ?? s).join(', ') ?? 'local authority, drainage & water and environmental',
+      searchName: searchType ? searchNameOf(searchType) : 'search',
+      searchList: (() => { const codes = Array.isArray(context.searches) ? (context.searches as string[]) : Array.isArray(payload.requiredSearches) ? (payload.requiredSearches as string[]) : null; return codes?.length ? searchListOf(codes) : 'the local authority, drainage and water and environmental searches'; })(),
       completionDate: typeof payload.completionDate === 'string' ? payload.completionDate : info.completionDate ?? 'the agreed date',
       // What the case is, from the case itself (an engine context saying 'purchase' for any non-sale is not trusted over it).
       transaction: info.transaction === 'transfer' ? 'transfer of equity' : info.transaction ?? (typeof context.transaction === 'string' ? context.transaction : 'purchase'),
@@ -327,16 +327,12 @@ export class ProductionClientComms implements ClientComms {
     const to = clientRecipients(info);
     const address = to.join(', ');
     if (!to.length) throw new Error('No client email address on the matter.');
-    const subject = `Report on title — ${info.propertyAddress} (${info.matterRef})`;
+    const subject = reportSubject(info);
     // The report goes as the firm's Word document (their letterhead, from Doc Packs); the email is the covering note.
     // As a secure link (the default), or the Word document attached for a client who asked for attachments.
     const doc = !input.link && this.deps.renderReport ? await this.deps.renderReport(input.tenantId, input.matterId, content) : null;
     const attachments: MailAttachment[] = doc ? [{ name: doc.fileName, bytes: doc.bytes, contentType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' }] : [];
-    const body = input.link
-      ? `Hello ${info.clientFirstName ?? 'there'},\n\nYour report on title is ready. Read it carefully and let ${info.feeEarnerName ?? 'us'} know if you have any questions before we exchange contracts.\n\n${fileLinkBlock(input.link)}\n\n${info.firmName}`
-      : doc
-      ? `Hello ${info.clientFirstName ?? 'there'},\n\nPlease find your report on title attached. Read it carefully and let ${info.feeEarnerName ?? 'us'} know if you have any questions before we exchange contracts.\n\n${info.firmName}`
-      : `Hello ${info.clientFirstName ?? 'there'},\n\nPlease find your report on title below. Read it carefully and let ${info.feeEarnerName ?? 'us'} know if you have any questions before we exchange contracts.\n\n${content}\n\n${info.firmName}`;
+    const body = reportCover(info, input.link ?? null, !!doc, content);
     // The report's own rules (outbound-rules.ts): the hold ones stop it here (no draft markers left in it); its coverage was the approver's checklist. The content is checked, never changed.
     await holdUnlessRulesPass(this.deps, input.tenantId, input.matterId, info, 'report_on_title', { subject: '', body: content }, { message: { subject, body }, signer: info.feeEarnerName ?? null, recipients: clientTo(info) });
     let r: { messageId: string | null };
@@ -346,6 +342,24 @@ export class ProductionClientComms implements ClientComms {
     await this.deps.log({ tenantId: input.tenantId, matterId: input.matterId, direction: 'OUT', channel: 'email', address, template: 'report_on_title', subject, body: subject, providerRef: r.messageId, status: 'SENT' });
     return { channel: 'email', messageId: r.messageId, address };
   }
+
+  /** The report's covering email exactly as sendReportOnTitle would write it (`link` the secure link, or the report attached). Nothing is sent. */
+  async previewReportOnTitle(input: { tenantId: string; matterId: string; content: string; link: FileLink | null }): Promise<MessagePreview> {
+    const info = await this.deps.contactInfo(input.tenantId, input.matterId);
+    const to = clientRecipients(info);
+    return { to: clientLine(info), address: to.join(', ') || null, channel: to.length ? 'email' : 'none', subject: reportSubject(info), body: reportCover(info, input.link, !input.link && !!this.deps.renderReport, input.content) };
+  }
+}
+
+const reportSubject = (info: MatterContactInfo): string => `Report on title — ${info.propertyAddress} (${info.matterRef})`;
+/** The report on title's covering note: with the secure link, with the Word document attached, or (no renderer) the report written out. */
+function reportCover(info: MatterContactInfo, link: FileLink | null, attached: boolean, content: string): string {
+  const read = `Read it carefully and let ${info.feeEarnerName ?? 'us'} know if you have any questions before we exchange contracts.`;
+  return link
+    ? `Hello ${info.clientFirstName ?? 'there'},\n\nYour report on title is ready. ${read}\n\n${fileLinkBlock(link)}\n\n${info.firmName}`
+    : attached
+    ? `Hello ${info.clientFirstName ?? 'there'},\n\nPlease find your report on title attached. ${read}\n\n${info.firmName}`
+    : `Hello ${info.clientFirstName ?? 'there'},\n\nPlease find your report on title below. ${read}\n\n${content}\n\n${info.firmName}`;
 }
 
 // ───────────────────────────── third-party chases ─────────────────────────────
@@ -370,7 +384,7 @@ export class ProductionChaser implements ThirdPartyChaser {
       firstName: info.clientFirstName ?? 'there',
       firmName: info.feeEarnerName && info.feeEarnerName.trim().toLowerCase() === (info.firmName ?? '').trim().toLowerCase() ? '' : info.firmName,
       feeEarner: info.feeEarnerName ?? info.firmName,
-      searchName: SEARCH_NAMES[subject] ?? subject,
+      searchName: searchNameOf(subject),
       orderedDate: typeof ctx.openedAt === 'string' ? ctx.openedAt.slice(0, 10) : '', // a date-only value: render() writes it as a date
       ageWorkingDays: String(ctx.ageWorkingDays ?? ''),
       priorChaseNote: prior > 0 ? `, despite ${prior} previous reminder${prior === 1 ? '' : 's'}` : '',

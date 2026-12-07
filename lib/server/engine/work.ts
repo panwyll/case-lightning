@@ -30,10 +30,12 @@ import { ISSUE_KIND_SPEC } from './issues';
 import { nextActions } from './graph';
 import { caseHealth, summariseHealth, type HealthBand, type HealthSummary } from './health';
 import { dueSteps } from './due';
+import { sendPlan } from './send-preview';
 import { ENGINE_ACTION_LABEL, ENGINE_ACTION_SUBJECTS, openIssues, openWaits, pendingDecisions, unaskedWaits, waitUnasked, surfacedDecisions, type MatterState, type LevelConfig, type DecisionState } from './types';
 import { EW_CALENDAR, addWorkingDays, workingDaysBetween, type WorkingCalendar } from './working-days';
 import { chaseTitle, clearedThing, enquiryName } from './proposal-words';
 import { readableIssueTitle } from './findings';
+import { count } from '../../plural';
 
 export type Bucket = 'do' | 'waiting' | 'escalate';
 export type ActionOwner = 'conveyancer' | 'client' | 'seller_side' | 'lender' | 'third_party' | 'mlro' | 'hmlr' | 'search_provider' | 'id_provider' | 'linked_case';
@@ -104,6 +106,8 @@ export interface WorkItem {
   chip?: string;
   /** An issue's severity: colours its chip red / amber / green and sets its urgency. */
   severity?: 'info' | 'warning' | 'critical';
+  /** A send that carries a form or a document: the row opens a preview of exactly what goes before Send (send-preview.ts). */
+  preview?: boolean;
   /** Where to go: the decision, the issue, the wait or just the case. */
   ref: { type: 'decision' | 'issue' | 'wait' | 'requirement' | 'step' | 'client' | 'case' | 'linked'; id: string };
 }
@@ -127,12 +131,12 @@ export const OWNER_LABEL: Record<ActionOwner, string> = {
 const DECISION_LABEL: Record<string, string> = {
   id_check: 'the ID / AML result', search: 'the search result', enquiry: 'the reply to our enquiry', mortgage: 'the mortgage offer',
   title: 'the title', report_on_title: 'the report on title', contract: 'the contract', escalation: 'the escalation', requisition: "HM Land Registry's requisition",
-  proof_of_funds: 'the source of funds', management_pack: 'the management pack', auto_clear: "the rules' clear", note_actions: 'what to record from a note', bank_details: 'the bank details', lease: 'the lease', proposal: 'a message',
+  proof_of_funds: 'the source of funds', management_pack: 'the management pack', auto_clear: 'a document that passed the checks', note_actions: 'what to record from a note', bank_details: 'the bank details', lease: 'the lease', proposal: 'a message',
 };
 /** What we are waiting for them to do, as the second half of "waiting on X to …". */
 const SEARCH_NAME: Record<string, string> = { LLC1: 'LLC1', CON29: 'CON29', DRAINAGE_WATER: 'drainage and water', ENVIRONMENTAL: 'environmental', CHANCEL: 'chancel', MINING: 'coal mining', FLOOD: 'flood risk', HIGHWAYS: 'highways', PLANNING: 'planning history' };
-const WAIT_ACTION: Record<string, (subject: string) => string> = {
-  search: (sub) => `return the ${sub ? `${SEARCH_NAME[sub] ?? sub.toLowerCase().replace(/_/g, ' ')} ` : ''}search`, enquiry: (sub) => `reply to ${sub ? enquiryName(sub) : 'our enquiries'}`, id_check: () => 'return the ID / AML result',
+const WAIT_ACTION: Record<string, (subject: string, s?: MatterState) => string> = {
+  search: (sub) => `return the ${sub ? `${SEARCH_NAME[sub] ?? sub.toLowerCase().replace(/_/g, ' ')} ` : ''}search`, enquiry: (sub, s) => `reply to ${sub ? enquiryName(sub, s) : 'our enquiries'}`, id_check: () => 'return the ID / AML result',
   funds: (sub) => ({ client: 'send the balance of the completion money', lender: 'release the mortgage advance', isa_provider: 'pay the ISA money', buyer_solicitor: 'send the completion money' } as Record<string, string>)[sub] ?? 'send the completion money', registration: () => 'complete the registration', proof_of_funds: () => 'complete the proof-of-funds form',
   management_pack: () => 'send the management pack', property_forms: () => 'return the property forms', redemption: () => 'send the redemption statement',
   lender_consent: () => 'give their consent', discharge: () => 'confirm the mortgage is discharged', seller_discharge: () => "send the discharge of the seller's mortgage (DS1)", transfer_deed: () => 'send the signed transfer (TR1)', retention_release: () => 'release the retention', contract_pack: () => 'send the draft contract pack and official copies',
@@ -162,15 +166,21 @@ export function clientAction(what: string): string {
   }
   return what.charAt(0).toLowerCase() + what.slice(1);
 }
-/** "Still waiting on enquiry E2 since 2026-08-24 — no response after 16 working days; chased 1× (last …)." → "Enquiry E2: no reply in 16 working days, chased once". */
-export function escalationLine(text: string): string {
-  const m = text.match(/^Still waiting on (.+?) since \S+ — no response after (\d+) working days(?:; chased (\d+)×)?/i);
+/**
+ * "Still waiting for the CON29 search result since 24 August 2026 — no response after 16 working days; chased once (last …)."
+ * → "The CON29 search result: nothing in 16 working days, chased once". Older wording ("Still waiting on enquiry E2 since
+ * 2026-08-24 …; chased 1×") reads the same way, its key said in words.
+ */
+export function escalationLine(text: string, s?: MatterState): string {
+  const m = text.match(/^Still waiting (?:on|for) (.+?) since (?:\d{1,2} [A-Z][a-z]+ \d{4}|\S+) — no response after (\d+) working days(?:; chased (\d+×|once|twice|\d+ times))?/i);
   if (!m) return text;
-  const what = m[1].replace(/_/g, ' ').replace(/\bid check\b/i, 'ID check');
-  const chased = m[3] ? (m[3] === '1' ? ', chased once' : `, chased ${m[3]} times`) : '';
-  return `${what.charAt(0).toUpperCase()}${what.slice(1)}: no reply in ${m[2]} working days${chased}`;
+  const old = /^([a-z]+[ _][a-z_]+|[a-z_]+)(?: (\S+))?$/.exec(m[1]);
+  const what = old && WAIT_WHAT[old[1].replace(/ /g, '_')] ? (old[1].replace(/ /g, '_') === 'enquiry' && old[2] ? `The reply to ${enquiryName(old[2], s)}` : `${WAIT_WHAT[old[1].replace(/ /g, '_')]}${old[2] && old[1] === 'search' ? ` (${SEARCH_NAME[old[2]] ?? old[2]})` : ''}`) : m[1].replace(/_/g, ' ').replace(/\bid check\b/i, 'ID check');
+  const n = m[3] ? (/^\d+×$/.test(m[3]) ? Number(m[3].slice(0, -1)) : m[3] === 'once' ? 1 : m[3] === 'twice' ? 2 : Number(m[3].split(' ')[0])) : 0;
+  const chased = n ? `, chased ${n === 1 ? 'once' : n === 2 ? 'twice' : `${n} times`}` : '';
+  return `${what.charAt(0).toUpperCase()}${what.slice(1)}: nothing in ${count(Number(m[2]), 'working day')}${chased}`;
 }
-export const waitAction = (key: string, subject: string): string => (WAIT_ACTION[key] ? WAIT_ACTION[key](subject) : `${key.replace(/_/g, ' ')}${subject ? ` — ${subject}` : ''}`);
+export const waitAction = (key: string, subject: string, s?: MatterState): string => (WAIT_ACTION[key] ? WAIT_ACTION[key](subject, s) : `${key.replace(/_/g, ' ')}${subject ? ` — ${subject.replace(/_/g, ' ')}` : ''}`);
 /** Whose bank details a verification is for, in words. */
 const BANK_WHOSE: Record<string, string> = { lender: "the lender's", seller_solicitor: "the seller's solicitor's", buyer_solicitor: "the buyer's solicitor's", firm_client_account: 'our client account', client: "the client's", estate_agent: "the estate agent's", hmrc: "HMRC's" };
 const BANK_WHO: Record<string, string> = { lender: 'the lender', seller_solicitor: "the seller's solicitor", buyer_solicitor: "the buyer's solicitor", firm_client_account: 'or from our client account', client: 'the client', estate_agent: 'the estate agent', hmrc: 'HMRC' };
@@ -301,7 +311,7 @@ export function decisionSentence(s: MatterState, d: DecisionState): string {
     if (d.kind === 'title') return (s.title.facts?.restrictions.length ?? 0) + (s.title.facts?.charges.length ?? 0) + (s.title.facts?.covenants.length ?? 0);
     return 0;
   };
-  const points = (k: number, one: string) => (k ? `: ${k} ${k === 1 ? one : `${one}s`}` : '');
+  const points = (k: number, one: string) => (k ? `: ${count(k, one)}` : '');
   const pr = s.proposals[d.eventId];
   const proposalLine = (): string => {
     if (!pr) return 'Approve the proposal';
@@ -366,20 +376,21 @@ export function decisionSentence(s: MatterState, d: DecisionState): string {
     d.kind === 'bank_details' ? `Confirm ${BANK_WHOSE[bankPayee(s, d.subject ?? cleanSubject)] ?? 'the new'} bank details by phone, on a number you find yourself (no payment until you do)`
     : d.kind === 'escalation' ? (() => {
       // A person's escalation says what was escalated, not only the note they wrote ("Escalated by handler: …").
-      const orig = /Original decision \(([a-z_]+)(?: ([^)]*))?\)/.exec(d.summary ?? '');
+      const orig = /Original decision \(([a-z_]+)(?: ([^\n]*?))?\):?\n/.exec(d.summary ?? '') ?? /Original decision \(([a-z_]+)(?: ([^)]*))?\)/.exec(d.summary ?? '');
       const mine = /^Escalated (by handler|again)(?::\s*(.+?))?\.?$/.exec(firstLine);
       if (orig && mine) {
-        const what = orig[1] === 'search' && orig[2] ? `the ${SEARCH_NAME[orig[2]] ?? orig[2].toLowerCase()} search result` : DECISION_LABEL[orig[1]] ?? orig[1].replace(/_/g, ' ');
-        return `Decide on ${what} (escalated${mine[1] === 'again' ? ' again' : ''}${mine[2] ? `: ${mine[2].replace(/\.$/, '')}` : ''})`;
+        const what = orig[1] === 'search' && orig[2] ? `the ${SEARCH_NAME[orig[2]] ?? orig[2].toLowerCase()} search result` : orig[1] === 'auto_clear' && orig[2] ? `whether ${clearedThing(orig[2].replace(/^[a-z_]+:/, ''), s)} ${/^Title /.test(orig[2].replace(/^[a-z_]+:/, '')) ? 'are' : 'is'} clear` : orig[1] === 'enquiry' && orig[2] ? `the reply to ${enquiryName(orig[2], s)}` : DECISION_LABEL[orig[1]] ?? orig[1].replace(/_/g, ' ');
+        return `Decide ${what.startsWith('whether ') ? '' : 'on '}${what} (escalated${mine[1] === 'again' ? ' again' : ''}${mine[2] ? `: ${mine[2].replace(/\.$/, '')}` : ''})`;
       }
-      if (mine) return `Decide on an escalated review (escalated${mine[1] === 'again' ? ' again' : ''}${mine[2] ? `: ${mine[2].replace(/\.$/, '')}` : ''})`;
-      return escalationLine(firstLine || 'Deal with an escalation');
+      // What was escalated is not on record: the note says it, once.
+      if (mine) return `Decide on a review escalated to you${mine[1] === 'again' ? ' again' : ''}${mine[2] ? `: ${mine[2].replace(/\.$/, '')}` : ''}`;
+      return escalationLine(firstLine || 'Deal with an escalation', s);
     })()
-    : d.kind === 'auto_clear' ? `Confirm the rules' clear of ${clearedThing(cleanSubject)}`
+    : d.kind === 'auto_clear' ? `Confirm ${clearedThing(cleanSubject, s)} ${/^the official copies\b/.test(clearedThing(cleanSubject, s)) ? 'are' : 'is'} clear`
     : d.kind === 'proposal' ? proposalLine()
     : d.kind === 'id_check' ? `Review the ID / AML result for ${d.subject && s.partyChecks[d.subject] ? s.partyChecks[d.subject].label : 'the client'}`
     : d.kind === 'search' ? `Review the ${SEARCH_NAME[cleanSubject ?? ''] ? `${SEARCH_NAME[cleanSubject ?? '']} ` : ''}search result${points(flagsOf(), 'point')}`
-    : d.kind === 'enquiry' ? `Review the reply to ${cleanSubject ? enquiryName(cleanSubject) : 'our enquiry'}${points(flagsOf(), 'point')}`
+    : d.kind === 'enquiry' ? `Review the reply to ${cleanSubject ? enquiryName(cleanSubject, s) : 'our enquiry'}${points(flagsOf(), 'point')}`
     : d.kind === 'mortgage' ? `Review the mortgage offer${s.mortgage.facts?.lender ? ` from ${s.mortgage.facts.lender}` : ''}${points(flagsOf(), 'special condition')}`
     : d.kind === 'title' && s.title.lease && d.sourceDocumentId && d.sourceDocumentId === s.title.leaseDocumentId ? `Review the lease${points(flagsOf(), 'point')}`
     : d.kind === 'title' ? `Review the official copies${s.title.facts?.titleNumber ? ` of ${s.title.facts.titleNumber}` : ''}${points(flagsOf(), 'entry')}`
@@ -428,6 +439,7 @@ export function matterWork(s: MatterState, now: Date = new Date(), ctx: WorkCont
       workstream: null,
       since: d.createdAt, sinceWorkingDays: age, slaWorkingDays: null, chaseInWorkingDays: null,
       chasesSent: 0, mode: null, escalatesInWorkingDays: null, escalated: false, dueBy: null, chaseDue: false,
+      ...(d.kind === 'proposal' && sendPlan(s, { decision: d.eventId }) ? { preview: true } : {}),
       ref: { type: 'decision', id: d.eventId },
     });
   }
@@ -508,6 +520,7 @@ export function matterWork(s: MatterState, now: Date = new Date(), ctx: WorkCont
       workstream: d.lane,
       since: null, sinceWorkingDays: null, slaWorkingDays: null, chaseInWorkingDays: null,
       chasesSent: 0, mode: null, escalatesInWorkingDays: null, escalated: false, dueBy: d.dueDate ?? null, chaseDue: false,
+      ...(sendPlan(s, { step: d.key }) ? { preview: true } : {}),
       ref: { type: 'step', id: d.key },
     });
   }
@@ -540,7 +553,7 @@ export function matterWork(s: MatterState, now: Date = new Date(), ctx: WorkCont
       ...base,
       id: `${bucket}:${key}`,
       bucket,
-      what: waitAction(w.key, w.subject),
+      what: waitAction(w.key, w.subject, s),
       unblocks: null,
       actionOwner: PARTY[rule.recipientRole] ?? 'third_party',
       // Each chase that goes unanswered is a notch worse: one → attention, two → delayed, escalated → critical.
@@ -565,6 +578,9 @@ export function matterWork(s: MatterState, now: Date = new Date(), ctx: WorkCont
       ...base,
       id: `escalate:${r.ref.id}`,
       bucket: 'escalate',
+      // A date we owe: the chip says so (the title says which).
+      kind: 'deadline',
+      chip: 'Deadline',
       what: r.headline,
       unblocks: null,
       actionOwner: 'conveyancer',

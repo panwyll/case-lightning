@@ -283,9 +283,12 @@ const locatorLabel = (l?: SourceLocator): string => {
   return parts.length ? parts.join(', ') : 'source document';
 };
 
+/** A flag's code as words: "PLANNING_ENFORCEMENT:3" → "Planning enforcement" (never the code itself on screen). */
+export const flagName = (code: string): string => { const w = code.split(':')[0].toLowerCase().replace(/_/g, ' ').replace(/\b(id|aml|llc1|con29|pep|sdlt|lpe1|ta6|ta7|ta10|tr1|hmlr|uk)\b/g, (x) => x.toUpperCase()); return w.charAt(0).toUpperCase() + w.slice(1); };
+
 /** Build citations (one per flag, falling back to the document as a whole) for a decision. */
 export function citationsFor(sourceDocumentId: string, flags: Flag[], fallbackLabel: string): Citation[] {
-  const cites = flags.filter((f) => f.locator).map((f) => ({ documentId: sourceDocumentId, locator: f.locator, label: `${f.code} — ${locatorLabel(f.locator)}` }));
+  const cites = flags.filter((f) => f.locator).map((f) => ({ documentId: sourceDocumentId, locator: f.locator, label: `${flagName(f.code)} — ${locatorLabel(f.locator)}` }));
   return cites.length ? cites : [{ documentId: sourceDocumentId, label: fallbackLabel }];
 }
 

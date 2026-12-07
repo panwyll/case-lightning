@@ -221,6 +221,12 @@ export function factsFromSubmission(requestId: string, sub: ProofOfFundsSubmissi
   };
 }
 
+/** A statement's date as people write it: "14 August 2026", never 2026-08-14. */
+export const dateOf = (iso: string | null | undefined): string => {
+  if (!iso || !/^\d{4}-\d{2}-\d{2}/.test(iso)) return iso ?? '';
+  const d = new Date(`${iso.slice(0, 10)}T12:00:00Z`);
+  return Number.isNaN(d.getTime()) ? iso : d.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
+};
 export const gbp = (p: number): string => `£${(p / 100).toLocaleString('en-GB', { minimumFractionDigits: 0, maximumFractionDigits: 0 })}`;
 
 /**
@@ -553,7 +559,7 @@ export function reviewTransactions(facts: ProofOfFundsFacts, evidence: EvidenceD
     flags.push(flag);
     if (q) queries.push(q);
   };
-  const cite = (doc: EvidenceDocument, t: StatementTransaction | null) => ({ section: `${doc.fileName ?? doc.id}${t ? ` · ${t.date} "${t.description}"` : ''}`, quote: t ? statementLine(t) : undefined });
+  const cite = (doc: EvidenceDocument, t: StatementTransaction | null) => ({ section: `${doc.fileName ?? doc.id}${t ? ` · ${dateOf(t.date)} "${t.description}"` : ''}`, quote: t ? statementLine(t) : undefined });
 
   // Payslips: who was paid, by whom, how much. Income evidence that supports a salary-fed source but never replaces the account the money sits in.
   const payslips: TransactionReview['payslips'] = [];
@@ -592,8 +598,8 @@ export function reviewTransactions(facts: ProofOfFundsFacts, evidence: EvidenceD
     if (st.periodFrom && st.periodTo) {
       const covered = days(st.periodFrom, st.periodTo);
       const stale = days(st.periodTo, submittedAt.slice(0, 10));
-      if (stale > policy.staleDays) push({ code: 'STATEMENT_STALE', severity: 'medium', description: `"${doc.fileName ?? doc.id}" ends on ${st.periodTo}, ${stale} days before the declaration; the balance today is not shown.`, locator: cite(doc, null) }, { key: `STATEMENT_STALE:${doc.id}`, flagCode: 'STATEMENT_STALE', documentId: doc.id, transaction: null, question: `Your statement for ${st.bankName ?? 'this account'} ends on ${st.periodTo}. Please send the statements from then up to today.` });
-      if (covered < policy.coverageDays - 5 && !donor) push({ code: 'COVERAGE_SHORT', severity: 'low', description: `"${doc.fileName ?? doc.id}" covers ${covered} days (${st.periodFrom} to ${st.periodTo}); the firm's policy is ${policy.coverageDays} days.`, locator: cite(doc, null) }, null);
+      if (stale > policy.staleDays) push({ code: 'STATEMENT_STALE', severity: 'medium', description: `"${doc.fileName ?? doc.id}" ends on ${dateOf(st.periodTo)}, ${stale} days before the declaration; the balance today is not shown.`, locator: cite(doc, null) }, { key: `STATEMENT_STALE:${doc.id}`, flagCode: 'STATEMENT_STALE', documentId: doc.id, transaction: null, question: `Your statement for ${st.bankName ?? 'this account'} ends on ${dateOf(st.periodTo)}. Please send the statements from then up to today.` });
+      if (covered < policy.coverageDays - 5 && !donor) push({ code: 'COVERAGE_SHORT', severity: 'low', description: `"${doc.fileName ?? doc.id}" covers ${covered} days (${dateOf(st.periodFrom)} to ${dateOf(st.periodTo)}); the firm's policy is ${policy.coverageDays} days.`, locator: cite(doc, null) }, null);
     }
     // Balance versus what this statement is supposed to prove.
     const targetPennies = donor ? (facts.sources[doc.donorFor! - 1]?.amountPennies ?? 0) : source?.amountPennies ?? 0;
@@ -613,27 +619,27 @@ export function reviewTransactions(facts: ProofOfFundsFacts, evidence: EvidenceD
       const key = (code: string) => `${code}:${doc.id}:${idx}`;
       const isSalary = st.salaryCredits.some((c) => c.date === t.date && c.amountPennies === t.amountPennies) || (SALARY_RE.test(t.description) && looksLike(t.counterparty ?? t.description, declaredEmployers));
       const large = t.amountPennies >= policy.largeCreditPennies || (targetPennies > 0 && t.amountPennies >= targetPennies * policy.largeCreditShareOfSource);
-      const desc = `${t.date}: ${t.description} +${gbp(t.amountPennies)}`;
+      const desc = `${dateOf(t.date)}: ${t.description} +${gbp(t.amountPennies)}`;
       if (CASH_RE.test(t.description)) {
         cashCount += 1;
         cashTotal += t.amountPennies;
-        if (t.amountPennies >= policy.cashDepositPennies) push({ code: 'CASH_DEPOSIT', severity: 'high', description: `Cash paid in — ${desc}.`, locator: cite(doc, t) }, { key: key('CASH_DEPOSIT'), flagCode: 'CASH_DEPOSIT', documentId: doc.id, transaction: t, question: `On ${t.date} ${gbp(t.amountPennies)} was paid into your ${st.bankName ?? ''} account in cash ("${t.description}"). Where did this cash come from, and can you evidence it?` });
+        if (t.amountPennies >= policy.cashDepositPennies) push({ code: 'CASH_DEPOSIT', severity: 'high', description: `Cash paid in — ${desc}.`, locator: cite(doc, t) }, { key: key('CASH_DEPOSIT'), flagCode: 'CASH_DEPOSIT', documentId: doc.id, transaction: t, question: `On ${dateOf(t.date)} ${gbp(t.amountPennies)} was paid into your ${st.bankName ? `${st.bankName} ` : ''}account in cash ("${t.description}"). Where did this cash come from, and can you evidence it?` });
         return;
       }
       if (CRYPTO_RE.test(t.description) || CRYPTO_RE.test(t.counterparty ?? '')) {
-        push({ code: 'CRYPTO_CREDIT', severity: 'high', description: `Credit from a cryptoasset exchange — ${desc}.`, locator: cite(doc, t) }, { key: key('CRYPTO_CREDIT'), flagCode: 'CRYPTO_CREDIT', documentId: doc.id, transaction: t, question: `On ${t.date} ${gbp(t.amountPennies)} arrived from what appears to be a cryptoasset exchange ("${t.description}"). Please send the exchange statements showing the original purchases, the sale, and the transfer to your bank, and tell us how the original investment was funded.` });
+        push({ code: 'CRYPTO_CREDIT', severity: 'high', description: `Credit from a cryptoasset exchange — ${desc}.`, locator: cite(doc, t) }, { key: key('CRYPTO_CREDIT'), flagCode: 'CRYPTO_CREDIT', documentId: doc.id, transaction: t, question: `On ${dateOf(t.date)} ${gbp(t.amountPennies)} arrived from what appears to be a cryptoasset exchange ("${t.description}"). Please send the exchange statements showing the original purchases, the sale, and the transfer to your bank, and tell us how the original investment was funded.` });
         return;
       }
       if (GAMBLING_RE.test(t.description) || GAMBLING_RE.test(t.counterparty ?? '')) {
-        push({ code: 'GAMBLING_CREDIT', severity: 'high', description: `Credit from a gambling operator — ${desc}.`, locator: cite(doc, t) }, { key: key('GAMBLING_CREDIT'), flagCode: 'GAMBLING_CREDIT', documentId: doc.id, transaction: t, question: `On ${t.date} ${gbp(t.amountPennies)} was received from "${t.description}". Please explain this credit and send the operator's account history for the period.` });
+        push({ code: 'GAMBLING_CREDIT', severity: 'high', description: `Credit from a gambling operator — ${desc}.`, locator: cite(doc, t) }, { key: key('GAMBLING_CREDIT'), flagCode: 'GAMBLING_CREDIT', documentId: doc.id, transaction: t, question: `On ${dateOf(t.date)} ${gbp(t.amountPennies)} was received from "${t.description}". Please explain this credit and send the operator's account history for the period.` });
         return;
       }
       if (OVERSEAS_RE.test(t.description) || OVERSEAS_RE.test(t.counterparty ?? '')) {
-        push({ code: 'OVERSEAS_CREDIT', severity: large ? 'high' : 'medium', description: `Credit from overseas / a money-transfer service — ${desc}.`, locator: cite(doc, t) }, { key: key('OVERSEAS_CREDIT'), flagCode: 'OVERSEAS_CREDIT', documentId: doc.id, transaction: t, question: `On ${t.date} ${gbp(t.amountPennies)} arrived from abroad or via a transfer service ("${t.description}"). Who sent it, from which country, and how was the money earned or accumulated there? Please send the sending account's statement.` });
+        push({ code: 'OVERSEAS_CREDIT', severity: large ? 'high' : 'medium', description: `Credit from overseas / a money-transfer service — ${desc}.`, locator: cite(doc, t) }, { key: key('OVERSEAS_CREDIT'), flagCode: 'OVERSEAS_CREDIT', documentId: doc.id, transaction: t, question: `On ${dateOf(t.date)} ${gbp(t.amountPennies)} arrived from abroad or via a transfer service ("${t.description}"). Who sent it, from which country, and how was the money earned or accumulated there? Please send the sending account's statement.` });
         return;
       }
       if (LOAN_RE.test(t.description) && large) {
-        push({ code: 'LOAN_CREDIT', severity: 'high', description: `Credit that looks like a loan — ${desc}.`, locator: cite(doc, t) }, { key: key('LOAN_CREDIT'), flagCode: 'LOAN_CREDIT', documentId: doc.id, transaction: t, question: `On ${t.date} ${gbp(t.amountPennies)} arrived from "${t.description}", which looks like borrowing. Is any of the purchase money borrowed? If so, from whom and on what terms — your mortgage lender will need to know.` });
+        push({ code: 'LOAN_CREDIT', severity: 'high', description: `Credit that looks like a loan — ${desc}.`, locator: cite(doc, t) }, { key: key('LOAN_CREDIT'), flagCode: 'LOAN_CREDIT', documentId: doc.id, transaction: t, question: `On ${dateOf(t.date)} ${gbp(t.amountPennies)} arrived from "${t.description}", which looks like borrowing. Is any of the purchase money borrowed? If so, from whom and on what terms — your mortgage lender will need to know.` });
         return;
       }
       // A one-off the client declared (a bonus, a redundancy payment, a pension lump sum, an inheritance): evidenced by its own document, not queried as unknown (money.md 2.6).
@@ -642,13 +648,13 @@ export function reviewTransactions(facts: ProofOfFundsFacts, evidence: EvidenceD
         const thirdParty = t.counterparty && !looksLike(t.counterparty, [...expectedHolders, ...knownParties].filter(Boolean));
         const round = t.amountPennies % policy.roundSumPennies === 0;
         const code = thirdParty ? 'THIRD_PARTY_CREDIT' : 'LARGE_CREDIT';
-        push({ code, severity: thirdParty ? 'high' : 'medium', description: `${thirdParty ? `Large credit from a third party (${t.counterparty})` : 'Large credit'}${round ? ', round sum' : ''} — ${desc}.`, locator: cite(doc, t) }, { key: key(code), flagCode: code, documentId: doc.id, transaction: t, question: thirdParty ? `On ${t.date} ${gbp(t.amountPennies)} was received from ${t.counterparty}. Who is this, why did they pay you, and is any of it a gift or a loan towards the purchase?` : `On ${t.date} ${gbp(t.amountPennies)} was paid in ("${t.description}"). Where did this money come from? Please send evidence (the sending account's statement, a completion statement, a sale contract…).` });
+        push({ code, severity: thirdParty ? 'high' : 'medium', description: `${thirdParty ? `Large credit from a third party (${t.counterparty})` : 'Large credit'}${round ? ', round sum' : ''} — ${desc}.`, locator: cite(doc, t) }, { key: key(code), flagCode: code, documentId: doc.id, transaction: t, question: thirdParty ? `On ${dateOf(t.date)} ${gbp(t.amountPennies)} was received from ${t.counterparty}. Who is this, why did they pay you, and is any of it a gift or a loan towards the purchase?` : `On ${dateOf(t.date)} ${gbp(t.amountPennies)} was paid in ("${t.description}"). Where did this money come from? Please send evidence (the sending account's statement, a completion statement, a sale contract…).` });
         // In and out: the same money leaves again within days.
         const out = st.transactions.slice(idx + 1).find((u) => u.amountPennies < 0 && Math.abs(u.amountPennies) >= t.amountPennies * policy.inAndOutShare && days(t.date, u.date) <= policy.inAndOutDays);
-        if (out) push({ code: 'IN_AND_OUT', severity: 'high', description: `The ${gbp(t.amountPennies)} received on ${t.date} left again on ${out.date} (${out.description}, ${gbp(Math.abs(out.amountPennies))}).`, locator: cite(doc, out) }, { key: key('IN_AND_OUT'), flagCode: 'IN_AND_OUT', documentId: doc.id, transaction: out, question: `${gbp(t.amountPennies)} came in on ${t.date} and ${gbp(Math.abs(out.amountPennies))} went out on ${out.date} ("${out.description}"). Please explain both movements.` });
+        if (out) push({ code: 'IN_AND_OUT', severity: 'high', description: `The ${gbp(t.amountPennies)} received on ${dateOf(t.date)} left again on ${dateOf(out.date)} (${out.description}, ${gbp(Math.abs(out.amountPennies))}).`, locator: cite(doc, out) }, { key: key('IN_AND_OUT'), flagCode: 'IN_AND_OUT', documentId: doc.id, transaction: out, question: `${gbp(t.amountPennies)} came in on ${dateOf(t.date)} and ${gbp(Math.abs(out.amountPennies))} went out on ${dateOf(out.date)} ("${out.description}"). Please explain both movements.` });
       }
     });
-    if (cashCount >= policy.cashDepositCount) push({ code: 'CASH_PATTERN', severity: 'high', description: `${cashCount} cash deposits totalling ${gbp(cashTotal)} on "${doc.fileName ?? doc.id}".`, locator: cite(doc, null) }, { key: `CASH_PATTERN:${doc.id}`, flagCode: 'CASH_PATTERN', documentId: doc.id, transaction: null, question: `Your ${st.bankName ?? ''} statement shows ${cashCount} cash deposits totalling ${gbp(cashTotal)}. Where does this cash come from? If it is from work or a business, please send the records that show it being earned.` });
+    if (cashCount >= policy.cashDepositCount) push({ code: 'CASH_PATTERN', severity: 'high', description: `${cashCount} cash deposits totalling ${gbp(cashTotal)} on "${doc.fileName ?? doc.id}".`, locator: cite(doc, null) }, { key: `CASH_PATTERN:${doc.id}`, flagCode: 'CASH_PATTERN', documentId: doc.id, transaction: null, question: `Your ${st.bankName ? `${st.bankName} ` : ''}statement shows ${cashCount} cash deposits totalling ${gbp(cashTotal)}. Where does this cash come from? If it is from work or a business, please send the records that show it being earned.` });
     // Balance jump without visible income.
     if (st.openingBalancePennies != null && st.closingBalancePennies != null && st.closingBalancePennies - st.openingBalancePennies >= policy.largeCreditPennies * 2 && credits.every((t) => t.amountPennies < policy.largeCreditPennies) && st.salaryCredits.length === 0) {
       push({ code: 'BALANCE_JUMP', severity: 'medium', description: `"${doc.fileName ?? doc.id}" rises from ${gbp(st.openingBalancePennies)} to ${gbp(st.closingBalancePennies)} with no single large credit and no salary — many small credits.`, locator: cite(doc, null) }, { key: `BALANCE_JUMP:${doc.id}`, flagCode: 'BALANCE_JUMP', documentId: doc.id, transaction: null, question: `The balance on "${doc.fileName ?? 'this account'}" rose by ${gbp(st.closingBalancePennies - st.openingBalancePennies)} over the period through many smaller credits. What are they?` });

@@ -19,6 +19,8 @@ const LEVELS: LevelConfig = { acknowledgement: 'propose', chase: 'propose', clie
 
 /** Reset with `placing`: the next case is one taken on part-way through, waiting to be confirmed. */
 let placingNext = false;
+/** Reset with `sends`: the case starts its client checks on enrol, so the ID check waits on the list as a send to preview. */
+let sendsNext = false;
 let h: { svc: EngineService; ports: ReturnType<typeof mockPorts>; names: Map<string, string> } | null = null;
 
 const day = (offset: number) => new Date(Date.now() + offset * 86_400_000).toISOString().slice(0, 10);
@@ -28,7 +30,7 @@ export async function devHarness() {
   if (h) return h;
   const store = new MemoryEventStore(LEVELS);
   const ports = mockPorts(new Date());
-  ports.autoStartOnEnrol = false;
+  ports.autoStartOnEnrol = sendsNext;
   const svc = new EngineService(store, ports);
   h = { svc, ports, names: new Map() };
   const run = (cmd: Record<string, unknown>) => svc.run(DEV_TENANT, DEV_MATTER, { actor: DEV_USER, ...cmd } as never);
@@ -104,7 +106,7 @@ export async function devRun(body: Record<string, unknown>) {
   return { events: r.events.map((e) => ({ type: e.type })) };
 }
 
-export function devReset(placing = false) { h = null; placingNext = placing; }
+export function devReset(placing = false, sends = false) { h = null; placingNext = placing; sendsNext = sends; }
 
 /** An issue's message step: the draft, then the send (the mock chaser receives it). */
 export async function devIssueDraft(issueId: string, step: string) {
@@ -203,4 +205,47 @@ export async function devResolve(eventId: string, body: { option: string; note?:
   const { svc } = await devHarness();
   await svc.resolveDecision(DEV_TENANT, DEV_MATTER, eventId, DEV_USER, body.option as never, body.note ?? null, null, null, body.selection ?? null, body.edited ?? null);
   return { ok: true };
+}
+
+/**
+ * GET matters/:id/send-preview for the harness: the plan from the real case (send-preview.ts), its message rendered from the
+ * real templates with the harness's stand-in contact, and its files from the harness. `step=dev_signing_pack` is a pack with
+ * two deeds on file, so the document viewer can be seen.
+ */
+export async function devSendPreview(target: { decision: string } | { step: string }) {
+  const { svc } = await devHarness();
+  const { sendPlan, LINK_PLACEHOLDER } = await import('./engine/send-preview');
+  const { CLIENT_UPDATES, forTransaction, render } = await import('./comms/templates');
+  const { APP_BASE } = await import('../paths');
+  const to = 'Jane (the client) · jane.smith@example.com';
+  const vars = { firstName: 'Jane', property: '14 Oak Street, Leeds LS1 2AB', firmName: 'Your Firm LLP', feeEarner: 'Alex Carter', transaction: 'sale', dealOf: 'sale of', leaseholdForms: '', noteToClient: '', formUrl: '[the form link, made when this is sent]', idLinkLine: `Please start your check here: ${LINK_PLACEHOLDER.replace('secure link', 'the check link')}` };
+  if ('step' in target && target.step === 'dev_signing_pack') {
+    return {
+      message: { kind: 'message' as const, to, address: 'jane.smith@example.com', channel: 'email' as const, subject: 'Your sale of 14 Oak Street, Leeds LS1 2AB: documents to sign', body: `Hello Jane,\n\nHere are the documents you need to sign: the contract and the transfer (TR1).\n\nTo sign in ink (the contract and the transfer (TR1), attached):\n• Print them single-sided and sign where marked.\n• Post the signed originals to:\nYour Firm LLP\n1 Park Row\nLeeds LS1 5AB\n\nAlex Carter\nYour Firm LLP` },
+      items: [{ kind: 'document' as const, label: 'Contract', fileName: 'Contract - 14 Oak Street.pdf', url: '/api/v1/documents/dev-contract/raw' }, { kind: 'document' as const, label: 'Transfer (TR1)', fileName: 'TR1 - 14 Oak Street.pdf', url: '/api/v1/documents/dev-tr1/raw' }],
+      problem: null,
+    };
+  }
+  const s = await svc.getState(DEV_TENANT, DEV_MATTER);
+  const plan = sendPlan(s, target);
+  if (!plan) return null;
+  const d = plan.detail;
+  const tpl = d.kind === 'id_check_request' ? 'id_check_request' : d.kind === 'proof_of_funds_request' ? (d.followUpOf ? 'proof_of_funds_request_again' : 'proof_of_funds_request') : typeof d.template === 'string' ? d.template : null;
+  const t = tpl ? forTransaction(CLIENT_UPDATES, tpl, 'sale') : null;
+  const r = t ? render(t, vars) : null;
+  const message = r ? { kind: (d.kind === 'proof_of_funds_request' ? 'form' : 'message') as 'form' | 'message', to, address: 'jane.smith@example.com', channel: 'email' as const, subject: r.subject, body: r.body, note: null } : null;
+  const items = plan.items.map((it) =>
+    it.kind === 'form' ? { kind: 'form' as const, label: it.label, url: `${APP_BASE}/form-preview/pof?dev=1` }
+    : it.kind === 'external' ? { kind: 'unavailable' as const, label: it.label, reason: `On ${it.provider}'s own site, from the link.` }
+    : it.kind === 'client_copy' ? (it.text ? { kind: 'text' as const, label: it.label, text: it.text } : { kind: 'unavailable' as const, label: it.label, reason: 'The draft has no words yet.' })
+    : it.kind === 'deed' ? { kind: 'unavailable' as const, label: it.label, reason: 'Not on the case yet. Add it under Documents.' }
+    : { kind: 'document' as const, label: it.label, fileName: it.fileName ?? null, url: `/api/v1/documents/${it.documentId}/raw` });
+  return { message, items, problem: null };
+}
+
+/** documents/:id/raw for the harness's stand-in deeds: a small PDF with the deed's name on it. */
+export async function devRawDocument(id: string): Promise<Buffer> {
+  const { textPdf } = await import('./engine/text-pdf');
+  const title = id === 'dev-tr1' ? 'Transfer of whole of registered title(s) (TR1)' : 'Contract for the sale of 14 Oak Street, Leeds LS1 2AB';
+  return textPdf([title, '', 'Title number: WYK123456', 'Property: 14 Oak Street, Leeds LS1 2AB', 'Seller: Jane Smith', 'Buyer: Sam Patel', '', 'Signed as a deed by Jane Smith in the presence of:', '', 'Witness signature ______________________'], { title });
 }

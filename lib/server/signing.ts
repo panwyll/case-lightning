@@ -23,23 +23,81 @@ const FIND: Record<SignedDocument, { types: string[]; name: RegExp }> = {
   deed_of_trust: { types: ['DEED_OF_TRUST', 'DECLARATION_OF_TRUST'], name: /(deed|declaration) of trust/i },
 };
 
-async function deedFile(tenantId: string, matterId: string, d: SignedDocument): Promise<{ id: string; fileName: string; bytes: Buffer; mime: string } | null> {
+/** Which file on the case is this deed (newest first), without its bytes. */
+async function findDeed(tenantId: string, matterId: string, d: SignedDocument): Promise<{ id: string; fileName: string; mime: string; graphItemId: string | null; createdBy: string | null } | null> {
   const f = FIND[d];
-  const rows = await query<{ id: string; file_name: string | null; doc_type: string | null; mime_type: string | null; graph_item_id: string | null; blob: Buffer | null; created_by: string | null }>(
-    `select d.id, d.file_name, d.doc_type, d.mime_type, d.graph_item_id, (select b.bytes from document_blob b where b.document_id = d.id) as blob, d.created_by
+  const rows = await query<{ id: string; file_name: string | null; doc_type: string | null; mime_type: string | null; graph_item_id: string | null; created_by: string | null }>(
+    `select d.id, d.file_name, d.doc_type, d.mime_type, d.graph_item_id, d.created_by
        from document d where d.tenant_id = $1 and d.matter_id = $2 and d.superseded_at is null and coalesce(d.doc_type, '') <> 'SIGNED_DEED'
       order by d.created_at desc limit 200`,
     [tenantId, matterId]
   );
   const hit = rows.find((r) => f.types.includes((r.doc_type ?? '').toUpperCase())) ?? rows.find((r) => r.file_name && f.name.test(r.file_name) && !/signed/i.test(r.file_name));
   if (!hit) return null;
-  let bytes = hit.blob ?? (await getBlob(tenantId, hit.id).catch(() => null));
-  if (!bytes && hit.graph_item_id) bytes = await downloadDriveItem(await driveUserFor(tenantId, matterId, hit.created_by ?? ''), hit.graph_item_id).catch(() => null);
+  return { id: hit.id, fileName: hit.file_name ?? `${SIGNED_DOCUMENT_LABEL[d]}.pdf`, mime: hit.mime_type ?? 'application/pdf', graphItemId: hit.graph_item_id, createdBy: hit.created_by };
+}
+
+async function deedFile(tenantId: string, matterId: string, d: SignedDocument): Promise<{ id: string; fileName: string; bytes: Buffer; mime: string } | null> {
+  const hit = await findDeed(tenantId, matterId, d);
+  if (!hit) return null;
+  let bytes = (await queryOne<{ bytes: Buffer }>(`select bytes from document_blob where document_id = $1`, [hit.id]).catch(() => null))?.bytes ?? (await getBlob(tenantId, hit.id).catch(() => null));
+  if (!bytes && hit.graphItemId) bytes = await downloadDriveItem(await driveUserFor(tenantId, matterId, hit.createdBy ?? ''), hit.graphItemId).catch(() => null);
   if (!bytes) return null;
-  return { id: hit.id, fileName: hit.file_name ?? `${SIGNED_DOCUMENT_LABEL[d]}.pdf`, bytes, mime: hit.mime_type ?? 'application/pdf' };
+  return { id: hit.id, fileName: hit.fileName, bytes, mime: hit.mime };
 }
 
 const list = (xs: string[]) => (xs.length <= 1 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`);
+
+/** The signing letter: what to sign, how (ink: attached, witnessed, posted to the firm; electronic: the provider's email), from whom. */
+function packLetter(a: { firstName: string; property: string; inInk: SignedDocument[]; envelopes: SignedDocument[]; withProvider: SignedDocument[]; providerLabel: string | null; address: string[] | null; feeEarner: string; firmName: string; reminder: boolean }) {
+  const { inInk, envelopes, withProvider, address } = a;
+  const labels = (ds: SignedDocument[]) => list(ds.map((d) => SIGNED_DOCUMENT_LABEL[d].replace('Transfer (TR1)', 'the transfer (TR1)').replace(/^Mortgage deed$/, 'the mortgage deed').replace(/^Declaration of trust$/, 'the declaration of trust').replace(/^Contract$/, 'the contract')));
+  const t = templateFor('signing_pack');
+  if (!t) throw new Error('Signing letter template missing.');
+  const r = render(t, {
+    firstName: a.firstName,
+    property: a.property,
+    transaction: 'purchase',
+    signingIntro: a.reminder
+      ? `A reminder that we still need ${labels([...inInk, ...envelopes, ...withProvider])} signed. We cannot complete without ${inInk.length + envelopes.length + withProvider.length === 1 ? 'it' : 'them'}${[...inInk, ...envelopes, ...withProvider].includes('mortgage_deed') ? ', and your lender will not release the mortgage money until we hold the signed mortgage deed' : ''}. Everything is below again, so you do not have to look for our earlier email.`
+      : `Here ${inInk.length + envelopes.length === 1 ? 'is the document' : 'are the documents'} you need to sign: ${labels([...inInk, ...envelopes])}.`,
+    wetBlock: inInk.length ? `To sign in ink (${labels(inInk)}, attached):\n• Print ${inInk.length === 1 ? 'it' : 'them'} single-sided and sign where marked.\n${inInk.some((d) => d !== 'contract') ? '• Sign the deeds in front of an independent adult witness: not a relative, not your partner, and not anyone with an interest in the property. The witness signs and adds their name and address.\n' : ''}${inInk.includes('contract') ? '• The contract needs no witness. Do not date it: we date it when contracts are exchanged.\n' : ''}• Post the signed originals to:\n${(address ?? []).join('\n')}\n\n` : '',
+    electronicBlock: (withProvider.length ? `To sign electronically (${labels(withProvider)}): use the link in the email ${a.providerLabel ?? 'our signing provider'} sent you. If you cannot find it (it is worth looking in junk), reply to this email and we will have it sent again.\n\n` : '') + (envelopes.length ? `To sign electronically (${labels(envelopes)}): you will receive an email from ${a.providerLabel ?? 'our signing provider'} with a link. Your witness must be with you in person when you sign, and will get their own link to sign as witness.\n\n` : ''),
+    feeEarner: a.feeEarner,
+    firmName: a.firmName,
+  });
+  if (a.reminder) r.subject = `Reminder: ${r.subject}`;
+  return r;
+}
+
+/**
+ * The signing pack as sendPack would send it, without sending: the letter, who it goes to, and the file on the case
+ * for each deed (null where none is filed yet, which would stop the send). Each deed's method as the engine would pick it.
+ */
+export async function previewSigningPack(input: { tenantId: string; matterId: string; deeds: SignedDocument[]; methods: Partial<Record<SignedDocument, 'wet' | 'electronic'>>; lender: string | null }): Promise<{ to: string; address: string | null; channel: 'email' | 'none'; subject: string; body: string; files: Array<{ deed: SignedDocument; id: string | null; fileName: string | null; electronic: boolean }> }> {
+  const { tenantId, matterId } = input;
+  const m = await queryOne<{ property_address: string; fee_name: string | null; client_emails: string[] | null; client_name: string | null; buyer_names: string[] | null }>(
+    `select m.property_address, coalesce(u.display_name, u.email) as fee_name,
+            (select array_agg(distinct lower(c.email)) from matter_contact c where c.matter_id = m.id and c.tenant_id = m.tenant_id and c.role = 'CLIENT' and c.email is not null) as client_emails,
+            (select c.name from matter_contact c where c.matter_id = m.id and c.tenant_id = m.tenant_id and c.role = 'CLIENT' order by c.last_seen_at desc limit 1) as client_name,
+            m.buyer_names
+       from matter m left join app_user u on u.id = coalesce(m.assigned_to, m.created_by) where m.id = $1 and m.tenant_id = $2`,
+    [matterId, tenantId]
+  );
+  if (!m) throw Object.assign(new Error('Case not found.'), { status: 404 });
+  const firm = await getFirmProfile(tenantId);
+  const def = await productionSigning.defaults(tenantId, input.lender);
+  const adapter = SIGNING_PROVIDERS[def.provider] ?? null;
+  const files = await Promise.all(input.deeds.map(async (deed) => {
+    const f = await findDeed(tenantId, matterId, deed).catch(() => null);
+    const method = input.methods[deed] ?? (def.provider !== 'none' && (deed !== 'mortgage_deed' || def.lenderAcceptsDigital === true) ? 'electronic' : 'wet');
+    // As sendPack: an electronic deed the provider cannot take (none connected, or no file) is signed in ink.
+    return { deed, id: f?.id ?? null, fileName: f?.fileName ?? null, electronic: method === 'electronic' && !!adapter && !!f };
+  }));
+  const r = packLetter({ firstName: (m.client_name ?? m.buyer_names?.[0] ?? '').split(/\s+/)[0] || 'there', property: m.property_address, inInk: files.filter((f) => !f.electronic).map((f) => f.deed), envelopes: files.filter((f) => f.electronic).map((f) => f.deed), withProvider: [], providerLabel: adapter?.label ?? null, address: postalAddress(firm), feeEarner: m.fee_name ?? firm.name, firmName: firm.name, reminder: false });
+  const to = m.client_emails ?? [];
+  return { to: `${m.client_name ? `${m.client_name.split(/\s+/)[0]} (the client)` : 'the client'}${to.length ? ` · ${to.join(', ')}` : ' · no address on the case'}`, address: to.join(', ') || null, channel: to.length ? 'email' : 'none', subject: r.subject, body: r.body, files };
+}
 
 export const productionSigning: SigningPort = {
   name: 'signing:mailbox+provider',
@@ -95,23 +153,7 @@ export const productionSigning: SigningPort = {
     for (const d of inInk) { const f = await deedFile(tenantId, matterId, d); if (f) files.push({ d, f }); else missing.push(d); }
     if (missing.length) throw new Error(`The ${list(missing.map((d) => SIGNED_DOCUMENT_LABEL[d].toLowerCase()))} ${missing.length === 1 ? 'is' : 'are'} not on the case yet. Add ${missing.length === 1 ? 'it' : 'them'} to the case (Documents), then send the pack again.`);
 
-    const labels = (ds: SignedDocument[]) => list(ds.map((d) => SIGNED_DOCUMENT_LABEL[d].replace('Transfer (TR1)', 'the transfer (TR1)').replace(/^Mortgage deed$/, 'the mortgage deed').replace(/^Declaration of trust$/, 'the declaration of trust').replace(/^Contract$/, 'the contract')));
-    const firstName = (m.client_name ?? m.buyer_names?.[0] ?? '').split(/\s+/)[0] || 'there';
-    const t = templateFor('signing_pack');
-    if (!t) throw new Error('Signing letter template missing.');
-    const r = render(t, {
-      firstName,
-      property: m.property_address,
-      transaction: 'purchase',
-      signingIntro: reminder
-        ? `A reminder that we still need ${labels([...inInk, ...envelopes.map((e) => e.document), ...withProvider])} signed. We cannot complete without ${inInk.length + envelopes.length + withProvider.size === 1 ? 'it' : 'them'}${[...inInk, ...envelopes.map((e) => e.document), ...withProvider].includes('mortgage_deed') ? ', and your lender will not release the mortgage money until we hold the signed mortgage deed' : ''}. Everything is below again, so you do not have to look for our earlier email.`
-        : `Here ${inInk.length + envelopes.length === 1 ? 'is the document' : 'are the documents'} you need to sign: ${labels([...inInk, ...envelopes.map((e) => e.document)])}.`,
-      wetBlock: inInk.length ? `To sign in ink (${labels(inInk)}, attached):\n• Print ${inInk.length === 1 ? 'it' : 'them'} single-sided and sign where marked.\n${inInk.some((d) => d !== 'contract') ? '• Sign the deeds in front of an independent adult witness: not a relative, not your partner, and not anyone with an interest in the property. The witness signs and adds their name and address.\n' : ''}${inInk.includes('contract') ? '• The contract needs no witness. Do not date it: we date it when contracts are exchanged.\n' : ''}• Post the signed originals to:\n${address!.join('\n')}\n\n` : '',
-      electronicBlock: (withProvider.size ? `To sign electronically (${labels([...withProvider])}): use the link in the email ${adapter?.label ?? 'our signing provider'} sent you. If you cannot find it (it is worth looking in junk), reply to this email and we will have it sent again.\n\n` : '') + (envelopes.length ? `To sign electronically (${labels(envelopes.map((e) => e.document))}): you will receive an email from ${adapter?.label ?? 'our signing provider'} with a link. Your witness must be with you in person when you sign, and will get their own link to sign as witness.\n\n` : ''),
-      feeEarner: m.fee_name ?? firm.name,
-      firmName: firm.name,
-    });
-    if (reminder) r.subject = `Reminder: ${r.subject}`;
+    const r = packLetter({ firstName: (m.client_name ?? m.buyer_names?.[0] ?? '').split(/\s+/)[0] || 'there', property: m.property_address, inInk, envelopes: envelopes.map((e) => e.document), withProvider: [...withProvider], providerLabel: adapter?.label ?? null, address, feeEarner: m.fee_name ?? firm.name, firmName: firm.name, reminder: !!reminder });
     if (override?.subject?.trim()) r.subject = override.subject.trim();
     if (override?.body?.trim()) r.body = override.body.trim();
     const held = messageProblem(r);

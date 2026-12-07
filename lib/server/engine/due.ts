@@ -73,7 +73,7 @@ export function dueSteps(s: MatterState, now: Date = new Date()): DueStep[] {
   // Money short of what was asked for: ask the client for the difference (a lender's deduction is theirs to make up too).
   const short = (buyer || remo) && !completed ? position(s).shortfallPennies : 0;
   if (short > 0 && !s.waits.some((w) => w.key === 'funds' && w.subject === 'client' && w.closedAt === null))
-    add({ key: `shortfall_request:${short}`, lane: 'completion', title: `Ask the client for the ${poundsShort(short)} still to come`, dueDate: completionDate });
+    add({ key: `shortfall_request:${short}`, lane: 'completion', title: `Ask the client for the ${poundsShort(short)} shortfall`, dueDate: completionDate });
   // A step is offered only once the machine accepts it (a sale acts on the pack and the management pack once the ID check has cleared).
   const STAGE_ORDER = ['instruction', 'pre_contract', 'contract_review', 'pre_exchange', 'exchanged', 'pre_completion', 'completed', 'post_completion'];
   const atLeast = (st: string) => STAGE_ORDER.indexOf(s.stage) >= STAGE_ORDER.indexOf(st);

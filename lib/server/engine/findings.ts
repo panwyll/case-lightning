@@ -10,6 +10,7 @@
  * Each finding carries a `code`. The machine raises a finding once per case: a later reading of the
  * same document (a new edition, the lease read after the register) never raises it again.
  */
+import { dayDate } from './notes';
 import type { IssueGate, IssueKind, IssueSeverity } from './issues';
 import type { ContractFacts, Flag, LeaseFacts, MortgageOfferFacts, SearchFacts, TitleFacts } from './types';
 
@@ -221,7 +222,7 @@ export function contractFindings(c: Pick<ContractFacts, 'pricePennies' | 'deposi
   }
   // A completion date already in the draft that the mortgage offer does not reach (exchange.md 2.8).
   if (buyer && c.completionDate && ctx.offerExpiry && c.completionDate.slice(0, 10) > ctx.offerExpiry.slice(0, 10)) {
-    out.push({ code: 'COMPLETION_AFTER_OFFER', kind: 'mortgage_offer_expiring', severity: 'critical', gate: 'exchange', page: null, title: `The draft completion date (${c.completionDate.slice(0, 10)}) is after the mortgage offer expires (${ctx.offerExpiry.slice(0, 10)})`, detail: 'Ask the lender to extend the offer, or agree an earlier date with the seller, before exchange: the date becomes contractual and the advance will not be released after the offer ends.' });
+    out.push({ code: 'COMPLETION_AFTER_OFFER', kind: 'mortgage_offer_expiring', severity: 'critical', gate: 'exchange', page: null, title: `The draft completion date (${dayDate(c.completionDate)}) is after the mortgage offer expires (${dayDate(ctx.offerExpiry)})`, detail: 'Ask the lender to extend the offer, or agree an earlier date with the seller, before exchange: the date becomes contractual and the advance will not be released after the offer ends.' });
   }
   // Chattels (exchange.md 2.6): SDLT is on the land only, so HMRC looks at the split, harder when it takes the price under a threshold.
   if (buyer && c.chattelsPricePennies && price) {

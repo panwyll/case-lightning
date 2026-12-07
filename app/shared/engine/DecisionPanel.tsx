@@ -109,6 +109,9 @@ const CSS = `
 .dp-pass > summary:hover{color:#0f172a}
 .dp-pass[open] > summary{font-weight:700;color:#0f172a}
 .dp-pass .dp-ev{margin:0 0 6px 16px}
+.dp-fix{grid-column:2 / span 2;margin-top:8px;display:flex;gap:10px;align-items:center}
+.dp-fix .dp-btn{display:inline-flex;align-items:center;gap:6px}
+.dp-fix-why{font-size:12.5px;color:#b91c1c}
 .dp-pass-none{font-size:12px;color:#94a3b8;margin:0 0 6px 16px}
 .dp-msg{margin-top:12px;border:1px solid #e6e8ee;border-radius:12px;background:#fff;padding:12px 14px}
 .dp-msg.warn{border-color:#fbbf24;background:#fffbeb}
@@ -223,6 +226,24 @@ const isCountLine = (s: string) => /\b(item|point|thing)s?\b.*\b(need|needs|for)
 
 const UI_DWELL_MS = 3300;
 const norm = (s: string) => s.toLowerCase().replace(/\s+/g, ' ').trim();
+
+/** A warning's own fix, done from the warning: the task on the case that answers it (send the donor their ID check). */
+function WarningAction({ action, onDone }: { action: { label: string; decisionEventId: string }; onDone: () => void }) {
+  const [state, setState] = useState<'idle' | 'busy' | 'done' | 'failed'>('idle');
+  const [why, setWhy] = useState<string | null>(null);
+  return (
+    <div className="dp-fix">
+      <button type="button" className="dp-btn primary" disabled={state === 'busy' || state === 'done'} onClick={async () => {
+        setState('busy'); setWhy(null);
+        try { await api(`/decisions/${action.decisionEventId}/resolve`, { method: 'POST', body: JSON.stringify({ option: 'approve' }) }); setState('done'); setTimeout(onDone, 1200); }
+        catch (e) { setState('failed'); setWhy(e instanceof Error ? e.message : 'It could not be done.'); }
+      }}>
+        {state === 'busy' ? <Spin>Sending…</Spin> : state === 'done' ? <><Check size={16} />Sent</> : action.label}
+      </button>
+      {why && <span className="dp-fix-why">{why}</span>}
+    </div>
+  );
+}
 
 export function DecisionPanel({ eventId, inline = false, onResolved }: { eventId: string; inline?: boolean; onResolved?: () => void }) {
   const [detail, setDetail] = useState<DecisionDetail | null>(null);
@@ -507,7 +528,7 @@ export function DecisionPanel({ eventId, inline = false, onResolved }: { eventId
   const pdfSrc = source?.rawUrl ? `${source.rawUrl}#page=${page ?? 1}&view=FitH` : null;
 
   const ctx = detail.context;
-  const checklist = ctx?.checklist ?? (ctx?.checks ?? []).map((text) => ({ text, status: 'open' as const, evidence: [] }));
+  const checklist: NonNullable<NonNullable<typeof ctx>['checklist']> = ctx?.checklist ?? (ctx?.checks ?? []).map((text) => ({ text, status: 'open' as const, evidence: [] }));
   const lead = ctx?.headline ?? parsed.intro[0] ?? '';
   const docLabel = (id: string): string => (source && id === source.id ? source.fileName ?? 'Source' : d.citations.find((c) => c.documentId === id)?.label.replace(/^[A-Z0-9_]+ — /, '') ?? checklist.flatMap((c) => c.evidence).find((e) => e.documentId === id)?.text.split(' · ')[0] ?? 'Document');
   const docIds = Array.from(new Set([...(source ? [source.id] : []), ...d.citations.map((c) => c.documentId), ...checklist.flatMap((c) => c.evidence.map((e) => e.documentId)).filter((x): x is string => !!x)]));
@@ -630,8 +651,9 @@ export function DecisionPanel({ eventId, inline = false, onResolved }: { eventId
                     <li key={i} className={`dp-check ${c.status}${pending && (answers[c.text] ?? '').trim().length >= 5 ? ' answered' : ''}`}>
                       <span className="g" aria-label={c.status}>{pending && (answers[c.text] ?? '').trim().length >= 5 ? '✓' : '!'}</span>
                       <span className="t">{c.text}</span>
-                      <span />
+                      {c.link ? evLink(c.link, 'show') ?? <span /> : <span />}
                       {renderEv(c)}
+                      {pending && c.action && <WarningAction action={c.action} onDone={() => { void load().catch(() => {}); window.dispatchEvent(new Event('conveyi:counts')); }} />}
                       {pending && choice === 'approve' && warnings.includes(c) && (
                         <input className="ans" value={answers[c.text] ?? ''} onChange={(e) => { setCountdown(null); setAnswers((a) => ({ ...a, [c.text]: e.target.value })); }} placeholder="Why this is fine" aria-label={`Why this is fine: ${c.text}`} />
                       )}

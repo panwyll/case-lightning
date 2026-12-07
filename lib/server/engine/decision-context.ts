@@ -63,5 +63,19 @@ export async function loadDecisionContext(tenantId: string, matterId: string, ev
       console.warn('[decision-context] outbound rules could not run', (err as Error).message);
     }
   }
+  // A warning another task on the case answers carries that task as its action (send the donor their ID check), so it is
+  // done from the warning itself.
+  if (context) {
+    const pending = Object.values(state.proposals).filter((p) => p.status === 'pending');
+    for (const it of context.checklist) {
+      if (it.status !== 'flag' || it.action) continue;
+      const hay = [it.text, ...it.evidence.map((e) => e.text)].join(' ');
+      for (const pr of pending) {
+        const det = (pr.detail ?? {}) as Record<string, unknown>;
+        const who = typeof det.label === 'string' ? det.label.replace(/\s*\(.*\)\s*$/, '').trim() : '';
+        if (det.kind === 'id_check_request' && who && hay.includes(who) && /ID|AML|identity/i.test(hay)) { it.action = { label: `Send ${who} The ID Check`, decisionEventId: pr.eventId }; break; }
+      }
+    }
+  }
   return { context, state, events, matter };
 }

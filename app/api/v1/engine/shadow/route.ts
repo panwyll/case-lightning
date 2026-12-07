@@ -30,7 +30,7 @@ export async function GET() {
     for (const { state } of states) {
       for (const p of Object.values(state.proposals ?? {})) bump(levelKey(p.action, p.subject), p.status);
       for (const d of Object.values(state.decisions)) {
-        if (d.kind !== 'auto_clear' || !d.subject || !d.summary.includes('PROPOSE level')) continue;
+        if (d.kind !== 'auto_clear' || !d.subject || !/PROPOSE level|Nothing is cleared until you approve it/.test(d.summary)) continue;
         const subFlow = d.subject.split(':')[0];
         bump(levelKey('auto_clear', subFlow), d.status === 'pending' ? 'pending' : d.resolution === 'approve' ? 'approved' : 'rejected');
       }

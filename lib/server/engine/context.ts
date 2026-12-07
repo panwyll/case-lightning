@@ -10,6 +10,7 @@
  * for that task; they are prompts, not rules.
  */
 import { passedChecks, type PassedCheck } from './passed-checks';
+import { samePerson } from './proof-of-funds';
 import { profileOf } from './transactions';
 import { describeIdDocument, idDay, ID_DOCUMENT_TYPE } from './id-document';
 import { whyNot, gate, type GateId } from './graph';
@@ -46,6 +47,10 @@ export interface TaskContext {
 export interface ChecklistItem {
   text: string;
   status: 'ok' | 'flag' | 'open';
+  /** Where the finding is in the document (the "show" beside the title). */
+  link?: { documentId: string; page?: number | null; quote?: string | null };
+  /** What the person can do about it, here: a task on the case that answers it (send the donor their ID check). */
+  action?: { label: string; decisionEventId: string };
   evidence: Array<{ text: string; documentId?: string | null; page?: number | null; quote?: string | null; /** Which occurrence of the quote in the document this line is (0 = first): three identical salary lines are three different places. */ quoteIndex?: number; warn?: boolean; /** One link per line the evidence rests on (each salary credit, each gift receipt): the label, and where it is. */ links?: Array<{ label: string; documentId: string; page?: number | null; quote?: string | null }> }>;
 }
 /** A bank statement as the pipeline read it, the parts the brief quotes (proof-of-funds.ts StatementFacts). */
@@ -75,7 +80,10 @@ const gbp = (p: number | null | undefined) => (p == null ? null : `£${Math.roun
 const day = (iso: string | null | undefined) => (iso ? new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : null);
 const daysUntil = (iso: string | null | undefined, now: Date) => (iso ? Math.ceil((new Date(iso).getTime() - now.getTime()) / 86_400_000) : null);
 const pretty = (s: string) => s.replace(/_/g, ' ');
-const n = (count: number, one: string, many = `${one}s`) => `${count} ${count === 1 ? one : many}`;
+/** An English plural: entry → entries, search → searches, day → days. */
+import { plural } from '../../plural';
+export { plural };
+const n = (count: number, one: string, many = plural(one)) => `${count} ${count === 1 ? one : many}`;
 const withClock = (iso: string | null | undefined, now: Date) => {
   const d = daysUntil(iso, now);
   return iso ? `${day(iso)}${d != null ? d < 0 ? ` (${-d} days ago)` : d === 0 ? ' (today)' : ` (${n(d, 'day')})` : ''}` : null;
@@ -95,12 +103,12 @@ const SEARCH_CHECKS: Record<SearchType, string[]> = {
 };
 
 /** What the rules cleared, as a person would say it: "The CON29 search", "The ID and AML check". */
-function clearedWhat(subFlow: string | undefined, subject: string | undefined): string {
+function clearedWhat(subFlow: string | undefined, subject: string | undefined, st?: MatterState): string {
   const tail = (subject ?? '').split(':').pop()?.trim() ?? '';
   switch (subFlow) {
     case 'id_check': return 'The ID and AML check';
     case 'search': return `The ${tail ? `${(SEARCH_LABEL as Record<string, string>)[tail] ?? tail.replace(/_/g, ' ').toLowerCase()} ` : ''}search`;
-    case 'enquiry': return `The reply to ${enquiryName(tail)}`;
+    case 'enquiry': return `The reply to ${enquiryName(tail, st)}`;
     case 'mortgage': return 'The mortgage offer';
     case 'title': return 'The official copies';
     case 'proof_of_funds': return 'Proof of funds';
@@ -210,7 +218,7 @@ export function taskContext(input: { state: MatterState; matter: MatterFacts; ev
   }
   return taskContextOf(input);
 }
-const DECISION_WORDS: Record<string, string> = { id_check: 'the ID / AML result', search: 'the search result', enquiry: 'the reply to our enquiry', mortgage: 'the mortgage offer', title: 'the title', report_on_title: 'the report on title', contract: 'the contract', requisition: "HM Land Registry's requisition", proof_of_funds: 'the source of funds', management_pack: 'the management pack', auto_clear: "the rules' clear", bank_details: 'the bank details', note_actions: 'what to record from the note' };
+const DECISION_WORDS: Record<string, string> = { id_check: 'the ID / AML result', search: 'the search result', enquiry: 'the reply to our enquiry', mortgage: 'the mortgage offer', title: 'the title', report_on_title: 'the report on title', contract: 'the contract', requisition: "HM Land Registry's requisition", proof_of_funds: 'the source of funds', management_pack: 'the management pack', auto_clear: 'a document our checks found clear', bank_details: 'the bank details', note_actions: 'what to record from the note' };
 
 function taskContextOf(input: { state: MatterState; matter: MatterFacts; events: EngineEvent[]; target: ContextTarget; now?: Date; review?: SourceReview | null; statementFacts?: Array<{ documentId: string; fileName: string | null; facts: StatementFactsLite }> | null; crosschecks?: Array<{ check: string; label: string; status: string; message: string }> | null }): TaskContext {
   const { state: s, matter: m, events, target } = input;
@@ -396,7 +404,7 @@ function taskContextOf(input: { state: MatterState; matter: MatterFacts; events:
         ...(s.hasLender && s.mortgage.status !== 'cleared' && s.mortgage.status !== 'reviewed' ? ['mortgage offer'] : []),
         ...(s.requireProofOfFunds && !s.proofOfFunds.approvedAt ? ['proof of funds'] : []),
       ];
-      headline = `Draft report on title${basedOn.length ? `, written from ${n(basedOn.length, 'document')} on the file` : ''}. ${pendingBits.length ? `${n(pendingBits.length, 'thing')} still to come, so it reports ${pendingBits.length === 1 ? 'it' : 'them'} as outstanding.` : 'Everything it reports on is in.'} Read it as the client will before it goes.`;
+      headline = `Draft report on title${basedOn.length ? `, written from ${n(basedOn.length, 'document')} on the file` : ''}. ${pendingBits.length ? `${n(pendingBits.length, 'item')} ${pendingBits.length === 1 ? 'has' : 'have'} not come in yet, so the report must say ${pendingBits.length === 1 ? 'it is' : 'they are'} outstanding.` : 'Everything it covers has come in.'} Read it as the client will before it goes.`;
       addT('Drafted', raised ? day(raised.createdAt) : null);
       addT('Based on', basedOn.length ? `${basedOn.length} documents (title, searches, replies filed to date)` : null);
       addT('Still open, not in the report', pendingBits.length ? pendingBits.join(', ') : null, pendingBits.length > 0);
@@ -415,8 +423,8 @@ function taskContextOf(input: { state: MatterState; matter: MatterFacts; events:
       // Proposed (nothing cleared until a person says so) or already cleared and up for confirming: the same reading either way.
       const ac = raised?.type === 'auto_clear_review_raised' || raised?.type === 'auto_clear_proposed' ? (rp as Payloads['auto_clear_review_raised']) : null;
       headline = raised?.type === 'auto_clear_proposed'
-        ? `${clearedWhat(ac?.subFlow, ac?.subject ?? d.subject ?? '')} passed the rules. Approve to clear it, or escalate.`
-        : `${clearedWhat(ac?.subFlow, ac?.subject ?? d.subject ?? '')} passed the rules. Confirm it, or send it back.`;
+        ? `${clearedWhat(ac?.subFlow, ac?.subject ?? d.subject ?? '', s)} passed our checks. Approve to clear it, or escalate.`
+        : `${clearedWhat(ac?.subFlow, ac?.subject ?? d.subject ?? '', s)} passed our checks. Confirm it, or send it back.`;
       addT('Found', plainReasons(ac?.reasons).join('; ') || null);
       checks = KIND_CHECKS.auto_clear;
     } else if (d.kind === 'contract' && contractTermsOf(events, d)) {
@@ -551,7 +559,10 @@ function buildChecklist(s: MatterState, d: DecisionState, checks: string[], rais
   const rp = (raised?.payload ?? {}) as Record<string, unknown>;
   const facts = d.kind === 'contract' ? rp.terms : rp.facts;
   const passed = passedChecks({ s, d, facts, docId: d.sourceDocumentId ?? null, crosschecks: x.crosschecks, now: x.now, targetDate: s.targetExchangeDate ?? x.matter.exchangeTargetDate ?? null, review: x.review ? { pages: x.review.pages, read: x.review.read } : null });
-  return { checklist: built, narrative: [], files: sourceFile(s, d, raised, x), submitted: receivedLine(d, raised), passed };
+  // The file card says what the document is; a line a warning already says is not said again under it.
+  const said = new Set(built.flatMap((i) => [i.text, ...i.evidence.map((e) => e.text)]).map((t) => t.trim().toLowerCase()));
+  const files = sourceFile(s, d, raised, x).map((f) => ({ ...f, lines: f.lines.filter((l) => !said.has(l.text.trim().toLowerCase())) }));
+  return { checklist: built, narrative: [], files, submitted: receivedLine(d, raised), passed };
 }
 
 /**
@@ -569,7 +580,7 @@ function asFindings(items: ChecklistItem[]): ChecklistItem[] {
     if (warn.length !== 1) return it;
     const finding = warn[0].text.replace(/^\s*[·•-]\s*/, '').trim();
     if (!finding || finding.length > 220) return it;
-    return { ...it, text: finding.replace(/^./, (c) => c.toUpperCase()), evidence: it.evidence.filter((e) => e !== warn[0]).concat(warn[0].documentId ? [{ ...warn[0], text: 'Where it says so', warn: false }] : []) };
+    return { ...it, text: finding.replace(/^./, (c) => c.toUpperCase()), link: warn[0].documentId ? { documentId: warn[0].documentId, page: warn[0].page ?? null, quote: warn[0].quote ?? null } : it.link, evidence: it.evidence.filter((e) => e !== warn[0]) };
   });
 }
 
@@ -826,8 +837,8 @@ function buildChecklistItems(s: MatterState, d: DecisionState, checks: string[],
   if (d.kind === 'report_on_title') {
     const rv = x.review;
     const pendingBits = [
-      ...Object.values(s.enquiries).filter((q) => q.status === 'raised' || q.status === 'flagged').map((q) => `enquiry ${q.enquiryId}`),
-      ...Object.values(s.searches).filter((sr) => sr.status === 'ordered' || sr.status === 'flagged').map((sr) => `${sr.searchType} search`),
+      ...Object.values(s.enquiries).filter((q) => q.status === 'raised' || q.status === 'flagged').map((q) => `the reply to the enquiry about ${(q.subject ?? 'the property').replace(/^(please )?(confirm|provide|supply|advise)\s+/i, '').replace(/[.?]+$/, '').slice(0, 80)}`),
+      ...Object.values(s.searches).filter((sr) => sr.status === 'ordered' || sr.status === 'flagged').map((sr) => `the ${(SEARCH_LABEL[sr.searchType] ?? sr.searchType).toLowerCase()} search result`),
       ...(s.hasLender && s.mortgage.status !== 'cleared' && s.mortgage.status !== 'reviewed' ? ['mortgage offer'] : []),
       ...(s.requireProofOfFunds && !s.proofOfFunds.approvedAt ? ['proof of funds'] : []),
       // An open issue holding exchange, enquiries drafted but not sent, the pack itself: a report that says "all in" must mean it.
@@ -840,7 +851,7 @@ function buildChecklistItems(s: MatterState, d: DecisionState, checks: string[],
         { text: `${rv.verified} of ${n(rv.facts, 'quoted fact')} found on the page`, documentId: docId },
         ...rv.unverified.slice(0, 6).map((u) => ({ text: `Not found in the documents: ${u.value}`, warn: true })),
       ] : [{ text: 'Not yet checked against the documents on file' }]),
-      item(pendingBits.length ? 'What is still to come is said to be still to come' : 'Everything it reports on is in', pendingBits.length ? 'flag' : 'ok', pendingBits.length ? [{ text: `Still to come: ${pendingBits.join(', ')}`, warn: true }] : [{ text: 'Every search, enquiry and issue holding exchange is resolved' }]),
+      item(pendingBits.length ? `The report must tell the client these are still outstanding: ${pendingBits.join('; ')}` : 'Everything the report covers has come in', pendingBits.length ? 'flag' : 'ok', pendingBits.length ? [] : [{ text: 'Every search, enquiry and issue holding exchange is resolved' }]),
       item('Mortgage conditions the client must meet are in it', s.hasLender ? 'open' : 'ok', s.hasLender && s.mortgage.facts ? s.mortgage.facts.conditions.filter((c) => !c.standard).map((c) => ({ text: c.text })) : []),
       item('Reads plainly, and agrees with what the client has already been told', 'open'),
     ];
@@ -985,7 +996,7 @@ function pofChecklist(s: MatterState, docId: string | null, x: BuildExtras): Bui
     STATEMENT_STALE: () => readStmts.map((st) => ({ text: `${st.fileName ?? 'Statement'} runs to ${st.to ? day(st.to) : 'an unread date'}`, documentId: st.documentId })),
     COVERAGE_SHORT: () => readStmts.map((st) => ({ text: `${st.fileName ?? 'Statement'}: ${st.from && st.to ? `${day(st.from)} to ${day(st.to)}` : 'period not read'}`, documentId: st.documentId })),
     BALANCE_SHORT: () => readStmts.map((st) => ({ text: `${st.fileName ?? 'Statement'} closes at ${st.closingPennies != null ? gbp(st.closingPennies) : 'an unread balance'}`, documentId: st.documentId })),
-    NO_SALARY_CREDITS: () => x.statementFacts.flatMap((sf) => sf.facts.salaryCredits.slice(0, 3).map((c) => ({ text: `Salary ${day(c.date)} · ${gbp(c.amountPennies)} from ${c.payer}`, documentId: sf.documentId, quote: sf.facts.transactions.find((t) => t.date === c.date && t.amountPennies === c.amountPennies)?.description ?? null }))),
+    NO_SALARY_CREDITS: () => x.statementFacts.filter((sf) => !sf.facts.accountHolder || samePerson(sf.facts.accountHolder, [f.declarantName])).flatMap((sf) => sf.facts.salaryCredits.filter((c, i, all) => all.findIndex((o) => o.date === c.date && o.amountPennies === c.amountPennies) === i).slice(0, 3).map((c) => ({ text: `Salary ${day(c.date)} · ${gbp(c.amountPennies)} from ${c.payer}`, documentId: sf.documentId, quote: sf.facts.transactions.find((t) => t.date === c.date && t.amountPennies === c.amountPennies)?.description ?? null }))),
     POF_SHORTFALL: () => [{ text: `Declared ${gbp(total)} against ${f.requiredPennies != null ? gbp(f.requiredPennies) : 'an unknown sum'} to find`, documentId: docId }],
     POF_NO_EVIDENCE: () => f.sources.map((src, i) => ({ text: `${i + 1}. ${pretty(src.kind)} ${gbp(src.amountPennies)}: ${n(src.evidenceCount, 'document')}`, documentId: docId })),
     POF_DECLARATION_INCOMPLETE: () => [{ text: 'Accurate, no third-party interest, no undisclosed borrowing: all confirmed', documentId: docId }],

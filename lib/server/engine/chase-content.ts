@@ -4,7 +4,7 @@
  * needed and how to send it; a firm gets exactly what is still outstanding. Pure: built from
  * the case as it stands when the chase goes, never from when it was proposed.
  */
-import { SEARCH_NAMES } from '../comms/templates';
+import { searchNameOf } from '../comms/templates';
 import { SIGNED_DOCUMENT_LABEL, deedSigned, deedsToSign, isLeasehold, type MatterState, type SignedDocument } from './types';
 
 export const FORM_NAMES: Record<string, string> = {
@@ -85,7 +85,7 @@ export function chaseContent(s: MatterState, waitKey: string, subject: string | 
     case 'management_pack':
       return { resend: `What we need:\n${bullets(['the LPE1 (or the managing agent\'s own form)', 'service charge accounts for the last three years and the current budget', 'the buildings insurance schedule', 'details of any planned major works and any section 20 notices'])}` };
     case 'search': {
-      const name = SEARCH_NAMES[sub] ?? sub;
+      const name = searchNameOf(sub);
       return { resend: name ? `Outstanding: the ${name}.` : '' };
     }
     case 'redemption': {

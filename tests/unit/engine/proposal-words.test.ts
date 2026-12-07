@@ -26,7 +26,7 @@ test('a chase brief says when we asked, how often we have chased, and what this 
   s.waits.push({ key: 'id_check', subject: null, openedAt: '2026-09-01T09:00:00Z', chasesSentAt: ['2026-09-08T09:00:00Z'], closedAt: null } as never);
   const b = proposalBrief({ s, action: 'chase', detail: { waitKey: 'id_check', recipientRole: 'client' }, events: [], summary: '', names: { clients: ['Sam Patel'] } });
   assert.match(b.headline, /^We asked the client \(Sam Patel\) for their ID on 1 Sept 2026 and have had nothing back; chased once already, last on 8 Sept 2026\. This is chase 2: it repeats what we need and re-sends their links and forms\.$/);
-  assert.deepEqual(b.rows.find((r) => r[0] === 'Chased')?.slice(0, 2), ['Chased', '1× (last 8 Sept 2026)']);
+  assert.deepEqual(b.rows.find((r) => r[0] === 'Chased')?.slice(0, 2), ['Chased', 'Once (last on 8 Sept 2026)']);
   assert.equal(chaseTitle('id_check', 'client', null, s), 'Chase the client for their ID (asked 1 Sept, chased once)');
 });
 

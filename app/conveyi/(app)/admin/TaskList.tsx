@@ -9,6 +9,7 @@ import { DecisionPanel } from '@/app/shared/engine/DecisionPanel';
 import { CaseTodoReview, IssueReview, StepReview } from '@/app/shared/engine/StepReview';
 import { BusyButton, UploadButton } from '@/app/shared/engine/BusyButton';
 import { AddressAndSend } from '@/app/shared/engine/AddressAndSend';
+import { SendPreview } from '@/app/shared/engine/SendPreview';
 import { stepActionLabel, STEP_UPLOADS, directStep, uploadForStep, type UploadOutcome } from '@/app/shared/engine/stepUploads';
 import { type WorkItem , KIND_LABEL , pretty , chipLabel , quickApprovable } from '@/app/shared/engine/types';
 import { paths } from '@/lib/paths';
@@ -244,6 +245,19 @@ export default function TaskList({ who, sort, q }: { who: string; sort: TaskSort
     }
     finally { busyOn(eventId, false); }
   };
+  /** A previewed send, sent from its preview: the button says Sent, then the task leaves; a refusal stays in the preview with why. */
+  const sendPreviewed = async (i: WorkItem): Promise<boolean> => {
+    const gone = () => setTimeout(() => { markDone(i.ref.id); setOpen(null); void load(); window.dispatchEvent(new Event('conveyi:counts')); }, 1500);
+    if (i.ref.type === 'decision') {
+      try { await api(`/decisions/${i.ref.id}/resolve`, { method: 'POST', body: JSON.stringify({ option: 'approve' }) }); }
+      catch (e: unknown) { if ((e as { status?: number }).status !== 409) throw e; }
+      gone(); return true;
+    }
+    const ds = directStep(i.ref.id);
+    if (!ds) throw new Error('This step has no send.');
+    await api(`/matters/${i.matterId}/engine`, { method: 'POST', body: JSON.stringify(ds.body) });
+    gone(); return true;
+  };
   const load = useCallback(async () => {
     // Only the newest reload is applied: an older, slower one landing after it cannot put things back.
     const mine = ++loadSeq.current;
@@ -314,7 +328,7 @@ export default function TaskList({ who, sort, q }: { who: string; sort: TaskSort
       {outcome && <div className={`tl-out${outcome.ok ? '' : ' warn'}`} role="status">{outcome.text}</div>}
       {tasks.length === 0 && checkedAt && q.trim() && <div className="tl-clear" style={{ color: "#64748b" }}><Search size={16} /><span>Nothing Matches</span></div>}
       {tasks.length === 0 && checkedAt && !q.trim() && (
-        <div className="tl-clear"><CheckCircle size={16} /><span>All clear</span><span className="t">checked {checkedAt.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}</span></div>
+        <div className="tl-clear"><CheckCircle size={16} /><span>All Clear</span><span className="t">Checked {checkedAt.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}</span></div>
       )}
       {groups.length > 0 && <div className="tl-groups">
       {groups.map((g) => (
@@ -336,6 +350,7 @@ export default function TaskList({ who, sort, q }: { who: string; sort: TaskSort
             const isDeadline = i.ref?.type === 'case';
             const key = `${i.matterId}:${i.id}`;
             const isOpen = open === key;
+            const isPreview = open === `${key}:send`;
             const due = dueIn(i, now);
             return (
               <div key={key} className={`tl-item${isOpen ? ' open' : ''}${(i as { seen?: boolean }).seen === false && !clicked.has(key) ? ' new' : ''}`} data-tour="task-row" onClickCapture={() => markSeen(key, i)}>
@@ -348,8 +363,11 @@ export default function TaskList({ who, sort, q }: { who: string; sort: TaskSort
                   <span className={`age${due != null && due < 0 ? ' over' : due != null && due <= 2 ? ' soon' : ''}`}>{due != null ? (due < 0 ? `${-due}d overdue` : due === 0 ? 'due today' : `due in ${due}d`) : i.since ? stamp(i.since) : ''}</span>
                   <span className="tl-acts">
                   {isDecision && forConveyancer(i) && <span className="tl-for">For A Conveyancer</span>}
-                  {isDecision && !forConveyancer(i) && quickApprovable(i.kind) && !isOpen && <BusyButton className="tl-btn go" busyLabel="Approving…" doneLabel="Approved" onClick={() => quickApprove(key, i.ref.id)}>Approve</BusyButton>}
-                  {isStep && STEP_UPLOADS[i.ref.id]
+                  {isDecision && !forConveyancer(i) && i.preview && !isOpen && <button type="button" className={`tl-btn${isPreview ? ' on' : ' go'}`} aria-expanded={isPreview} onClick={() => setOpen(isPreview ? null : `${key}:send`)}>{isPreview ? 'Close Preview' : 'Preview'}</button>}
+                  {isDecision && !forConveyancer(i) && !i.preview && quickApprovable(i.kind) && !isOpen && <BusyButton className="tl-btn go" busyLabel="Approving…" doneLabel="Approved" onClick={() => quickApprove(key, i.ref.id)}>Approve</BusyButton>}
+                  {isStep && i.preview && directStep(i.ref.id)
+                    ? <button type="button" className={`tl-btn${isPreview ? ' on' : ' go'}`} aria-expanded={isPreview} onClick={() => setOpen(isPreview ? null : `${key}:send`)}>{isPreview ? 'Close Preview' : 'Preview'}</button>
+                    : isStep && STEP_UPLOADS[i.ref.id]
                     ? <UploadButton label={STEP_UPLOADS[i.ref.id].label} className="tl-btn go" onFiles={async (files, progress) => {
                         setStepMsg((m) => { const n = { ...m }; delete n[key]; return n; });
                         try {
@@ -390,6 +408,11 @@ export default function TaskList({ who, sort, q }: { who: string; sort: TaskSort
                   {!i.kind?.startsWith('aml_hold') && <button type="button" className="tl-x" title="Delete the task (restore it from Deleted)" onClick={() => void dismiss(i)}>Delete</button>}
                   </span>
                 </div>
+                {isPreview && (
+                  <div data-tour="task-panel" className="tl-open">
+                    <SendPreview api={api} matterId={i.matterId} target={isDecision ? { decision: i.ref.id } : { step: i.ref.id }} sendLabel={isDecision ? 'Send' : directStep(i.ref.id)?.label ?? 'Send'} onSend={() => sendPreviewed(i)} onCancel={() => setOpen((cur) => (cur === `${key}:send` ? null : cur))} />
+                  </div>
+                )}
                 {isOpen && isDecision && (
                   <div data-tour="task-panel" className="tl-open">
                     <DecisionPanel eventId={i.ref.id} inline onResolved={() => { markDone(i.ref.id); setOpen((cur) => (cur === key ? null : cur)); void load(); }} />

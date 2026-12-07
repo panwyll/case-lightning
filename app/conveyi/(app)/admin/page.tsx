@@ -112,12 +112,12 @@ function describeEngine(type: string, p: Record<string, any>): string {
     case 'action_rejected': return `Declined the proposed ${nice(p.action)}${subj}${p.reason ? ` — ${p.reason}` : ''}`;
     case 'action_failed': return `Approved ${nice(p.action)}${subj}, but it did not go through — ${p.reason ?? 'unknown error'}`;
     case 'action_suppressed': return `Engine held back ${nice(p.action)}${subj} (${nice(p.reason ?? 'not performed')})`;
-    case 'auto_clear_proposed': return `Rules cleared ${nice(p.subFlow ?? p.subject)}${subj}; put to a person to confirm`;
-    case 'auto_clear_confirmed': return `Confirmed the rules' clear of ${nice(p.subFlow ?? p.subject)}${subj}`;
-    case 'auto_clear_review_raised': return `Rules cleared ${nice(p.subFlow ?? p.subject)}${subj}; review raised`;
+    case 'auto_clear_proposed': return `Checks found nothing wrong with the ${nice(p.subFlow ?? p.subject)}${subj}; put to a person to confirm`;
+    case 'auto_clear_confirmed': return `Confirmed the ${nice(p.subFlow ?? p.subject)}${subj} is clear`;
+    case 'auto_clear_review_raised': return `Checks cleared the ${nice(p.subFlow ?? p.subject)}${subj}; put to a person to confirm`;
     case 'stage_advanced': return `Case moved from ${nice(p.from)} to ${nice(p.to)}${p.reason ? ` — ${p.reason}` : ''}`;
     case 'manual_handling_required': return `Case put into manual handling — ${nice(p.reason)}${p.detail ? `: ${p.detail}` : ''}`;
-    case 'search_ordered': return `Ordered the ${p.searchType} search from ${p.provider ?? 'the provider'}`;
+    case 'search_ordered': return `Ordered the ${nice(String(p.searchType ?? '')).replace(/^(?!LLC1|CON29)\w+/, (w) => w.toLowerCase())} search from ${p.provider ?? 'the provider'}`;
     case 'chase_sent': return `Chased ${nice(p.chase?.recipientRole ?? p.recipientRole)} for ${nice(p.chase?.waitKey ?? p.waitKey)}${p.chase?.subject ? ` ${p.chase.subject}` : ''}`;
     case 'acknowledgement_sent': return `Acknowledged ${p.ack?.what ?? 'a delivery'} to ${nice(p.ack?.recipientRole)}`;
     case 'request_sent': return `Asked ${nice(p.recipientRole)} for ${String(p.template ?? '').replace(/^request_/, '').replace(/_/g, ' ')}`;

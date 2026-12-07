@@ -23,8 +23,8 @@ export interface Template {
 const T = (key: string, channel: Template['channel'], subject: string, body: string, requires: string[] = []): Template => ({ key, channel, subject, body, requires });
 
 export const CLIENT_UPDATES: Record<string, Template> = {
-  searches_ordered: T('searches_ordered', 'client', 'Your {{dealOf}} {{property}} — searches ordered', 'Hello {{firstName}},\n\nA quick update on {{property}}: we have ordered the property searches ({{searchList}}). These usually take two to three weeks to come back from the local authority and other providers. We will let you know when they are all back.\n\nNothing is needed from you right now.\n\n{{feeEarner}}\n{{firmName}}'),
-  searches_all_back: T('searches_all_back', 'client', 'Your {{dealOf}} {{property}} — searches all back', 'Hello {{firstName}},\n\nAll the searches on {{property}} are back ({{searchList}}) and your conveyancer has been through each of them. We will set out what they show in your report on title.\n\n{{feeEarner}}\n{{firmName}}'),
+  searches_ordered: T('searches_ordered', 'client', 'Your {{dealOf}} {{property}} — searches ordered', 'Hello {{firstName}},\n\nA quick update on {{property}}: we have ordered {{searchList}}. These usually take two to three weeks to come back from the local authority and other providers. We will let you know when they are all back.\n\nNothing is needed from you right now.\n\n{{feeEarner}}\n{{firmName}}'),
+  searches_all_back: T('searches_all_back', 'client', 'Your {{dealOf}} {{property}} — searches all back', 'Hello {{firstName}},\n\nAll the searches on {{property}} are back: {{searchList}}. Your conveyancer has been through each of them, and we will set out what they show in your report on title.\n\n{{feeEarner}}\n{{firmName}}'),
   search_back_all_clear: T('search_back_all_clear', 'client', 'Your {{dealOf}} {{property}} — search received', 'Hello {{firstName}},\n\nThe {{searchName}} for {{property}} has come back and nothing in it needs any action. We will include a summary in your report on title.\n\n{{feeEarner}}\n{{firmName}}'),
   search_back_under_review: T('search_back_under_review', 'client', 'Your {{dealOf}} {{property}} — search received', 'Hello {{firstName}},\n\nThe {{searchName}} for {{property}} has come back and your conveyancer is reviewing one or two entries in it. That is normal — most searches have something to check. We will be in touch if anything needs your input.\n\n{{feeEarner}}\n{{firmName}}'),
   enquiries_raised: T('enquiries_raised', 'client', 'Your {{dealOf}} {{property}} — we have asked the seller\'s side', 'Hello {{firstName}},\n\n{{enquiryLine}}\n\n{{feeEarner}}\n{{firmName}}', ['enquiryLine']),
@@ -43,7 +43,7 @@ export const CLIENT_UPDATES: Record<string, Template> = {
   buildings_insurance_request__remortgage: T('buildings_insurance_request__remortgage', 'client', 'Your remortgage of {{property}}: buildings insurance', 'Hello {{firstName}},\n\nYour new lender needs to see that {{property}} is insured before the remortgage completes.\n\nPlease send us a copy of your current buildings insurance schedule, showing the insurer, the renewal date and the sum insured. If your new lender needs to be noted on the policy, ask your insurer to add them.\n\n{{feeEarner}}\n{{firmName}}'),
   balance_request: T('balance_request', 'client', 'Your {{dealOf}} {{property}}: the balance for completion', 'Hello {{firstName}},\n\nCompletion of {{property}} is set for {{completionDate}}. The completion statement we sent shows the balance we need from you; please make sure it reaches our client account as cleared funds at least two working days before completion.\n\nWe will give you our bank details by phone. Never send money to bank details you receive by email, even if the email appears to come from us: always check them with us by phone first.\n\n{{feeEarner}}\n{{firmName}}'),
   // ── The same news for other kinds of case: chosen by forTransaction (key__sale, key__remortgage, key__transfer). ──
-  searches_all_back__remortgage: T('searches_all_back__remortgage', 'client', 'Your remortgage of {{property}} — searches all back', 'Hello {{firstName}},\n\nAll the searches on {{property}} are back ({{searchList}}) and your conveyancer has been through each of them. Nothing in them holds up your remortgage; anything your new lender needs to know, we tell them.\n\n{{feeEarner}}\n{{firmName}}'),
+  searches_all_back__remortgage: T('searches_all_back__remortgage', 'client', 'Your remortgage of {{property}} — searches all back', 'Hello {{firstName}},\n\nAll the searches on {{property}} are back: {{searchList}}. Your conveyancer has been through each of them. Nothing in them holds up your remortgage; anything your new lender needs to know, we tell them.\n\n{{feeEarner}}\n{{firmName}}'),
   mortgage_offer_checked__remortgage: T('mortgage_offer_checked__remortgage', 'client', 'Your remortgage of {{property}} — new mortgage offer checked', 'Hello {{firstName}},\n\nWe have received and checked your new mortgage offer for {{property}}. Its conditions are in order. Next, we send you the mortgage deed to sign, and ask your current lender for the figure to pay them off on completion.\n\n{{feeEarner}}\n{{firmName}}'),
   exchanged__sale: T('exchanged__sale', 'client', 'Your sale of {{property}} — contracts exchanged', 'Hello {{firstName}},\n\nGood news: contracts have been exchanged on {{property}}. The sale is now legally binding and completion is set for {{completionDate}}.\n\nBefore then:\n• Arrange your move so the property is empty by 1pm on completion day, with everything the contract includes left behind.\n• Leave every set of keys with the estate agent; they release them once we confirm the buyer\'s money is in.\n• Take meter readings on the day and give them to your suppliers.\n\nOn completion we pay off your mortgage from the sale money and send you the balance, with a statement.\n\n{{feeEarner}}\n{{firmName}}'),
   completed__sale: T('completed__sale', 'client', 'Your sale of {{property}} — completed', 'Hello {{firstName}},\n\nYour sale of {{property}} has completed today: the buyer\'s money is in and the estate agent can release the keys. We are paying off your mortgage from the proceeds and will send you the balance, with a completion statement showing every figure.\n\n{{feeEarner}}\n{{firmName}}'),
@@ -82,7 +82,7 @@ export const CLIENT_UPDATES: Record<string, Template> = {
 };
 
 export const CHASES: Record<string, Template> = {
-  chase_search_provider: T('chase_search_provider', 'chase', '{{matterRef}} — {{searchName}} search outstanding ({{address}})', 'Dear {{recipientName}},\n\nOur reference {{matterRef}}. We ordered a {{searchName}} for {{address}} on {{orderedDate}} ({{ageWorkingDays}} working days ago) and have not yet received the result{{priorChaseNote}}. Please confirm the current position and expected return date.\n\nKind regards,\n{{feeEarner}}\n{{firmName}}', ['matterRef', 'address']),
+  chase_search_provider: T('chase_search_provider', 'chase', '{{matterRef}} — {{searchName}} outstanding ({{address}})', 'Dear {{recipientName}},\n\nOur reference {{matterRef}}. We ordered a {{searchName}} for {{address}} on {{orderedDate}} ({{ageWorkingDays}} working days ago) and have not yet received the result{{priorChaseNote}}. Please confirm the current position and expected return date.\n\nKind regards,\n{{feeEarner}}\n{{firmName}}', ['matterRef', 'address']),
   chase_enquiry_reply: T('chase_enquiry_reply', 'chase', '{{address}} — replies to enquiries outstanding (our ref {{matterRef}})', 'Dear {{recipientName}},\n\nOur reference {{matterRef}}. We refer to our enquiries in respect of {{address}}, which remain unanswered{{priorChaseNote}}.\n\n{{resend}}\n\nOur client is anxious to proceed; please let us have your client\'s replies by return, or tell us when to expect them.\n\nKind regards,\n{{feeEarner}}\n{{firmName}}', ['matterRef', 'address']),
   chase_proof_of_funds: T('chase_proof_of_funds', 'client', 'Your {{dealOf}} {{property}} — proof of funds still needed', 'Hello {{firstName}},\n\nA reminder that we are still waiting for your proof-of-funds form for {{property}}. We cannot exchange contracts until it is complete.\n\n{{resend}}\n\nIf anything in it is unclear, reply here and we will help.\n\n{{feeEarner}}\n{{firmName}}'),
   chase_signed_transfer: T('chase_signed_transfer', 'chase', '{{address}} — signed TR1 for completion (our ref {{matterRef}})', 'Dear {{recipientName}},\n\nOur reference {{matterRef}}. We act for the buyer of {{address}}. Contracts are exchanged and we are still waiting for the transfer (TR1) signed by your client{{priorChaseNote}}.\n\nPlease send it, or confirm it will be released on completion against your undertaking, so that completion is not delayed.\n\nYours faithfully,\n{{firmName}}'),
@@ -132,8 +132,8 @@ export const PARTY_NOTICES: Record<string, Template> = {
 
 /** Acknowledgements: it arrived, it is with us, no need to chase. */
 export const ACKS: Record<string, Template> = {
-  ack_counterparty: T('ack_counterparty', 'chase', '{{address}} — received, thank you (our ref {{matterRef}})', 'Dear {{recipientName}},\n\nThank you — we have received {{what}} in respect of {{address}}. It is with {{feeEarner}} for review and we will revert if anything further is needed.\n\nKind regards,\n{{feeEarner}}\n{{firmName}}', ['matterRef', 'address', 'what']),
-  ack_client: T('ack_client', 'client', '{{property}} — received, thank you', 'Hello {{firstName}},\n\nThank you — we have received {{what}} for {{property}}. {{feeEarner}} will review it and we will be in touch if anything is needed. Nothing more is needed from you right now.\n\n{{feeEarner}}\n{{firmName}}', ['property', 'what']),
+  ack_counterparty: T('ack_counterparty', 'chase', '{{address}} — received, thank you (our ref {{matterRef}})', 'Dear {{recipientName}},\n\nThank you — we have received {{what}} in respect of {{address}}. {{feeEarner}} will review what you sent and we will revert if anything further is needed.\n\nKind regards,\n{{feeEarner}}\n{{firmName}}', ['matterRef', 'address', 'what']),
+  ack_client: T('ack_client', 'client', '{{property}} — received, thank you', 'Hello {{firstName}},\n\nThank you — we have received {{what}} for {{property}}. {{feeEarner}} will look through what you sent and we will be in touch if anything is needed. Nothing more is needed from you right now.\n\n{{feeEarner}}\n{{firmName}}', ['property', 'what']),
 };
 
 export const SEARCH_NAMES: Record<string, string> = {
@@ -142,7 +142,20 @@ export const SEARCH_NAMES: Record<string, string> = {
   DRAINAGE_WATER: 'drainage and water search',
   ENVIRONMENTAL: 'environmental search',
   CHANCEL: 'chancel repair search',
+  MINING: 'coal mining search',
+  FLOOD: 'flood risk search',
+  HIGHWAYS: 'highways search',
+  PLANNING: 'planning history search',
 };
+
+/** A search as a message names it ("local authority search (CON29)"), never by its code ("FLOOD"). */
+export const searchNameOf = (code: string): string => SEARCH_NAMES[code] ?? `${code.replace(/_/g, ' ').toLowerCase()} search`;
+
+/** The searches as a sentence lists them: "the local land charges search (LLC1) and the local authority search (CON29)". */
+export function searchListOf(codes: string[]): string {
+  const xs = codes.map((c) => `the ${searchNameOf(c)}`);
+  return xs.length <= 1 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`;
+}
 
 export interface Rendered {
   subject: string;

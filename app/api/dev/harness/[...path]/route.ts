@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { devDecision, devDocuments, devEmailTask, devEmailThread, devIssueDraft, devIssueSend, devOpenSource, devReset, devResolve, devRun, devUpload, devView, devWork } from '@/lib/server/dev-harness';
+import { devDecision, devDocuments, devRawDocument, devSendPreview, devEmailTask, devEmailThread, devIssueDraft, devIssueSend, devOpenSource, devReset, devResolve, devRun, devUpload, devView, devWork } from '@/lib/server/dev-harness';
 import { machineSpec } from '@/lib/server/engine/spec';
 
 export const runtime = 'nodejs';
@@ -20,6 +20,13 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ pat
   if (/^matters\/[^/]+\/emails\/thread$/.test(p)) { await wait(500); return NextResponse.json(devEmailThread()); }
   if (/^matters\/[^/]+\/issues\/[^/]+\/message$/.test(p)) { await wait(600); try { return NextResponse.json(await devIssueDraft(decodeURIComponent(p.split('/')[3]), _req.nextUrl.searchParams.get('step') ?? '')); } catch (e) { return NextResponse.json({ error: e instanceof Error ? e.message : String(e) }, { status: 400 }); } }
   if (/^matters\/[^/]+\/engine$/.test(p)) return NextResponse.json(await devView());
+  if (/^matters\/[^/]+\/send-preview$/.test(p)) {
+    await wait(400);
+    const sp = _req.nextUrl.searchParams;
+    const preview = await devSendPreview(sp.get('decision') ? { decision: sp.get('decision')! } : { step: sp.get('step') ?? '' });
+    return preview ? NextResponse.json({ preview }) : NextResponse.json({ error: 'This task sends no form or document.' }, { status: 404 });
+  }
+  if (/^documents\/dev-[a-z0-9]+\/raw$/.test(p)) return new NextResponse(new Uint8Array(await devRawDocument(p.split('/')[1])), { headers: { 'content-type': 'application/pdf' } });
   if (p === 'dev/email-task') return NextResponse.json({ eventId: await devEmailTask() });
   if (/^decisions\/[A-Za-z0-9-]{3,40}$/.test(p)) { const d = await devDecision(p.split('/')[1]); return d ? NextResponse.json(d) : NextResponse.json({ error: 'Decision not found.' }, { status: 404 }); }
   if (p.startsWith('decisions')) return NextResponse.json({ decisions: [] });
@@ -45,7 +52,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ pat
   const p = (await params).path.join('/');
   const body = await req.json().catch(() => ({}));
   try {
-    if (p === 'reset') { devReset(req.nextUrl.searchParams.get('placing') === '1'); return NextResponse.json({ ok: true }); }
+    if (p === 'reset') { devReset(req.nextUrl.searchParams.get('placing') === '1', req.nextUrl.searchParams.get('sends') === '1'); return NextResponse.json({ ok: true }); }
     if (/^decisions\/[A-Za-z0-9-]{3,40}\/open-source$/.test(p)) return NextResponse.json(await devOpenSource(p.split('/')[1]));
     if (/^decisions\/[A-Za-z0-9-]{3,40}\/resolve$/.test(p)) { await wait(700); return NextResponse.json(await devResolve(p.split('/')[1], body)); }
     if (/^matters\/[^/]+\/engine\/upload$/.test(p)) { await wait(1500); return NextResponse.json(await devUpload(body.fileName, body.role ?? 'auto')); }

@@ -71,7 +71,7 @@ export function plainSummary(spec: Pick<DecisionSpec, 'kind' | 'summary'>): stri
   if (!m) return spec.summary;
   const reasons = m[2].split('; ').filter((r) => !/^confidence [\d.]+$/.test(r)).map((r) => r.replace(/^(.+): clear$/, '$1 passed the check').replace(/^no actionable flags$/, 'nothing in it needs action'));
   const what = m[1].replace(/^([A-Z0-9_]+) search$/, (_x, t: string) => `${t === 'LLC1' || t === 'CON29' ? t : t.replace(/_/g, ' ').toLowerCase()} search`).replace(/^ID\/AML check \((.+)\)$/, 'ID and AML check ($1)');
-  return `${what.replace(/^./, (c) => c.toUpperCase())} passed the rules${reasons.length ? `: ${reasons.join('; ')}` : ''}. Confirm it, or send it back. The case carries on meanwhile.`;
+  return `${what.replace(/^./, (c) => c.toUpperCase())} passed our checks${reasons.length ? `: ${reasons.join('; ')}` : ''}. Confirm it, or send it back. The case carries on meanwhile.`;
 }
 
 function addDecision(state: MatterState, e: EngineEvent, spec: DecisionSpec, subject: string | null): void {

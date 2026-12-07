@@ -9,6 +9,7 @@ import { CaseQuickActions } from '@/app/shared/engine/CaseQuickActions';
 import { api } from '@/app/shared/engine/api';
 import { ENGINE_CSS } from '@/app/shared/engine/ui';
 import { StepReview } from '@/app/shared/engine/StepReview';
+import { SendPreview } from '@/app/shared/engine/SendPreview';
 import EmailTemplates from '@/app/conveyi/(app)/admin/EmailTemplates';
 import { EmailThread } from '@/app/shared/engine/EmailThread';
 import { TaskMapping } from '@/app/conveyi/(app)/integrations/intouch/TaskMapping';
@@ -57,6 +58,7 @@ export function Harness() {
       </div>
       {typeof window !== 'undefined' && window.location.hash.startsWith('#step:')
         ? <StepReview api={api} matterId={MATTER} stepKey={window.location.hash.slice('#step:'.length)} onDone={() => {}} />
+        : typeof window !== 'undefined' && window.location.hash.startsWith('#send:') ? <SendPreview api={api} matterId={MATTER} target={{ step: window.location.hash.slice('#send:'.length) }} onSend={async () => { await new Promise((r) => setTimeout(r, 800)); return true; }} onCancel={() => {}} buttons={{ send: 'ep-btn primary', cancel: 'ep-btn' }} />
         : typeof window !== 'undefined' && window.location.hash === '#thread' ? <ThreadPanes />
         : typeof window !== 'undefined' && (window.location.hash === '#email-task' || window.location.hash === '#task-page') ? <EmailTask />
         : typeof window !== 'undefined' && window.location.hash === '#templates' ? <EmailTemplates />

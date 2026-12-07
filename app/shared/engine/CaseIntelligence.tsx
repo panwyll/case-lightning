@@ -2,7 +2,7 @@
 import { useState } from 'react';
 import type { CaseModel } from './CaseView';
 import { House } from './CaseloadMap';
-import { HEALTH_LABEL, fmtDay, pretty, type EngineEvent, type HealthBand, type HealthReason } from './types';
+import { HEALTH_LABEL, STAGE_LABEL, fmtDay, pretty, type EngineEvent, type HealthBand, type HealthReason } from './types';
 import { Check, CircleDot, Circle, AlertTriangle, Ban } from '@/app/shared/icons';
 
 /**
@@ -99,7 +99,7 @@ function activityLine(e: EngineEvent): string | null {
     case 'contracts_exchanged': return `Contracts exchanged — completion ${s('completionDate')}`;
     case 'completion_confirmed': return 'Completion confirmed';
     case 'funds_received': return `Funds received from ${pretty(s('fromRole'))}`;
-    case 'stage_advanced': return `Moved to ${pretty(s('to'))}`;
+    case 'stage_advanced': return `Moved to ${STAGE_LABEL[s('to')] ?? pretty(s('to'))}`;
     case 'client_decision_recorded': return `Client decided: ${pretty(s('subject'))} — ${pretty(s('decision'))}`;
     default: return null;
   }

@@ -19,7 +19,7 @@ test('a completion date on a weekend, a bank holiday, in the past or after the o
   assert.match(completionDateProblem(s, '2026-10-17', NOW)!, /Saturday/);
   assert.match(completionDateProblem(s, '2026-12-25', NOW)!, /bank holiday/);
   assert.match(completionDateProblem(s, '2026-09-30', NOW)!, /in the past/);
-  assert.match(completionDateProblem(s, '2026-12-01', NOW)!, /offer expires on 2026-11-30/);
+  assert.match(completionDateProblem(s, '2026-12-01', NOW)!, /offer expires on 30 November 2026/);
   assert.equal(completionDateProblem(s, '2026-10-16', NOW), null);
   // Moving the date after exchange is held to the same rules.
   const exchanged = { ...s, exchange: { ...s.exchange, exchangedAt: '2026-09-25T10:00:00Z', completionDate: '2026-10-16' } };
@@ -28,7 +28,7 @@ test('a completion date on a weekend, a bank holiday, in the past or after the o
 
 test('searches are aged on the completion day from the date they were made, not when they reached us', () => {
   const s = base({ lenderRequirements: { minUnexpiredYears: null, maxSearchAgeMonths: 6, acceptsNonFamilyGift: null, requiresEws1: null, note: null, recordedAt: NOW.toISOString() }, searches: { LLC1: { searchType: 'LLC1', status: 'reviewed', returnedAt: '2026-09-01T10:00:00Z', facts: { searchType: 'LLC1', flags: [], confidence: 1, searchDate: '2026-04-01' } } as never } });
-  assert.deepEqual(staleAtCompletion(s, '2026-10-16'), ['LLC1 (made 2026-04-01)'], 'a seller-supplied search made in April is past six months by mid-October');
+  assert.deepEqual(staleAtCompletion(s, '2026-10-16'), ['LLC1 (made 1 April 2026)'], 'a seller-supplied search made in April is past six months by mid-October');
   assert.deepEqual(staleAtCompletion(s, '2026-09-25'), []);
 });
 

@@ -72,7 +72,7 @@ export interface TaskContextView {
   files?: Array<{ documentId: string; title: string; summary: string; warn?: boolean; lines: Array<{ text: string; documentId?: string | null; page?: number | null; quote?: string | null; quoteIndex?: number; warn?: boolean }> }>;
   passed?: Array<{ text: string; evidence: Array<{ text: string; documentId?: string | null; page?: number | null; quote?: string | null }> }>;
   submitted?: { by: string; at: string | null } | null;
-  checklist?: Array<{ text: string; status: 'ok' | 'flag' | 'open'; evidence: Array<{ text: string; documentId?: string | null; page?: number | null; quote?: string | null; warn?: boolean; links?: Array<{ label: string; documentId: string; page?: number | null; quote?: string | null }> }> }>;
+  checklist?: Array<{ text: string; status: 'ok' | 'flag' | 'open'; link?: { documentId: string; page?: number | null; quote?: string | null }; action?: { label: string; decisionEventId: string }; evidence: Array<{ text: string; documentId?: string | null; page?: number | null; quote?: string | null; warn?: boolean; links?: Array<{ label: string; documentId: string; page?: number | null; quote?: string | null }> }> }>;
   history: Array<{ at: string; what: string }>;
   related: string[];
   unblocks: string | null;
@@ -361,7 +361,8 @@ export interface EngineEvent { id: string; seq: number; type: string; actor: str
 export const STAGES = ['instruction', 'pre_contract', 'contract_review', 'pre_exchange', 'exchanged', 'pre_completion', 'completed', 'post_completion'];
 
 /** The short chip on a task row when the API did not send one. */
-export const chipLabel = (kind: string): string => (kind === 'auto_clear' ? 'Auto-cleared' : (KIND_LABEL[kind] ?? pretty(kind)).split(' — ')[0]);
+/** A chip in Title Case: the kind's label, or its key in words ("note_actions" → "Note Actions"), never a raw key. */
+export const chipLabel = (kind: string): string => (kind === 'auto_clear' ? 'Checked Clear' : (KIND_LABEL[kind] ?? pretty(kind.split(':')[0]).replace(/\b\w/g, (c) => c.toUpperCase())).split(' — ')[0]);
 /**
  * Approvable from the row: anything the system sends or does from a standard template or a fixed action
  * (acknowledgements, updates, requests, chases, forms, the ID check, the signing pack, a search order).
@@ -382,7 +383,7 @@ export const KIND_LABEL: Record<string, string> = {
   contract: 'Contract: Approve For Signature',
   escalation: 'Escalation',
   bank_details: 'Bank Details: Confirm By Phone',
-  auto_clear: 'Passed The Rules: Confirm',
+  auto_clear: 'Checked Clear: Confirm',
   requisition: 'HMLR Requisition',
   proof_of_funds: 'Proof Of Funds: Sign Off',
   management_pack: 'Management Pack (LPE1)',
@@ -481,6 +482,8 @@ export interface WorkItem {
   assistantCan?: boolean;
   /** A locked file's task: the document its password opens. */
   documentId?: string | null;
+  /** A send carrying a form or a document: the row opens a preview of what goes, then Send. */
+  preview?: boolean;
   id: string;
   bucket: WorkBucket;
   matterId: string;

@@ -18,10 +18,12 @@ export function completionDateProblem(s: MatterState, date: string, from: Date, 
   if (date.slice(0, 10) < from.toISOString().slice(0, 10)) return `${date.slice(0, 10)} is before ${from.toISOString().slice(0, 10)}: a completion date cannot be in the past.`;
   if (!isWorkingDay(d, cal)) return `${date.slice(0, 10)} is a ${d.getUTCDay() === 0 || d.getUTCDay() === 6 ? WEEKDAY[d.getUTCDay()] : 'bank holiday'}: CHAPS and HM Land Registry are closed, so completion cannot happen that day.`;
   const expiry = (s.mortgage.facts as { expiryDate?: string | null } | null)?.expiryDate ?? null;
-  if (s.hasLender && expiry && date.slice(0, 10) > expiry.slice(0, 10)) return `The mortgage offer expires on ${expiry.slice(0, 10)}, before ${date.slice(0, 10)}: get an extension or a fresh offer first, or choose an earlier date.`;
+  if (s.hasLender && expiry && date.slice(0, 10) > expiry.slice(0, 10)) return `The mortgage offer expires on ${longDay(expiry)}, before ${longDay(date)}: get an extension or a fresh offer first, or choose an earlier date.`;
   return null;
 }
 
+/** "18 January 2027", never 2027-01-18. */
+const longDay = (iso: string): string => { const d = new Date(`${iso.slice(0, 10)}T12:00:00Z`); return Number.isNaN(d.getTime()) ? iso : d.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }); };
 /** How old a search will be, in months, on a given day: from the date it was made where the result says, else when it reached us. */
 export function searchAgeMonths(s: MatterState, searchType: string, on: Date): number | null {
   const sr = s.searches[searchType];
@@ -38,7 +40,7 @@ export function staleAtCompletion(s: MatterState, completionDate: string): strin
   return Object.keys(s.searches).filter((t) => (searchAgeMonths(s, t, on) ?? 0) > max).map((t) => {
     const sr = s.searches[t];
     const made = (sr?.facts as { searchDate?: string | null } | null | undefined)?.searchDate ?? sr?.returnedAt ?? '';
-    return `${t} (made ${made.slice(0, 10)})`;
+    return `${t} (made ${made ? longDay(made) : 'on an unknown date'})`;
   });
 }
 

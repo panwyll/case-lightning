@@ -61,7 +61,7 @@ export const ACKNOWLEDGE: Partial<Record<EventType, { recipient: 'seller_solicit
   survey_received: { recipient: 'client', what: 'the survey report' },
   specialist_report_received: { recipient: 'client', what: 'the specialist report' },
   property_forms_received: { recipient: 'client', what: 'your completed property forms' },
-  proof_of_funds_submitted: { recipient: 'client', what: 'your proof of funds form' },
+  proof_of_funds_submitted: { recipient: 'client', what: 'your proof-of-funds form' },
   mortgage_offer_received: { recipient: 'client', what: 'your mortgage offer' },
 };
 /** One acknowledgement per party per delivery, not one per attachment. */
@@ -111,7 +111,7 @@ export interface RunResult {
  * address for them on the case is not a failure (an agent is not always involved).
  */
 /** Source-of-funds issues still open (what a further proof-of-funds round must answer). */
-const openFundsIssues = (s: MatterState) => Object.values(s.issues).filter((i) => i.kind === 'source_of_funds' && (i.status === 'open' || i.status === 'negotiating') && !i.title.startsWith('Money still to arrive'));
+export const openFundsIssues = (s: MatterState) => Object.values(s.issues).filter((i) => i.kind === 'source_of_funds' && (i.status === 'open' || i.status === 'negotiating') && !i.title.startsWith('Money still to arrive'));
 
 export interface FirstRequest { to: 'seller_solicitor' | 'lender' | 'estate_agent' | 'client'; template: string; buyerOnly?: boolean; optional?: boolean }
 export const FIRST_REQUESTS: Partial<Record<EventType, FirstRequest>> = {
@@ -185,7 +185,7 @@ function enquiryLine(purpose: string, about: string | null, side: 'buyer' | 'sel
 }
 
 /** A source-of-funds question as the client reads it (the issue's title is ours, not theirs). */
-function fundsAsk(title: string): string {
+export function fundsAsk(title: string): string {
   if (/^Extra money from the client/i.test(title)) return 'Where the extra money you are putting in comes from, with a bank statement that shows it.';
   if (/^Money still to arrive/i.test(title)) return 'When the rest of the money will reach the account, and from where.';
   if (/gift/i.test(title)) return 'The gift: who it is from, a signed gift letter, and a statement showing the money leaving their account and reaching yours.';
@@ -898,7 +898,7 @@ export class EngineService {
       const context: Record<string, unknown> = {
         ...extra,
         eventType: e.type, payload: e.payload,
-        leaseholdForms: leasehold ? ' and the Leasehold Information Form (TA7)' : '',
+        leaseholdForms: leasehold ? ', with the Leasehold Information Form (TA7)' : '',
         completionDate: typeof p.completionDate === 'string' ? p.completionDate : fresh.exchange.completionDate ?? '',
         depositAmount: price ? ` (normally 10% of the price: £${Math.round(price / 1000).toLocaleString('en-GB')})` : '',
         transaction: side === 'seller' ? 'sale' : 'purchase',
@@ -1672,8 +1672,8 @@ export class EngineService {
     return { transaction: sale ? 'sale' : 'purchase', ...chaseContent(state, waitKey, subject, this.idProviderOpts(tenantId)) };
   }
 
-  /** How the ID provider reaches the client, for the words a chase or an update uses. */
-  private idProviderOpts(tenantId: string): { idProviderSendsLink: boolean; idProviderLabel: string } {
+  /** How the ID provider reaches the client, for the words a chase or an update uses (and their previews). */
+  idProviderOpts(tenantId: string): { idProviderSendsLink: boolean; idProviderLabel: string } {
     const idp = this.ports.idCheckProvider;
     // A provider routed per firm (InfoTrack on the firm's own account) answers for that firm.
     const firm = idp.forFirm?.(tenantId);
@@ -1910,7 +1910,7 @@ export class EngineService {
         continue;
       }
       const detail = { searchType, provider: this.ports.searchProvider.name };
-      if (await this.proposeUnless(tenantId, matterId, subflows, 'search_order', searchType, searchType, detail, `SEARCH ORDER\n\nSearch: ${searchType}\nProvider: ${this.ports.searchProvider.name}\nWhy: the case has entered pre-contract and this search is on its list.\n\nOrdering costs the firm a fee.`)) continue;
+      if (await this.proposeUnless(tenantId, matterId, subflows, 'search_order', searchType, searchType, detail, `SEARCH ORDER\n\nSearch: ${searchType}\nProvider: ${this.ports.searchProvider.name}\nWhy: the case has reached the Pre-Contract stage and this search is one it needs.\n\nOrdering costs the firm a fee.`)) continue;
       try {
         await this.perform(tenantId, matterId, 'search_order', detail);
       } catch (err) {

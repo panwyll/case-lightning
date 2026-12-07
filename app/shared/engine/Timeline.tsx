@@ -18,9 +18,10 @@ function issueLabel(e: EngineEvent, state: EngineState): string | null {
   if (!e.type.startsWith('issue_')) return null;
   const id = String(p.issueId ?? '');
   const i = state.issues?.[id];
-  const head = i ? `${id} ${pretty(i.kind)}: ${i.title}` : id;
+  // The issue as it reads on the Tasks list: its title, never its key (ISS-3) or kind (planning_enforcement).
+  const head = i ? i.title.replace(/\s*\[[a-z-]+:[^\]]*\]/g, '') : 'An issue';
   if (e.type === 'issue_raised') return `${head} · holds ${p.gate === 'none' ? 'nothing' : String(p.gate)}`;
-  if (e.type === 'issue_updated') return `${head} · ${String(p.status)}${p.gate ? ` · now holds ${p.gate === 'none' ? 'nothing' : String(p.gate)}` : ''}${p.note ? ` · ${String(p.note)}` : ''}`;
+  if (e.type === 'issue_updated') return `${head} · ${pretty(String(p.status))}${p.gate ? ` · now holds ${p.gate === 'none' ? 'nothing' : String(p.gate)}` : ''}${p.note ? ` · ${String(p.note)}` : ''}`;
   if (e.type === 'issue_resolved') return `${head} · ${pretty(String(p.resolution ?? ''))}${p.note ? ` · ${String(p.note)}` : ''}`;
   if (e.type === 'issue_withdrawn') return `${head} · ${String(p.reason ?? '')}`;
   if (e.type === 'issue_fatal') return `${head} · ${String(p.reason ?? '')}`;

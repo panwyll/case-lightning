@@ -236,7 +236,7 @@ test('timers: an unanswered search is chased at day 10 and escalated at day 18 w
   assert.equal(esc.status, 'pending');
   const dossier = await ports.documents.get(TENANT, esc.sourceDocumentId);
   assert.match((dossier?.extractedFacts as { content: string }).content, /ESCALATION DOSSIER/);
-  assert.match(esc.summary, /chased 2×|chased 1×/);
+  assert.match(esc.summary, /chased twice|chased once/);
   assert.deepEqual(await svc.tick(TENANT, MATTER), { chases: 0, escalations: 0 }, 'no second escalation while one is pending');
 
   // A senior resolves it (after opening the dossier) — then the search finally comes back and the wait closes.
