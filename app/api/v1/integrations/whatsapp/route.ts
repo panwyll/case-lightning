@@ -1,6 +1,6 @@
 import { NextRequest } from 'next/server';
 import { z } from 'zod';
-import { assertFeature } from '@/lib/server/config';
+import { assertFeature, config } from '@/lib/server/config';
 import { requireUser } from '@/lib/server/session';
 import { ok, fail } from '@/lib/server/http';
 import { writeAudit } from '@/lib/server/audit';
@@ -23,6 +23,8 @@ export async function GET() {
     const admin = user.role === 'ADMIN';
     return ok({
       canManage: admin,
+      // The deployment's own number (WHATSAPP_* in the environment), used when the firm has connected none of its own.
+      deploymentNumber: !c && !!config.whatsappPhoneNumberId && !!config.whatsappAccessToken,
       connection: c ? {
         status: c.status, statusDetail: c.statusDetail, phoneNumberId: c.phoneNumberId, wabaId: c.wabaId, displayPhone: c.displayPhone, verifiedName: c.verifiedName,
         templateStatus: c.templateStatus, connectedAt: c.connectedAt,
