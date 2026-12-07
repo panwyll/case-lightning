@@ -12,7 +12,6 @@ import { paths } from '@/lib/paths';
 
 interface Status {
   canManage: boolean;
-  deploymentNumber?: boolean;
   connection: { status: string; statusDetail: string | null; phoneNumberId: string; wabaId: string; displayPhone: string | null; verifiedName: string | null; templateStatus: string | null; connectedAt: string; webhookUrl: string | null; verifyToken: string | null } | null;
   template: { name: string; body: string };
   templates: Array<{ name: string; label: string; body: string; status: string | null }>;
@@ -159,7 +158,7 @@ export default function WhatsAppPage() {
               <span className={`eg-chip ${connected ? 'ok' : 'muted'}`}>{connected ? 'Connected' : 'Not connected'}</span>
               {c?.displayPhone && <b>{c.displayPhone}</b>}
               {c?.verifiedName && <span className="eg-sub">{c.verifiedName}</span>}
-              {(connected || s.deploymentNumber) && s.canManage && (
+              {connected && s.canManage && (
                 <span style={{ marginLeft: 'auto', display: 'flex', gap: 8 }}>
                   <button className="eg-btn" type="button" onClick={() => setEditing(!editing)}>{editing ? 'Cancel' : 'Change Details'}</button>
                   <BusyButton className="eg-btn" busyLabel="Disconnecting…" doneLabel="Disconnected" onClick={async () => { await api('/integrations/whatsapp', { method: 'DELETE' }); await load(); return true; }}>Disconnect</BusyButton>
