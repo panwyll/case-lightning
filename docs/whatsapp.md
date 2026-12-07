@@ -4,7 +4,40 @@ Each firm connects its own WhatsApp Business number on Meta's Cloud API (Tools �
 `lib/server/comms/whatsapp-firm.ts`, migration 146). Clients hear from the firm, and the firm owns
 the conversations. `WHATSAPP_*` in the environment is only a fallback for a deployment serving one firm.
 
-## Connecting (the firm's admin, about 15 minutes)
+## Connect WhatsApp (Meta's popup: the usual way)
+
+CONVEYi is a Meta Tech Provider; a firm connects in a couple of minutes without a developer account (Embedded Signup,
+`connectEmbedded` in `whatsapp-firm.ts`). The number is still the firm's and messages still go under the firm's name.
+
+1. The admin clicks **Connect WhatsApp** on Tools → WhatsApp. Meta's popup opens (the Facebook JS SDK, `FB.login` with
+   our configuration): they sign in to Facebook, choose or create the firm's business account and WhatsApp account,
+   and add and verify the number.
+2. Meta hands back a one-off code (good for five minutes) and the number's IDs. The server exchanges the code for a
+   business token scoped to that firm (`GET /oauth/access_token` with our app ID and secret) and keeps it encrypted
+   before anything else.
+3. Our app is subscribed to the firm's WhatsApp account (`POST /<WABA_ID>/subscribed_apps`) with an override callback:
+   the firm's own webhook address (`?firm=<tenant>`) and its verify token, so deliveries arrive exactly as for a firm on
+   its own app. They are signed with CONVEYi's app secret (`WHATSAPP_APP_SECRET`), read live.
+4. The number is registered (`POST /<PHONE_NUMBER_ID>/register`) with a six-digit two-step PIN we set and keep. A
+   number that already has a PIN is refused: the connection waits as **Registering The Number** with Meta's words and
+   a PIN field; **Register Number** tries again without redoing the popup. Meta allows 10 registrations per number in
+   72 hours.
+5. The firm adds a payment method in WhatsApp Manager (Meta bills it for template messages). Templates are submitted
+   from the page as before.
+
+On a demo server the button runs against the stand-in (`dev-whatsapp.ts`): no popup, the same server steps.
+
+**What CONVEYi needs set up in Meta (once):** the CONVEYi app accepted as a Tech Provider; business verification, app
+review and advanced access for `whatsapp_business_management` and `whatsapp_business_messaging` (until then only the
+app's own admins, developers and testers can use the popup, and onboarding is limited to 10 new accounts a week; 200
+after verification); the app **Live** (Meta does not send some webhooks to an app in development mode); Facebook Login
+for Business → Configurations: a configuration with the **WhatsApp Embedded Signup** login variation (its ID is
+`WHATSAPP_SIGNUP_CONFIG_ID`); Facebook Login for Business → Settings: Client OAuth login, Web OAuth login, Enforce
+HTTPS, Embedded Browser OAuth Login, Login with the JavaScript SDK on, and the app's domain in Allowed domains and
+Valid OAuth redirect URIs; the app subscribed to the `account_update` webhook. Environment: `WHATSAPP_APP_ID`,
+`WHATSAPP_SIGNUP_CONFIG_ID` and `WHATSAPP_APP_SECRET`; without all three the page offers only the manual way below.
+
+## Connecting with the firm's own Meta app (Use Your Own Meta App, about 15 minutes)
 
 1. Meta for Developers: an app of type Business, linked to the firm's Meta business account, with WhatsApp added.
 2. WhatsApp → API Setup: add the number and verify it. It cannot also be on the ordinary WhatsApp app.

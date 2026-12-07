@@ -17,7 +17,7 @@ import { query, queryOne, runAsSystem } from '../db';
 import { config } from '../config';
 import { decryptSecret, encryptSecret } from '../crypto';
 import { putBlob } from '../blob-store';
-import { WhatsAppClient, normaliseE164, type InboundItem, type InboundStatus } from './whatsapp';
+import { WhatsAppClient, exchangeSignupCode, normaliseE164, type InboundItem, type InboundStatus } from './whatsapp';
 import { answerClient, clientIntent, passedOnReply, type ClientIntent } from './client-answers';
 import { devWhatsAppOn, devWhatsAppTransport } from '../dev-whatsapp';
 
@@ -47,14 +47,21 @@ export interface WhatsAppConnection {
   connectedAt: string;
   accessToken: string;
   appSecret: string;
+  /** Connected through Meta's Connect WhatsApp popup (Embedded Signup), not with the firm's own Meta app. */
+  embedded: boolean;
 }
+
+/** What is kept encrypted: the token and, for a firm's own Meta app, its secret; for the popup, the two-step PIN we set. */
+interface Credentials { accessToken?: string; appSecret?: string; embedded?: boolean; pin?: string }
 
 type Row = { tenant_id: string; phone_number_id: string; waba_id: string; display_phone: string | null; verified_name: string | null; credentials_enc: string; verify_token: string; status: string; status_detail: string | null; template_status: string | null; connected_at: Date };
 
 function fromRow(r: Row): WhatsAppConnection | null {
   try {
-    const c = JSON.parse(decryptSecret(r.credentials_enc)) as { accessToken?: string; appSecret?: string };
-    return { tenantId: r.tenant_id, phoneNumberId: r.phone_number_id, wabaId: r.waba_id, displayPhone: r.display_phone, verifiedName: r.verified_name, verifyToken: r.verify_token, status: r.status, statusDetail: r.status_detail, templateStatus: r.template_status, connectedAt: r.connected_at.toISOString(), accessToken: c.accessToken ?? '', appSecret: c.appSecret ?? '' };
+    const c = JSON.parse(decryptSecret(r.credentials_enc)) as Credentials;
+    // Connected through Meta's popup, the firm's deliveries are signed by our own app (CONVEYi's secret, read live so a rotation needs no reconnect).
+    const appSecret = c.appSecret || (c.embedded ? config.whatsappAppSecret ?? '' : '');
+    return { tenantId: r.tenant_id, phoneNumberId: r.phone_number_id, wabaId: r.waba_id, displayPhone: r.display_phone, verifiedName: r.verified_name, verifyToken: r.verify_token, status: r.status, statusDetail: r.status_detail, templateStatus: r.template_status, connectedAt: r.connected_at.toISOString(), accessToken: c.accessToken ?? '', appSecret, embedded: !!c.embedded };
   } catch {
     return null;
   }
@@ -116,6 +123,74 @@ export async function saveWhatsAppConnection(tenantId: string, input: { phoneNum
     [tenantId, input.phoneNumberId.trim(), input.wabaId.trim(), info.displayPhone, info.verifiedName, encryptSecret(JSON.stringify({ accessToken, appSecret })), verifyToken, templateStatus]
   ));
   return (await whatsappConnection(tenantId))!;
+}
+
+/** Meta's Connect WhatsApp popup, where it can open: our app's ID and its sign-up configuration; the stand-in on a demo server. */
+export function signupConfig(): { appId: string; configId: string; standIn: boolean } | null {
+  if (devWhatsAppOn()) return { appId: 'stand-in', configId: 'stand-in', standIn: true };
+  return config.whatsappAppId && config.whatsappSignupConfigId && config.whatsappAppSecret ? { appId: config.whatsappAppId, configId: config.whatsappSignupConfigId, standIn: false } : null;
+}
+
+/**
+ * Connect through Meta's popup (Embedded Signup): the code it returned is exchanged for a token scoped to this firm,
+ * kept before anything else (the code is good once, for five minutes), then our app is subscribed to the firm's
+ * account with the firm's own webhook address, and the number registered. A registration Meta refuses (a two-step PIN
+ * already set on the number) leaves the connection waiting for that PIN, not lost: registerFirmNumber tries again.
+ */
+export async function connectEmbedded(tenantId: string, input: { code: string; phoneNumberId: string; wabaId: string }): Promise<WhatsAppConnection> {
+  const sc = signupConfig();
+  if (!sc) throw Object.assign(new Error('Connect WhatsApp is not set up on this server.'), { status: 400 });
+  const accessToken = sc.standIn
+    ? `stand-in-${crypto.randomBytes(8).toString('hex')}`
+    : await exchangeSignupCode({ appId: sc.appId, appSecret: config.whatsappAppSecret!, code: input.code }).catch((err: Error) => {
+      throw Object.assign(new Error(`Meta did not accept the sign-up. ${err.message} Try Connect WhatsApp again.`), { status: 400 });
+    });
+  const was = await whatsappConnection(tenantId);
+  const verifyToken = was?.verifyToken ?? crypto.randomBytes(24).toString('base64url');
+  const pin = String(crypto.randomInt(0, 1_000_000)).padStart(6, '0');
+  await saveRow(tenantId, { phoneNumberId: input.phoneNumberId, wabaId: input.wabaId, displayPhone: null, verifiedName: null, credentials: { accessToken, embedded: true, pin }, verifyToken, status: 'REGISTERING', detail: null, templateStatus: null });
+  const client = clientOf({ phoneNumberId: input.phoneNumberId, accessToken, appSecret: config.whatsappAppSecret ?? '', verifyToken });
+  await client.subscribeApp(input.wabaId, { uri: webhookUrlFor(tenantId), verifyToken }).catch(async (err: Error) => {
+    await setStatus(tenantId, 'REGISTERING', `Meta did not subscribe us to your WhatsApp account. ${err.message}`);
+    throw Object.assign(new Error(`Meta did not subscribe us to your WhatsApp account. ${err.message}`), { status: 400 });
+  });
+  return registerFirmNumber(tenantId, null);
+}
+
+/** Register the popup's number (again): with the PIN we set, or the number's existing two-step PIN when the admin gives it. */
+export async function registerFirmNumber(tenantId: string, pinGiven: string | null): Promise<WhatsAppConnection> {
+  const r = await runAsSystem(() => queryOne<Row>(`select * from whatsapp_connection where tenant_id = $1`, [tenantId]));
+  if (!r) throw Object.assign(new Error('Connect WhatsApp first.'), { status: 400 });
+  const creds = JSON.parse(decryptSecret(r.credentials_enc)) as Credentials;
+  if (!creds.embedded) throw Object.assign(new Error('This number was connected with your own Meta app.'), { status: 400 });
+  const pin = pinGiven?.trim() || creds.pin || '';
+  if (!/^\d{6}$/.test(pin)) throw Object.assign(new Error('The two-step PIN is six digits.'), { status: 400 });
+  const client = clientOf({ phoneNumberId: r.phone_number_id, accessToken: creds.accessToken ?? '', appSecret: config.whatsappAppSecret ?? '', verifyToken: r.verify_token });
+  try {
+    await client.registerNumber(pin);
+  } catch (err) {
+    const detail = `Meta did not register the number. ${(err as Error).message} If the number already has a two-step PIN, enter it and register again.`;
+    await setStatus(tenantId, 'REGISTERING', detail);
+    throw Object.assign(new Error(detail), { status: 400 });
+  }
+  const info = await client.phoneInfo().catch(() => ({ displayPhone: null, verifiedName: null }));
+  const templateStatus = await client.templateStatus(r.waba_id, UPDATE_TEMPLATE.name).catch(() => null);
+  await saveRow(tenantId, { phoneNumberId: r.phone_number_id, wabaId: r.waba_id, displayPhone: info.displayPhone, verifiedName: info.verifiedName, credentials: { ...creds, pin }, verifyToken: r.verify_token, status: 'CONNECTED', detail: null, templateStatus });
+  return (await whatsappConnection(tenantId))!;
+}
+
+async function saveRow(tenantId: string, v: { phoneNumberId: string; wabaId: string; displayPhone: string | null; verifiedName: string | null; credentials: Credentials; verifyToken: string; status: string; detail: string | null; templateStatus: string | null }): Promise<void> {
+  await runAsSystem(() => query(
+    `insert into whatsapp_connection (tenant_id, phone_number_id, waba_id, display_phone, verified_name, credentials_enc, verify_token, status, status_detail, template_status, connected_at, updated_at)
+     values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,now(),now())
+     on conflict (tenant_id) do update set phone_number_id = $2, waba_id = $3, display_phone = $4, verified_name = $5, credentials_enc = $6, verify_token = $7,
+       status = $8, status_detail = $9, template_status = $10, updated_at = now()`,
+    [tenantId, v.phoneNumberId.trim(), v.wabaId.trim(), v.displayPhone, v.verifiedName, encryptSecret(JSON.stringify(v.credentials)), v.verifyToken, v.status, v.detail, v.templateStatus]
+  ));
+}
+
+async function setStatus(tenantId: string, status: string, detail: string | null): Promise<void> {
+  await runAsSystem(() => query(`update whatsapp_connection set status = $2, status_detail = $3, updated_at = now() where tenant_id = $1`, [tenantId, status, detail])).catch(() => {});
 }
 
 /** Stop sending and reading. The details stay, so connecting again is one click. */

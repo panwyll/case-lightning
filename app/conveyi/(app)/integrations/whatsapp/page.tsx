@@ -12,7 +12,8 @@ import { paths } from '@/lib/paths';
 
 interface Status {
   canManage: boolean;
-  connection: { status: string; statusDetail: string | null; phoneNumberId: string; wabaId: string; displayPhone: string | null; verifiedName: string | null; templateStatus: string | null; connectedAt: string; webhookUrl: string | null; verifyToken: string | null } | null;
+  signup: { appId: string; configId: string; standIn: boolean } | null;
+  connection: { status: string; statusDetail: string | null; phoneNumberId: string; wabaId: string; displayPhone: string | null; verifiedName: string | null; templateStatus: string | null; connectedAt: string; embedded?: boolean; webhookUrl: string | null; verifyToken: string | null } | null;
   template: { name: string; body: string };
   templates: Array<{ name: string; label: string; body: string; status: string | null }>;
 }
@@ -89,6 +90,91 @@ function ConnectForm({ saved, onDone }: { saved: Status['connection']; onDone: (
   );
 }
 
+/** Meta's Facebook JS SDK, loaded once, for its Connect WhatsApp popup (Embedded Signup). */
+type FbLogin = (cb: (r: { authResponse?: { code?: string } | null }) => void, opts: Record<string, unknown>) => void;
+declare global { interface Window { FB?: { init(o: Record<string, unknown>): void; login: FbLogin }; fbAsyncInit?: () => void } }
+let sdk: Promise<NonNullable<Window['FB']>> | null = null;
+function facebookSdk(appId: string): Promise<NonNullable<Window['FB']>> {
+  if (!sdk) {
+    sdk = new Promise((resolve, reject) => {
+      window.fbAsyncInit = () => { window.FB!.init({ appId, autoLogAppEvents: true, xfbml: true, version: 'v27.0' }); resolve(window.FB!); };
+      const el = document.createElement('script');
+      el.src = 'https://connect.facebook.net/en_US/sdk.js';
+      el.async = true; el.defer = true; el.crossOrigin = 'anonymous';
+      el.onerror = () => { sdk = null; reject(new Error('Meta\'s sign-in could not load. Check nothing is blocking facebook.com and try again.')); };
+      document.body.appendChild(el);
+    });
+  }
+  return sdk;
+}
+
+/**
+ * Meta's popup: the firm signs in to Facebook, picks or registers its number, and Meta hands back a one-off code (the
+ * login callback) and the number's IDs (a message from the popup). Both are needed; they arrive in either order.
+ */
+async function signUpWithMeta(signup: NonNullable<Status['signup']>): Promise<{ code: string; phoneNumberId: string; wabaId: string }> {
+  if (signup.standIn) return { code: 'stand-in', phoneNumberId: '100000000000001', wabaId: '100000000000002' };
+  const FB = await facebookSdk(signup.appId);
+  return new Promise((resolve, reject) => {
+    let code: string | null = null;
+    let ids: { phoneNumberId: string; wabaId: string } | null = null;
+    let done = false;
+    const finish = (err?: Error) => {
+      if (done) return;
+      if (err) { done = true; window.removeEventListener('message', onMessage); reject(err); return; }
+      if (code && ids) { done = true; window.removeEventListener('message', onMessage); resolve({ code, ...ids }); }
+    };
+    const onMessage = (event: MessageEvent) => {
+      if (!event.origin.endsWith('facebook.com')) return;
+      let data: { type?: string; event?: string; data?: { phone_number_id?: string; waba_id?: string; current_step?: string; error_message?: string } };
+      try { data = JSON.parse(event.data as string); } catch { return; }
+      if (data.type !== 'WA_EMBEDDED_SIGNUP') return;
+      if (data.event === 'FINISH' && data.data?.phone_number_id && data.data.waba_id) { ids = { phoneNumberId: data.data.phone_number_id, wabaId: data.data.waba_id }; finish(); }
+      else if (data.event === 'CANCEL') finish(new Error('Meta\'s window was closed before the number was chosen. Connect WhatsApp again when ready.'));
+      else if (data.event === 'ERROR') finish(new Error(`Meta: ${data.data?.error_message ?? 'the sign-up did not finish.'}`));
+    };
+    window.addEventListener('message', onMessage);
+    FB.login((r) => {
+      code = r.authResponse?.code ?? null;
+      if (!code) { finish(new Error('Meta\'s window was closed before the sign-up finished. Connect WhatsApp again when ready.')); return; }
+      finish();
+      // The number's IDs come by message; give it a moment after the code before calling it lost.
+      setTimeout(() => finish(new Error('Meta did not say which number was chosen. Connect WhatsApp again.')), 15_000);
+    }, { config_id: signup.configId, response_type: 'code', override_default_response_type: true, extras: { setup: {} } });
+  });
+}
+
+function ConnectWithMeta({ signup, onDone }: { signup: NonNullable<Status['signup']>; onDone: () => void }) {
+  const [err, setErr] = useState<string | null>(null);
+  return (
+    <div style={{ marginTop: 12 }}>
+      <BusyButton className="eg-btn primary" busyLabel="Connecting…" doneLabel="Connected" onClick={async () => {
+        try {
+          setErr(null);
+          const r = await signUpWithMeta(signup);
+          await api('/integrations/whatsapp/signup', { method: 'POST', body: JSON.stringify(r) });
+          onDone(); return true;
+        } catch (e: unknown) { setErr(e instanceof Error ? e.message : 'WhatsApp did not connect.'); onDone(); return false; }
+      }}>Connect WhatsApp</BusyButton>
+      {err && <div className="eg-err" style={{ marginTop: 8 }}>{err}</div>}
+    </div>
+  );
+}
+
+function RegisterNumber({ onDone }: { onDone: () => void }) {
+  const [pin, setPin] = useState('');
+  const [err, setErr] = useState<string | null>(null);
+  return (
+    <div style={{ display: 'flex', gap: 8, marginTop: 10, flexWrap: 'wrap', alignItems: 'center' }}>
+      <input className="wa-in" id="wa-pin" aria-label="Two-step PIN" inputMode="numeric" autoComplete="off" maxLength={6} placeholder="Two-step PIN" value={pin} onChange={(e) => setPin(e.target.value.replace(/\D/g, ''))} style={{ width: 140 }} />
+      <BusyButton className="eg-btn primary" busyLabel="Registering…" doneLabel="Registered" disabled={pin.length > 0 && pin.length !== 6} onClick={async () => {
+        try { setErr(null); await api('/integrations/whatsapp/register', { method: 'POST', body: JSON.stringify({ pin: pin || null }) }); onDone(); return true; } catch (e: unknown) { setErr(e instanceof Error ? e.message : 'Meta did not register the number.'); return false; }
+      }}>Register Number</BusyButton>
+      {err && <div className="eg-err" style={{ width: '100%' }}>{err}</div>}
+    </div>
+  );
+}
+
 function FileTo({ m, onDone }: { m: Waiting; onDone: () => void }) {
   const [q, setQ] = useState('');
   const [hits, setHits] = useState<Hit[]>([]);
@@ -141,6 +227,8 @@ export default function WhatsAppPage() {
   useEffect(() => { void load(); }, [load]);
   const c = s?.connection ?? null;
   const connected = c?.status === 'CONNECTED';
+  const registering = c?.status === 'REGISTERING';
+  const [ownApp, setOwnApp] = useState(false);
 
   return (
     <div className="eg" style={{ maxWidth: 1100 }}>
@@ -155,20 +243,26 @@ export default function WhatsAppPage() {
         <>
           <div className="eg-card" style={{ padding: 14, marginBottom: 12 }}>
             <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
-              <span className={`eg-chip ${connected ? 'ok' : 'muted'}`}>{connected ? 'Connected' : 'Not connected'}</span>
+              <span className={`eg-chip ${connected ? 'ok' : registering ? 'pending' : 'muted'}`}>{connected ? 'Connected' : registering ? 'Registering The Number' : 'Not Connected'}</span>
               {c?.displayPhone && <b>{c.displayPhone}</b>}
               {c?.verifiedName && <span className="eg-sub">{c.verifiedName}</span>}
               {connected && s.canManage && (
                 <span style={{ marginLeft: 'auto', display: 'flex', gap: 8 }}>
-                  <button className="eg-btn" type="button" onClick={() => setEditing(!editing)}>{editing ? 'Cancel' : 'Change Details'}</button>
+                  {!c?.embedded && <button className="eg-btn" type="button" onClick={() => setEditing(!editing)}>{editing ? 'Cancel' : 'Change Details'}</button>}
                   <BusyButton className="eg-btn" busyLabel="Disconnecting…" doneLabel="Disconnected" onClick={async () => { await api('/integrations/whatsapp', { method: 'DELETE' }); await load(); return true; }}>Disconnect</BusyButton>
                 </span>
               )}
             </div>
-            {!connected && <HowToConnect />}
+            {registering && c?.statusDetail && <div className="eg-err" style={{ marginTop: 10 }}>{c.statusDetail}</div>}
+            {registering && s.canManage && <RegisterNumber onDone={() => void load()} />}
+            {!connected && !registering && s.canManage && s.signup && <ConnectWithMeta signup={s.signup} onDone={() => void load()} />}
+            {!connected && !registering && s.canManage && s.signup && (
+              <button className="eg-btn" type="button" style={{ marginTop: 10 }} onClick={() => setOwnApp(!ownApp)}>{ownApp ? 'Hide' : 'Use Your Own Meta App'}</button>
+            )}
+            {!connected && !registering && (!s.signup || ownApp) && <HowToConnect />}
             {!connected && !s.canManage && <p className="eg-sub" style={{ marginTop: 8 }}>An admin at your firm connects WhatsApp.</p>}
-            {s.canManage && (!connected || editing) && <ConnectForm saved={c} onDone={() => { setEditing(false); void load(); }} />}
-            {connected && c?.webhookUrl && (
+            {s.canManage && ((!connected && !registering && (!s.signup || ownApp)) || (editing && !c?.embedded)) && <ConnectForm saved={c} onDone={() => { setEditing(false); void load(); }} />}
+            {connected && !c?.embedded && c?.webhookUrl && (
               <>
                 <Copy id="wa-webhook" label="Webhook URL (Meta: WhatsApp > Configuration > Callback URL)" value={c.webhookUrl} />
                 {c.verifyToken && <Copy id="wa-verify" label="Verify Token" value={c.verifyToken} />}

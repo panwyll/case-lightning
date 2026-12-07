@@ -96,6 +96,9 @@ export const config = {
   whatsappAccessToken: env('WHATSAPP_ACCESS_TOKEN'),
   whatsappVerifyToken: env('WHATSAPP_VERIFY_TOKEN'),
   whatsappAppSecret: env('WHATSAPP_APP_SECRET'),
+  /** Embedded Signup (Meta's "Connect WhatsApp" popup): the CONVEYi Meta app's ID and its Facebook Login for Business configuration. Both are public; the app secret above signs the code exchange. */
+  whatsappAppId: env('WHATSAPP_APP_ID'),
+  whatsappSignupConfigId: env('WHATSAPP_SIGNUP_CONFIG_ID'),
   /** Optional: getAddress.io key for full address lists by postcode on the New Case form; without it the postcode is validated and the town filled from postcodes.io. */
   getAddressApiKey: env('GETADDRESS_API_KEY'),
   resendApiKey: env('RESEND_API_KEY'),

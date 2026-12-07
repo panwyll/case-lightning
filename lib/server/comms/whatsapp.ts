@@ -74,6 +74,30 @@ export class WhatsAppClient {
     return { bytes, mimeType: meta.mime_type ?? 'application/octet-stream' };
   }
 
+  /**
+   * Embedded Signup, step 2: our app subscribed to the firm's WhatsApp account, so its messages reach us. With an
+   * override, that account's deliveries go to the firm's own webhook address (Meta: Webhooks > Override), checked
+   * there with the verify token given.
+   */
+  async subscribeApp(wabaId: string, override?: { uri: string; verifyToken: string }): Promise<void> {
+    const res = await this.transport(`${this.root}/${wabaId}/subscribed_apps`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${this.cfg.accessToken}`, 'content-type': 'application/json' },
+      body: JSON.stringify(override ? { override_callback_uri: override.uri, verify_token: override.verifyToken } : {}),
+    });
+    if (res.status >= 400) throw new Error(metaError(res.status, await res.text()));
+  }
+
+  /** Embedded Signup, step 3: the number registered for the Cloud API. The PIN becomes (or must be) its two-step PIN. */
+  async registerNumber(pin: string): Promise<void> {
+    const res = await this.transport(`${this.base}/register`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${this.cfg.accessToken}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ messaging_product: 'whatsapp', pin }),
+    });
+    if (res.status >= 400) throw new Error(metaError(res.status, await res.text()));
+  }
+
   /** Free-form text (allowed inside the 24h customer-service window; otherwise Meta requires an approved template). */
   async sendText(to: string, body: string): Promise<{ messageId: string | null }> {
     const res = await this.transport(`${this.base}/messages`, {
@@ -210,4 +234,19 @@ export function normaliseE164(phone: string): string {
   if (digits.startsWith('00')) return digits.slice(2);
   if (digits.startsWith('0') && digits.length === 11) return `44${digits.slice(1)}`; // UK national → E.164
   return digits;
+}
+
+/**
+ * Embedded Signup, step 1: the code Meta's popup returns (good for five minutes) exchanged, server to server, for a
+ * business token scoped to that one firm (Meta: Onboarding business customers as a Tech Provider).
+ */
+export async function exchangeSignupCode(input: { appId: string; appSecret: string; code: string; apiVersion?: string }, transport?: WhatsAppTransport): Promise<string> {
+  const url = `https://graph.facebook.com/${input.apiVersion ?? 'v21.0'}/oauth/access_token?client_id=${encodeURIComponent(input.appId)}&client_secret=${encodeURIComponent(input.appSecret)}&code=${encodeURIComponent(input.code)}`;
+  const send: WhatsAppTransport = transport ?? (async (u, init) => { const r = await fetch(u, init); return { status: r.status, text: () => r.text() }; });
+  const res = await send(url, { method: 'GET', headers: {} });
+  const text = await res.text();
+  if (res.status >= 400) throw new Error(metaError(res.status, text));
+  const token = (JSON.parse(text || '{}') as { access_token?: string }).access_token;
+  if (!token) throw new Error('Meta returned no token for that sign-up.');
+  return token;
 }

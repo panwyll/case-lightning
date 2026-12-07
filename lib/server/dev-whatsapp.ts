@@ -4,7 +4,8 @@
  *
  *   • a message sent (text or template) is accepted and given an id; nothing leaves this machine. What was sent is on
  *     the case's message history as usual (client_message), which is what the phone shows;
- *   • the number is the demo firm's own, and every template reads Approved.
+ *   • the number is the demo firm's own, and every template reads Approved;
+ *   • Connect WhatsApp (Meta's popup) is accepted: the account subscribed to, the number registered.
  *
  * On only when the local-only conveniences are (lib/server/local-demo.ts): a deployed app never uses it.
  */
@@ -27,6 +28,8 @@ export const devWhatsAppTransport: WhatsAppTransport = async (url, init) => {
     const name = u.searchParams.get('name');
     return reply(200, { data: name ? [{ name, status: 'APPROVED', language: 'en_GB' }] : [] });
   }
+  // Connect WhatsApp (Meta's popup): the firm's account subscribed to, and its number registered.
+  if (init.method === 'POST' && (u.pathname.endsWith('/subscribed_apps') || u.pathname.endsWith('/register'))) return reply(200, { success: true });
   if (init.method === 'GET' && u.searchParams.get('fields')?.includes('display_phone_number')) {
     return reply(200, { display_phone_number: DEV_FIRM_NUMBER, verified_name: 'Anwyll & Co', quality_rating: 'GREEN' });
   }

@@ -4,7 +4,7 @@ import { assertFeature } from '@/lib/server/config';
 import { requireUser } from '@/lib/server/session';
 import { ok, fail } from '@/lib/server/http';
 import { writeAudit } from '@/lib/server/audit';
-import { UPDATE_TEMPLATE, disconnectWhatsApp, saveWhatsAppConnection, templateStatuses, webhookUrlFor, whatsappConnection } from '@/lib/server/comms/whatsapp-firm';
+import { UPDATE_TEMPLATE, disconnectWhatsApp, saveWhatsAppConnection, templateStatuses, webhookUrlFor, whatsappConnection, signupConfig } from '@/lib/server/comms/whatsapp-firm';
 import { STAFF_ALERT_TEMPLATE, SUMMARY_TEMPLATE } from '@/lib/server/comms/staff-whatsapp';
 
 export const runtime = 'nodejs';
@@ -23,9 +23,11 @@ export async function GET() {
     const admin = user.role === 'ADMIN';
     return ok({
       canManage: admin,
+      // Meta's Connect WhatsApp popup, where it can open (the admin's only).
+      signup: admin ? signupConfig() : null,
       connection: c ? {
         status: c.status, statusDetail: c.statusDetail, phoneNumberId: c.phoneNumberId, wabaId: c.wabaId, displayPhone: c.displayPhone, verifiedName: c.verifiedName,
-        templateStatus: c.templateStatus, connectedAt: c.connectedAt,
+        templateStatus: c.templateStatus, connectedAt: c.connectedAt, embedded: c.embedded,
         // The webhook's details are the admin's to paste into Meta; nobody else needs them.
         webhookUrl: admin ? webhookUrlFor(user.tenantId) : null, verifyToken: admin ? c.verifyToken : null,
       } : null,
