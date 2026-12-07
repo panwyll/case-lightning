@@ -10,3 +10,6 @@ export const LEGAL_ENTITY = 'AIFTRC LTD';
 export const COMPANY_NO = '17313284';
 export const REGISTERED_OFFICE = '128 City Road, London EC1V 2NX';
 export const CONTACT_EMAIL = 'admin@caselightning.co.uk';
+/** On the ICO's data protection register as a fee-paying controller. */
+export const ICO_REG = 'ZC321194';
+export const ICO_REGISTER_URL = `https://ico.org.uk/ESDWebPages/Entry/${ICO_REG}`;

@@ -1,6 +1,6 @@
 import type { Metadata } from 'next';
 import { NavHeader, SiteFooter, ctaHref, ROUTES } from '../../_components/shared';
-import { CONTACT_EMAIL, REGISTERED_OFFICE } from '@/lib/company';
+import { CONTACT_EMAIL, ICO_REG, REGISTERED_OFFICE } from '@/lib/company';
 
 export const metadata: Metadata = {
   title: 'Privacy Policy — CaseLightning',
@@ -61,7 +61,7 @@ export default function PrivacyPage() {
           <strong> firm is the data controller</strong> and we act as a <strong>processor</strong> on
           its behalf under our customer terms / data processing agreement. For account, billing and
           support data about the firm and its users, we are the controller. Our registered details:
-          {' '}{LEGAL_ENTITY}, {POSTAL}.
+          {' '}{LEGAL_ENTITY}, {POSTAL}. ICO registration number {ICO_REG}.
         </P>
 
         <H2>What data we process</H2>
