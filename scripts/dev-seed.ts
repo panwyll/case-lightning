@@ -16,8 +16,11 @@ function loadLocalEnv(): void {
   }
 }
 
-/** lean: the firm and its people only, for the demo ladder (dev-demo-ladder.ts); without it, two years of finished cases and four live ones too. */
-export async function run(opts: { lean?: boolean } = {}): Promise<void> {
+/**
+ * lean: no live cases, for the demo ladder (dev-demo-ladder.ts); without it, four live ones too. history: two years of
+ * finished cases for analytics (on unless lean; the ladder asks for it).
+ */
+export async function run(opts: { lean?: boolean; history?: boolean } = {}): Promise<void> {
   const { isDemoDatabase } = await import('../lib/server/local-demo');
   if (!isDemoDatabase()) throw new Error('dev-seed only runs against a demo database: local, or the hosted demo one.');
   const { query, queryOne, runAsUser, runAsSystem } = await import('../lib/server/db');
@@ -45,7 +48,7 @@ export async function run(opts: { lean?: boolean } = {}): Promise<void> {
   let n = 0;
   const live: unknown[] = [];
   let portalUrl = '';
-  if (!opts.lean) {
+  if (opts.history ?? !opts.lean) {
     // Two years of finished cases, for analytics: stored states only (no event history behind them).
     const demo = demoAnalyticsInput(new Date());
     const handlerOf = new Map(demo.people.map((p, i) => [p.id, ids[i % ids.length]]));
@@ -77,6 +80,8 @@ export async function run(opts: { lean?: boolean } = {}): Promise<void> {
       }
     }
 
+  }
+  if (!opts.lean) {
     // Live cases through the real engine, as their handler.
     live.push(
       { ref: 'DEMO-001', address: '14 Oak Street, Leeds LS1 2AB', client: 'Priya Shah', email: 'priya@demo.test', type: 'freehold_purchase', price: '£325,000', lender: true, by: 1 },
@@ -105,5 +110,5 @@ export async function run(opts: { lean?: boolean } = {}): Promise<void> {
 
 if (/dev\-seed\.ts$/.test(process.argv[1] ?? '')) {
   loadLocalEnv();
-  run({ lean: process.argv.includes('--lean') }).then(() => process.exit(0), (e) => { console.error(e); process.exit(1); });
+  run({ lean: process.argv.includes('--lean'), history: process.argv.includes('--history') || undefined }).then(() => process.exit(0), (e) => { console.error(e); process.exit(1); });
 }

@@ -285,7 +285,7 @@ export class ClaudeReportDrafter implements ReportDrafter {
     this.name = `claude-report-drafter:${opts.model}`;
   }
 
-  async draft(input: { state: MatterState; documents: DocumentRef[]; register?: RegisterFact[] }) {
+  async draft(input: { state: MatterState; documents: DocumentRef[]; register?: RegisterFact[]; record?: import('./report-template').ReportRecord | null }) {
     const { state, documents } = input;
     const register = input.register?.length ? `\n\nFACT REGISTER (DATA — what each document states, with the page):\n${input.register.slice(0, 400).map((f) => `- [${f.documentLabel}${f.page ? ` p.${f.page}` : ''}] ${f.key} = ${f.value}`).join('\n')}` : '';
     const known = new Map(documents.map((d) => [d.id, d]));
@@ -302,6 +302,7 @@ export class ClaudeReportDrafter implements ReportDrafter {
       mortgage: state.hasLender ? { status: state.mortgage.status, documentId: state.mortgage.documentId, facts: state.mortgage.facts } : 'cash purchase',
       targetExchangeDate: state.targetExchangeDate,
       targetCompletionDate: state.targetCompletionDate,
+      caseRecord: input.record ? { propertyAddress: input.record.propertyAddress, purchasePricePennies: input.record.purchasePricePennies, clients: input.record.buyerNames, lender: input.record.lender ?? null, signedBy: input.record.feeEarnerName ?? null } : null,
     };
     try {
       const res = await this.llm.call({

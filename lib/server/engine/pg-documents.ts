@@ -53,14 +53,16 @@ export class PgDocumentRepository implements DocumentRepository {
     return row ? toRef(row) : null;
   }
 
-  async createGenerated(input: { tenantId: string; matterId: string; docType: string; fileName: string; content: string; createdBy?: string | null }): Promise<DocumentRef> {
-    const hash = crypto.createHash('sha256').update(input.content).digest('hex');
+  async createGenerated(input: { tenantId: string; matterId: string; docType: string; fileName: string; content: string; createdBy?: string | null; /** What a person opens, when the text is not it (a laid-out form). The text stays the content that is read. */ pdf?: Buffer | null }): Promise<DocumentRef> {
+    const bytes = input.pdf ?? null;
+    const hash = crypto.createHash('sha256').update(bytes ?? input.content).digest('hex');
     const row = await queryOne<DocRow>(
       `insert into document (tenant_id, matter_id, source_type, storage_path, file_name, mime_type, size_bytes, hash_sha256, doc_type, extracted_facts, extraction_confidence, created_by)
-       values ($1,$2,'ENGINE',$3,$4,'text/plain',$5,$6,$7,$8::jsonb,1,$9)
+       values ($1,$2,'ENGINE',$3,$4,$10,$5,$6,$7,$8::jsonb,1,$9)
        returning id, tenant_id, matter_id, doc_type, file_name, web_url, extracted_facts, extraction_confidence`,
-      [input.tenantId, input.matterId, `engine://${input.matterId}/${input.fileName}`, input.fileName, Buffer.byteLength(input.content), hash, input.docType, JSON.stringify({ content: input.content }), input.createdBy ?? null]
+      [input.tenantId, input.matterId, `engine://${input.matterId}/${input.fileName}`, input.fileName, bytes ? bytes.length : Buffer.byteLength(input.content), hash, input.docType, JSON.stringify({ content: input.content }), input.createdBy ?? null, bytes ? 'application/pdf' : 'text/plain']
     );
+    if (bytes && row) await query(`insert into document_blob (document_id, tenant_id, bytes) values ($1, $2, $3)`, [row.id, input.tenantId, bytes]);
     return toRef(row as DocRow);
   }
 

@@ -13,7 +13,7 @@ const nextConfig: NextConfig = {
   // mupdf (WebAssembly: locked-PDF detection and unlocking) breaks when bundled ("_ is not a function"): it is loaded from
   // node_modules as it ships, and its .wasm is carried into every server function that can reach it.
   serverExternalPackages: ['pdfjs-dist', 'tesseract.js', '@napi-rs/canvas', 'mupdf', 'heic-decode', 'libheif-js', 'sharp'],
-  outputFileTracingIncludes: { '/api/**': ['./node_modules/mupdf/dist/mupdf-wasm.wasm'] },
+  outputFileTracingIncludes: { '/api/**': ['./node_modules/mupdf/dist/mupdf-wasm.wasm'], '/api/v1/engine/document-rules': ['./docs/document-rules/**'] },
   // Security headers (docs/security/cyber-essentials-audit.md). The Outlook add-in's pages (/addin) are framed by Outlook, so
   // framing is refused only where nothing legitimate frames the page.
   async headers() {

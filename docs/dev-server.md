@@ -5,10 +5,13 @@ The demo firm, as on localhost (`npm run dev:db`), on Vercel and Supabase, for d
 - **Vercel:** project `conveyi-dev` (https://conveyi-dev.vercel.app), separate from prod's `case-lightning`. No crons.
 - **Supabase:** project `conveyi-dev` in the Panwy organisation, Frankfurt, separate from prod. On the free plan it
   pauses after a week unused; restore it from the Supabase dashboard.
+- **Database URL:** the app's `DATABASE_URL` on Vercel is Supabase's transaction pooler (port 6543). The session
+  pooler (5432) caps clients on the free plan and Analytics' parallel queries hit `EMAXCONNSESSION`. Migrations and the
+  seed scripts still use the session pooler (`DEV_SERVER_DATABASE_URL`).
 - **Sign in:** only with the key: `DEV_SERVER_SIGN_IN` in `.env.dev-server.local` (gitignored). Without the key the
   sign-in route answers Not Found, as it does on prod.
 - **Reseed:** the button in the top bar (Reseed, then Reset Every Case?) wipes every firm's data and builds the demo
-  again, as `npm run dev:db` does, in the server, next to the database (`lib/server/demo-reset.ts`). About three minutes
+  again, as `npm run dev:db` does, in the server, next to the database (`lib/server/demo-reset.ts`). About four minutes
   hosted, under a minute locally. The same button is on localhost.
 - **The demo:** one purchase told ten times, "here's one I made earlier" (`scripts/dev-demo-ladder.ts`, a local file):
   Olivia Bennett buying 27 Ashgrove Road, CL-2501 (just instructed) to CL-2510 (completed). CL-2502 has the ID report
@@ -18,7 +21,9 @@ The demo firm, as on localhost (`npm run dev:db`), on Vercel and Supabase, for d
   search for CL-2503 (each read on filing, raising its decision), the agent chasing CL-2507, and Olivia on CL-2501.
   CL-2509 has an acknowledgement on Tasks with nothing to do but close. The demo's PDFs are read from their stored
   facts on any demo server (`lib/server/demo-readings.ts`), so a demo reads the same with or without an AI key.
-  No analytics history: `npm run dev:db -- --full` builds the old full book locally.
+  Analytics: two years of finished cases (HIST-, closed, for the Cases tab) and eight weeks of timed work and email
+  (`scripts/dev-demo-analytics.ts`, on the cases open each day) for the Time tab. `npm run dev:db -- --full` builds the
+  old full book locally.
 
 ## How it is kept apart from prod
 

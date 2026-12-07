@@ -1,0 +1,67 @@
+/**
+ * A decision's brief as the panel shows it (checklist, narrative, files), built the same way for showing it
+ * (GET /decisions/:id) and for checking an approval against its warnings (POST /decisions/:id/resolve).
+ */
+import { engine, productionPorts } from './adapters';
+import { query, queryOne } from '../db';
+import { taskContext } from './context';
+import { loadCrossChecks, loadCaseRecord } from './crosscheck-run';
+import { outboundChecklistFor } from './outbound-rules';
+import { clientCopy, notOnFileClaims } from './client-copy';
+import { previewProposal } from '../comms/preview';
+import type { EngineEvent, MatterState } from './types';
+
+export type DecisionMatterRow = { matter_ref: string; property_address: string; shadow_mode: boolean | null; buyer_names: string[] | null; seller_names: string[] | null; purchase_price: string | null; lender: string | null; counterparty_solicitor: string | null; counterparty_agent: string | null; exchange_target_date: string | null; completion_target_date: string | null };
+
+export async function loadDecisionContext(tenantId: string, matterId: string, eventId: string, sourceDocumentId: string, pre?: { events?: EngineEvent[]; matter?: DecisionMatterRow | null }): Promise<{ context: ReturnType<typeof taskContext> | null; state: MatterState; events: EngineEvent[]; matter: DecisionMatterRow | null }> {
+  const svc = engine();
+  const [events, matter] = await Promise.all([
+    pre?.events ?? svc.listEvents(tenantId, matterId),
+    pre?.matter !== undefined ? pre.matter : queryOne<DecisionMatterRow>(`select matter_ref, property_address, shadow_mode, buyer_names, seller_names, purchase_price::text, lender, counterparty_solicitor, counterparty_agent, exchange_target_date::text, completion_target_date::text from matter where id = $1 and tenant_id = $2`, [matterId, tenantId]).catch(() => null),
+  ]);
+  const [pageRow, factRows] = await Promise.all([
+    queryOne<{ pages: string; read: string; with_facts: string; unreadable: string; unattested: string; text_chars: string }>(`select count(*)::text as pages, count(*) filter (where verdict <> 'unattested')::text as read, count(*) filter (where verdict = 'facts')::text as with_facts, count(*) filter (where verdict = 'unreadable')::text as unreadable, count(*) filter (where verdict = 'unattested')::text as unattested, coalesce(sum(text_chars), 0)::text as text_chars from document_page where tenant_id = $1 and document_id = $2`, [tenantId, sourceDocumentId]).catch(() => null),
+    query<{ key: string; value: string; verified: boolean; note: string | null }>(`select key, value, verified, note from document_fact where tenant_id = $1 and document_id = $2 order by verified, key`, [tenantId, sourceDocumentId]).catch(() => []),
+  ]);
+  const review = pageRow && Number(pageRow.pages) > 0 ? { pages: Number(pageRow.pages), read: Number(pageRow.read), withFacts: Number(pageRow.with_facts), unreadable: Number(pageRow.unreadable), unattested: Number(pageRow.unattested), complete: Number(pageRow.unattested) === 0, facts: factRows.length, verified: factRows.filter((f) => f.verified).length, textLayer: Number(pageRow.text_chars) > 20, unverified: factRows.filter((f) => !f.verified).map((f) => ({ key: f.key, value: f.value, note: f.note })) } : null;
+  const crosschecks = await loadCrossChecks(tenantId, matterId);
+  const state = await svc.getState(tenantId, matterId);
+  const live = state.decisions[eventId];
+  // Proof of funds: the statements as read, so the brief can point at the salary lines and the gift arriving.
+  const statementFacts = live?.kind === 'proof_of_funds'
+    ? (await Promise.all((state.proofOfFunds.statements ?? []).filter((st) => st.readable).map(async (st) => { const doc = await productionPorts().documents.get(tenantId, st.documentId).catch(() => null); const f = doc?.extractedFacts as { transactions?: unknown[]; salaryCredits?: unknown[] } | null; return f && Array.isArray(f.transactions) ? { documentId: st.documentId, fileName: doc?.fileName ?? st.fileName, facts: f as never } : null; }))).filter((x): x is NonNullable<typeof x> => !!x)
+    : [];
+  const context = live
+    ? taskContext({ state, events, target: { kind: 'decision', decision: live }, review, statementFacts, crosschecks, matter: { matterRef: matter?.matter_ref ?? null, propertyAddress: matter?.property_address ?? null, buyerNames: matter?.buyer_names, sellerNames: matter?.seller_names, purchasePrice: matter?.purchase_price, lender: matter?.lender, counterpartySolicitor: matter?.counterparty_solicitor, counterpartyAgent: matter?.counterparty_agent, exchangeTargetDate: matter?.exchange_target_date, completionTargetDate: matter?.completion_target_date } })
+    : null;
+  // Outbound: the report on title and every proposed message or document are run through their file's rules
+  // (outbound-rules.ts). A broken rule is a warning the approver answers; each rule passed shows with its evidence.
+  if (context && live && (live.kind === 'report_on_title' || live.kind === 'proposal')) {
+    try {
+      let content: string | null = null;
+      let message: { subject: string; body: string } | null = null;
+      if (live.kind === 'report_on_title') {
+        const doc = await svc.getDocument(tenantId, matterId, sourceDocumentId).catch(() => null);
+        const draft = ((doc?.extractedFacts as { content?: string } | null)?.content) ?? null;
+        // The rules judge what the client will get (the clean copy); each claim the draft could not find on the file is
+        // a warning of its own, answered or corrected in the Client Copy before Approve.
+        content = draft ? clientCopy(draft) : null;
+        if (draft) context.checklist.push(...notOnFileClaims(draft).map((c) => ({ text: c.line, status: 'flag' as const, evidence: [{ text: c.sentence, documentId: sourceDocumentId, quote: c.claim, warn: true }] })));
+      } else {
+        const pr = Object.values(state.proposals).find((x) => x.eventId === eventId) ?? null;
+        const pv = pr ? await previewProposal(tenantId, matterId, pr.action, (pr.detail ?? {}) as Record<string, unknown>).catch(() => null) : null;
+        if (pv && pv.kind !== 'action') message = { subject: pv.subject, body: pv.body };
+      }
+      if (content || message) {
+        const [reg, record] = await Promise.all([productionPorts().documents.loadRegister?.(tenantId, matterId).catch(() => null) ?? null, loadCaseRecord(tenantId, matterId).catch(() => null)]);
+        const signer = live.kind === 'report_on_title' ? (await queryOne<{ name: string | null }>(`select coalesce(u.display_name, u.email) as name from matter m left join app_user u on u.id = coalesce(m.assigned_to, m.created_by) where m.id = $1 and m.tenant_id = $2`, [matterId, tenantId]).catch(() => null))?.name ?? null : undefined;
+        const out = outboundChecklistFor(live, state, { content, message, signer, register: reg?.facts ?? [], record: record ? { matterRef: record.matterRef ?? null, propertyAddress: record.propertyAddress ?? null, purchasePricePennies: record.purchasePricePennies ?? null, buyerNames: record.buyerNames ?? [], sellerNames: record.sellerNames ?? [], lender: record.lender ?? null } : null });
+        context.checklist.push(...out.flags.map((f) => ({ text: f.text, status: 'flag' as const, evidence: f.evidence.map((e) => ({ ...e, warn: true })) })));
+        context.passed.push(...out.passed);
+      }
+    } catch (err) {
+      console.warn('[decision-context] outbound rules could not run', (err as Error).message);
+    }
+  }
+  return { context, state, events, matter };
+}

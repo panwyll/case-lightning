@@ -116,6 +116,20 @@ export const productionSigning: SigningPort = {
     if (override?.body?.trim()) r.body = override.body.trim();
     const held = messageProblem(r);
     if (held) throw new Error(`Not sent: the message looks wrong (${held}).`);
+    // The signing pack's own rules (engine/outbound-rules.ts): the deeds on file, the borrowers, the contract against the register, the witness and dating instructions, the death stop, the details.
+    {
+      const [{ outboundContext }, { outboundHoldReason }] = await Promise.all([import('./comms/adapters'), import('./engine/outbound-rules')]);
+      const base = await outboundContext(tenantId, matterId).catch(() => null);
+      const why = outboundHoldReason('signing_pack', {
+        subject: r.subject, text: r.body, state: base?.state ?? null, register: base?.register ?? [],
+        record: base?.record ?? { matterRef: m.matter_ref, propertyAddress: m.property_address, purchasePricePennies: null, buyerNames: m.buyer_names ?? [], sellerNames: [] },
+        known: { ...(base?.known ?? {}), others: [...(base?.known?.others ?? []), firm.name, m.fee_name ?? '', m.client_name ?? '', adapter?.label ?? ''].filter(Boolean) },
+        deeds: { wet: inInk, electronic: [...envelopes.map((e) => e.document), ...withProvider], missingFiles: [] },
+        recipients: [{ role: 'client', addresses: m.client_emails?.length ? m.client_emails : [m.client_email] }],
+        edited: !!(override?.subject?.trim() || override?.body?.trim()),
+      });
+      if (why) throw new Error(`Not sent: the message looks wrong (${why}).`);
+    }
     const { signatureFor, signedHtml, signedText } = await import('./signature');
     const sig = await signatureFor(tenantId, sender).catch(() => null);
     const body = signedText(r.body, sig);

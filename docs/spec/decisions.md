@@ -12,6 +12,8 @@ A decision is a person's call on something the engine read or wants to do. It is
   - reject (a proposal) → not sent; if the case still needs it, **Send It** ([triggers.md](triggers.md)); reject (a report) → **Draft Again**;
   - escalate → see below.
 - **Anything but approve needs a reason**, stored on the event.
+- **Approving a review with warnings needs an answer to each one**: every flagged line on the checklist gets a few words on why it is fine, and Approve stays locked until each has one. The server refuses an approval with a warning unanswered (`warnings.ts`, `decisions/[eventId]/resolve`), and the answers are stored in the decision's note. Asking for more, escalating or rejecting needs no per-warning answer. Proposals and notes have no warnings. A warning is never just ticked.
+- **The client gets the client copy**: on a report on title, or a proposal that sends the completion statement, the reviewer reads the marked-up draft and edits the **Client Copy** (markers stripped, gaps kept, `client-copy.ts`); what is approved is what is sent and filed. A gap left in holds the send with a task naming it.
 - **Escalating names a person** who can open the case (`/matters/:id/escalate-to`); the machine refuses without one or to oneself. It leaves the handler's list and lands on theirs. Their answer settles the original in its own terms (a report approved/returned, a proposal sent/not, a held clear applied). Timer escalations go to the case handler.
 - **Every decision cites its source** (a document, a page).
 - **Quick approve** only for standard sends; anything that reads a document or an AI draft opens to review.

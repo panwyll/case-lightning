@@ -658,7 +658,9 @@ export function reviewTransactions(facts: ProofOfFundsFacts, evidence: EvidenceD
   // Declared sources with an amount but no statement that could be read for them.
   facts.sources.forEach((s, i) => {
     if (s.kind === 'mortgage' || s.amountPennies === 0) return;
-    const readable = statementDocs.some((d) => d.sourceIndex === i + 1 && d.statement);
+    // A gift's money is seen on the donor's statement as much as on the client's: the letter beside it is not the evidence of the money.
+    const forSource = (d: { sourceIndex: number | null; donorFor: number | null }) => d.sourceIndex === i + 1 || (s.kind === 'gift' && d.donorFor === i + 1);
+    const readable = statementDocs.some((d) => forSource(d) && d.statement);
     const attached = evidence.some((d) => d.sourceIndex === i + 1);
     const slips = evidence.filter((d) => d.sourceIndex === i + 1 && d.kind === 'payslip');
     if (attached && !readable && !statementDocs.some((d) => d.sourceIndex === i + 1) && slips.length) {
@@ -668,7 +670,7 @@ export function reviewTransactions(facts: ProofOfFundsFacts, evidence: EvidenceD
       push({ code: `PAYSLIPS_NOT_STATEMENTS:${s.kind.toUpperCase()}`, severity: 'medium', description: `${slips.length} payslip${slips.length === 1 ? '' : 's'} attached for ${FUND_SOURCE_LABEL[s.kind].toLowerCase()} (${gbp(s.amountPennies)})${employer ? ` from ${employer}` : ''}${net.length ? `, net ${gbp(Math.max(...net))} a period` : ''}: income is evidenced, but no statement shows the money.`, locator: cite(slips[0], null) }, { key: `PAYSLIPS_NOT_STATEMENTS:${i + 1}`, flagCode: 'PAYSLIPS_NOT_STATEMENTS', documentId: slips[0].id, transaction: null, question: `Thank you for the payslips — they show your income${employer ? ` from ${employer}` : ''}. We also need to see the money itself: please attach statements for the account your salary is paid into, and for the account the ${FUND_SOURCE_LABEL[s.kind].toLowerCase()} is held in if that is different, covering the last three months.` });
       return;
     }
-    if (attached && !readable && !statementDocs.some((d) => d.sourceIndex === i + 1)) {
+    if (attached && !readable && !statementDocs.some((d) => forSource(d))) {
       push({ code: `NO_STATEMENT:${s.kind.toUpperCase()}`, severity: 'medium', description: `The documents attached for ${FUND_SOURCE_LABEL[s.kind].toLowerCase()} (${gbp(s.amountPennies)}) are not bank statements; the money itself has not been seen.`, locator: { section: `Source ${i + 1}` } }, { key: `NO_STATEMENT:${i + 1}`, flagCode: 'NO_STATEMENT', documentId: '', transaction: null, question: `For the ${gbp(s.amountPennies)} from ${FUND_SOURCE_LABEL[s.kind].toLowerCase()}, please send the bank statements for the account the money is in now, covering the last three months.` });
     }
   });

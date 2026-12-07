@@ -213,6 +213,8 @@ export function sandboxCommsDeps(): CommsDeps {
     ackMode: 'send',
     templateOverride: real.templateOverride,
     briefFor: real.briefFor,
+    // Reading the case for the outbound rules is not an outward effect: a sandbox's messages are held by the same rules.
+    outboundContext: real.outboundContext,
     onChaseDrafted: async () => {},
   };
 }

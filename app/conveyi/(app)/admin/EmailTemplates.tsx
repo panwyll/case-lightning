@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Paperclip, Search } from '@/app/shared/icons';
 import { BusyButton } from '@/app/shared/engine/BusyButton';
 import { CaseSearch, type CaseHit } from '@/app/shared/engine/CaseSearch';
+import { RuleCheck, rulesOffFrom, scanAllowsSave, type Choices, type Scan, type StoredOff } from './RuleCheck';
 
 async function api<T = any>(path: string, options: RequestInit = {}): Promise<T> {
   const token = typeof window !== 'undefined' ? window.localStorage.getItem('cl_token') : null;
@@ -19,6 +20,17 @@ async function api<T = any>(path: string, options: RequestInit = {}): Promise<T>
   if ((options.method ?? 'GET').toUpperCase() !== 'GET' && typeof window !== 'undefined') window.dispatchEvent(new Event('conveyi:counts'));
   return json as T;
 }
+
+/** A request whose refusal carries a body worth reading (a save the rules refused: the scan and the rules turned off). */
+async function call(path: string, options: RequestInit = {}): Promise<{ ok: boolean; status: number; json: any }> {
+  const token = typeof window !== 'undefined' ? window.localStorage.getItem('cl_token') : null;
+  const res = await fetch(`/api/v1${path}`, { credentials: 'include', headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) }, ...options });
+  const text = await res.text();
+  return { ok: res.ok, status: res.status, json: text ? JSON.parse(text) : {} };
+}
+/** The rule check for the template being edited: the scan (for the words it was run on), the rules turned off, what a save turned back on. */
+type Rc = { id: string; kind: string | null; scan: Scan | null; forText: string; stored: StoredOff[]; turnedBackOn: string[] };
+const textKey = (t: { subjectTemplate: string | null; bodyTemplate: string }) => `${t.subjectTemplate ?? ''}\n${t.bodyTemplate}`;
 
 interface Tpl { id: string; name: string; category: string; subjectTemplate: string | null; bodyTemplate: string; styleTag: string; attachDocTemplateIds?: string[]; isActive?: boolean }
 interface DocTpl { id: string; name: string; step?: string | null }
@@ -81,6 +93,8 @@ export default function EmailTemplates() {
   const [previewCase, setPreviewCase] = useState<CaseHit | null>(null);
   const [live, setLive] = useState<{ subject: string; body: string } | null>(null);
   const [liveErr, setLiveErr] = useState<string | null>(null);
+  const [rc, setRc] = useState<Rc | null>(null);
+  const [choices, setChoices] = useState<Choices>({});
 
   const load = useCallback(async () => {
     try {
@@ -126,10 +140,47 @@ export default function EmailTemplates() {
     return () => clearTimeout(t);
   }, [cur?.id, cur?.subjectTemplate, cur?.bodyTemplate, previewCase?.id]); // eslint-disable-line react-hooks/exhaustive-deps
   const set = (patch: Partial<Tpl>) => setTemplates((ts) => (ts ?? []).map((t) => t.id === sel ? { ...t, ...patch } : t));
+  // The rules turned off for the chosen template (and whether the rules apply to it at all); the check itself waits for Check or Save.
+  useEffect(() => {
+    setRc(null); setChoices({});
+    if (!sel) return;
+    let live = true;
+    call(`/admin/templates/${sel}/rules`, { method: 'POST', body: '{}' }).then((r) => { if (live && r.ok) setRc({ id: sel, kind: r.json.scan?.kind ?? null, scan: null, forText: '', stored: r.json.rulesOff ?? [], turnedBackOn: [] }); }).catch(() => {});
+    return () => { live = false; };
+  }, [sel]);
+  const check = async (t: Tpl) => {
+    const r = await call(`/admin/templates/${t.id}/rules`, { method: 'POST', body: JSON.stringify({ subject: t.subjectTemplate ?? '', body: t.bodyTemplate }) });
+    if (!r.ok) { setErr(r.json.error || 'Could not check it.'); return false; }
+    setRc({ id: t.id, kind: r.json.scan?.kind ?? null, scan: r.json.scan, forText: textKey(t), stored: r.json.rulesOff ?? [], turnedBackOn: [] });
+    return true;
+  };
+  const turnBackOn = async (t: Tpl, ruleId: string) => {
+    const r = await call(`/admin/templates/${t.id}/rules?ruleId=${encodeURIComponent(ruleId)}`, { method: 'DELETE' });
+    if (!r.ok) { setErr(r.json.error || 'Could not turn it back on.'); return false; }
+    setRc((c) => (c && c.id === t.id ? { ...c, stored: r.json.rulesOff ?? [] } : c));
+    return true;
+  };
 
   const save = async (t: Tpl) => {
     try {
-      const r = await api<{ template: Tpl }>(`/admin/templates/${t.id}`, { method: 'PATCH', body: JSON.stringify({ name: t.name, category: t.category, subjectTemplate: t.subjectTemplate ?? '', bodyTemplate: t.bodyTemplate, styleTag: t.styleTag, attachDocTemplateIds: t.attachDocTemplateIds ?? [] }) });
+      // The rules ticked off on a check of these very words go with the save; the server checks again either way.
+      const fresh = rc && rc.id === t.id && rc.scan && rc.forText === textKey(t);
+      const rulesOff = fresh ? rulesOffFrom(rc!.scan, choices, rc!.stored) : [];
+      const res = await call(`/admin/templates/${t.id}`, { method: 'PATCH', body: JSON.stringify({ name: t.name, category: t.category, subjectTemplate: t.subjectTemplate ?? '', bodyTemplate: t.bodyTemplate, styleTag: t.styleTag, attachDocTemplateIds: t.attachDocTemplateIds ?? [], ...(rulesOff.length ? { rulesOff } : {}) }) });
+      if (!res.ok) {
+        if (res.json.scan) {
+          // Refused by the rules: the results show under the editor, failing rules first.
+          setRc({ id: t.id, kind: res.json.scan.kind ?? null, scan: res.json.scan, forText: textKey(t), stored: res.json.rulesOff ?? [], turnedBackOn: [] });
+          setErr(res.status === 400 ? res.json.error : null);
+          return false;
+        }
+        setErr(res.json.error || `Could not save (HTTP ${res.status}).`);
+        return false;
+      }
+      setErr(null);
+      const r = res.json as { template: Tpl; scan?: Scan; rulesOff?: StoredOff[]; turnedBackOn?: string[] };
+      if (r.scan) { setRc({ id: t.id, kind: r.scan.kind, scan: r.scan, forText: textKey(t), stored: r.rulesOff ?? [], turnedBackOn: r.turnedBackOn ?? [] }); setChoices({}); }
+      if (typeof window !== 'undefined') window.dispatchEvent(new Event('conveyi:counts'));
       // The server may have de-duplicated the name (macOS-style _1); reflect what it stored.
       if (r?.template?.name && r.template.name !== t.name) setTemplates((ts) => (ts ?? []).map((x) => x.id === t.id ? { ...x, name: r.template.name } : x));
       return true;
@@ -204,6 +255,9 @@ export default function EmailTemplates() {
           const vars = cur.category === 'Engine' && engine[cur.name] ? engine[cur.name].vars : PLACEHOLDERS;
           const info = cur.category === 'Engine' ? engine[cur.name] : null;
           const has = (k: string) => cur.bodyTemplate.includes(`{{${k}}}`) || (cur.subjectTemplate ?? '').includes(`{{${k}}}`);
+          const rules = rc && rc.id === cur.id ? rc : null;
+          const stale = !!rules?.scan && rules.forText !== textKey(cur);
+          const blocked = !!rules?.scan && !stale && !scanAllowsSave(rules.scan, choices, rules.stored);
           return (
           <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 10, maxHeight: 'calc(100vh - 240px)', overflowY: 'auto', paddingRight: 4 }}>
             <div style={card}>
@@ -237,7 +291,8 @@ export default function EmailTemplates() {
                     )}
                   </span>
                   <button type="button" onClick={() => setPreviewOpen(true)} style={btn}>Preview</button>
-                  <BusyButton className="" style={{ ...btn, background: '#5A27E0', color: '#fff', border: 'none' }} busyLabel="Saving…" doneLabel="Saved" onClick={() => save(cur)}>Save</BusyButton>
+                  {rules?.kind && <BusyButton className="" style={btn} busyLabel="Checking…" doneLabel="Checked" onClick={() => check(cur)}>Check Against The Rules</BusyButton>}
+                  <BusyButton className="" style={{ ...btn, background: '#5A27E0', color: '#fff', border: 'none', ...(blocked ? { opacity: 0.5, cursor: 'not-allowed' } : {}) }} disabled={blocked} title={blocked ? 'Fix each failing rule, or turn it off for this template with a reason' : undefined} busyLabel="Saving…" doneLabel="Saved" onClick={() => save(cur)}>Save</BusyButton>
                   {cur.category !== 'Engine' && <button type="button" onClick={() => archive(cur)} style={{ ...btn, color: '#b91c1c', borderColor: '#fecaca' }}>Archive</button>}
                 </div>
               </div>
@@ -263,6 +318,7 @@ export default function EmailTemplates() {
               <label style={lbl}>Body</label>
               <textarea ref={bodyRef} value={cur.bodyTemplate} onChange={(e) => set({ bodyTemplate: e.target.value })} onBlur={() => void save(cur)} rows={18} style={{ ...input, fontFamily: 'inherit', lineHeight: 1.5, resize: 'vertical' }} />
             </div>
+            {rules && <RuleCheck scan={rules.scan} stale={stale} choices={choices} setChoices={setChoices} stored={rules.stored} turnedBackOn={rules.turnedBackOn} onTurnBackOn={(id) => turnBackOn(cur, id)} />}
             {previewOpen && (
               <div role="dialog" aria-label="Preview" onMouseDown={(e) => { if (e.target === e.currentTarget) setPreviewOpen(false); }} style={{ position: 'fixed', inset: 0, background: 'rgba(15,23,42,.38)', zIndex: 60, display: 'flex', alignItems: 'flex-start', justifyContent: 'center', padding: '70px 16px 16px' }}>
                 <div style={{ ...card, width: '100%', maxWidth: 720, maxHeight: 'calc(100vh - 110px)', overflowY: 'auto', boxShadow: '0 24px 64px rgba(15,23,42,.24)' }}>

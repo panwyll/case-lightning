@@ -278,15 +278,15 @@ export class LeapDocumentRepository implements DocumentRepository {
     return this.pg.get(tenantId, documentId);
   }
 
-  async createGenerated(input: { tenantId: string; matterId: string; docType: string; fileName: string; content: string; createdBy?: string | null }): Promise<DocumentRef> {
+  async createGenerated(input: { tenantId: string; matterId: string; docType: string; fileName: string; content: string; createdBy?: string | null; pdf?: Buffer | null }): Promise<DocumentRef> {
     const doc = await this.pg.createGenerated(input);
     if (!config.leapUploadGenerated) return doc;
     const link = await queryOne<{ leap_matter_id: string | null }>(`select leap_matter_id from matter where id = $1 and tenant_id = $2`, [input.matterId, input.tenantId]).catch(() => null);
     if (!link?.leap_matter_id) return doc;
     try {
       const isDraft = /DRAFT/i.test(input.docType);
-      const fileName = `${isDraft ? 'DRAFT - ' : ''}${input.fileName.replace(/\.txt$/, '')} (CONVEYi).txt`;
-      const up = await leapApi(input.tenantId).uploadDocument(link.leap_matter_id, { fileName, mimeType: 'text/plain', bytes: Buffer.from(input.content, 'utf8'), folder: 'CONVEYi', category: input.docType });
+      const fileName = `${isDraft ? 'DRAFT - ' : ''}${input.fileName.replace(/\.txt$/, '')} (CONVEYi).${input.pdf ? 'pdf' : 'txt'}`;
+      const up = await leapApi(input.tenantId).uploadDocument(link.leap_matter_id, { fileName, mimeType: input.pdf ? 'application/pdf' : 'text/plain', bytes: input.pdf ?? Buffer.from(input.content, 'utf8'), folder: 'CONVEYi', category: input.docType });
       await query(`update document set leap_document_id = $3, storage_path = $4 where id = $1 and tenant_id = $2`, [doc.id, input.tenantId, up.id, `leap://${link.leap_matter_id}/CONVEYi/${fileName}`]);
     } catch (err) {
       console.warn('[leap] could not upload a generated document; it remains local', (err as Error).message);

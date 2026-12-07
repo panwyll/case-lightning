@@ -1,4 +1,4 @@
-import { NextRequest } from 'next/server';
+import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { assertFeature } from '@/lib/server/config';
 import { requireRole } from '@/lib/server/session';
@@ -6,7 +6,8 @@ import { query, queryOne } from '@/lib/server/db';
 import { rowToSafeTemplate, uniqueName } from '@/lib/server/text';
 import { ok, fail } from '@/lib/server/http';
 
-import { messageInfo } from '@/lib/server/engine/messages';
+import { ruleKindForTemplate } from '@/lib/server/engine/outbound-rules';
+import { gate, rulesOffFor, saveRulesOff, scanEmail } from '@/lib/server/template-rules';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -26,6 +27,8 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ te
         policyTags: z.array(z.string()).optional(),
         attachDocTemplateIds: z.array(z.string().uuid()).max(20).optional(),
         isActive: z.boolean().optional(),
+        /** Rules this template breaks that the person switches off for it, each with why (outbound.md §0.3). */
+        rulesOff: z.array(z.object({ ruleId: z.string().min(1).max(80), reason: z.string().max(1000) })).max(40).optional(),
       })
       .parse(await req.json());
 
@@ -36,11 +39,20 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ te
       if ((body.name !== undefined && body.name !== existing.name) || (body.category !== undefined && body.category !== 'Engine') || body.isActive === false) {
         return fail(Object.assign(new Error('This message is sent by the engine. Change its wording, not its name; it cannot be archived.'), { status: 400 }));
       }
-      const info = messageInfo()[existing.name];
-      if (info && (body.bodyTemplate !== undefined || body.subjectTemplate !== undefined)) {
-        const text = `${body.subjectTemplate ?? existing.subject_template ?? ''}\n${body.bodyTemplate ?? existing.body_template}`;
-        const missing = info.requires.filter((k) => !text.includes(`{{${k}}}`));
-        if (missing.length) return fail(Object.assign(new Error(`The engine fills ${missing.map((k) => `{{${k}}}`).join(', ')} when it sends this; keep ${missing.length === 1 ? 'it' : 'them'} in the text.`), { status: 400 }));
+    }
+
+    // Changed words are checked against the outbound rules for the template's kind (outbound.md §0.3): a rule it breaks
+    // is fixed, or switched off for this template with a reason; the locked rules (and the fields the engine fills) never.
+    let rules: { scan: Awaited<ReturnType<typeof scanEmail>>; keepOff: Array<{ ruleId: string; reason: string }>; turnedBackOn: string[] } | null = null;
+    if (existing) {
+      const subject = body.subjectTemplate ?? existing.subject_template ?? '';
+      const words = body.bodyTemplate ?? existing.body_template;
+      const changed = subject !== (existing.subject_template ?? '') || words !== existing.body_template;
+      if ((changed || body.rulesOff?.length) && ruleKindForTemplate(existing.category, existing.name)) {
+        const scan = await scanEmail(user.tenantId, { category: existing.category, name: existing.name, subject, body: words });
+        const { stored, result } = await gate(user.tenantId, { templateId }, scan, body.rulesOff);
+        if (!result.ok) return NextResponse.json({ error: result.error, scan, rulesOff: stored }, { status: result.status });
+        rules = { scan, keepOff: result.keepOff, turnedBackOn: result.turnedBackOn };
       }
     }
 
@@ -84,7 +96,8 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ te
       ]
     );
     if (!row) return fail(new Error('Template not found'));
-    return ok({ template: rowToSafeTemplate(row) });
+    if (rules) await saveRulesOff(user.tenantId, user.userId, { templateId }, rules.keepOff, rules.turnedBackOn);
+    return ok({ template: rowToSafeTemplate(row), ...(rules ? { scan: rules.scan, turnedBackOn: rules.turnedBackOn, rulesOff: await rulesOffFor(user.tenantId, { templateId }) } : {}) });
   } catch (error) {
     return fail(error);
   }

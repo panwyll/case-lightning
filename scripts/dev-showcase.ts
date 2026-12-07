@@ -37,12 +37,19 @@ const FOOT = ['', '', 'Demonstration copy made for CONVEYi. The people, the prop
 /** As rungs of the demo ladder (dev-demo-ladder.ts): its refs, its client and house, and when each was instructed. */
 export interface ShowcaseOptions {
   idRef?: string; packRef?: string; idDaysAgo?: number; packDaysAgo?: number;
+  /** The pack's house number on Ashgrove Road (27 by default). */
+  packHouse?: number;
+  /** Who ran the ID check (ID Verify, a made-up provider, by default). */
+  idProvider?: string;
+  /** The ID report as the provider's PDF (the demo's: scripts/dev-demo-documents.ts); a typed report otherwise. */
+  idReportPdf?: (c: { name: string; passport: string; dob: string; short: string; born: string; addressGiven: string; addressOnProof: string; completed: Date }) => Buffer;
   story?: { client: string; email: string; address: string; price: string; lender: string; seller: string };
 }
 
 export async function run(opts: ShowcaseOptions = {}): Promise<void> {
   const PACK = opts.packRef ?? 'SHOW-001', ID = opts.idRef ?? 'SHOW-002';
   const story = opts.story;
+  const HOUSE = opts.packHouse ?? 27;
   // The ID check's client: the story's, else the showcase's own.
   const idClient = story ? { name: story.client, email: story.email, address: story.address, price: story.price, passport: 'OLIVIA ROSE BENNETT', full: 'Olivia Rose Bennett', born: '1990', dob: '03/06/1990', short: 'Olivia Bennett', first: 'Olivia' }
     : { name: 'Jon Price', email: 'jon.price@demo.test', address: '9 Kirkstall Lane, Leeds LS5 3BE', price: '£410,000', passport: 'JONATHAN EDWARD PRICE', full: 'Jonathan Edward Price', born: '1979', dob: '14/02/1979', short: 'Jonathan Price', first: 'Jon' };
@@ -73,8 +80,8 @@ export async function run(opts: ShowcaseOptions = {}): Promise<void> {
   });
 
   /** A document on the case as the reading would leave it: the PDF a person opens, and what was read from it. */
-  const file = async (matterId: string, fileName: string, docType: string, lines: string[], facts: unknown, register: Array<{ role: string; key: string; value: string; page: number; quote?: string }> = []) => {
-    const bytes = textPdf([...lines, ...FOOT], { title: fileName, linesPerPage: 46 });
+  const file = async (matterId: string, fileName: string, docType: string, lines: string[], facts: unknown, register: Array<{ role: string; key: string; value: string; page: number; quote?: string }> = [], drawn?: Buffer | null) => {
+    const bytes = drawn ?? textPdf([...lines, ...FOOT], { title: fileName, linesPerPage: 46 });
     const d = (await runAsSystem(() => queryOne<{ id: string }>(
       `insert into document (tenant_id, matter_id, source_type, storage_path, file_name, mime_type, size_bytes, hash_sha256, doc_type, extracted_facts, extraction_confidence, created_by, created_at)
        values ($1,$2,'EMAIL_ATTACHMENT',$3,$4,'application/pdf',$5,$6,$7,$8::jsonb,0.96,$9,$10) returning id`,
@@ -112,7 +119,7 @@ export async function run(opts: ShowcaseOptions = {}): Promise<void> {
   const contractCompletion = iso(now + 56 * DAY);
   const m1 = (await queryOne<{ id: string }>(
     `insert into matter (tenant_id, matter_ref, property_address, buyer_names, seller_names, created_by, assigned_to, transaction_type, purchase_price, lender, track, exchange_target_date, completion_target_date, created_at)
-     values ($1, $5, '27 Ashgrove Road, Leeds LS6 2QE', $2, $3, $4, $4, 'freehold_purchase', '£385,000', 'Northgate Building Society', 'PURCHASE', current_date + 21, current_date + 35, now() - make_interval(days => $6)) returning id`,
+     values ($1, $5, '${HOUSE} Ashgrove Road, Leeds LS6 2QE', $2, $3, $4, $4, 'freehold_purchase', '£385,000', 'Northgate Building Society', 'PURCHASE', current_date + 21, current_date + 35, now() - make_interval(days => $6)) returning id`,
     [T, ['Olivia Bennett'], ['Margaret Anne Hollis'], admin, PACK, opts.packDaysAgo ?? 26]
   ))!.id;
   await query(`insert into matter_contact (tenant_id, matter_id, email, name, role) values ($1, $2, $3, 'Olivia Bennett', 'CLIENT')`, [T, m1, story?.email ?? 'olivia.bennett@demo.test']);
@@ -123,12 +130,12 @@ export async function run(opts: ShowcaseOptions = {}): Promise<void> {
   clock = new Date(now - 4 * DAY);
   const offer = await file(m1, 'Mortgage offer - Northgate Building Society.pdf', 'MORTGAGE_OFFER', [
     'NORTHGATE BUILDING SOCIETY', 'OFFER OF LOAN', '',
-    `Date of offer: ${long(iso(now - 5 * DAY))}`, 'Applicant: Olivia Bennett', 'Property: 27 Ashgrove Road, Leeds LS6 2QE', '',
+    `Date of offer: ${long(iso(now - 5 * DAY))}`, 'Applicant: Olivia Bennett', `Property: ${HOUSE} Ashgrove Road, Leeds LS6 2QE`, '',
     'Purchase price:            GBP 385,000', 'Amount of loan:            GBP 250,000', 'Term:                      30 years', '',
     `This offer is valid until ${long(offerExpiry)}. Funds will not be released after that date.`, '',
     'SPECIAL CONDITIONS', '1. Buildings insurance must be in place from completion with the Society\'s interest noted.', '2. The property must be occupied by the applicant as her main residence.',
-  ], { lender: 'Northgate Building Society', borrowerNames: ['Olivia Bennett'], propertyAddress: '27 Ashgrove Road, Leeds LS6 2QE', purchasePricePennies: 38_500_000, amountPennies: 25_000_000, expiryDate: offerExpiry, conditions: [{ code: 'SC1', text: 'Buildings insurance from completion with the Society\'s interest noted', standard: true }, { code: 'SC2', text: 'Owner-occupation as main residence', standard: true }], confidence: 0.97 },
-  [{ role: 'mortgage_offer', key: 'offer.lender', value: 'Northgate Building Society', page: 1 }, { role: 'mortgage_offer', key: 'offer.borrower.0', value: 'Olivia Bennett', page: 1 }, { role: 'mortgage_offer', key: 'offer.address', value: '27 Ashgrove Road, Leeds LS6 2QE', page: 1 }, { role: 'mortgage_offer', key: 'offer.price_pennies', value: '38500000', page: 1 }]);
+  ], { lender: 'Northgate Building Society', borrowerNames: ['Olivia Bennett'], propertyAddress: `${HOUSE} Ashgrove Road, Leeds LS6 2QE`, purchasePricePennies: 38_500_000, amountPennies: 25_000_000, expiryDate: offerExpiry, conditions: [{ code: 'SC1', text: 'Buildings insurance from completion with the Society\'s interest noted', standard: true }, { code: 'SC2', text: 'Owner-occupation as main residence', standard: true }], confidence: 0.97 },
+  [{ role: 'mortgage_offer', key: 'offer.lender', value: 'Northgate Building Society', page: 1 }, { role: 'mortgage_offer', key: 'offer.borrower.0', value: 'Olivia Bennett', page: 1 }, { role: 'mortgage_offer', key: 'offer.address', value: `${HOUSE} Ashgrove Road, Leeds LS6 2QE`, page: 1 }, { role: 'mortgage_offer', key: 'offer.price_pennies', value: '38500000', page: 1 }]);
   await svc.mortgageOfferReceived(T, m1, offer);
   await approve(m1, ['mortgage']);
 
@@ -138,36 +145,36 @@ export async function run(opts: ShowcaseOptions = {}): Promise<void> {
   const title = await file(m1, 'Official copy of register - WYK812045.pdf', 'TITLE_REGISTER', [
     'HM LAND REGISTRY', 'OFFICIAL COPY OF REGISTER OF TITLE', '', 'Title number WYK812045', `Edition date ${long(editionDate)}`, '',
     'A: Property Register', 'This register describes the land and estate comprised in the title.', 'WEST YORKSHIRE : LEEDS',
-    '1. The Freehold land shown edged with red on the plan of the above title filed at the Registry and being 27 Ashgrove Road, Leeds (LS6 2QE).', '',
+    `1. The Freehold land shown edged with red on the plan of the above title filed at the Registry and being ${HOUSE} Ashgrove Road, Leeds (LS6 2QE).`, '',
     'B: Proprietorship Register', 'This register specifies the class of title and identifies the owner.', 'Title absolute',
     '1. (12 June 2003) PROPRIETOR: MARGARET ANNE HOLLIS of Calle del Mar 14, 03590 Altea, Alicante, Spain.',
     '2. (12 June 2003) The price stated to have been paid on 23 May 2003 was GBP 134,500.',
     '3. (12 June 2003) RESTRICTION: No disposition by a sole proprietor of the registered estate (except a trust corporation) under which capital money arises is to be registered unless authorised by an order of the court.',
     '', 'C: Charges Register', 'This register contains any charges and other matters that affect the land.',
     '1. A Conveyance of the land in this title dated 4 March 1931 made between (1) Headingley Estates Limited and (2) Arthur Wray contains covenants details of which are set out in the schedule of restrictive covenants hereto.',
-    '', 'Schedule of restrictive covenants', '1. The purchaser shall contribute towards the cost of maintaining the shared driveway to the side of the property, in equal shares with the owner of 29 Ashgrove Road.',
+    '', 'Schedule of restrictive covenants', `1. The purchaser shall contribute towards the cost of maintaining the shared driveway to the side of the property, in equal shares with the owner of ${HOUSE + 2} Ashgrove Road.`,
     '2. No trade or business shall be carried on upon the land.', '', 'End of register',
   ], {
-    titleNumber: 'WYK812045', tenure: 'freehold', titleClass: 'absolute', editionDate, propertyDescription: '27 Ashgrove Road, Leeds (LS6 2QE)',
+    titleNumber: 'WYK812045', tenure: 'freehold', titleClass: 'absolute', editionDate, propertyDescription: `${HOUSE} Ashgrove Road, Leeds (LS6 2QE)`,
     proprietors: ['MARGARET ANNE HOLLIS'], proprietorAddresses: ['Calle del Mar 14, 03590 Altea, Alicante, Spain'], proprietorSince: '2003-06-12', pricePaidPennies: 13_450_000,
     restrictions: [{ code: 'B3', register: 'B', text: 'RESTRICTION: No disposition by a sole proprietor of the registered estate (except a trust corporation) under which capital money arises is to be registered unless authorised by an order of the court.', locator: { page: 1, section: 'B3', quote: 'No disposition by a sole proprietor' } }],
     charges: [],
     covenants: [
-      { code: 'C1.1', register: 'C', text: 'The purchaser shall contribute towards the cost of maintaining the shared driveway to the side of the property, in equal shares with the owner of 29 Ashgrove Road.', locator: { page: 1, section: 'Schedule 1', quote: 'contribute towards the cost of maintaining the shared driveway' } },
+      { code: 'C1.1', register: 'C', text: `The purchaser shall contribute towards the cost of maintaining the shared driveway to the side of the property, in equal shares with the owner of ${HOUSE + 2} Ashgrove Road.`, locator: { page: 1, section: 'Schedule 1', quote: 'contribute towards the cost of maintaining the shared driveway' } },
       { code: 'C1.2', register: 'C', text: 'No trade or business shall be carried on upon the land.', locator: { page: 1, section: 'Schedule 2' } },
     ],
     confidence: 0.96,
   }, [
     { role: 'title_register', key: 'title.title_number', value: 'WYK812045', page: 1, quote: 'Title number WYK812045' },
     { role: 'title_register', key: 'title.proprietor.0', value: 'MARGARET ANNE HOLLIS', page: 1 },
-    { role: 'title_register', key: 'title.address', value: '27 Ashgrove Road, Leeds (LS6 2QE)', page: 1 },
+    { role: 'title_register', key: 'title.address', value: `${HOUSE} Ashgrove Road, Leeds (LS6 2QE)`, page: 1 },
   ]);
   await svc.titleReceived(T, m1, title);
 
-  const contract = await file(m1, 'Draft contract - 27 Ashgrove Road.pdf', 'CONTRACT', [
+  const contract = await file(m1, `Draft contract - ${HOUSE} Ashgrove Road.pdf`, 'CONTRACT', [
     'CONTRACT', 'Incorporating the Standard Conditions of Sale (Fifth Edition - 2018 Revision)', '',
     'Agreement date:        ', 'Seller:                Margaret Anne Hollis', 'Buyer:                 Olivia Bennett',
-    'Property (freehold):   27 Ashgrove Road, Leeds LS6 2QE', 'Title number:          WYK812054', 'Specified incumbrances: those in the Charges Register',
+    `Property (freehold):   ${HOUSE} Ashgrove Road, Leeds LS6 2QE`, 'Title number:          WYK812054', 'Specified incumbrances: those in the Charges Register',
     `Completion date:       ${long(contractCompletion)}`, 'Contract rate:         4% above the Bank of England base rate',
     'Purchase price:        GBP 385,000', 'Deposit:               GBP 19,250', 'Contents price:        nil', '',
     'SPECIAL CONDITIONS', '',
@@ -180,7 +187,7 @@ export async function run(opts: ShowcaseOptions = {}): Promise<void> {
     '7. The Property is sold with vacant possession on completion.', '',
     'Signed: ................................  Seller / Buyer',
   ], {
-    sellers: ['Margaret Anne Hollis'], buyers: ['Olivia Bennett'], propertyAddress: '27 Ashgrove Road, Leeds LS6 2QE', titleNumber: 'WYK812054',
+    sellers: ['Margaret Anne Hollis'], buyers: ['Olivia Bennett'], propertyAddress: `${HOUSE} Ashgrove Road, Leeds LS6 2QE`, titleNumber: 'WYK812054',
     pricePennies: 38_500_000, depositPennies: 1_925_000, depositHolder: "the Seller's conveyancer as agent for the Seller", completionDate: contractCompletion,
     chattelsPricePennies: null, vat: null, incorporatedConditions: 'Standard Conditions of Sale (Fifth Edition - 2018 Revision)', noticeToCompleteDays: 5, fixturesListPresent: false,
     specialConditions: [
@@ -202,7 +209,7 @@ export async function run(opts: ShowcaseOptions = {}): Promise<void> {
     { role: 'contract', key: 'contract.title_number', value: 'WYK812054', page: 1, quote: 'Title number:          WYK812054' },
     { role: 'contract', key: 'contract.seller.0', value: 'Margaret Anne Hollis', page: 1 },
     { role: 'contract', key: 'contract.buyer.0', value: 'Olivia Bennett', page: 1 },
-    { role: 'contract', key: 'contract.address', value: '27 Ashgrove Road, Leeds LS6 2QE', page: 1 },
+    { role: 'contract', key: 'contract.address', value: `${HOUSE} Ashgrove Road, Leeds LS6 2QE`, page: 1 },
     { role: 'contract', key: 'contract.price_pennies', value: '38500000', page: 1 },
     { role: 'contract', key: 'contract.completion_date', value: contractCompletion, page: 1 },
   ]);
@@ -221,7 +228,7 @@ export async function run(opts: ShowcaseOptions = {}): Promise<void> {
   await svc.requestIdCheck(T, m2, admin);
   clock = new Date(now - 6 * 3_600_000);
   const idReport = await file(m2, `ID and AML report - ${idClient.name}.pdf`, 'ID_CHECK_REPORT', [
-    'IDENTITY AND ANTI-MONEY LAUNDERING CHECK', 'Provider: ID Verify (demonstration)', `Completed: ${long(iso(now - DAY))}`, '',
+    'IDENTITY AND ANTI-MONEY LAUNDERING CHECK', `Provider: ${opts.idProvider ?? 'ID Verify (demonstration)'}`, `Completed: ${long(iso(now - DAY))}`, '',
     `Subject as instructed:   ${idClient.name}`, `Name on passport:        ${idClient.passport}`, `Date of birth:           ${idClient.dob}`,
     'Document:                UK passport, in date, chip read, no signs of tampering', 'Likeness:                Match (selfie and passport photo)', '',
     'OUTCOME: REFER', '',
@@ -229,13 +236,12 @@ export async function run(opts: ShowcaseOptions = {}): Promise<void> {
     'Screening', 'Sanctions:        No match', 'Adverse media:    No match',
     `PEP:              Possible match. A ${idClient.short}, born ${idClient.born}, served as a councillor on Leeds City Council (2019 to 2023). Same name and year of birth.`,
   ], {
-    provider: 'ID Verify (demonstration)', outcome: 'refer', confidence: 0.96,
+    provider: opts.idProvider ?? 'ID Verify (demonstration)', outcome: 'refer', confidence: 0.96,
     flags: [
-      { code: 'PEP_MATCH', severity: 'high', description: `Possible PEP: a ${idClient.short}, born ${idClient.born}, was a councillor on Leeds City Council (2019 to 2023)`, locator: { page: 1, quote: 'PEP:              Possible match' } },
+      { code: 'PEP_MATCH', severity: 'high', description: `Possible PEP match: ${idClient.short}, born ${idClient.born}, a councillor on Leeds City Council (2019 to 2023)`, locator: { page: 1, quote: 'Possible match' } },
       { code: 'ADDRESS_MISMATCH', severity: 'medium', description: 'The proof of address (Flat 2, 41 Cardigan Road, Leeds LS6 1DQ) is not the address given at instruction (9 Elmete Grove, Leeds LS8 2JN)', locator: { page: 1, section: 'Address' } },
-      { code: 'NAME_VARIANT', severity: 'low', description: `The passport says ${idClient.full}; the case says ${idClient.name}`, locator: { page: 1, quote: idClient.passport } },
     ],
-  }, [{ role: 'id_check', key: 'id.subject.0', value: idClient.full, page: 1 }]);
+  }, [{ role: 'id_check', key: 'id.subject.0', value: idClient.full, page: 1 }], opts.idReportPdf?.({ name: idClient.name, passport: idClient.passport, dob: idClient.dob, short: idClient.short, born: idClient.born, addressGiven: '9 Elmete Grove, Leeds LS8 2JN', addressOnProof: 'Flat 2, 41 Cardigan Road, Leeds LS6 1DQ', completed: new Date(now - DAY) }) ?? null);
   await svc.idCheckResultReceived(T, m2, idReport);
   await runCrossChecks(T, m2).catch(() => {});
 
@@ -245,7 +251,7 @@ export async function run(opts: ShowcaseOptions = {}): Promise<void> {
   const s2 = await svc.getState(T, m2);
   const pending = (s: typeof s1) => Object.values(s.decisions).filter((d) => d.status === 'pending').map((d) => d.kind).join(', ');
   const issues = (s: typeof s1) => Object.values(s.issues).filter((i) => i.status === 'open').map((i) => `    - ${i.title}`).join('\n');
-  console.log(`Showcase: ${PACK} 27 Ashgrove Road (${s1.stage}; waiting: ${pending(s1)})\n${issues(s1)}`);
+  console.log(`Showcase: ${PACK} ${HOUSE} Ashgrove Road (${s1.stage}; waiting: ${pending(s1)})\n${issues(s1)}`);
   console.log(`Showcase: ${ID} ${idClient.address} (${s2.stage}; waiting: ${pending(s2)})`);
 }
 

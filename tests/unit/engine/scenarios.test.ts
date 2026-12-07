@@ -8,10 +8,12 @@ import { harness, TENANT, MATTER as MAIN, USER } from './helpers';
 const SALE = '99999999-9999-4999-8999-999999999999';
 
 function context(h: ReturnType<typeof harness>, flagged: boolean, MATTER = MAIN, others: Record<string, ScenarioContext> = {}): ScenarioContext {
+  const names = new Map<string, string>();
   const ctx: ScenarioContext = {
     cast: SANDBOX_CAST,
     svc: h.svc, tenantId: TENANT, matterId: MATTER, userId: USER, flagged,
-    async doc({ docType, facts }) { return h.ports.documents.seed({ tenantId: TENANT, matterId: MATTER, docType, extractedFacts: facts }).id; },
+    async doc({ docType, facts, fileName }) { const id = h.ports.documents.seed({ tenantId: TENANT, matterId: MATTER, docType, extractedFacts: facts }).id; names.set(id, fileName); return id; },
+    fileName: (id) => names.get(id) ?? 'attached file',
     async companion() { return (others[SALE] ??= context(h, flagged, SALE, others)); },
     async resolve(kind, option, note) {
       const s = await h.svc.getState(TENANT, MATTER);

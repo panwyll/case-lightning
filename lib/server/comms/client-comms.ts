@@ -23,6 +23,10 @@ import type { StructuredLlm } from '../engine/llm';
 import { ACKS, CHASES, CLIENT_UPDATES, PARTY_NOTICES, SEARCH_NAMES, forTransaction, render, type Template } from './templates';
 import { classifyClientQuestion, FAQ, validateFaqReply, type FaqEntry, isStatusQuestion } from './guard';
 import { clientStatusAnswer, type CaseBrief } from '../engine/brief';
+import { outboundHoldReason, type CaseRecordLite, type OutboundCtx, type OutboundKind } from '../engine/outbound-rules';
+import type { KnownDetails } from './details-check';
+import type { RegisterFact } from '../engine/draft-check';
+import type { MatterState } from '../engine/types';
 
 // ───────────────────────────── dependencies ─────────────────────────────
 
@@ -92,7 +96,7 @@ export interface CommsDeps {
   tenantForAddress(address: string): Promise<string | null>;
   chaseMode: 'draft' | 'send';
   /** The firm's own wording for a built-in template (Email Templates, by key); null = use the built-in. */
-  templateOverride?(tenantId: string, key: string): Promise<{ subject: string; body: string } | null>;
+  templateOverride?(tenantId: string, key: string): Promise<{ subject: string; body: string; /** Outbound rules the firm switched off for this template, with a reason (template_rule_off). */ rulesOff?: string[] } | null>;
   /** Acknowledgements go out at once or not at all; a drafted one defeats its purpose. */
   ackMode?: 'send' | 'off';
   /** The case's client portal link (made the first time it is needed); it goes at the foot of every message to the client. */
@@ -102,7 +106,40 @@ export interface CommsDeps {
   /** The engine's account of a matter, for answering "any update?" from the case itself. */
   briefFor?(tenantId: string, matterId: string): Promise<CaseBrief | null>;
   onChaseDrafted?(input: { tenantId: string; matterId: string; messageId: string | null; title: string; detail: string }): Promise<void>;
+  /** What the case holds, loaded once per send for the outbound rules (engine/outbound-rules.ts): the state, the record, the register, the firm's names. */
+  outboundContext?(tenantId: string, matterId: string): Promise<OutboundBase | null>;
 }
+
+/** The case as the outbound rules read it. */
+export interface OutboundBase { state: MatterState | null; record: CaseRecordLite | null; register: RegisterFact[]; known?: Partial<KnownDetails> }
+
+/** Names the contact record holds that may appear in a message and are never judged: the firm, its fee earner, the contacts, the client's first names. */
+const infoNames = (info: MatterContactInfo): string[] => [info.firmName, info.feeEarnerName ?? '', info.clientFirstName ?? '', ...Object.values(info.contacts).map((c) => c?.name ?? ''), info.signature ? JSON.stringify(info.signature).replace(/[{}":,]/g, ' ') : ''].filter(Boolean);
+
+/**
+ * The outbound rules on a message about to go (after the message guard): a 'hold' problem throws MessageHeldError, so
+ * the send becomes a send_failed task with the reason, exactly like the guard.
+ */
+async function holdUnlessRulesPass(deps: CommsDeps, tenantId: string, matterId: string, info: MatterContactInfo, kind: OutboundKind, r: { subject: string; body: string }, extra: Partial<OutboundCtx> = {}): Promise<void> {
+  const base = deps.outboundContext ? await deps.outboundContext(tenantId, matterId).catch(() => null) : null;
+  const record: CaseRecordLite = base?.record ?? { matterRef: info.matterRef, propertyAddress: info.propertyAddress, purchasePricePennies: null, buyerNames: [], sellerNames: [] };
+  const ctx: OutboundCtx = {
+    subject: r.subject,
+    text: r.body,
+    state: base?.state ?? null,
+    record: { ...record, matterRef: record.matterRef ?? info.matterRef, propertyAddress: record.propertyAddress ?? info.propertyAddress },
+    register: base?.register ?? [],
+    known: { ...(base?.known ?? {}), others: [...(base?.known?.others ?? []), ...infoNames(info)] },
+    ...extra,
+  };
+  // Written from a firm template with rules switched off for it (Email Templates, outbound.md §0.3): those rules are
+  // skipped for its sends. Not when a person rewrote the words: the firm agreed to the template's wording, not to theirs.
+  const skip = extra.template && !extra.edited && deps.templateOverride ? (await deps.templateOverride(tenantId, extra.template).catch(() => null))?.rulesOff ?? [] : [];
+  const why = outboundHoldReason(kind, ctx, skip);
+  if (why) throw new MessageHeldError(why);
+}
+const clientTo = (info: MatterContactInfo) => [{ role: 'client', addresses: [...clientRecipients(info), ...(info.clientPhone ? [info.clientPhone] : [])] }];
+const edited = (o?: { subject?: string | null; body?: string | null } | null) => !!(o && (o.subject?.trim() || o.body?.trim()));
 
 const escapeHtml = (s: string) => s.replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c] as string);
 const toHtml = (text: string) => `<div style="font-family:Segoe UI,Arial,sans-serif;font-size:14px;line-height:1.5">${linkify(escapeHtml(text)).replace(/\n/g, '<br>')}</div>`;
@@ -265,7 +302,7 @@ export class ProductionClientComms implements ClientComms {
     return { to: clientLine(info), ...clientAddress(info), subject: r.subject, body: portal ? withPortal(body, portal, ask ? (t.key.startsWith('completed') ? SURVEY_LINE.completed : SURVEY_LINE.exchanged) : undefined) : body };
   }
 
-  async sendStatusUpdate(input: { tenantId: string; matterId: string; template: string; context: Record<string, unknown>; override?: { subject?: string | null; body?: string | null } | null; attachments?: MailAttachment[]; link?: FileLink | null }) {
+  async sendStatusUpdate(input: { tenantId: string; matterId: string; template: string; context: Record<string, unknown>; override?: { subject?: string | null; body?: string | null } | null; attachments?: MailAttachment[]; link?: FileLink | null; document?: { kind: 'completion_statement'; content: string } | null }) {
     const info = await this.deps.contactInfo(input.tenantId, input.matterId);
     const base = forTransaction(CLIENT_UPDATES, input.template, info.transaction);
     if (!base) throw new Error(`Unknown client update template ${input.template}`);
@@ -275,7 +312,11 @@ export class ProductionClientComms implements ClientComms {
     { const why = messageProblem(r); if (why) throw new MessageHeldError(why); }
     // An edited message is sent as the person wrote it; the "where things stand" tail is only added to the template's own words.
     const body = input.override?.body?.trim() ? r.body : withOverview(r.body, input.context);
-    return this.deliver(input.tenantId, input.matterId, info, t.key, r.subject, input.link ? `${body}\n\n${fileLinkBlock(input.link)}` : body, input.attachments ?? []);
+    const text = input.link ? `${body}\n\n${fileLinkBlock(input.link)}` : body;
+    await holdUnlessRulesPass(this.deps, input.tenantId, input.matterId, info, 'client_message', { subject: r.subject, body: text }, { template: t.key, edited: edited(input.override), recipients: clientTo(info) });
+    // A document the engine drafted goes with it (the completion statement): its own rules, read with the covering message.
+    if (input.document) await holdUnlessRulesPass(this.deps, input.tenantId, input.matterId, info, input.document.kind, { subject: '', body: input.document.content }, { message: { subject: r.subject, body: text }, template: t.key, edited: edited(input.override) });
+    return this.deliver(input.tenantId, input.matterId, info, t.key, r.subject, text, input.attachments ?? []);
   }
 
   /** Only ever reached after the engine's approval invariant (assertCanSendReport). Email only — a report is a document, not a chat message. */
@@ -296,6 +337,8 @@ export class ProductionClientComms implements ClientComms {
       : doc
       ? `Hello ${info.clientFirstName ?? 'there'},\n\nPlease find your report on title attached. Read it carefully and let ${info.feeEarnerName ?? 'us'} know if you have any questions before we exchange contracts.\n\n${info.firmName}`
       : `Hello ${info.clientFirstName ?? 'there'},\n\nPlease find your report on title below. Read it carefully and let ${info.feeEarnerName ?? 'us'} know if you have any questions before we exchange contracts.\n\n${content}\n\n${info.firmName}`;
+    // The report's own rules (outbound-rules.ts): the hold ones stop it here (no draft markers left in it); its coverage was the approver's checklist. The content is checked, never changed.
+    await holdUnlessRulesPass(this.deps, input.tenantId, input.matterId, info, 'report_on_title', { subject: '', body: content }, { message: { subject, body }, signer: info.feeEarnerName ?? null, recipients: clientTo(info) });
     let r: { messageId: string | null };
     if (this.deps.mailbox && info.feeEarnerUserId) r = await this.deps.mailbox.send(info.feeEarnerUserId, to, subject, emailHtml(body, info), attachments);
     else if (this.deps.email) r = await this.deps.email.send({ to, subject, text: emailText(body, info), fromUserId: info.feeEarnerUserId, attachments });
@@ -384,6 +427,7 @@ export class ProductionChaser implements ThirdPartyChaser {
 
     // The client's own chase (ID documents) goes down the client channel.
     if (input.recipientRole === 'client' || input.recipientRole === 'id_provider') {
+      await holdUnlessRulesPass(this.deps, input.tenantId, input.matterId, info, 'client_message', r, { template: t.key, edited: edited(input.override), recipients: clientTo(info) });
       const comms = new ProductionClientComms(this.deps);
       const sent = await comms['deliver'](input.tenantId, input.matterId, info, t.key, r.subject, r.body);
       return { channel: sent.channel, messageId: sent.messageId };
@@ -400,6 +444,7 @@ export class ProductionChaser implements ThirdPartyChaser {
     const to = roleKey ? info.contacts[roleKey]?.email ?? null : null;
     if (!to) throw new Error(`No ${input.recipientRole.replace('_', ' ')} email address on the matter — add the contact to chase automatically.`);
     if (!this.deps.mailbox || !info.feeEarnerUserId) throw new Error('No fee-earner mailbox to send the chase from.');
+    await holdUnlessRulesPass(this.deps, input.tenantId, input.matterId, info, 'counterparty_message', r, { template: t.key, edited: edited(input.override), recipients: [{ role: input.recipientRole, addresses: [to] }] });
 
     if (this.deps.chaseMode === 'send') {
       const sent = await this.deps.mailbox.send(info.feeEarnerUserId, to, r.subject, emailHtml(r.body, info));
@@ -422,7 +467,7 @@ export class ProductionChaser implements ThirdPartyChaser {
     const word = info.transaction === 'transfer' ? 'transfer of equity' : info.transaction ?? 'purchase';
     const other = info.contacts.seller_solicitor?.name ?? 'Colleagues';
     const vars: Record<string, string> = client ? new ProductionClientComms(this.deps).vars(info, {}) : party
-      ? { matterRef: info.matterRef, address: info.propertyAddress, firmName: info.firmName, feeEarner: info.feeEarnerName ?? info.firmName, recipientName: other, solicitorName: other, completionDate: info.completionDate ?? 'the agreed date', leaseholdForms: '', transaction: word }
+      ? { matterRef: info.matterRef, address: info.propertyAddress, firmName: info.firmName, feeEarner: info.feeEarnerName ?? info.firmName, recipientName: other, solicitorName: other, completionDate: info.completionDate ?? 'the agreed date', leaseholdForms: '', transaction: word, ourSide: info.transaction === 'sale' ? 'seller' : 'buyer' }
       : this.chaseVars(info, {});
     return render(t, { ...vars, what: vars.what ?? 'the documents' });
   }
@@ -452,6 +497,7 @@ export class ProductionChaser implements ThirdPartyChaser {
     const r = render(t, { matterRef: info.matterRef, address: info.propertyAddress, firmName: info.firmName, feeEarner: info.feeEarnerName ?? info.firmName, recipientName: to.name || 'Sir or Madam', completionDate: typeof ctx.completionDate === 'string' && ctx.completionDate ? ctx.completionDate : info.completionDate ?? 'the agreed date', leaseholdForms: typeof ctx.leaseholdForms === 'string' ? ctx.leaseholdForms : '', transaction: info.transaction === 'transfer' ? 'transfer of equity' : info.transaction ?? 'purchase' });
     if (r.missing.length) throw new Error(`Request template ${t.key} missing ${r.missing.join(', ')}`);
     { const why = messageProblem(r); if (why) throw new MessageHeldError(why); }
+    await holdUnlessRulesPass(this.deps, input.tenantId, input.matterId, info, 'counterparty_message', r, { template: t.key, recipients: [{ role: input.recipientRole, addresses: [to.email] }] });
     let sent: { messageId: string | null };
     if (this.deps.mailbox && info.feeEarnerUserId) sent = await this.deps.mailbox.send(info.feeEarnerUserId, to.email, r.subject, emailHtml(r.body, info));
     else if (this.deps.email) sent = await this.deps.email.send({ to: to.email, subject: r.subject, text: emailText(r.body, info), fromUserId: info.feeEarnerUserId });
@@ -468,6 +514,7 @@ export class ProductionChaser implements ThirdPartyChaser {
     if (!to?.email) throw new Error(`There is no email address for ${label} on the case, so this could not be sent. Add them as a contact, then Try Again.`);
     const r = { subject: input.subject.trim(), body: input.body.trim(), missing: [] as string[] };
     { const why = messageProblem(r); if (why) throw new MessageHeldError(why); }
+    await holdUnlessRulesPass(this.deps, input.tenantId, input.matterId, info, 'counterparty_message', r, { template: 'email_task_message', edited: true, recipients: [{ role: input.recipientRole, addresses: [to.email] }] });
     let sent: { messageId: string | null };
     if (this.deps.mailbox && info.feeEarnerUserId) sent = await this.deps.mailbox.send(info.feeEarnerUserId, to.email, r.subject, emailHtml(r.body, info));
     else if (this.deps.email) sent = await this.deps.email.send({ to: to.email, subject: r.subject, text: emailText(r.body, info), fromUserId: info.feeEarnerUserId });
@@ -481,9 +528,12 @@ export class ProductionChaser implements ThirdPartyChaser {
     const info = await this.deps.contactInfo(input.tenantId, input.matterId);
     const to = info.contacts.seller_solicitor;
     if (!to?.email) throw new Error("There is no seller's solicitor email on the case to send the enquiries to.");
-    const r = render(t, { matterRef: info.matterRef, address: info.propertyAddress, firmName: info.firmName, feeEarner: info.feeEarnerName ?? info.firmName, solicitorName: to.name || 'Colleagues', enquiries: input.text.trim() });
+    // Each enquiry numbered: replies are matched by number. An enquiry written as prose goes as number 1.
+    const enquiries = /^\s*\d+[.)]\s/.test(input.text.trim()) ? input.text.trim() : `1. ${input.text.trim()}`;
+    const r = render(t, { matterRef: info.matterRef, address: info.propertyAddress, firmName: info.firmName, feeEarner: info.feeEarnerName ?? info.firmName, solicitorName: to.name || 'Colleagues', enquiries, ourSide: info.transaction === 'sale' ? 'seller' : 'buyer' });
     if (r.missing.length) throw new Error(`Enquiries template ${t.key} missing ${r.missing.join(', ')}`);
     { const why = messageProblem(r); if (why) throw new MessageHeldError(why); }
+    await holdUnlessRulesPass(this.deps, input.tenantId, input.matterId, info, 'enquiries', r, { template: t.key, enquiryId: input.enquiryId, recipients: [{ role: 'seller_solicitor', addresses: [to.email] }] });
     let sent: { messageId: string | null };
     if (this.deps.mailbox && info.feeEarnerUserId) sent = await this.deps.mailbox.send(info.feeEarnerUserId, to.email, r.subject, emailHtml(r.body, info));
     else if (this.deps.email) sent = await this.deps.email.send({ to: to.email, subject: r.subject, text: emailText(r.body, info), fromUserId: info.feeEarnerUserId });
@@ -510,6 +560,7 @@ export class ProductionChaser implements ThirdPartyChaser {
     const r = render(t, vars);
     if (r.missing.length) throw new Error(`Notice template ${t.key} missing ${r.missing.join(', ')}`);
     { const why = messageProblem(r); if (why) throw new MessageHeldError(why); }
+    await holdUnlessRulesPass(this.deps, input.tenantId, input.matterId, info, 'counterparty_message', r, { template: t.key, recipients: [{ role: input.recipientRole, addresses: [agent.email] }] });
     const sent = await this.deps.mailbox.send(info.feeEarnerUserId, agent.email, r.subject, emailHtml(r.body, info));
     await this.deps.log({ tenantId: input.tenantId, matterId: input.matterId, direction: 'OUT', channel: 'email', address: agent.email, template: t.key, subject: r.subject, body: r.body, providerRef: sent.messageId, status: 'SENT' });
     return { channel: 'email' as const, messageId: sent.messageId };
@@ -524,6 +575,7 @@ export class ProductionChaser implements ThirdPartyChaser {
       if (r.missing.length) throw new Error(`Acknowledgement template missing ${r.missing.join(', ')}`);
       { const why = messageProblem(r); if (why) throw new MessageHeldError(why); }
       if (!info.clientEmail && !(info.clientPhone && info.clientWhatsAppOptIn)) return null;
+      await holdUnlessRulesPass(this.deps, input.tenantId, input.matterId, info, 'client_message', r, { template: ACKS.ack_client.key, edited: edited(input.override), recipients: clientTo(info) });
       const sent = await new ProductionClientComms(this.deps)['deliver'](input.tenantId, input.matterId, info, ACKS.ack_client.key, r.subject, r.body);
       return { channel: sent.channel, messageId: sent.messageId };
     }
@@ -532,6 +584,7 @@ export class ProductionChaser implements ThirdPartyChaser {
     const r = applyOverride(render(await resolveTemplate(this.deps, input.tenantId, ACKS.ack_counterparty), vars), input.override);
     if (r.missing.length) throw new Error(`Acknowledgement template missing ${r.missing.join(', ')}`);
     { const why = messageProblem(r); if (why) throw new MessageHeldError(why); }
+    await holdUnlessRulesPass(this.deps, input.tenantId, input.matterId, info, 'counterparty_message', r, { template: ACKS.ack_counterparty.key, edited: edited(input.override), recipients: [{ role: 'seller_solicitor', addresses: [to] }] });
     const sent = await this.deps.mailbox.send(info.feeEarnerUserId, to, r.subject, emailHtml(r.body, info));
     await this.deps.log({ tenantId: input.tenantId, matterId: input.matterId, direction: 'OUT', channel: 'email', address: to, template: ACKS.ack_counterparty.key, subject: r.subject, body: r.body, providerRef: sent.messageId, status: 'SENT' });
     return { channel: 'email' as const, messageId: sent.messageId };

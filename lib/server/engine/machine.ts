@@ -160,7 +160,7 @@ type CommandBody =
   | { type: 'title_extracted'; actor: Actor; documentId: string; facts: TitleFacts; extractor: string; summary?: SummaryOverride | null }
   | { type: 'lease_extracted'; actor: Actor; documentId: string; facts: LeaseFacts; extractor: string; summary?: SummaryOverride | null }
   | { type: 'open_decision_source'; userId: string; decisionEventId: string; documentId: string }
-  | { type: 'resolve_decision'; userId: string; decisionEventId: string; option: DecisionOption; note?: string | null; verification?: { method: string; reference?: string | null; cop?: 'match' | 'close_match' | 'no_match' | 'unavailable' | null } | null; engagement?: Engagement | null; selection?: string[] | null; edited?: { subject?: string | null; body?: string | null; /** An email's task: each message as the person edited it. */ messages?: Array<{ id: string; subject?: string | null; body?: string | null }> | null } | null; /** Escalating: the person it goes to (required). */ escalateTo?: string | null }
+  | { type: 'resolve_decision'; userId: string; decisionEventId: string; option: DecisionOption; note?: string | null; verification?: { method: string; reference?: string | null; cop?: 'match' | 'close_match' | 'no_match' | 'unavailable' | null } | null; engagement?: Engagement | null; selection?: string[] | null; edited?: { subject?: string | null; body?: string | null; /** A document that goes with a proposal (the completion statement): the client's copy as the person edited it. */ document?: string | null; /** An email's task: each message as the person edited it. */ messages?: Array<{ id: string; subject?: string | null; body?: string | null }> | null } | null; /** Escalating: the person it goes to (required). */ escalateTo?: string | null }
   | { type: 'record_note'; actor: Actor; kind: NoteKind; text: string; noteId?: string | null; documentId?: string | null; durationSeconds?: number | null; from?: NoteSender | null }
   | { type: 'note_extracted'; noteId: string; drafts: NoteActionDraft[]; extractor: string; /** Filed without anyone looking (a reply on a filed conversation): put before a person even when nothing is proposed. */ surface?: boolean; /** Both checks read it as a pure acknowledgement. */ acknowledgement?: boolean; /** The reply drafted to the writer from the case. */ reply?: NoteReply | null; /** Every message the task carries (recipients.ts). */ messages?: NoteMessage[] }
   | { type: 'note_action_refused'; noteId: string; actionId: string; reason: string }
@@ -222,7 +222,7 @@ type CommandBody =
   | { type: 'record_bank_details'; actor: Actor; bankDetailsId: string; payeeKind: PayeeKind; payeeRef?: string | null; details: BankDetails; sourceChannel: SourceChannel; sourceDocumentId: string }
   | { type: 'payment_authorised'; actor: Actor; payeeKind: PayeeKind; bankDetailsId: string; amountPennies?: number | null; purpose: 'completion_monies' | 'deposit' | 'other' }
   | { type: 'draft_report_on_title'; draftId: string; draftDocumentId: string; model: string; summary: string; citations: Citation[]; basedOn?: string[] }
-  | { type: 'record_report_on_title_sent'; actor: Actor; draftId: string; channel: string; messageId?: string | null }
+  | { type: 'record_report_on_title_sent'; actor: Actor; draftId: string; channel: string; messageId?: string | null; /** The client's copy as it went (the approved clean text, filed). */ clientCopyDocumentId?: string | null }
   | { type: 'deposit_received'; actor: Actor; amountPennies?: number | null; /** Filled by the service from the contract read. */ contractDepositPennies?: number | null }
   | { type: 'contracts_exchanged'; actor: Actor; completionDate: string; exchangedAt?: string | null; formula?: string | null; spokeWith?: string | null; depositRoute?: 'held_by_us' | 'sent_to_seller_solicitor' | 'up_the_chain' | null }
   | { type: 'completion_statement_generated'; actor: Actor; documentId?: string | null; balancePennies?: number | null }
@@ -1441,7 +1441,7 @@ function decideCore(s: MatterState, cmd: Command, ctx: DecideContext): NewEvent[
     }
     case 'record_report_on_title_sent': {
       assertCanSendReport(s, cmd.draftId);
-      return [{ type: 'report_on_title_sent', actor: cmd.actor, payload: { draftId: cmd.draftId, approvedEventId: s.reportOnTitle.approvedEventId as string, approvedBy: s.reportOnTitle.approvedBy as string, channel: cmd.channel, messageId: cmd.messageId ?? null }, sourceDocumentId: s.reportOnTitle.draftDocumentId }];
+      return [{ type: 'report_on_title_sent', actor: cmd.actor, payload: { draftId: cmd.draftId, approvedEventId: s.reportOnTitle.approvedEventId as string, approvedBy: s.reportOnTitle.approvedBy as string, channel: cmd.channel, messageId: cmd.messageId ?? null, ...(cmd.clientCopyDocumentId ? { clientCopyDocumentId: cmd.clientCopyDocumentId } : {}) }, sourceDocumentId: s.reportOnTitle.draftDocumentId }];
     }
 
     // ── Exchange ──
@@ -3640,7 +3640,7 @@ function pendingDecision(s: MatterState, id: string): DecisionState {
 }
 
 /** Events for a human's resolution of a pending decision. */
-function resolveEvents(s: MatterState, d: DecisionState, option: DecisionOption, note: string | null, userId: string, verification: { method: string; reference?: string | null; cop?: 'match' | 'close_match' | 'no_match' | 'unavailable' | null } | null = null, engagement: Engagement | null = null, selection: string[] | null = null, editedIn: { subject?: string | null; body?: string | null; messages?: Array<{ id: string; subject?: string | null; body?: string | null; asAttachments?: boolean; alwaysAttach?: boolean }> | null } | null = null, escalateTo: string | null = null): NewEvent[] {
+function resolveEvents(s: MatterState, d: DecisionState, option: DecisionOption, note: string | null, userId: string, verification: { method: string; reference?: string | null; cop?: 'match' | 'close_match' | 'no_match' | 'unavailable' | null } | null = null, engagement: Engagement | null = null, selection: string[] | null = null, editedIn: { subject?: string | null; body?: string | null; document?: string | null; messages?: Array<{ id: string; subject?: string | null; body?: string | null; asAttachments?: boolean; alwaysAttach?: boolean }> | null } | null = null, escalateTo: string | null = null): NewEvent[] {
   const out: NewEvent[] = [];
   const subject = d.subject ?? '';
 
@@ -3650,7 +3650,9 @@ function resolveEvents(s: MatterState, d: DecisionState, option: DecisionOption,
     if (!p) reject('Proposal not found for this decision.', 500);
     // Approved as worded, or with a person's edits: the edits are what goes, and the log keeps both.
     const edited = editedIn && (editedIn.subject?.trim() || editedIn.body?.trim()) ? { subject: editedIn.subject?.trim() || null, body: editedIn.body?.trim() || null } : null;
-    if (option === 'approve') return [{ type: 'action_approved', actor: userId, payload: { proposalEventId: d.eventId, action: p.action, detail: edited ? { ...p.detail, edited } : p.detail, note, ...(edited ? { edited } : {}) }, sourceDocumentId: d.sourceDocumentId }];
+    // A document that goes with it (the completion statement): the client's copy as the person edited it goes, not the draft.
+    const clientCopy = editedIn?.document?.trim() || null;
+    if (option === 'approve') return [{ type: 'action_approved', actor: userId, payload: { proposalEventId: d.eventId, action: p.action, detail: edited || clientCopy ? { ...p.detail, ...(edited ? { edited } : {}), ...(clientCopy ? { clientCopy } : {}) } : p.detail, note, ...(edited ? { edited } : {}) }, sourceDocumentId: d.sourceDocumentId }];
     if (option === 'reject') return [{ type: 'action_rejected', actor: userId, payload: { proposalEventId: d.eventId, action: p.action, detail: p.detail, note }, sourceDocumentId: d.sourceDocumentId }];
     reject(`"${option}" is not an option for a proposal (approve or reject).`, 400);
   }
@@ -3765,7 +3767,7 @@ function resolveEvents(s: MatterState, d: DecisionState, option: DecisionOption,
         if (od && od.status !== 'actioned') {
           const yes = option === 'approve';
           if (od.kind === 'report_on_title') {
-            if (s.reportOnTitle.draftId === od.subject && s.reportOnTitle.status === 'drafted') out.push(yes ? { type: 'report_on_title_approved', actor: userId, payload: { draftId: od.subject as string, decisionEventId: od.eventId, note }, sourceDocumentId: od.sourceDocumentId } : { type: 'report_on_title_rejected', actor: userId, payload: { draftId: od.subject as string, decisionEventId: od.eventId, note }, sourceDocumentId: od.sourceDocumentId });
+            if (s.reportOnTitle.draftId === od.subject && s.reportOnTitle.status === 'drafted') out.push(yes ? { type: 'report_on_title_approved', actor: userId, payload: { draftId: od.subject as string, decisionEventId: od.eventId, note, ...(editedIn?.body?.trim() ? { clientCopy: editedIn.body.trim() } : {}) }, sourceDocumentId: od.sourceDocumentId } : { type: 'report_on_title_rejected', actor: userId, payload: { draftId: od.subject as string, decisionEventId: od.eventId, note }, sourceDocumentId: od.sourceDocumentId });
           } else if (od.kind === 'proposal') {
             const p = s.proposals[od.eventId];
             if (p && p.status === 'pending') out.push(yes ? { type: 'action_approved', actor: userId, payload: { proposalEventId: od.eventId, action: p.action, detail: p.detail, note }, sourceDocumentId: od.sourceDocumentId } : { type: 'action_rejected', actor: userId, payload: { proposalEventId: od.eventId, action: p.action, detail: p.detail, note }, sourceDocumentId: od.sourceDocumentId });
@@ -3806,7 +3808,8 @@ function resolveEvents(s: MatterState, d: DecisionState, option: DecisionOption,
     case 'report_on_title': {
       const draftId = subject;
       if (s.reportOnTitle.draftId !== draftId || s.reportOnTitle.status !== 'drafted') reject('This draft is no longer the current draft.');
-      if (option === 'approve') out.push({ type: 'report_on_title_approved', actor: userId, payload: { draftId, decisionEventId: d.eventId, note }, sourceDocumentId: d.sourceDocumentId });
+      // The client copy the approver edited is what goes (stored on the approval: the log keeps the words approved); none → the draft's own clean copy.
+      if (option === 'approve') out.push({ type: 'report_on_title_approved', actor: userId, payload: { draftId, decisionEventId: d.eventId, note, ...(editedIn?.body?.trim() ? { clientCopy: editedIn.body.trim() } : {}) }, sourceDocumentId: d.sourceDocumentId });
       else out.push({ type: 'report_on_title_rejected', actor: userId, payload: { draftId, decisionEventId: d.eventId, note }, sourceDocumentId: d.sourceDocumentId });
       return out;
     }

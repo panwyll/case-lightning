@@ -12,7 +12,7 @@ The core flow (code) is the product. A firm changes it only through **declared v
 
 | Point | What a firm changes | Lives in | Risk to the flow |
 |---|---|---|---|
-| Wording | Email text, document templates | Email Templates / Doc Packs (edited rows only override) | None |
+| Wording | Email text, document templates | Email Templates / Doc Packs (edited rows only override); each save is checked against the outbound rules for its kind, and a failing rule is fixed or switched off for that template with a reason (template_rule_off; the guard, death stop, tipping off, details and markers never) | None |
 | Timing | Chase/escalate days, resolve-by windows, reminder hours | `engine_sla_override`, `tenant_policy` | None (a wait still chases) |
 | Autonomy | Send vs propose vs assist, per action/subject | `engine_action_level` | None (propose = a task) |
 | Policy switches | Require proof of funds, exchange authority, protect files, signing provider | `tenant_policy` / enrol defaults | Low — each switch is declared in code with its gate and its task |

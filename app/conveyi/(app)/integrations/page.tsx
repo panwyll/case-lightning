@@ -76,6 +76,7 @@ export default function ToolsPage() {
       <h2 className="ig-h2">Engine</h2>
       <div className="ig-grid" style={{ marginBottom: 18 }}>
         <a className="ig-card" href={paths.machineMap}><h2 className="ig-name">Machine map</h2></a>
+        <a className="ig-card" href={paths.documentRules}><h2 className="ig-name">Document Rules</h2></a>
         <a className="ig-card" href={paths.scenarios}><h2 className="ig-name">Scenarios</h2></a>
         <a className="ig-card" href={paths.lenders}><h2 className="ig-name">Lender Directory</h2></a>
         {platform && <a className="ig-card" href="/conveyi/engine/firms"><h2 className="ig-name">Firms</h2></a>}

@@ -302,7 +302,7 @@ async function drive(c: Case, policy: Policy = 'approve') {
   const lint = new Set<string>();
   for (let i = 0; i < 300; i++) {
     const s = await state();
-    if (s.closedAt) { for (const l of await dumpMessages(c, policy, ports)) lint.add(`message: ${l}`); return { closed: true, log, lint: [...lint] }; }
+    if (s.closedAt) { for (const l of await dumpMessages(c, policy, ports, s)) lint.add(`message: ${l}`); return { closed: true, log, lint: [...lint] }; }
     const now = ports.now();
     for (const l of lintTasks(s, now, c, await store.listEvents(TENANT, MATTER))) lint.add(`${s.stage}: ${l}`);
     for (const d of dueSteps(s, now)) DUE_KEYS.set(d.key, c.id);
@@ -347,8 +347,9 @@ test('every step the drives meet has its action on the Tasks list (an upload, a 
 });
 
 /** Every message the case sent, rendered with the real templates as its recipient reads it (MSG_OUT=file). */
-async function dumpMessages(c: Case, policy: string, ports: ReturnType<typeof mockPorts>): Promise<string[]> {
+async function dumpMessages(c: Case, policy: string, ports: ReturnType<typeof mockPorts>, state: MatterState): Promise<string[]> {
   const { ProductionClientComms, ProductionChaser } = await import('../../../lib/server/comms/client-comms');
+  const { runOutboundRules } = await import('../../../lib/server/engine/outbound-rules');
   const side = profileOf(c.tt).side;
   const transaction = c.tt === 'remortgage' ? 'remortgage' : c.tt === 'transfer_of_equity' ? 'transfer' : side === 'seller' ? 'sale' : 'purchase';
   const info = { matterRef: 'TEST-001', propertyAddress: '1 Test Street, Testtown TE1 1ST', firmName: 'Test & Co', feeEarnerName: 'Pat Lee', feeEarnerUserId: null, clientFirstName: 'Ann', clientEmail: 'ann@example.invalid', clientEmails: ['ann@example.invalid'], transaction, clientPhone: null, clientWhatsAppOptIn: false, contacts: { seller_solicitor: { email: 'other@example.invalid', name: 'Other Side LLP' }, estate_agent: { email: 'agent@example.invalid', name: 'Agents Ltd' }, lender: { email: 'lender@example.invalid', name: 'Mock Building Society' } }, completionDate: '2026-11-30', footer: '' };
@@ -374,6 +375,21 @@ async function dumpMessages(c: Case, policy: string, ports: ReturnType<typeof mo
     if (r.kind.startsWith('client') && side === 'seller') bad.push([/your purchase|the seller's solicitor/i, 'purchase words on a sale']);
     if (side === 'owner') bad.push([/\bexchange|seller's solicitor|your purchase|your sale\b/i, 'sale or purchase words on a ' + c.tt.replace(/_/g, ' ')]);
     for (const [re, what] of bad) { const m = re.exec(t); if (m) problems.push(`${r.kind} has ${what}: "${t.slice(Math.max(0, m.index - 40), m.index + 40).replace(/\n/g, ' / ')}"`); }
+    // The outbound rules every send runs (engine/outbound-rules.ts): no legitimate message may be held. Rules that read the case
+    // as it was at the moment of sending (a death, an absence, an AML stop, an enquiry since answered, dates, links owed) are left
+    // out here: this reads the case at its close.
+    const AT_SEND = new Set(['death_stop', 'away_stop', 'no_tipping_off', 'enq_not_answered', 'date_promise', 'link_owed']);
+    const to = (JSON.parse(line) as { to?: string | null }).to ?? '';
+    const toClient = r.kind.startsWith('client') || r.kind === 'ack:client' || (r.kind.startsWith('chase:') && /the client/.test(to));
+    const kind = toClient ? 'client_message' : 'counterparty_message';
+    const res = runOutboundRules(kind, { subject: r.subject ?? '', text: r.body ?? '', state, register: [], record: { matterRef: info.matterRef, propertyAddress: info.propertyAddress, purchasePricePennies: state.purchasePricePennies, buyerNames: state.partyNames, sellerNames: [] }, known: { others: [info.firmName, info.feeEarnerName, info.clientFirstName, ...Object.values(info.contacts).map((x) => x.name)] }, template: r.kind.split(':')[1] ?? null, edited: r.kind.startsWith('message:') });
+    for (const p of res.problems) if (p.enforce === 'hold' && !AT_SEND.has(p.id)) problems.push(`${r.kind} would be held by ${p.id}: ${p.text}`);
   }
+  // The report on title reaches the client as its clean copy (client-copy.ts): no draft heading, source numbers, lists or gaps, and never held.
+  for (const rep of ports.clientComms.reports) {
+    const res = runOutboundRules('report_on_title', { text: rep.content, state, register: [], record: null });
+    for (const p of res.problems) if (p.enforce === 'hold') problems.push(`the report on title would be held by ${p.id}: ${p.text}`);
+  }
+  for (const i of Object.values(state.issues)) if (i.kind === 'send_failed' && /^Report on title/i.test(i.title)) problems.push(`the report on title send was held: ${(i.detail ?? '').split('\n')[0]}`);
   return [...new Set(problems)];
 }

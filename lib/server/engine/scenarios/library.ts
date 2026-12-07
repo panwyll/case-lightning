@@ -21,6 +21,8 @@ export interface ScenarioContext {
   flagged: boolean;
   /** File a fixture document: typed facts the fixture extractor hands back, and a body the source pane shows. */
   doc(input: { docType: string; fileName: string; facts: unknown; body: string }): Promise<string>;
+  /** The name a document was filed under (a demo renders its own: dev-demo-documents.ts). */
+  fileName(id: string): string;
   /** Resolve the first pending decision of a kind the honest way (open the source, then choose). */
   resolve(kind: DecisionKind, option: DecisionOption, note?: string): Promise<void>;
   /** Record and verify bank details for a payee; returns the bankDetailsId. */
@@ -57,7 +59,18 @@ export interface ScenarioCast {
   pricePennies?: number;
   /** The note on what the script approves along the way. */
   approvedNote: string;
+  /**
+   * A demo's own story: which of the flagged run's problems it has. Unset, the flagged run has every one (the sandbox's
+   * stress test); a demo picks the few a real case would have.
+   */
+  story?: { idRefer?: boolean; giftDonorAbroad?: boolean; giftJointAccount?: boolean; knotweed?: boolean; extraFundsPennies?: number };
 }
+
+/** The flagged run's problems this cast has (lib/server/engine/scenarios: every one when the cast does not say). */
+const storyOf = (c: { flagged: boolean; cast: ScenarioCast }) => {
+  const st = c.cast.story ?? {};
+  return { idRefer: c.flagged && (st.idRefer ?? true), abroad: st.giftDonorAbroad ?? true, joint: st.giftJointAccount ?? true, knotweed: c.flagged && (st.knotweed ?? true), extra: st.extraFundsPennies ?? 0 };
+};
 
 export const SANDBOX_CAST: ScenarioCast = { buyer: 'Sandbox Buyer', buyerEmail: 'sandbox.buyer@example.invalid', donors: ['Sandbox Donor', 'Sandbox Donor Two'], seller: 'Sandbox Seller', lender: 'Mock Building Society', bank: 'Sandbox Savings Bank', employer: 'Sandbox Employer Ltd', council: 'Sampletown Council', insurer: 'Sandbox Insurance plc', searchProvider: 'Sandbox search provider', idProvider: 'sandbox-id', titleNumber: 'AB123456', sellerLender: 'Big Bank plc', approvedNote: 'Sandbox scenario: approved by the script.' };
 
@@ -90,10 +103,10 @@ const step = (id: string, label: string, run: ScenarioStep['run'], opts: Partial
 const idCheck = (): ScenarioStep[] => [
   step('id_request', 'ID / AML check requested', async (c) => { await c.svc.requestIdCheck(c.tenantId, c.matterId, c.userId); }),
   step('id_result', 'ID / AML result received', async (c) => {
-    const doc = await c.doc({ docType: 'ID_CHECK', fileName: 'id-check-result.txt', facts: c.flagged ? F.idRefer(c.cast.idProvider) : F.idClear(c.cast.idProvider), body: F.body('ID / AML check result', c.flagged ? ['Outcome: REFER', 'Possible PEP match on one applicant'] : ['Outcome: CLEAR', 'Identity verified electronically; no PEP or sanctions match']) });
+    const doc = await c.doc({ docType: 'ID_CHECK', fileName: 'id-check-result.txt', facts: storyOf(c).idRefer ? F.idRefer(c.cast.idProvider) : F.idClear(c.cast.idProvider), body: F.body('ID / AML check result', storyOf(c).idRefer ? ['Outcome: REFER', 'Possible PEP match on one applicant'] : ['Outcome: CLEAR', 'Identity verified electronically; no PEP or sanctions match']) });
     await c.svc.idCheckResultReceived(c.tenantId, c.matterId, doc);
   }),
-  step('id_decision', 'The referred ID check is decided by a person', async (c) => { await c.resolve('id_check', 'approve', 'PEP match reviewed: different date of birth; enhanced due diligence recorded.');
+  step('id_decision', 'The referred ID check is decided by a person', async (c) => { if (!storyOf(c).idRefer) return; await c.resolve('id_check', 'approve', 'PEP match reviewed: different date of birth; enhanced due diligence recorded.');
     const s = await c.svc.getState(c.tenantId, c.matterId);
     for (const i of Object.values(s.issues).filter((x) => x.title.startsWith('Politically exposed') && x.status === 'open')) await c.run({ type: 'resolve_issue', issueId: i.id, resolution: 'other', note: 'Not the same person (date of birth differs); the MLRO approved going on.' });
   }, { flaggedOnly: true, decision: 'id_check' }),
@@ -142,7 +155,7 @@ const mortgage = (): ScenarioStep[] => [
 
 const sellerForms = (leasehold: boolean): ScenarioStep[] => [
   step('seller_forms', "The seller's property forms (TA6 / TA10) received with the contract pack and read", async (c) => {
-    const facts = F.propertyForms(c.flagged, leasehold);
+    const facts = F.propertyForms(c.flagged, leasehold, storyOf(c).knotweed);
     const doc = await c.doc({ docType: 'PROPERTY_FORMS', fileName: 'ta6-property-information.txt', facts, body: F.body('TA6 property information form', ['Section 4 alterations: ' + (facts.answers?.alterations ?? 'none'), 'Section 7 Japanese knotweed: ' + (facts.answers?.japaneseKnotweed ? 'Yes' : 'No')]) });
     await c.svc.propertyFormsReceived(c.tenantId, c.matterId, doc);
   }),
@@ -210,10 +223,12 @@ const proofOfFunds = (price: number, advance: number | null): ScenarioStep[] => 
     if (!s.proofOfFunds.requestId) throw new Error('No proof-of-funds request on the case.');
     const balance = price - (advance ?? 0);
     const gift = c.flagged ? 4_000_000 : 0;
-    const statement = await c.doc({ docType: 'BANK_STATEMENT', fileName: 'savings-statement.txt', facts: F.statement(c.cast.buyer, balance - gift, c.cast), body: F.statementBody(F.statement(c.cast.buyer, balance - gift, c.cast)) });
-    const donor = c.flagged ? await c.doc({ docType: 'BANK_STATEMENT', fileName: 'donor-statement.txt', facts: F.statement(`${c.cast.donors[0]} & ${c.cast.donors[1]}`, gift, c.cast), body: F.statementBody(F.statement(`${c.cast.donors[0]} & ${c.cast.donors[1]}`, gift, c.cast)) }) : null;
+    const st = storyOf(c);
+    const donorHolder = st.joint ? `${c.cast.donors[0]} & ${c.cast.donors[1]}` : c.cast.donors[0];
+    const statement = await c.doc({ docType: 'BANK_STATEMENT', fileName: 'savings-statement.txt', facts: F.statement(c.cast.buyer, balance - gift + st.extra, c.cast), body: F.statementBody(F.statement(c.cast.buyer, balance - gift + st.extra, c.cast)) });
+    const donor = c.flagged ? await c.doc({ docType: 'BANK_STATEMENT', fileName: 'donor-statement.txt', facts: F.statement(donorHolder, gift, c.cast), body: F.statementBody(F.statement(donorHolder, gift, c.cast)) }) : null;
     const letter = c.flagged ? await c.doc({ docType: 'GIFT_LETTER', fileName: 'gift-letter.txt', facts: { content: 'sandbox gift letter' }, body: F.body('Gift letter', [`I, ${c.cast.donors[0]}, gift £40,000 to my child. Not repayable. No interest in the property.`]) }) : null;
-    await c.svc.proofOfFundsSubmitted(c.tenantId, c.matterId, s.proofOfFunds.requestId, F.pofSubmission(price, advance, c.flagged, statement, donor, letter, c.cast), { [statement]: 'savings-statement.txt', ...(donor ? { [donor]: 'donor-statement.txt' } : {}), ...(letter ? { [letter]: 'gift-letter.txt' } : {}) });
+    await c.svc.proofOfFundsSubmitted(c.tenantId, c.matterId, s.proofOfFunds.requestId, F.pofSubmission(price, advance, c.flagged, statement, donor, letter, c.cast, { abroad: st.abroad, joint: st.joint, extraPennies: st.extra }), { [statement]: c.fileName(statement), ...(donor ? { [donor]: c.fileName(donor) } : {}), ...(letter ? { [letter]: c.fileName(letter) } : {}) });
   }),
   step('pof_queries', 'Queries sent to the client and answered', async (c) => {
     const s = await c.svc.getState(c.tenantId, c.matterId);
@@ -228,17 +243,19 @@ const proofOfFunds = (price: number, advance: number | null): ScenarioStep[] => 
     if (!requestId) throw new Error('No follow-up request id.');
     const balance = price - (advance ?? 0);
     const gift = c.flagged ? 4_000_000 : 0;
-    const statement = await c.doc({ docType: 'BANK_STATEMENT', fileName: 'savings-statement-round-2.txt', facts: F.statement(c.cast.buyer, balance - gift, c.cast), body: F.statementBody(F.statement(c.cast.buyer, balance - gift, c.cast)) });
+    const statement = await c.doc({ docType: 'BANK_STATEMENT', fileName: 'savings-statement-round-2.txt', facts: F.statement(c.cast.buyer, balance - gift + storyOf(c).extra, c.cast), body: F.statementBody(F.statement(c.cast.buyer, balance - gift + storyOf(c).extra, c.cast)) });
     // Round 2 keeps what round 1 attached for the gift (as the client form does): the donors' statement, and the letter again.
     const donorDoc = s.proofOfFunds.facts?.sources.find((x) => x.kind === 'gift')?.gift?.donorEvidenceDocumentIds?.[0] ?? null;
     const letter = c.flagged ? await c.doc({ docType: 'GIFT_LETTER', fileName: 'gift-letter-signed-by-both.txt', facts: { content: 'sandbox gift letter' }, body: F.body('Gift letter', [`We, ${c.cast.donors[0]} and ${c.cast.donors[1]}, gift £40,000 from our joint account to our child. Not repayable. No interest in the property.`]) }) : null;
-    const sub = F.pofSubmission(price, advance, c.flagged, statement, donorDoc, letter, c.cast);
-    await c.svc.proofOfFundsSubmitted(c.tenantId, c.matterId, requestId, { ...sub, round: 2, answers: open.map((q) => ({ queryId: q.id, answer: c.cast === SANDBOX_CAST ? 'Sandbox answer: explained and evidenced.' : 'Explained and evidenced: the statement attached shows it.', evidenceDocumentIds: [statement] })) }, { [statement]: 'savings-statement-round-2.txt', ...(donorDoc ? { [donorDoc]: 'donor-statement.txt' } : {}), ...(letter ? { [letter]: 'gift-letter-signed-by-both.txt' } : {}) });
+    const st2 = storyOf(c);
+    const sub = F.pofSubmission(price, advance, c.flagged, statement, donorDoc, letter, c.cast, { abroad: st2.abroad, joint: st2.joint, extraPennies: st2.extra });
+    await c.svc.proofOfFundsSubmitted(c.tenantId, c.matterId, requestId, { ...sub, round: 2, answers: open.map((q) => ({ queryId: q.id, answer: c.cast === SANDBOX_CAST ? 'Sandbox answer: explained and evidenced.' : 'Explained and evidenced: the statement attached shows it.', evidenceDocumentIds: [statement] })) }, { [statement]: c.fileName(statement), ...(donorDoc ? { [donorDoc]: c.fileName(donorDoc) } : {}), ...(letter ? { [letter]: c.fileName(letter) } : {}) });
   }),
   step('donor_id', 'The gift donors\' ID / AML results received (the gift comes from a joint account: both holders are donors)', async (c) => {
     const s = await c.svc.getState(c.tenantId, c.matterId);
     const donors = Object.values(s.partyChecks).filter((pc) => pc.role === 'donor');
-    if (donors.length < 2) throw new Error(`The declared gift from a joint account should add both holders as donors; found ${donors.length}.`);
+    const want = storyOf(c).joint ? 2 : 1;
+    if (donors.length < want) throw new Error(`The declared gift should add ${want === 2 ? 'both holders of the joint account' : 'the donor'} as donors; found ${donors.length}.`);
     for (const donor of donors) {
       if (donor.status === 'not_started') await c.run({ type: 'request_id_check', provider: c.cast.idProvider, party: donor.party });
       const doc = await c.doc({ docType: 'ID_CHECK', fileName: `id-check-result-${donor.party.replace(/^donor:/, '')}.txt`, facts: F.idClear(c.cast.idProvider), body: F.body('ID / AML check result — donor', [`Subject: ${donor.label}`, 'Outcome: CLEAR']) });

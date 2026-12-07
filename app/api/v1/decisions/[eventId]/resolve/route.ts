@@ -14,6 +14,8 @@ import { decisionTask } from '@/lib/server/engine/work';
 import { writeAudit } from '@/lib/server/audit';
 import { queryOne } from '@/lib/server/db';
 import { canAccessMatter } from '@/lib/server/access';
+import { loadDecisionContext } from '@/lib/server/engine/decision-context';
+import { warningsApply, unanswered, noteWithAnswers } from '@/lib/server/engine/warnings';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -47,9 +49,18 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ eve
     // It guards decisions whose source is somebody else's document. A proposal or a held clear is the engine's own
     // text: the summary is the whole of it, so there is nothing to read before deciding.
     const engagement = d.kind === 'proposal' || d.kind === 'auto_clear' ? (input.engagement ?? { scrolledSource: false, dwellMs: 0 }) : assertEngaged(input.engagement ?? null);
+    // Approving a review with warnings: each flagged line needs the person's answer, saved with the decision.
+    let note = input.note ?? null;
+    if (input.option === 'approve' && warningsApply(d.kind)) {
+      const { context } = await loadDecisionContext(user.tenantId, d.matterId, eventId, d.sourceDocumentId);
+      const checklist = context?.checklist ?? [];
+      const missing = unanswered(checklist, input.warnings);
+      if (missing.length) return fail(Object.assign(new Error(`Say why each warning is fine before approving, or choose another option. Not answered: ${missing.join('; ')}`), { status: 400 }));
+      note = noteWithAnswers(note, checklist, input.warnings);
+    }
     // Answer once the decision is recorded; what it sets off (drafting, sending) runs after the response.
-    const result = await withDeferredEffects((work) => after(work), () => svc.resolveDecision(user.tenantId, d.matterId, eventId, user.userId, input.option, input.note ?? null, input.verification ?? null, engagement, input.selection ?? null, input.edited ?? null, input.escalateTo ?? null));
-    await writeAudit({ tenantId: user.tenantId, matterId: d.matterId, actorUserId: user.userId, actionType: 'ENGINE_DECISION_RESOLVED', actionStatus: 'SUCCESS', payload: { decisionEventId: eventId, kind: d.kind, option: input.option, hasNote: !!input.note, verificationMethod: input.verification?.method ?? null, engagement, selection: input.selection ?? null } }).catch(() => {});
+    const result = await withDeferredEffects((work) => after(work), () => svc.resolveDecision(user.tenantId, d.matterId, eventId, user.userId, input.option, note, input.verification ?? null, engagement, input.selection ?? null, input.edited ?? null, input.escalateTo ?? null));
+    await writeAudit({ tenantId: user.tenantId, matterId: d.matterId, actorUserId: user.userId, actionType: 'ENGINE_DECISION_RESOLVED', actionStatus: 'SUCCESS', payload: { decisionEventId: eventId, kind: d.kind, option: input.option, hasNote: !!note, warnings: input.warnings?.length ?? 0, verificationMethod: input.verification?.method ?? null, engagement, selection: input.selection ?? null } }).catch(() => {});
     return ok({ events: result.events, stage: result.state.stage, blockers: stageBlockers(result.state), pendingDecisions: pendingDecisions(result.state) });
   } catch (error) {
     return fail(error);

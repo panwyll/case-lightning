@@ -32,6 +32,8 @@ export const paths = {
   engineMatter: (matterId: string) => `${APP_BASE}/engine/${matterId}`,
   matterShadow: (matterId: string) => `${APP_BASE}/engine/${matterId}/shadow`,
   machineMap: `${APP_BASE}/engine/map`,
+  /** Every check on every file in and out, from docs/document-rules (Tools). */
+  documentRules: `${APP_BASE}/engine/documents`,
   /** The scenario library: sandbox cases driven through the real engine (admins). */
   scenarios: `${APP_BASE}/engine/scenarios`,
   /** The firm's lender directory: Part 2 requirements the engine applies when an offer names the lender (admins). */

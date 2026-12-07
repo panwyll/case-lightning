@@ -14,7 +14,7 @@ import { claudeLlm } from '../engine/llm';
 import { WhatsAppClient } from './whatsapp';
 import { holdForReply, sendUpdateNudge, whatsappFor, windowOpen } from './whatsapp-firm';
 import { resolveCounterparty } from '../engine/counterparty';
-import { ClientQaService, ProductionChaser, ProductionClientComms, type CommsDeps, type MatterContactInfo } from './client-comms';
+import { ClientQaService, ProductionChaser, ProductionClientComms, type CommsDeps, type MatterContactInfo, type OutboundBase } from './client-comms';
 
 export function whatsappConfigured(): boolean {
   return !!(config.whatsappPhoneNumberId && config.whatsappAccessToken);
@@ -192,11 +192,15 @@ export function productionCommsDeps(): CommsDeps {
     },
     chaseMode: config.chaseMode,
     templateOverride: async (tenantId, key) => {
-      const r = await query<{ subject_template: string | null; body_template: string }>(`select subject_template, body_template from template where tenant_id = $1 and name = $2 and category = 'Engine' and is_active = true and updated_at > created_at limit 1`, [tenantId, key]).catch(() => []);
-      return r[0] ? { subject: r[0].subject_template ?? '', body: r[0].body_template } : null;
+      const r = await query<{ id: string; subject_template: string | null; body_template: string }>(`select id, subject_template, body_template from template where tenant_id = $1 and name = $2 and category = 'Engine' and is_active = true and updated_at > created_at limit 1`, [tenantId, key]).catch(() => []);
+      if (!r[0]) return null;
+      // The outbound rules the firm switched off for its version (migration 149; none before it).
+      const off = await query<{ rule_id: string }>(`select rule_id from template_rule_off where tenant_id = $1 and template_id = $2`, [tenantId, r[0].id]).catch(() => []);
+      return { subject: r[0].subject_template ?? '', body: r[0].body_template, rulesOff: off.map((o) => o.rule_id) };
     },
     ackMode: config.ackMode,
     briefFor,
+    outboundContext,
     onChaseDrafted: async (i) => {
       await addDraftReady({ tenantId: i.tenantId, matterId: i.matterId, dedupKey: `chase:${i.messageId ?? i.title}`, title: i.title, detail: i.detail, graphMessageId: i.messageId ?? undefined }).catch(() => {});
     },
@@ -220,6 +224,28 @@ async function briefFor(tenantId: string, matterId: string) {
 
 export function commsConfigured(): boolean {
   return whatsappConfigured() || !!(config.resendApiKey && config.resendFromEmail) || missingFor('graph').length === 0;
+}
+
+/**
+ * What the case holds, for the outbound rules on a send (engine/outbound-rules.ts): the engine's state, the matter
+ * record, the fact register, and the firm's own names and address (never judged as a party). Loaded once per send;
+ * anything that cannot be loaded is left out, and a rule with nothing to run on does not run.
+ */
+export async function outboundContext(tenantId: string, matterId: string): Promise<OutboundBase | null> {
+  const [{ engine }, { PgDocumentRepository }, { loadCaseRecord }, { getFirmProfile, postalAddress }] = await Promise.all([import('../engine/adapters'), import('../engine/pg-documents'), import('../engine/crosscheck-run'), import('../firm')]);
+  const [state, register, record, staff, firm] = await Promise.all([
+    engine().getState(tenantId, matterId).then((s) => (s.enrolled ? s : null)).catch(() => null),
+    new PgDocumentRepository().loadRegister(tenantId, matterId).catch(() => null),
+    loadCaseRecord(tenantId, matterId).catch(() => null),
+    query<{ name: string | null }>(`select coalesce(display_name, email) as name from app_user where tenant_id = $1`, [tenantId]).catch(() => []),
+    getFirmProfile(tenantId).catch(() => null),
+  ]);
+  return {
+    state,
+    record,
+    register: register?.facts ?? [],
+    known: { others: [firm?.name ?? '', ...staff.map((x) => x.name ?? '')].filter(Boolean), addresses: firm ? (postalAddress(firm) ?? []).concat(firm.postcode ?? []) : [] },
+  };
 }
 
 let _deps: CommsDeps | null = null;

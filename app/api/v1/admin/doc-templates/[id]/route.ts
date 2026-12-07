@@ -7,6 +7,7 @@ import { queryOne, query } from '@/lib/server/db';
 import { ok, fail } from '@/lib/server/http';
 
 import { DOC_USAGE, templateRendersCleanly } from '@/lib/server/doc-templates';
+import { gate, rulesOffFor, saveRulesOff, scanDocFile } from '@/lib/server/template-rules';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -93,9 +94,18 @@ export async function PUT(req: NextRequest, { params }: Ctx) {
     }
     if (!templateRendersCleanly(content)) return fail(Object.assign(new Error('The placeholders in that file are unbalanced; check every {{ }} and [[ ]].'), { status: 400 }));
     const hasLlm = /\[\[[\s\S]+?\]\]/.test(content.toString('latin1'));
+    // The new file is checked against the outbound rules for the document's kind (outbound.md §0.3): a rule it breaks is
+    // fixed, or switched off for this document with a reason (form field rulesOff, JSON [{ ruleId, reason }]).
+    const cur = await queryOne<{ name: string }>(`select name from doc_template where id = $1 and tenant_id = $2`, [id, user.tenantId]);
+    if (!cur) return fail(Object.assign(new Error('Document not found.'), { status: 404 }));
+    const rulesOff = z.array(z.object({ ruleId: z.string().min(1).max(80), reason: z.string().max(1000) })).max(40).parse(JSON.parse(String(form.get('rulesOff') ?? '[]') || '[]'));
+    const scan = await scanDocFile(user.tenantId, cur.name, content);
+    const { stored, result } = await gate(user.tenantId, { docTemplateId: id }, scan, rulesOff);
+    if (!result.ok) return NextResponse.json({ error: result.error, scan, rulesOff: stored }, { status: result.status });
     const r = await queryOne<{ id: string }>(`update doc_template set file_name = $1, file_content = $2, file_size_bytes = $3, has_llm_prompts = $4, updated_at = now() where id = $5 and tenant_id = $6 returning id`, [file.name, content, content.length, hasLlm, id, user.tenantId]);
     if (!r) return fail(Object.assign(new Error('Document not found.'), { status: 404 }));
-    return ok({ replaced: true });
+    await saveRulesOff(user.tenantId, user.userId, { docTemplateId: id }, result.keepOff, result.turnedBackOn);
+    return ok({ replaced: true, scan, turnedBackOn: result.turnedBackOn, rulesOff: await rulesOffFor(user.tenantId, { docTemplateId: id }) });
   } catch (error) {
     return fail(error);
   }

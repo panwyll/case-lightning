@@ -7,17 +7,17 @@ import { assertFeature } from '@/lib/server/config';
 import { requireUser } from '@/lib/server/session';
 import { assertMatterAccess } from '@/lib/server/guard';
 import { ok, fail } from '@/lib/server/http';
-import { engine, productionPorts } from '@/lib/server/engine/adapters';
+import { engine } from '@/lib/server/engine/adapters';
 import { query, queryOne } from '@/lib/server/db';
 import { SUBFLOW_OF_KIND, openPofQueries, type DecisionKind, type NoteAction, type Payloads } from '@/lib/server/engine/types';
 import { ISSUE_KIND_SPEC } from '@/lib/server/engine/issues';
-import { taskContext } from '@/lib/server/engine/context';
-import { loadCrossChecks } from '@/lib/server/engine/crosscheck-run';
+import { loadDecisionContext, type DecisionMatterRow } from '@/lib/server/engine/decision-context';
 import { offeredOptions } from '@/lib/server/engine/rules';
 import { previewProposal } from '@/lib/server/comms/preview';
 import { clientOverview } from '@/lib/server/engine/client-overview';
+import { clientCopy } from '@/lib/server/engine/client-copy';
 
-type MatterRow = { matter_ref: string; property_address: string; shadow_mode: boolean | null; buyer_names: string[] | null; seller_names: string[] | null; purchase_price: string | null; lender: string | null; counterparty_solicitor: string | null; counterparty_agent: string | null; exchange_target_date: string | null; completion_target_date: string | null };
+type MatterRow = DecisionMatterRow;
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -91,31 +91,38 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ eve
         refused: note?.refusedActions ?? [],
       };
     }
-    const [pageRow, factRows] = await Promise.all([
-      queryOne<{ pages: string; read: string; with_facts: string; unreadable: string; unattested: string; text_chars: string }>(`select count(*)::text as pages, count(*) filter (where verdict <> 'unattested')::text as read, count(*) filter (where verdict = 'facts')::text as with_facts, count(*) filter (where verdict = 'unreadable')::text as unreadable, count(*) filter (where verdict = 'unattested')::text as unattested, coalesce(sum(text_chars), 0)::text as text_chars from document_page where tenant_id = $1 and document_id = $2`, [user.tenantId, d.sourceDocumentId]).catch(() => null),
-      query<{ key: string; value: string; verified: boolean; note: string | null }>(`select key, value, verified, note from document_fact where tenant_id = $1 and document_id = $2 order by verified, key`, [user.tenantId, d.sourceDocumentId]).catch(() => []),
-    ]);
-    const review = pageRow && Number(pageRow.pages) > 0 ? { pages: Number(pageRow.pages), read: Number(pageRow.read), withFacts: Number(pageRow.with_facts), unreadable: Number(pageRow.unreadable), unattested: Number(pageRow.unattested), complete: Number(pageRow.unattested) === 0, facts: factRows.length, verified: factRows.filter((f) => f.verified).length, textLayer: Number(pageRow.text_chars) > 20, unverified: factRows.filter((f) => !f.verified).map((f) => ({ key: f.key, value: f.value, note: f.note })) } : null;
-    const crosschecks = await loadCrossChecks(user.tenantId, d.matterId);
-    const stateForContext = await svc.getState(user.tenantId, d.matterId);
-    const live = stateForContext.decisions[eventId];
-    // Proof of funds: the statements as read, so the brief can point at the salary lines and the gift arriving.
-    const statementFacts = live?.kind === 'proof_of_funds'
-      ? (await Promise.all((stateForContext.proofOfFunds.statements ?? []).filter((st) => st.readable).map(async (st) => { const doc = await productionPorts().documents.get(user.tenantId, st.documentId).catch(() => null); const f = doc?.extractedFacts as { transactions?: unknown[]; salaryCredits?: unknown[] } | null; return f && Array.isArray(f.transactions) ? { documentId: st.documentId, fileName: doc?.fileName ?? st.fileName, facts: f as never } : null; }))).filter((x): x is NonNullable<typeof x> => !!x)
-      : [];
-    const context = live
-      ? taskContext({ state: stateForContext, events, target: { kind: 'decision', decision: live }, review, statementFacts, crosschecks, matter: { matterRef: matter?.matter_ref ?? null, propertyAddress: matter?.property_address ?? null, buyerNames: matter?.buyer_names, sellerNames: matter?.seller_names, purchasePrice: matter?.purchase_price, lender: matter?.lender, counterpartySolicitor: matter?.counterparty_solicitor, counterpartyAgent: matter?.counterparty_agent, exchangeTargetDate: matter?.exchange_target_date, completionTargetDate: matter?.completion_target_date } })
-      : null;
+    const { context, state: stateForContext } = await loadDecisionContext(user.tenantId, d.matterId, eventId, d.sourceDocumentId, { events, matter });
     // A proposal is decided on what it would actually send or do: the exact message, form or order.
     let message = null as Awaited<ReturnType<typeof previewProposal>>;
     if (d.kind === 'proposal') {
       const pr = Object.values(stateForContext.proposals).find((x) => x.eventId === eventId) ?? null;
       if (pr) message = await previewProposal(user.tenantId, d.matterId, pr.action, (pr.detail ?? {}) as Record<string, unknown>, { overview: clientOverview(stateForContext, new Date(), { reminderHours: await getPolicy(user.tenantId, 'clientReminderHours').catch(() => undefined) }).text }).catch(() => null);
     }
+    // The client's copy of a document that goes (the report on title; the completion statement with its message): the
+    // reviewer sees the marked-up draft as the source, and edits this, the words the client gets.
+    let copy = null as null | { kind: 'report_on_title' | 'completion_statement'; text: string; edited: boolean };
+    {
+      const contentOf = async (id: string | null | undefined) => (id ? ((await svc.getDocument(user.tenantId, d.matterId, id).catch(() => null)) as { docType?: string | null; extractedFacts?: unknown } | null) : null);
+      if (d.kind === 'report_on_title') {
+        const rot = stateForContext.reportOnTitle;
+        const doc = await contentOf(rot.draftId === d.subject ? rot.draftDocumentId : d.sourceDocumentId);
+        const draft = (doc?.extractedFacts as { content?: string } | null)?.content ?? null;
+        const approved = resolving?.type === 'report_on_title_approved' ? (resolving.payload as Payloads['report_on_title_approved']).clientCopy ?? null : null;
+        if (draft) copy = { kind: 'report_on_title', text: approved ?? clientCopy(draft), edited: !!approved };
+      } else if (d.kind === 'proposal') {
+        const pr = Object.values(stateForContext.proposals).find((x) => x.eventId === eventId) ?? null;
+        const det = (pr?.detail ?? {}) as { attachDocumentId?: string; clientCopy?: string | null };
+        const approved = resolving?.type === 'action_approved' ? ((resolving.payload as { detail?: { clientCopy?: string | null } }).detail?.clientCopy ?? null) : null;
+        const doc = await contentOf(det.attachDocumentId);
+        const draft = doc?.docType === 'COMPLETION_STATEMENT' ? (doc.extractedFacts as { content?: string } | null)?.content ?? null : null;
+        if (draft) copy = { kind: 'completion_statement', text: approved ?? det.clientCopy ?? clientCopy(draft), edited: !!(approved ?? det.clientCopy) };
+      }
+    }
     return ok({
       context,
       noteActions,
       message,
+      clientCopy: copy,
       openQueries: d.kind === 'proof_of_funds' ? openPofQueries(stateForContext).length : 0,
       decision: { ...d, options: offeredOptions(d.kind, d.options), sourceOpenedByMe: d.openedBy.includes(user.userId) },
       matter: matter ? { matterRef: matter.matter_ref, propertyAddress: matter.property_address, shadowMode: !!matter.shadow_mode } : null,

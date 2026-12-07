@@ -5,7 +5,7 @@
  * applied), then the same seed scripts run in the same order. Ids are fixed, so whoever pressed it stays signed in.
  */
 import fs from 'node:fs';
-import { pool } from './db';
+import { pool, query } from './db';
 import { localOnly } from './local-demo';
 import { mailboxRoot } from './dev-mailbox';
 
@@ -16,7 +16,7 @@ const KEEP = ['schema_migrations', 'analytics_param', 'model_price', 'plan_price
  * scripts/dev-<step>.ts, in the order scripts/dev-db.sh runs them: the firm and its people, the ladder of ten cases (one
  * purchase at ten points, with the read documents), and WhatsApp. The demo-* files are local (gitignored) files.
  */
-const STEPS: Array<{ file: string; opts?: unknown }> = [{ file: 'seed', opts: { lean: true } }, { file: 'demo-ladder' }, { file: 'demo-ladder-mail' }, { file: 'demo-whatsapp' }];
+const STEPS: Array<{ file: string; opts?: unknown }> = [{ file: 'seed', opts: { lean: true, history: true } }, { file: 'demo-ladder' }, { file: 'demo-ladder-mail' }, { file: 'demo-whatsapp' }, { file: 'demo-analytics' }];
 
 let running: Promise<{ seconds: number }> | null = null;
 
@@ -31,18 +31,22 @@ async function reset(): Promise<{ seconds: number }> {
   const t0 = Date.now();
   const client = await pool().connect();
   try {
-    // One reset at a time across every server instance.
-    const { rows: [lock] } = await client.query<{ ok: boolean }>(`select pg_try_advisory_lock(hashtext('conveyi-demo-reset')) as ok`);
-    if (!lock.ok) throw Object.assign(new Error('A reset is already running. Try again in a minute.'), { status: 409 });
+    // One reset at a time across every server instance. A transaction-scoped lock held by an open transaction on this
+    // connection: behind a transaction pooler a session lock can be taken on one server connection and released on
+    // another, and then never let go (every later reset said "already running").
+    await client.query('begin');
+    const { rows: [lock] } = await client.query<{ ok: boolean }>(`select pg_try_advisory_xact_lock(hashtext('conveyi-demo-reset')) as ok`);
+    if (!lock.ok) { await client.query('rollback').catch(() => {}); throw Object.assign(new Error('A reset is already running. Try again in a minute.'), { status: 409 }); }
     try {
-      const { rows } = await client.query<{ t: string }>(`select quote_ident(tablename) as t from pg_tables where schemaname = 'public' and not (tablename = any($1))`, [KEEP]);
-      if (rows.length) await client.query(`truncate ${rows.map((r) => r.t).join(', ')} restart identity cascade`);
+      // The wipe and the build run on other connections, so the lock's transaction holds nothing they need.
+      const rows = await query<{ t: string }>(`select quote_ident(tablename) as t from pg_tables where schemaname = 'public' and not (tablename = any($1))`, [KEEP]);
+      if (rows.length) await query(`truncate ${rows.map((r) => r.t).join(', ')} restart identity cascade`);
       for (const step of STEPS) {
         const mod = (await import(`../../scripts/dev-${step.file}.ts`)) as { run: (opts?: unknown) => Promise<void> };
         await mod.run(step.opts);
       }
     } finally {
-      await client.query(`select pg_advisory_unlock(hashtext('conveyi-demo-reset'))`).catch(() => {});
+      await client.query('commit').catch(() => {});
     }
   } finally {
     client.release();

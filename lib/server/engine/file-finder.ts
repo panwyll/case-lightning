@@ -47,17 +47,20 @@ export async function findFiles(tenantId: string, matterId: string, what: string
 export async function fileBytes(tenantId: string, id: string): Promise<{ name: string; bytes: Buffer; contentType: string } | null> {
   const d = await queryOne<{ file_name: string | null; mime_type: string | null; doc_type: string | null; matter_id: string; content: string | null; blob: Buffer | null }>(`select file_name, mime_type, doc_type, matter_id, extracted_facts->>'content' as content, (select b.bytes from document_blob b where b.document_id = d.id) as blob from document d where d.id = $1 and d.tenant_id = $2`, [id, tenantId]).catch(() => null);
   if (!d) return null;
-  // The report on title goes again as it went: the Word document rendered from the approved text.
-  if (d.doc_type === 'REPORT_ON_TITLE_DRAFT' && d.content) {
+  // The report on title goes as it went: the Word document rendered from the client's copy (REPORT_ON_TITLE, the approved
+  // clean text); an older draft is rendered from its clean copy, never with the reviewer's markers.
+  if ((d.doc_type === 'REPORT_ON_TITLE' || d.doc_type === 'REPORT_ON_TITLE_DRAFT') && d.content) {
+    const { clientCopy } = await import('./client-copy');
     const { renderReportOnTitleDocx } = await import('../doc-templates');
-    const out = await renderReportOnTitleDocx(tenantId, d.matter_id, d.content);
+    const out = await renderReportOnTitleDocx(tenantId, d.matter_id, d.doc_type === 'REPORT_ON_TITLE' ? d.content : clientCopy(d.content));
     return { name: out.fileName, bytes: out.bytes, contentType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' };
   }
   const bytes = d.blob ?? (await getBlob(tenantId, id).catch(() => null));
-  // A document we generated as text (a completion statement): as a Word document.
+  // A document we generated as text (a completion statement): as a Word document, without the reviewer's markers.
   if (!bytes && d.content) {
     const { createMinimalDocx } = await import('../doc-templates');
-    return { name: `${(d.file_name ?? 'Document').replace(/\.[a-z0-9]+$/i, '')}.docx`, bytes: createMinimalDocx(d.content.split('\n')), contentType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' };
+    const text = d.doc_type === 'COMPLETION_STATEMENT' ? (await import('./client-copy')).clientCopy(d.content) : d.content;
+    return { name: `${(d.file_name ?? 'Document').replace(/\.[a-z0-9]+$/i, '')}.docx`, bytes: createMinimalDocx(text.split('\n')), contentType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' };
   }
   return bytes ? { name: d.file_name ?? 'Document', bytes, contentType: d.mime_type ?? 'application/octet-stream' } : null;
 }

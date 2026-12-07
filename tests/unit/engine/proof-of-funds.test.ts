@@ -575,3 +575,18 @@ test('payslips: income evidence, not the money — a plain request for the state
   const other = reviewTransactions(facts, [slip('p3', 'Someone Else')], '2026-09-01T09:00:00Z');
   assert.ok(other.flags.some((f) => f.code === 'PAYSLIP_NAME_MISMATCH'));
 });
+
+test('a gift with its letter and the donor\'s statement: the money is seen, so no "not bank statements" warning', () => {
+  const sub = submission({ sources: [
+    { kind: 'savings', amountPennies: 11_000_000, description: 'Savings', evidenceDocumentIds: ['s1'] },
+    { kind: 'gift', amountPennies: 4_000_000, description: 'From my mother', evidenceDocumentIds: ['letter'], gift: { donorName: 'Susan Bennett', donorRelationship: 'mother', repayable: false, donorAbroad: false, donorEvidenceDocumentIds: ['donor-st'] } },
+  ] });
+  const facts = factsFromSubmission('pof-gift', sub, 38_500_000);
+  const st = (id: string, holder: string, closing: number, sourceIndex: number | null, donorFor: number | null): EvidenceDocument => ({ id, fileName: `${id}.pdf`, sourceIndex, donorFor, kind: 'bank_statement', payslip: null, unreadable: null,
+    statement: { accountHolder: holder, bankName: 'Aire Valley Building Society', accountLast4: '1234', periodFrom: '2026-08-31', periodTo: '2026-12-01', openingBalancePennies: closing, closingBalancePennies: closing, transactions: [], salaryCredits: [], confidence: 0.95 } });
+  const letter: EvidenceDocument = { id: 'letter', fileName: 'gift-letter.pdf', sourceIndex: 2, donorFor: null, kind: 'gift_letter', payslip: null, statement: null, unreadable: null };
+  const r = reviewTransactions(facts, [st('s1', facts.declarantName, 11_000_000, 1, null), letter, st('donor-st', 'Susan Bennett', 4_000_000, null, 2)], '2026-12-07T09:00:00Z');
+  assert.ok(!r.flags.some((f) => f.code === 'NO_STATEMENT:GIFT'), r.flags.map((f) => f.code).join(', '));
+  const without = reviewTransactions(facts, [st('s1', facts.declarantName, 11_000_000, 1, null), letter], '2026-12-07T09:00:00Z');
+  assert.ok(without.flags.some((f) => f.code === 'NO_STATEMENT:GIFT'), 'a letter alone still does not show the money');
+});

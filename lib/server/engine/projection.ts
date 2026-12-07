@@ -425,6 +425,7 @@ function applyInPlace(s: MatterState, e: EngineEvent): MatterState {
         s.reportOnTitle.status = 'approved';
         s.reportOnTitle.approvedEventId = e.id;
         s.reportOnTitle.approvedBy = e.actor;
+        s.reportOnTitle.clientCopy = p.clientCopy ?? null;
       }
       resolveDecision(s, p.decisionEventId, 'approve', p.note, e);
       break;
@@ -440,6 +441,7 @@ function applyInPlace(s: MatterState, e: EngineEvent): MatterState {
       if (s.reportOnTitle.draftId === p.draftId) {
         s.reportOnTitle.status = 'sent';
         s.reportOnTitle.sentAt = e.createdAt;
+        s.reportOnTitle.clientCopyDocumentId = p.clientCopyDocumentId ?? null;
       }
       break;
     }

@@ -6,6 +6,7 @@ import { PdfView, PDF_CSS } from './PdfView';
 import { EmailThread, emailShownId } from './EmailThread';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api } from './api';
+import { copyGaps } from '@/lib/server/engine/client-copy';
 import { ENGINE_CSS } from './ui';
 import { useAttention } from '@/app/shared/epa/useAttention';
 import { fromTask } from '@/lib/server/epa/taxonomy';
@@ -67,8 +68,11 @@ const CSS = `
 .dp-check.flag .g{background:#fef3c7;color:#b45309}
 .dp-check.open .g{background:#f1f5f9;color:#94a3b8}
 .dp-check .t{font-size:14px;font-weight:700;line-height:1.4;color:#0f172a}
-.dp-check.done .t{color:#94a3b8;text-decoration:line-through}
-.dp-check .tick{margin:2px 0 0;accent-color:#5A27E0;width:16px;height:16px;cursor:pointer}
+.dp-check.answered{border-color:#bbf7d0;background:#f7fef9}
+.dp-check.answered .g{background:#dcfce7;color:#15803d}
+.dp-check .ans{grid-column:2 / span 2;margin-top:6px;width:100%;box-sizing:border-box;border:1px solid #e2e8f0;border-radius:8px;padding:7px 10px;font:inherit;font-size:13px;background:#fff}
+.dp-check .ans:focus{outline:2px solid #c4b5fd;border-color:#a78bfa}
+.dp-check .said{grid-column:2 / span 2;font-size:12.5px;color:#15803d;margin-top:4px}
 .dp-ev{grid-column:2 / span 2;list-style:none;margin:2px 0 0;padding:0;display:grid;gap:3px}
 .dp-ev li{font-size:12.5px;line-height:1.45;color:#475569;display:flex;gap:6px;align-items:baseline}
 .dp-ev li.warn{color:#92400e}
@@ -98,9 +102,14 @@ const CSS = `
 .dp-passed > summary::-webkit-details-marker{display:none}
 .dp-passed > summary::before{content:'';width:6px;height:6px;border-right:2px solid currentColor;border-bottom:2px solid currentColor;transform:rotate(-45deg);transition:transform .15s;margin-left:2px}
 .dp-passed[open] > summary::before{transform:rotate(45deg)}
-.dp-passed ul{list-style:none;margin:8px 0 0;padding:0;display:grid;gap:3px;grid-template-columns:repeat(auto-fill,minmax(260px,1fr))}
-.dp-passed li{font-size:12.5px;color:#475569}
-.dp-passed li::before{content:'✓ ';color:#15803d;font-weight:800}
+.dp-pass-list{margin:8px 0 0;display:grid;gap:2px}
+.dp-pass > summary{cursor:pointer;list-style:none;font-size:12.5px;color:#334155;padding:3px 0;display:flex;gap:6px;align-items:baseline}
+.dp-pass > summary::-webkit-details-marker{display:none}
+.dp-pass > summary::before{content:'✓';color:#15803d;font-weight:800;flex-shrink:0}
+.dp-pass > summary:hover{color:#0f172a}
+.dp-pass[open] > summary{font-weight:700;color:#0f172a}
+.dp-pass .dp-ev{margin:0 0 6px 16px}
+.dp-pass-none{font-size:12px;color:#94a3b8;margin:0 0 6px 16px}
 .dp-msg{margin-top:12px;border:1px solid #e6e8ee;border-radius:12px;background:#fff;padding:12px 14px}
 .dp-msg.warn{border-color:#fbbf24;background:#fffbeb}
 .dp-msg .h{font-size:13px;font-weight:700;color:#0f172a}
@@ -120,6 +129,9 @@ const CSS = `
 .dp-edit{position:absolute;top:10px;right:12px;border:1px solid #c4b5fd;background:#fff;color:#5A27E0;border-radius:8px;padding:3px 10px;font-size:12px;font-weight:700;cursor:pointer}
 .dp-ed{display:block;width:100%;margin-top:8px;border:1px solid #c4b5fd;border-radius:8px;padding:8px 10px;font:inherit;font-size:13.5px;line-height:1.55;color:#0f172a;background:#fcfbff;resize:vertical;box-sizing:border-box}
 .dp-ed.s{font-weight:700}
+.dp-copy .dp-ed{min-height:220px}
+.dp-copy .gaps{margin:8px 0 0;padding-left:18px;font-size:12.5px;color:#92400e}
+.dp-copy .gaps li{margin-top:2px}
 .dp-narr{list-style:none;margin:14px 0 0;padding:0;display:grid;gap:4px}
 .dp-narr li{font-size:13.5px;line-height:1.5;color:#0f172a;display:flex;gap:8px;align-items:baseline;white-space:pre-wrap}
 .dp-narr li.warn{color:#92400e}
@@ -314,12 +326,26 @@ export function DecisionPanel({ eventId, inline = false, onResolved }: { eventId
     if (eBody.trim() === origBody.trim() && eSubject.trim() === origSubject.trim()) return null;
     return { subject: msg.kind === 'action' ? null : eSubject.trim() || null, body: eBody.trim() || null };
   };
+  // The report on title / a completion statement with its message: the client's copy, edited here before Approve.
+  const copy = detail?.clientCopy ?? null;
+  const [copyText, setCopyText] = useState<string | null>(null);
+  useEffect(() => { if (copy && copyText === null) setCopyText(copy.text); }, [copy, copyText]);
+  const copyNow = copyText ?? copy?.text ?? '';
+  const gaps = useMemo(() => (copy ? copyGaps(copyNow) : []), [copy, copyNow]);
+  /** What Approve sends for the copy: the edited words (unchanged → nothing, and the draft's own clean copy goes). */
+  const editedCopy = (): { subject?: string | null; body?: string | null; document?: string | null } | null => {
+    const changed = !!copy && copyText !== null && copyText.trim() !== copy.text.trim() && !!copyText.trim();
+    const m = editedBody();
+    if (copy?.kind === 'report_on_title') return changed ? { body: copyText!.trim() } : null;
+    if (copy?.kind === 'completion_statement') return changed ? { ...(m ?? {}), document: copyText!.trim() } : m;
+    return m;
+  };
   const optionLabel = (o: string) => {
     return (OPTION_LABEL_BY_KIND[d?.kind ?? '']?.[o] ?? OPTION_LABEL[o] ?? pretty(o)).replace(/\s+[—(].*$/, '');
   };
   const parsed = useMemo(() => (d ? parseSummary(d.summary) : { intro: [], points: [], rest: [] }), [d]);
-  const [ticked, setTicked] = useState<Set<number>>(new Set());
-  const toggleTick = (i: number) => setTicked((s) => { const n = new Set(s); if (n.has(i)) n.delete(i); else n.add(i); return n; });
+  // Approving with warnings: why each flagged line is fine, keyed by the line's text (lib/server/engine/warnings.ts).
+  const [answers, setAnswers] = useState<Record<string, string>>({});
   // The file picker: the decision's source first, then every other document the brief cites; another document is fetched raw.
   const [pickedDoc, setPickedDoc] = useState<string | null>(null);
   const [other, setOther] = useState<{ id: string; content: string | null; rawUrl: string | null; pdf?: boolean } | null>(null);
@@ -447,7 +473,7 @@ export function DecisionPanel({ eventId, inline = false, onResolved }: { eventId
     try {
       const engagement: Engagement = { scrolledSource: scrolled, dwellMs: dwell };
       const selection = detail?.noteActions && option === 'approve' ? [...(picked ?? [])] : null;
-      await api(`/decisions/${eventId}/resolve`, { method: 'POST', body: JSON.stringify({ option, note: note.trim() || null, verification: isBank && option === 'verify' ? { method, reference: reference || null, cop: cop || null } : null, engagement, selection, edited: option === 'approve' ? (detail?.noteActions?.messages?.length ? { messages: detail.noteActions.messages.filter((m) => (drafts[m.id] && (drafts[m.id].subject.trim() !== m.subject || drafts[m.id].body.trim() !== m.body.trim())) || (fileHow[m.id] && (fileHow[m.id].asAttachments !== !!m.asAttachments || fileHow[m.id].alwaysAttach))).map((m) => ({ id: m.id, subject: drafts[m.id]?.subject.trim() || null, body: drafts[m.id]?.body.trim() || null, ...(fileHow[m.id] ? { asAttachments: fileHow[m.id].asAttachments, alwaysAttach: fileHow[m.id].asAttachments && fileHow[m.id].alwaysAttach } : {}) })) } : editedBody()) : null, escalateTo: option === 'escalate' ? escalateTo || null : null }) });
+      await api(`/decisions/${eventId}/resolve`, { method: 'POST', body: JSON.stringify({ option, note: note.trim() || null, verification: isBank && option === 'verify' ? { method, reference: reference || null, cop: cop || null } : null, engagement, selection, warnings: option === 'approve' && warnings.length ? warnings.map((c) => ({ text: c.text, answer: (answers[c.text] ?? '').trim() })) : null, edited: option === 'approve' ? (detail?.noteActions?.messages?.length ? { messages: detail.noteActions.messages.filter((m) => (drafts[m.id] && (drafts[m.id].subject.trim() !== m.subject || drafts[m.id].body.trim() !== m.body.trim())) || (fileHow[m.id] && (fileHow[m.id].asAttachments !== !!m.asAttachments || fileHow[m.id].alwaysAttach))).map((m) => ({ id: m.id, subject: drafts[m.id]?.subject.trim() || null, body: drafts[m.id]?.body.trim() || null, ...(fileHow[m.id] ? { asAttachments: fileHow[m.id].asAttachments, alwaysAttach: fileHow[m.id].asAttachments && fileHow[m.id].alwaysAttach } : {}) })) } : editedCopy()) : null, escalateTo: option === 'escalate' ? escalateTo || null : null }) });
       setEditing(false);
       setDone(option);
       // The list moves on at once; the panel's own refresh happens behind it.
@@ -489,12 +515,14 @@ export function DecisionPanel({ eventId, inline = false, onResolved }: { eventId
   const shownOther = other && other.id === showing ? other : null;
   const shownPdf = shownOther ? shownOther.rawUrl : pdfSrc;
   const shownPdfSrc = shownOther?.rawUrl ? `${shownOther.rawUrl}#page=${page ?? 1}&view=FitH` : pdfSrc;
-  const flagged = checklist.filter((c) => c.status === 'flag').length;
+  const warnings = d.kind === 'note_actions' ? [] : checklist.filter((c) => c.status === 'flag');
+  const unansweredCount = warnings.filter((c) => (answers[c.text] ?? '').trim().length < 5).length;
   // A proposal is its message: no file cards, no narrative, no summary text under it.
   const isProposal = d?.kind === 'proposal';
   const narrative = isProposal ? [] : ctx?.narrative ?? [];
   const files = isProposal ? [] : ctx?.files ?? [];
-  const passed = isProposal ? [] : ctx?.passed ?? [];
+  // A proposal's passes are its file's outbound rules (the message itself is what it is decided on).
+  const passed = ctx?.passed ?? [];
   const renderLines = (lines: typeof narrative) => (
     <ul className="dp-narr">
       {lines.map((e, j) => (
@@ -568,6 +596,17 @@ export function DecisionPanel({ eventId, inline = false, onResolved }: { eventId
               )}
             </div>
           )}
+          {copy && (
+            <div className="dp-msg dp-copy" aria-label="Client Copy">
+              <div className="h">Client Copy</div>
+              {pending ? <textarea className="dp-ed" rows={Math.min(28, Math.max(10, copyNow.split('\n').length + 2))} value={copyNow} onChange={(e) => { setCountdown(null); setCopyText(e.target.value); }} aria-label="Client Copy" disabled={busy} />
+                : <pre className="b">{copy.text}</pre>}
+              {gaps.length > 0 && <>
+                <p className="warn">{gaps.length} {gaps.length === 1 ? 'Gap' : 'Gaps'} To Fill</p>
+                <ul className="gaps">{[...new Set(gaps.map((g) => g.line))].slice(0, 8).map((l, i) => <li key={i}>{l}</li>)}</ul>
+              </>}
+            </div>
+          )}
           {narrative.length > 0 && renderLines(narrative)}
           {files.length > 0 && (
             <div className="dp-files" aria-label="Documents read">
@@ -588,24 +627,30 @@ export function DecisionPanel({ eventId, inline = false, onResolved }: { eventId
               {live.length > 0 && (
                 <ul className="dp-checks" aria-label="Checks">
                   {live.map(({ c, i }) => (
-                    <li key={i} className={`dp-check ${c.status}${ticked.has(i) ? ' done' : ''}`}>
-                      <span className="g" aria-label={c.status}>{c.status === 'flag' ? '!' : '○'}</span>
+                    <li key={i} className={`dp-check ${c.status}${pending && (answers[c.text] ?? '').trim().length >= 5 ? ' answered' : ''}`}>
+                      <span className="g" aria-label={c.status}>{pending && (answers[c.text] ?? '').trim().length >= 5 ? '✓' : '!'}</span>
                       <span className="t">{c.text}</span>
-                      {pending ? <input className="tick" type="checkbox" checked={ticked.has(i)} onChange={() => toggleTick(i)} aria-label="Checked" /> : <span />}
+                      <span />
                       {renderEv(c)}
+                      {pending && choice === 'approve' && warnings.includes(c) && (
+                        <input className="ans" value={answers[c.text] ?? ''} onChange={(e) => { setCountdown(null); setAnswers((a) => ({ ...a, [c.text]: e.target.value })); }} placeholder="Why this is fine" aria-label={`Why this is fine: ${c.text}`} />
+                      )}
                     </li>
                   ))}
                 </ul>
               )}
-              {quiet.length > 0 && (
-                <ul className="dp-quiet" aria-label="Checked">
-                  {quiet.map(({ c, i }) => (<li key={i}><b>✓</b>{c.text}{renderEv(c)}</li>))}
-                </ul>
-              )}
-              {passed.length > 0 && (
+              {quiet.length + passed.length > 0 && (
+                // Every rule that ran and found nothing, folded away: each opens to what it rests on (the value read, where).
                 <details className="dp-passed">
-                  <summary>{passed.length} checks passed</summary>
-                  <ul>{passed.map((t, k) => <li key={k}>{t}</li>)}</ul>
+                  <summary>{quiet.length + passed.length} {quiet.length + passed.length === 1 ? 'check' : 'checks'} passed</summary>
+                  <div className="dp-pass-list">
+                    {[...quiet.map(({ c }) => ({ text: c.text, evidence: c.evidence })), ...passed].map((p, k) => (
+                      <details key={k} className="dp-pass">
+                        <summary>{p.text}</summary>
+                        {p.evidence?.length ? renderEv({ evidence: p.evidence }) : <div className="dp-pass-none">Checked; nothing on the file against it</div>}
+                      </details>
+                    ))}
+                  </div>
                 </details>
               )}
             </>
@@ -735,7 +780,7 @@ export function DecisionPanel({ eventId, inline = false, onResolved }: { eventId
               <div className="dp-opts">
                 {d.options.map((o) => {
                   const blocked = busy || !engaged || (isBank && o === 'verify' && !method) || (!!noteLines && o === 'approve' && !picked?.size && noteLines.actions.some((a) => a.effect)) || (!!noteLines?.messages?.length && o === 'approve' && noteLines.messages.some((m) => picked?.has(m.id) && !(drafts[m.id]?.body ?? m.body).trim()));
-                  const ready = !(needsReason(o) && !note.trim()) && !(o === 'escalate' && !escalateTo);
+                  const ready = !(needsReason(o) && !note.trim()) && !(o === 'escalate' && !escalateTo) && !(o === 'approve' && unansweredCount > 0);
                   const counting = countdown === o;
                   return (
                     <button
@@ -755,7 +800,7 @@ export function DecisionPanel({ eventId, inline = false, onResolved }: { eventId
                     </button>
                   );
                 })}
-                {flagged > 0 && <span className="dp-gate" style={{ marginLeft: 'auto' }}>{flagged} to look at</span>}
+                {unansweredCount > 0 && <span className="dp-gate" style={{ marginLeft: 'auto' }}>{choice === 'approve' ? `Say why ${unansweredCount === 1 ? 'the warning is' : `${unansweredCount} warnings are`} fine, then Approve` : `${unansweredCount} ${unansweredCount === 1 ? 'warning' : 'warnings'}`}</span>}
               </div>
               {!engaged && <div className="dp-gate">Unlocks once the source has been read.</div>}
             </>

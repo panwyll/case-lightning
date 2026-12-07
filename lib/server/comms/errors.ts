@@ -8,6 +8,8 @@ export function explainSendError(err: unknown): SendFailure {
   const raw = (err instanceof Error ? err.message : String(err)).trim();
   const m = (re: RegExp) => re.test(raw);
   const held = raw.match(/^Not sent: the message looks wrong \((.+?)\)\./);
+  // A document whose client copy still has gaps only a person can fill (client-copy.ts gapsReason): say which, and how it goes.
+  if (held && /gaps? a person must fill in/.test(held[1])) return { reason: `${held[1].replace(/^./, (c) => c.toUpperCase())}. Nothing was sent.`, steps: ['Fill in each gap listed above (the figure, date or name the file does not give)', 'Send it to the client yourself with the gaps filled, then use Mark Complete on the step so the case records it as sent'], raw };
   if (held) return { reason: `The message was held back because ${held[1]}. Nothing was sent.`, steps: ['Read the message below and correct what is wrong', 'Send it yourself from Outlook, or fix the case (read the document again, fill the missing detail) and use Try Again'], raw };
   const reconnect = ['Open the Team page and use Connect Microsoft 365 (if it still fails, "Reconnect with fresh permissions": /api/v1/auth/login?consent=1), signing in as the fee earner on this case', 'Come back to Tasks and approve the message again'];
   if (m(/mailbox is not connected|Graph account not connected|Refresh token missing|reconnect required|InvalidAuthenticationToken|token.*(expired|invalid)|AADSTS|\b401\b|Unauthori[sz]ed|consent/i)) {

@@ -15,7 +15,11 @@ import { scenarioById, stepsFor, SANDBOX_CAST, type ScenarioCast, type ScenarioC
 
 export interface RunInput { tenantId: string; userId: string; scenarioId: string; stopAt?: string | null; flagged?: boolean; shapes?: string[]; /** step: create the case and run only the first step; every later step is Next Step on the case, and every decision is the person's */ mode?: 'run' | 'step';
   /** A demo's own people and case (dev-demo-ladder.ts): the sandbox names otherwise. The case is still a sandbox while it runs. */
-  cast?: Partial<ScenarioCast>; matter?: { ref?: string; address?: string } }
+  cast?: Partial<ScenarioCast>; matter?: { ref?: string; address?: string };
+  /** A demo's documents as real files (dev-demo-documents.ts): each fixture rendered as its PDF, under its own name. Plain text otherwise. */
+  render?: DocRenderer }
+/** Renders a fixture document as the file a person would receive; null keeps the plain text. */
+export type DocRenderer = (doc: { docType: string; fileName: string; facts: unknown; body: string; cast: ScenarioCast }) => { fileName: string; bytes: Buffer; mime: string } | null;
 export interface RunResult { matterId: string; matterRef: string; steps: Array<{ id: string; label: string; ok: boolean; error?: string }>; stoppedAt: string | null }
 
 const ADDRESSES = ['12 Example Street, Sampletown, SB1 2CD', 'Flat 3, 7 Specimen Court, Sampletown, SB2 4EF', '41 Placeholder Road, Sampletown, SB3 6GH', '9 Fixture Lane, Sampletown, SB4 8JK'];
@@ -48,7 +52,7 @@ export async function runScenario(input: RunInput): Promise<RunResult> {
     return { matterId, matterRef, steps: first.ran ? [{ id: first.ran.id, label: first.ran.label, ok: true }] : [], stoppedAt: first.ran?.id ?? null };
   }
   // A run with its own cast is a presenter's story, taken out of the sandbox afterwards: its documents are not marked as invented.
-  const ctx = contextFor(input.tenantId, input.userId, matterId, flagged, cast, !input.cast);
+  const ctx = contextFor(input.tenantId, input.userId, matterId, flagged, cast, !input.cast, input.render);
   const done: RunResult['steps'] = [];
   let stoppedAt: string | null = null;
   for (const s of steps) {
@@ -69,22 +73,26 @@ export async function runScenario(input: RunInput): Promise<RunResult> {
 }
 
 /** The scenario context over a sandbox matter: fixture documents, the person's decisions taken by the script, verified bank details, commands. */
-function contextFor(tenantId: string, userId: string, matterId: string, flagged: boolean, cast: ScenarioCast = SANDBOX_CAST, marked = true): ScenarioContext {
+function contextFor(tenantId: string, userId: string, matterId: string, flagged: boolean, cast: ScenarioCast = SANDBOX_CAST, marked = true, render?: DocRenderer): ScenarioContext {
   const svc = engine();
+  const names = new Map<string, string>();
   const ctx: ScenarioContext = {
     cast,
     svc, tenantId, matterId, userId, flagged,
-    async doc({ docType, fileName, facts, body }) {
+    async doc({ docType, fileName: given, facts, body }) {
       const text = marked ? sandboxed(body) : body;
-      const bytes = Buffer.from(text, 'utf8');
+      const file = render?.({ docType, fileName: given, facts, body, cast }) ?? { fileName: given, bytes: Buffer.from(text, 'utf8'), mime: 'text/plain' };
+      const { fileName, bytes } = file;
       const d = await queryOne<{ id: string }>(
         `insert into document (tenant_id, matter_id, source_type, storage_path, file_name, mime_type, size_bytes, hash_sha256, doc_type, extracted_facts, extraction_confidence, created_by)
-         values ($1, $2, 'SANDBOX', $3, $4, 'text/plain', $5, $6, $7, $8::jsonb, 1, $9) returning id`,
-        [tenantId, matterId, `sandbox://${matterId}/${fileName}`, fileName, bytes.length, crypto.createHash('sha256').update(bytes).digest('hex'), docType, JSON.stringify(facts), userId]
+         values ($1, $2, 'SANDBOX', $3, $4, $10, $5, $6, $7, $8::jsonb, 1, $9) returning id`,
+        [tenantId, matterId, `sandbox://${matterId}/${fileName}`, fileName, bytes.length, crypto.createHash('sha256').update(bytes).digest('hex'), docType, JSON.stringify(facts), userId, file.mime]
       );
-      await putBlob(tenantId, d!.id, bytes).catch(() => {});
+      await putBlob(tenantId, d!.id, bytes, { mime: file.mime }).catch(() => {});
+      names.set(d!.id, fileName);
       return d!.id;
     },
+    fileName(id: string) { return names.get(id) ?? 'attached file'; },
     async resolve(kind: DecisionKind, option: DecisionOption, note?: string) {
       const state = await svc.getState(tenantId, matterId);
       const d = blockingDecisions(state).find((x) => x.kind === kind);

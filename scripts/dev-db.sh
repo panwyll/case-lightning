@@ -40,11 +40,12 @@ if [[ "${1:-}" == "--full" ]]; then
   DATABASE_URL="$URL" npx tsx scripts/dev-showcase.ts
 else
   # The demo: the firm, then one purchase at ten points (scripts/dev-demo-ladder.ts), as the Reseed button builds it.
-  DATABASE_URL="$URL" npx tsx scripts/dev-seed.ts --lean
+  DATABASE_URL="$URL" npx tsx scripts/dev-seed.ts --lean --history
   if [[ -f scripts/dev-demo-ladder.ts ]]; then
     DATABASE_URL="$URL" npx tsx scripts/dev-demo-ladder.ts
     DATABASE_URL="$URL" npx tsx scripts/dev-demo-ladder-mail.ts
     DATABASE_URL="$URL" npx tsx scripts/dev-demo-whatsapp.ts
+    DATABASE_URL="$URL" npx tsx scripts/dev-demo-analytics.ts
   else
     DATABASE_URL="$URL" npx tsx scripts/dev-book.ts
   fi

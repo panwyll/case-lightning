@@ -27,7 +27,8 @@ export const claimKindLabel = (k: ClaimKind) => KIND_LABEL[k];
 
 const MONTHS: Record<string, number> = { jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6, jul: 7, aug: 8, sep: 9, sept: 9, oct: 10, nov: 11, dec: 12 };
 const MONTH_RE = '(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t|tember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)';
-const RE = {
+/** The claim patterns, shared with the outbound details check (comms/details-check.ts). */
+export const CLAIM_RE = {
   money: /£\s?\d[\d,]*(?:\.\d{1,2})?\b|\b\d[\d,]*(?:\.\d{1,2})?\s?(?:pounds|GBP)\b/gi,
   date: new RegExp(`\\b\\d{1,2}(?:st|nd|rd|th)?\\s+(?:of\\s+)?${MONTH_RE}\\.?,?\\s+\\d{4}\\b|\\b${MONTH_RE}\\.?\\s+\\d{1,2}(?:st|nd|rd|th)?,?\\s+\\d{4}\\b|\\b\\d{1,2}[/.-]\\d{1,2}[/.-]\\d{4}\\b|\\b\\d{4}-\\d{2}-\\d{2}\\b`, 'gi'),
   title_number: /\b[A-Z]{1,3}\d{4,7}\b/g,
@@ -35,6 +36,7 @@ const RE = {
   percent: /\b\d+(?:\.\d+)?\s?%/g,
   name: /\b(?:Mr|Mrs|Ms|Miss|Mx|Dr|Prof|Professor|Sir|Dame|Lord|Lady|Rev)\.?\s+((?:[A-Z][a-z'’-]+|[A-Z]\.?)(?:\s+(?:[A-Z][a-z'’-]+|[A-Z]\.?)){0,3})/g,
 };
+const RE = CLAIM_RE;
 
 /** Canonical forms: what two writings of the same fact reduce to. */
 export const canon = {

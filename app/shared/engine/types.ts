@@ -70,7 +70,7 @@ export interface TaskContextView {
   checks: string[];
   narrative?: Array<{ text: string; documentId?: string | null; page?: number | null; quote?: string | null; quoteIndex?: number; warn?: boolean }>;
   files?: Array<{ documentId: string; title: string; summary: string; warn?: boolean; lines: Array<{ text: string; documentId?: string | null; page?: number | null; quote?: string | null; quoteIndex?: number; warn?: boolean }> }>;
-  passed?: string[];
+  passed?: Array<{ text: string; evidence: Array<{ text: string; documentId?: string | null; page?: number | null; quote?: string | null }> }>;
   submitted?: { by: string; at: string | null } | null;
   checklist?: Array<{ text: string; status: 'ok' | 'flag' | 'open'; evidence: Array<{ text: string; documentId?: string | null; page?: number | null; quote?: string | null; warn?: boolean; links?: Array<{ label: string; documentId: string; page?: number | null; quote?: string | null }> }> }>;
   history: Array<{ at: string; what: string }>;
@@ -102,6 +102,8 @@ export interface DecisionDetail {
   source: SourceDoc | null;
   /** note_actions only: what the note appears to say, line by line, for the person to pick from. */
   noteActions: NoteActionsDetail | null;
+  /** The report on title, or a completion statement going with a proposal: the client's copy (clean, editable before Approve; once decided, what was approved). */
+  clientCopy?: { kind: 'report_on_title' | 'completion_statement'; text: string; edited: boolean } | null;
 }
 
 export interface NoteActionView {

@@ -9,6 +9,7 @@
  * near exchange adds the clock). The checks are the questions a careful conveyancer asks
  * for that task; they are prompts, not rules.
  */
+import { passedChecks, type PassedCheck } from './passed-checks';
 import { profileOf } from './transactions';
 import { describeIdDocument, idDay, ID_DOCUMENT_TYPE } from './id-document';
 import { whyNot, gate, type GateId } from './graph';
@@ -34,8 +35,8 @@ export interface TaskContext {
   narrative: ChecklistItem['evidence'];
   /** One entry per document read, with what it is in a line and the lines worth looking at underneath (each payment, each gift receipt). */
   files: Array<{ documentId: string; title: string; summary: string; lines: ChecklistItem['evidence']; warn?: boolean }>;
-  /** The checks the rules ran and passed, in words, for the collapsed "nothing to do" section. */
-  passed: string[];
+  /** The checks the rules ran and passed, each with what it rests on (the value read, where), for the collapsed section. */
+  passed: PassedCheck[];
   /** Who put this in front of the firm, and when (the client's form, the provider's result). */
   submitted: { by: string; at: string | null } | null;
   history: Array<{ at: string; what: string }>;
@@ -538,14 +539,38 @@ const monthName = (iso: string) => new Date(iso).toLocaleDateString('en-GB', { m
  * The checks with the evidence the file holds for each: what a careful paralegal would put in
  * front of the conveyancer, kind by kind, and nothing the form or the rules have already settled.
  */
-type Built = { checklist: ChecklistItem[]; narrative: Ev[]; files?: TaskContext['files']; passed?: string[]; submitted?: TaskContext['submitted'] };
+type Built = { checklist: ChecklistItem[]; narrative: Ev[]; files?: TaskContext['files']; passed?: PassedCheck[]; submitted?: TaskContext['submitted'] };
 function buildChecklist(s: MatterState, d: DecisionState, checks: string[], raised: EngineEvent | null, x: BuildExtras): Built {
   // An email's task: the email is the conversation beside it, and the lines are the task; no source card, no "read" line.
   if (d.kind === 'note_actions') return { checklist: [], narrative: [], files: [], passed: [], submitted: null };
-  const built = buildChecklistItems(s, d, checks, raised, x);
-  if (!Array.isArray(built)) return built;
-  // Every other kind: the source document as a card of its own, and who put it in front of the firm.
-  return { checklist: built, narrative: [], files: sourceFile(s, d, raised, x), submitted: receivedLine(d, raised), passed: [] };
+  const raw = buildChecklistItems(s, d, checks, raised, x);
+  if (!Array.isArray(raw)) return { ...raw, checklist: asFindings(raw.checklist) };
+  const built = asFindings(raw);
+  // Every other kind: the source document as a card of its own, and who put it in front of the firm; under the warnings,
+  // the rules it passed and what each rests on (passed-checks.ts).
+  const rp = (raised?.payload ?? {}) as Record<string, unknown>;
+  const facts = d.kind === 'contract' ? rp.terms : rp.facts;
+  const passed = passedChecks({ s, d, facts, docId: d.sourceDocumentId ?? null, crosschecks: x.crosschecks, now: x.now, targetDate: s.targetExchangeDate ?? x.matter.exchangeTargetDate ?? null, review: x.review ? { pages: x.review.pages, read: x.review.read } : null });
+  return { checklist: built, narrative: [], files: sourceFile(s, d, raised, x), submitted: receivedLine(d, raised), passed };
+}
+
+/**
+ * A warning says what is wrong, not what to check: a flagged line whose finding is one line of its evidence ("The proof
+ * of address (Flat 2, …) is not the address given") is titled with that finding, and the check it came from is not repeated.
+ * A line with several findings (three restrictions) keeps its heading and lists them.
+ */
+function asFindings(items: ChecklistItem[]): ChecklistItem[] {
+  // Only a generic check question gives way to its finding; a heading that already names its subject (an indemnity
+  // policy, a lease term) keeps it, so the warning still says what it is about.
+  const generic = new Set<string>([...Object.values(KIND_CHECKS).flat(), ...Object.values(COMMAND_CHECKS).flat(), ...Object.values(SEARCH_CHECKS).flat()]);
+  return items.map((it) => {
+    if (it.status !== 'flag' || !generic.has(it.text)) return it;
+    const warn = it.evidence.filter((e) => e.warn);
+    if (warn.length !== 1) return it;
+    const finding = warn[0].text.replace(/^\s*[·•-]\s*/, '').trim();
+    if (!finding || finding.length > 220) return it;
+    return { ...it, text: finding.replace(/^./, (c) => c.toUpperCase()), evidence: it.evidence.filter((e) => e !== warn[0]).concat(warn[0].documentId ? [{ ...warn[0], text: 'Where it says so', warn: false }] : []) };
+  });
 }
 
 /** "Search result received 11 Sept" / "Offer read 2 Sept": who or what put this decision in front of a person, and when. */
@@ -770,13 +795,14 @@ function buildChecklistItems(s: MatterState, d: DecisionState, checks: string[],
     return [
       item(`The check on ${party} ${f?.outcome === 'clear' ? 'came back clear' : f?.outcome === 'fail' ? 'failed' : 'was referred'}`, f?.outcome === 'clear' ? 'ok' : 'flag', [
         { text: `${f?.provider && !/^sandbox|^mock/i.test(f.provider) ? `${f.provider}: ` : ''}${f?.outcome === 'clear' ? 'verified' : f?.outcome === 'fail' ? 'not verified' : 'not verified electronically; needs documents or a manual check'}`, documentId: docId },
-        ...(f?.flags ?? []).map((fl) => flagEv(fl)),
+        // Each flag once: the name, address and PEP or sanctions flags sit on their own lines below.
+        ...(f?.flags ?? []).filter((fl) => !/NAME|ADDRESS|PEP|SANCTION/i.test(fl.code)).map((fl) => flagEv(fl)),
       ]),
       // The provider's own reading of the name or the address outweighs a loose match between the documents ("Jon" and "Jonathan" read alike).
       item('Names on the ID match the instruction, the contract and the title exactly', names || nameFlags.length ? 'flag' : x.crosschecks.some((c) => /names/.test(c.check) && c.status === 'match') ? 'ok' : 'open', [...(names ? [{ text: names.message, warn: true }] : []), ...nameFlags.map((fl) => flagEv(fl))]),
       item('Address on the proof of address matches the correspondence address', addressFlags.length ? 'flag' : 'open', addressFlags.map((fl) => flagEv(fl))),
       item('Document in date and not flagged as tampered', 'open'),
-      ...(f?.flags.some((fl) => /PEP|SANCTION/i.test(fl.code)) ? [item('PEP or sanctions hit: escalate, never approve alone', 'flag')] : []),
+      ...(f?.flags.some((fl) => /PEP|SANCTION/i.test(fl.code)) ? [item('PEP or sanctions hit: escalate, never approve alone', 'flag', f.flags.filter((fl) => /PEP|SANCTION/i.test(fl.code)).map((fl) => flagEv(fl)))] : []),
     ];
   }
   if (d.kind === 'management_pack') {
@@ -951,7 +977,21 @@ function pofChecklist(s: MatterState, docId: string | null, x: BuildExtras): Bui
     ['POF_SHORTFALL', 'The total covers the balance to find'], ['POF_NO_EVIDENCE', 'Every source has a document'], ['POF_DECLARATION_INCOMPLETE', 'All three declarations confirmed'], ['POF_MISSING_DECLARANT', 'Every buyer stands behind the declaration'],
   ];
   const applicable = stmts.some((st) => st.readable);
-  const passed = RULES.filter(([code]) => !raisedCodes.has(code) && (applicable || /^POF_/.test(code))).map(([, text]) => text);
+  // What each pass rests on: the statements read for the line-by-line rules, the form for the declaration's.
+  const readStmts = stmts.filter((st) => st.readable);
+  const onStatements: Ev[] = readStmts.map((st) => ({ text: `${st.fileName ?? 'Statement'}: ${st.holder ?? 'holder not read'}${st.from && st.to ? `, ${day(st.from)} to ${day(st.to)}` : ''}, every line read`, documentId: st.documentId }));
+  const POF_EVIDENCE: Record<string, () => Ev[]> = {
+    HOLDER_MISMATCH: () => readStmts.map((st) => ({ text: `${st.fileName ?? 'Statement'} is in the name of ${st.holder ?? 'not read'}`, documentId: st.documentId })),
+    STATEMENT_STALE: () => readStmts.map((st) => ({ text: `${st.fileName ?? 'Statement'} runs to ${st.to ? day(st.to) : 'an unread date'}`, documentId: st.documentId })),
+    COVERAGE_SHORT: () => readStmts.map((st) => ({ text: `${st.fileName ?? 'Statement'}: ${st.from && st.to ? `${day(st.from)} to ${day(st.to)}` : 'period not read'}`, documentId: st.documentId })),
+    BALANCE_SHORT: () => readStmts.map((st) => ({ text: `${st.fileName ?? 'Statement'} closes at ${st.closingPennies != null ? gbp(st.closingPennies) : 'an unread balance'}`, documentId: st.documentId })),
+    NO_SALARY_CREDITS: () => x.statementFacts.flatMap((sf) => sf.facts.salaryCredits.slice(0, 3).map((c) => ({ text: `Salary ${day(c.date)} · ${gbp(c.amountPennies)} from ${c.payer}`, documentId: sf.documentId, quote: sf.facts.transactions.find((t) => t.date === c.date && t.amountPennies === c.amountPennies)?.description ?? null }))),
+    POF_SHORTFALL: () => [{ text: `Declared ${gbp(total)} against ${f.requiredPennies != null ? gbp(f.requiredPennies) : 'an unknown sum'} to find`, documentId: docId }],
+    POF_NO_EVIDENCE: () => f.sources.map((src, i) => ({ text: `${i + 1}. ${pretty(src.kind)} ${gbp(src.amountPennies)}: ${n(src.evidenceCount, 'document')}`, documentId: docId })),
+    POF_DECLARATION_INCOMPLETE: () => [{ text: 'Accurate, no third-party interest, no undisclosed borrowing: all confirmed', documentId: docId }],
+    POF_MISSING_DECLARANT: () => [{ text: `Declared by ${f.declarantName}${f.coDeclarants?.length ? ` with ${f.coDeclarants.join(', ')}` : ''}`, documentId: docId }],
+  };
+  const passed: PassedCheck[] = RULES.filter(([code]) => !raisedCodes.has(code) && (applicable || /^POF_/.test(code))).map(([code, text]) => ({ text, evidence: (POF_EVIDENCE[code]?.() ?? (/^POF_/.test(code) ? [] : onStatements)).map(({ text: t, documentId, page, quote }) => ({ text: t, documentId, page, quote })) }));
   if (!applicable) narrative.push({ text: 'No statement could be read: nothing has been checked line by line.', warn: true });
   const submitted = { by: `Form submitted by ${f.declarantName}`, at: s.proofOfFunds.submittedAt };
   void txCount;

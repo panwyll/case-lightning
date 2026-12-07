@@ -55,7 +55,7 @@ export const managementPack = (flagged: boolean): ManagementPackFacts => ({
 });
 
 /** The seller's TA6 (and TA7 on a leasehold): clean answers, or works without consent and knotweed on the flagged run. */
-export const propertyForms = (flagged: boolean, leasehold = false): PropertyFormsFacts => ({
+export const propertyForms = (flagged: boolean, leasehold = false, knotweed = flagged): PropertyFormsFacts => ({
   forms: leasehold ? ['TA6', 'TA7', 'TA10'] : ['TA6', 'TA10'],
   disclosures: [],
   confidence: 0.94,
@@ -64,7 +64,7 @@ export const propertyForms = (flagged: boolean, leasehold = false): PropertyForm
     alterations: flagged ? 'Rear single-storey extension 2019; replacement windows 2021' : null,
     alterationsConsented: flagged ? false : null, alterationsDocumentsEnclosed: flagged ? false : null, listedOrConservation: false,
     guaranteesOutstandingClaims: null, insuranceClaims: null, insuranceRefused: false,
-    flooded: false, floodDetail: null, japaneseKnotweed: flagged, knotweedDetail: flagged ? 'Treated 2023 under a five-year plan with an insurance-backed guarantee' : null, radonTestAboveAction: false,
+    flooded: false, floodDetail: null, japaneseKnotweed: knotweed, knotweedDetail: knotweed ? 'Treated 2023 under a five-year plan with an insurance-backed guarantee' : null, radonTestAboveAction: false,
     occupiers: null, sharedAccessOrServices: false, rightsOfWayOverProperty: null, septicTank: false, solarPanelsLeased: false, boundariesUnclear: null,
     leaseholdArrearsOrDispute: false, epcRating: 'C', councilTaxBand: 'D',
   },
@@ -72,7 +72,7 @@ export const propertyForms = (flagged: boolean, leasehold = false): PropertyForm
 });
 
 /** The client's proof-of-funds declaration: savings that cover the balance; the flagged run adds a gift from a donor abroad. */
-export const pofSubmission = (pricePennies: number, advancePennies: number | null, flagged: boolean, statementDocId: string, donorStatementDocId: string | null, giftLetterDocId: string | null, cast: { buyer: string; buyerEmail: string; donors: [string, string]; bank: string } = { buyer: 'Sandbox Buyer', buyerEmail: 'sandbox.buyer@example.invalid', donors: ['Sandbox Donor', 'Sandbox Donor Two'], bank: 'Sandbox Savings Bank' }): ProofOfFundsSubmission => {
+export const pofSubmission = (pricePennies: number, advancePennies: number | null, flagged: boolean, statementDocId: string, donorStatementDocId: string | null, giftLetterDocId: string | null, cast: { buyer: string; buyerEmail: string; donors: [string, string]; bank: string } = { buyer: 'Sandbox Buyer', buyerEmail: 'sandbox.buyer@example.invalid', donors: ['Sandbox Donor', 'Sandbox Donor Two'], bank: 'Sandbox Savings Bank' }, gift: { abroad?: boolean; joint?: boolean; extraPennies?: number } = {}): ProofOfFundsSubmission => {
   const balance = pricePennies - (advancePennies ?? 0);
   const giftPennies = flagged ? 4_000_000 : 0;
   return {
@@ -80,8 +80,8 @@ export const pofSubmission = (pricePennies: number, advancePennies: number | nul
     purchasePricePennies: pricePennies,
     mortgageAdvancePennies: advancePennies,
     sources: [
-      { kind: 'savings', amountPennies: balance - giftPennies, description: `Saved from salary, ${cast.bank}`, bankName: cast.bank, accountHolder: cast.buyer, evidenceDocumentIds: [statementDocId] },
-      ...(flagged ? [{ kind: 'gift' as const, amountPennies: giftPennies, description: 'Gift from my mother', evidenceDocumentIds: giftLetterDocId ? [giftLetterDocId] : [], gift: { donorName: cast.donors[0], donorRelationship: 'mother', donorAddress: 'Barcelona', repayable: false, donorAbroad: true, jointDonorName: cast.donors[1], donorEvidenceDocumentIds: donorStatementDocId ? [donorStatementDocId] : [] } }] : []),
+      { kind: 'savings', amountPennies: balance - giftPennies + (gift.extraPennies ?? 0), description: `Saved from salary, ${cast.bank}`, bankName: cast.bank, accountHolder: cast.buyer, evidenceDocumentIds: [statementDocId] },
+      ...(flagged ? [{ kind: 'gift' as const, amountPennies: giftPennies, description: 'Gift from my mother', evidenceDocumentIds: giftLetterDocId ? [giftLetterDocId] : [], gift: { donorName: cast.donors[0], donorRelationship: 'mother', donorAddress: gift.abroad === false ? 'Leeds' : 'Barcelona', repayable: false, donorAbroad: gift.abroad !== false, jointDonorName: gift.joint === false ? null : cast.donors[1], donorEvidenceDocumentIds: donorStatementDocId ? [donorStatementDocId] : [] } }] : []),
     ],
     declarations: { accurate: true, noThirdPartyInterest: true, noUndisclosedBorrowing: true },
     clientNote: null,

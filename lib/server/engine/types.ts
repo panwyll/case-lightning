@@ -1071,10 +1071,11 @@ export interface Payloads {
   title_reviewed: { decisionEventId: string; option: DecisionOption; note?: string | null; engagement?: Engagement | null };
 
   report_on_title_drafted: { draftId: string; draftDocumentId: string; model: string; decision: DecisionSpec; basedOn: string[]; interim?: boolean };
-  report_on_title_approved: { draftId: string; decisionEventId: string; note?: string | null };
+  /** `clientCopy`: the client's copy as the approver edited it (what is sent and filed); absent → the draft's own clean copy (client-copy.ts). */
+  report_on_title_approved: { draftId: string; decisionEventId: string; note?: string | null; clientCopy?: string | null };
   report_on_title_rejected: { draftId: string; decisionEventId: string; note?: string | null };
   /** approvedBy is validated by the database (071): a human of this firm who wrote the cited approval event. */
-  report_on_title_sent: { draftId: string; approvedEventId: string; approvedBy: string; channel: string; messageId?: string | null };
+  report_on_title_sent: { draftId: string; approvedEventId: string; approvedBy: string; channel: string; messageId?: string | null; clientCopyDocumentId?: string | null };
 
   deposit_received: { amountPennies?: number | null; /** The deposit the contract states, when it has been read. */ contractDepositPennies?: number | null };
   exchange_conditions_met: { conditions: string[] };
@@ -1780,6 +1781,10 @@ export interface MatterState {
     interim?: boolean;
     /** When an interim report went to the client (the supplementary is what is due now). */
     interimSentAt?: string | null;
+    /** The client's copy the approver edited (from the approval event); null → the draft's own clean copy is what goes. */
+    clientCopy?: string | null;
+    /** The client's copy as it went, filed under Documents. */
+    clientCopyDocumentId?: string | null;
   };
   deposit: { received: boolean; at: string | null; /** What has come in towards it, and what the contract says it is. */ amountPennies?: number | null; contractPennies?: number | null };
   /** A new-build reservation fee already paid to the developer: credited against the deposit (exchange.md 1.5). */

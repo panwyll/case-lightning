@@ -13,6 +13,10 @@ import { CaseSearch, type CaseHit } from '@/app/shared/engine/CaseSearch';
 import { Search, Sparkles, Upload } from '@/app/shared/icons';
 import { DocGenerate } from './DocGenerate';
 import { DocPage as Page, type DocPreview as Preview } from './DocPage';
+import { RuleCheck, rulesOffFrom, scanAllowsSave, type Choices, type Scan, type StoredOff } from './RuleCheck';
+
+/** The rule check for the chosen document: the scan (of the stored file, or of a new file the rules refused), the rules turned off, what a save turned back on. */
+type Rc = { id: string; kind: string | null; scan: Scan | null; pending: File | null; stored: StoredOff[]; turnedBackOn: string[] };
 
 interface DocTemplate { id: string; name: string; description: string | null; file_name: string; file_size_bytes: number; has_llm_prompts: boolean; usage?: { step: string; to: string } | null }
 
@@ -59,6 +63,8 @@ export default function DocPacks() {
   const [genFor, setGenFor] = useState<DocTemplate | null>(null);
   const [newOpen, setNewOpen] = useState(false);
   const [phOpen, setPhOpen] = useState(false);
+  const [rc, setRc] = useState<Rc | null>(null);
+  const [choices, setChoices] = useState<Choices>({});
   const phRef = useRef<HTMLSpanElement>(null);
   useEffect(() => {
     if (!phOpen) return;
@@ -113,18 +119,66 @@ export default function DocPacks() {
     return [...m.entries()].sort((a, b) => Number(a[0] === 'Not In The Flow') - Number(b[0] === 'Not In The Flow') || a[0].localeCompare(b[0])).map(([k, l]) => [k, l.sort((a, b) => a.name.localeCompare(b.name))] as const);
   }, [docs, tab, q]);
 
-  const upload = async (form: FormData, url: string, method: string) => {
+  const send = async (form: FormData, url: string, method: string) => {
     const tok = typeof window !== 'undefined' ? window.localStorage.getItem('cl_token') : null;
     const res = await fetch(`/api/v1${url}`, { method, credentials: 'include', headers: tok ? { Authorization: `Bearer ${tok}` } : {}, body: form });
-    const json = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(json.error || `HTTP ${res.status}`);
-    return json;
+    return { ok: res.ok, status: res.status, json: await res.json().catch(() => ({})) };
   };
+  const upload = async (form: FormData, url: string, method: string) => {
+    const r = await send(form, url, method);
+    if (!r.ok) throw new Error(r.json.error || `HTTP ${r.status}`);
+    return r.json;
+  };
+  // The rules turned off for the chosen document (and whether the rules apply to it at all); the check waits for Check or Replace.
+  useEffect(() => {
+    setRc(null); setChoices({});
+    if (!sel) return;
+    let live = true;
+    api<{ scan: Scan; rulesOff: StoredOff[] }>(`/admin/doc-templates/${sel}/rules`, { method: 'POST', body: '{}' })
+      .then((r) => { if (live) setRc({ id: sel, kind: r.scan?.kind ?? null, scan: null, pending: null, stored: r.rulesOff ?? [], turnedBackOn: [] }); })
+      .catch(() => {});
+    return () => { live = false; };
+  }, [sel]);
+  const check = async (t: DocTemplate) => {
+    try {
+      const r = await api<{ scan: Scan; rulesOff: StoredOff[] }>(`/admin/doc-templates/${t.id}/rules`, { method: 'POST', body: '{}' });
+      setRc({ id: t.id, kind: r.scan?.kind ?? null, scan: r.scan, pending: null, stored: r.rulesOff ?? [], turnedBackOn: [] });
+      return true;
+    } catch (e: unknown) { setErr(e instanceof Error ? e.message : 'Could not check it.'); return false; }
+  };
+  const turnBackOn = async (t: DocTemplate, ruleId: string) => {
+    try {
+      const r = await api<{ rulesOff: StoredOff[] }>(`/admin/doc-templates/${t.id}/rules?ruleId=${encodeURIComponent(ruleId)}`, { method: 'DELETE' });
+      setRc((c) => (c && c.id === t.id ? { ...c, stored: r.rulesOff ?? [] } : c));
+      return true;
+    } catch (e: unknown) { setErr(e instanceof Error ? e.message : 'Could not turn it back on.'); return false; }
+  };
+  /** Turn failing rules off for the stored file (each with its reason), through the same gate as a Replace. */
+  const turnOff = async (t: DocTemplate) => {
+    if (!rc?.scan) return false;
+    const rulesOff = rulesOffFrom(rc.scan, choices, rc.stored);
+    try {
+      const res = await api<{ scan: Scan; rulesOff: StoredOff[]; turnedBackOn: string[] }>(`/admin/doc-templates/${t.id}/rules`, { method: 'POST', body: JSON.stringify({ rulesOff }) });
+      setRc({ id: t.id, kind: res.scan.kind, scan: res.scan, pending: null, stored: res.rulesOff ?? [], turnedBackOn: res.turnedBackOn ?? [] });
+      setChoices({});
+      return true;
+    } catch (e: unknown) { setErr(e instanceof Error ? e.message : 'Could not turn the rules off.'); return false; }
+  };
+  /** Replace the file. The new file is checked against the rules first; refused, the results show and the file waits for the rules to be fixed or turned off. */
   const replace = async (t: DocTemplate, file: File) => {
     setErr(null);
     try {
       const f = new FormData(); f.append('file', file);
-      await upload(f, `/admin/doc-templates/${t.id}`, 'PUT');
+      const pendingScan = rc && rc.id === t.id && rc.pending === file ? rc.scan : null;
+      const rulesOff = pendingScan && rc ? rulesOffFrom(pendingScan, choices, rc.stored) : [];
+      if (rulesOff.length) f.append('rulesOff', JSON.stringify(rulesOff));
+      const r = await send(f, `/admin/doc-templates/${t.id}`, 'PUT');
+      if (!r.ok) {
+        if (r.json.scan) { setRc({ id: t.id, kind: r.json.scan.kind ?? null, scan: r.json.scan, pending: file, stored: r.json.rulesOff ?? [], turnedBackOn: [] }); if (r.status === 400) setErr(r.json.error); return false; }
+        throw new Error(r.json.error || `HTTP ${r.status}`);
+      }
+      setRc({ id: t.id, kind: r.json.scan?.kind ?? null, scan: r.json.scan ?? null, pending: null, stored: r.json.rulesOff ?? [], turnedBackOn: r.json.turnedBackOn ?? [] });
+      setChoices({});
       setSample((m) => { const n = { ...m }; delete n[t.id]; return n; });
       await load();
       return true;
@@ -191,6 +245,7 @@ export default function DocPacks() {
                     )}
                   </span>
                   <button type="button" onClick={() => setPreviewOpen(true)} style={btn}>Preview</button>
+                  {rc?.id === cur.id && rc.kind && <BusyButton className="" style={btn} busyLabel="Checking…" doneLabel="Checked" onClick={() => check(cur)}>Check Against The Rules</BusyButton>}
                   <a href={`/api/v1/admin/doc-templates/${cur.id}`} download={cur.file_name} style={{ ...btn, textDecoration: 'none' }}>Download</a>
                   <UploadLabel label="Replace" onFile={(f) => replace(cur, f)} />
                   <button type="button" onClick={() => setGenFor(cur)} style={{ ...btn, background: '#5A27E0', color: '#fff', border: 'none' }}>Generate</button>
@@ -204,6 +259,26 @@ export default function DocPacks() {
               </div>
               {cur.description && <div style={{ fontSize: 12.5, color: '#475569', marginTop: 4 }}>{cur.description}</div>}
             </div>
+            {rc?.id === cur.id && (() => {
+              const blocked = !!rc.scan && !scanAllowsSave(rc.scan, choices, rc.stored);
+              return (
+                <>
+                  {rc.pending && (
+                    <div style={{ ...card, display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', borderColor: '#fecaca' }}>
+                      <strong style={{ fontSize: 13, flex: 1, minWidth: 200 }}>Not Replaced: {rc.pending.name}</strong>
+                      <button type="button" onClick={() => { setRc({ ...rc, pending: null, scan: null }); setChoices({}); }} style={btn}>Cancel</button>
+                      <BusyButton className="" style={{ ...btn, background: '#5A27E0', color: '#fff', border: 'none', ...(blocked ? { opacity: 0.5, cursor: 'not-allowed' } : {}) }} disabled={blocked} title={blocked ? 'Fix each failing rule in the file, or turn it off for this document with a reason' : undefined} busyLabel="Replacing…" doneLabel="Replaced" onClick={() => replace(cur, rc.pending!)}>Replace With This File</BusyButton>
+                    </div>
+                  )}
+                  {!rc.pending && rc.scan && rulesOffFrom(rc.scan, choices, rc.stored).length > 0 && (
+                    <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+                      <BusyButton className="" style={{ ...btn, background: '#5A27E0', color: '#fff', border: 'none', ...(blocked ? { opacity: 0.5, cursor: 'not-allowed' } : {}) }} disabled={blocked} busyLabel="Saving…" doneLabel="Saved" onClick={() => turnOff(cur)}>Turn Off For This Document</BusyButton>
+                    </div>
+                  )}
+                  <RuleCheck scan={rc.scan} stale={false} choices={choices} setChoices={setChoices} stored={rc.stored} turnedBackOn={rc.turnedBackOn} onTurnBackOn={(id) => turnBackOn(cur, id)} />
+                </>
+              );
+            })()}
             <Page p={sample[cur.id] ?? null} />
           </div>
         ) : (

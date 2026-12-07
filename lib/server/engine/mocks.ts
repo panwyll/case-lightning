@@ -1,4 +1,5 @@
 import type { DraftCheck, RegisterFact } from './draft-check';
+import { templateReport, searchLabel, type ReportRecord } from './report-template';
 import { DeterministicNoteReader } from './notes';
 import type { StatementFacts, PayslipFacts, EvidenceKind } from './proof-of-funds';
 /**
@@ -132,40 +133,22 @@ export class TemplateSummariser implements DecisionSummariser {
   }
 }
 
-/** STUB for component #3 drafting: a plain-text report assembled from cleared facts, citing each source document. */
+/** Drafting without a model (no AI key, or the AI drafter failed): the complete report written from the case (report-template.ts), citing each source document. */
 export class TemplateReportDrafter implements ReportDrafter {
-  readonly name = 'template-report-drafter (stub for AI drafting #3)';
-  async draft(input: { state: MatterState; documents: DocumentRef[] }) {
+  readonly name = 'template-report-drafter';
+  async draft(input: { state: MatterState; documents: DocumentRef[]; register?: RegisterFact[]; record?: ReportRecord | null }) {
     const { state } = input;
     const docs = new Map(input.documents.map((d) => [d.id, d]));
     const citations: Citation[] = [];
-    const lines: string[] = ['REPORT ON TITLE (DRAFT — requires conveyancer approval before sending)', ''];
-    if (state.title.facts) {
-      lines.push(`Title: ${state.title.facts.titleNumber} (${state.title.facts.tenure}).`);
-      if (state.title.documentId) citations.push({ documentId: state.title.documentId, label: 'Official copy of the register' });
-      for (const c of state.title.facts.covenants) lines.push(`  Covenant: ${c.text}`);
-      for (const r of state.title.facts.restrictions) lines.push(`  Restriction: ${r.text}`);
-    }
-    lines.push('', 'Searches:');
-    for (const sr of Object.values(state.searches)) {
-      lines.push(`  ${sr.searchType}: ${sr.status}${sr.resolution ? ` (${sr.resolution})` : ''}${sr.flags.length ? ` — ${sr.flags.map((f) => f.description).join('; ')}` : ' — no issues'}`);
-      if (sr.documentId) citations.push({ documentId: sr.documentId, label: `${sr.searchType} search result${docs.get(sr.documentId)?.fileName ? ` (${docs.get(sr.documentId)?.fileName})` : ''}` });
-    }
-    if (Object.keys(state.enquiries).length) {
-      lines.push('', 'Enquiries:');
-      for (const q of Object.values(state.enquiries)) {
-        lines.push(`  ${q.enquiryId}: ${q.subject} — ${q.status}${q.resolution ? ` (${q.resolution})` : ''}`);
-        if (q.documentId) citations.push({ documentId: q.documentId, label: `Reply to enquiry ${q.enquiryId}` });
-      }
-    }
-    if (state.hasLender && state.mortgage.facts) {
-      lines.push('', `Mortgage: offer from ${state.mortgage.facts.lender}, ${state.mortgage.facts.conditions.length} condition(s), status ${state.mortgage.status}.`);
-      if (state.mortgage.documentId) citations.push({ documentId: state.mortgage.documentId, label: 'Mortgage offer' });
-    }
-    const content = lines.join('\n');
+    if (state.title.documentId) citations.push({ documentId: state.title.documentId, label: 'Official copy of the register' });
+    for (const sr of Object.values(state.searches)) if (sr.documentId) citations.push({ documentId: sr.documentId, label: `${searchLabel(sr.searchType)} result${docs.get(sr.documentId)?.fileName ? ` (${docs.get(sr.documentId)?.fileName})` : ''}` });
+    for (const q of Object.values(state.enquiries)) if (q.documentId) citations.push({ documentId: q.documentId, label: `Reply to the enquiry: ${q.subject.slice(0, 60)}` });
+    if (state.hasLender && state.mortgage.documentId) citations.push({ documentId: state.mortgage.documentId, label: 'Mortgage offer' });
+    const { content, allowed } = templateReport({ state, record: input.record ?? null, register: input.register });
     return {
       content,
-      summary: `Draft report on title assembled from ${citations.length} source document(s). Review every section against its source before approving; nothing is sent until you approve.`,
+      allowed,
+      summary: `Draft report on title written from the case and ${citations.length} source document(s). Review every section against its source before approving; nothing is sent until you approve.`,
       citations,
       model: this.name,
       basedOn: citations.map((c) => c.documentId),
@@ -236,14 +219,14 @@ export class MockClientComms implements ClientComms {
   readonly name = 'mock-client-comms (stub for WhatsApp/email #5)';
   sent: Array<{ matterId: string; template: string; context: Record<string, unknown>; override?: { subject?: string | null; body?: string | null } | null; attachments?: string[]; link?: { url: string; files: string[] } | null }> = [];
   reportLinks: Array<{ url: string; files: string[] } | null> = [];
-  reports: Array<{ matterId: string; documentId: string }> = [];
+  reports: Array<{ matterId: string; documentId: string; /** The words that went: the client copy. */ content: string }> = [];
   async sendStatusUpdate(input: { matterId: string; template: string; context: Record<string, unknown>; override?: { subject?: string | null; body?: string | null } | null; attachments?: Array<{ name: string }>; link?: { url: string; files: string[] } | null }) {
     this.sent.push({ matterId: input.matterId, template: input.template, context: input.context, override: input.override ?? null, attachments: (input.attachments ?? []).map((a) => a.name), link: input.link ?? null });
     return { channel: 'mock' as const, messageId: `mock-msg-${this.sent.length}` };
   }
   async sendReportOnTitle(input: { matterId: string; draftDocument: DocumentRef; link?: { url: string; files: string[] } | null }) {
     this.reportLinks.push(input.link ?? null);
-    this.reports.push({ matterId: input.matterId, documentId: input.draftDocument.id });
+    this.reports.push({ matterId: input.matterId, documentId: input.draftDocument.id, content: (input.draftDocument.extractedFacts as { content?: string } | null)?.content ?? '' });
     return { channel: 'mock', messageId: `mock-report-${this.reports.length}` };
   }
 }

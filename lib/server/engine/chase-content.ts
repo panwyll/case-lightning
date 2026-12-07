@@ -15,7 +15,8 @@ export const FORM_NAMES: Record<string, string> = {
 };
 
 const bullets = (xs: string[]) => xs.map((x) => `• ${x}`).join('\n');
-const day = (iso: string | null | undefined) => (iso ? iso.slice(0, 10) : '');
+/** A date as the recipient reads it ("3 December 2026"), never 2026-12-03 (outbound.md §17.3). */
+const day = (iso: string | null | undefined) => { if (!iso) return ''; const d = new Date(`${iso.slice(0, 10)}T00:00:00Z`); return Number.isNaN(d.getTime()) ? iso.slice(0, 10) : d.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }); };
 const clip = (s: string, n = 280) => { const t = s.replace(/\s+/g, ' ').trim(); return t.length > n ? `${t.slice(0, n - 1).trimEnd()}…` : t; };
 
 const ID_DOCUMENTS = [
@@ -88,7 +89,7 @@ export function chaseContent(s: MatterState, waitKey: string, subject: string | 
       return { resend: name ? `Outstanding: the ${name}.` : '' };
     }
     case 'redemption': {
-      const date = s.targetCompletionDate ? `to ${s.targetCompletionDate}` : 'to the anticipated completion date';
+      const date = s.targetCompletionDate ? `to ${day(s.targetCompletionDate)}` : 'to the anticipated completion date';
       return { resend: `What we need: a redemption statement calculated ${date}, with the daily rate of interest and the account details for payment.` };
     }
     default:

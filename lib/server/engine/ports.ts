@@ -38,7 +38,7 @@ export interface DocumentRef {
 export interface DocumentRepository {
   get(tenantId: string, documentId: string): Promise<DocumentRef | null>;
   /** Persist an engine-generated artefact (a report draft, an escalation dossier) as a document so decisions can cite it. */
-  createGenerated(input: { tenantId: string; matterId: string; docType: string; fileName: string; content: string; createdBy?: string | null }): Promise<DocumentRef>;
+  createGenerated(input: { tenantId: string; matterId: string; docType: string; fileName: string; content: string; createdBy?: string | null; /** What a person opens, when the text is not it (a laid-out form). The text stays the content that is read. */ pdf?: Buffer | null }): Promise<DocumentRef>;
   /** The fact register for a matter (every verified-or-not fact with its page and quote) and what the case record itself says; the drafter may use nothing else. */
   loadRegister?(tenantId: string, matterId: string): Promise<{ facts: RegisterFact[]; allowed: string[] }>;
   /** Keep the check of a drafted document against the register, for the reader. */
@@ -117,9 +117,11 @@ export interface ProofOfFundsForms {
 }
 
 /** Component #3 (drafting). Assembles the client-facing report on title from cleared facts. Always goes through a human approval decision. */
+import type { ReportRecord } from './report-template';
 export interface ReportDrafter {
   readonly name: string;
-  draft(input: { state: MatterState; documents: DocumentRef[]; register?: RegisterFact[] }): Promise<{ content: string; summary: string; citations: Citation[]; model: string; basedOn: string[] }>;
+  /** `record`: what the matter row says (address, price, clients, lender) and who signs; `allowed` back: computed figures (the SDLT estimate) the draft check may let stand uncited. */
+  draft(input: { state: MatterState; documents: DocumentRef[]; register?: RegisterFact[]; record?: ReportRecord | null }): Promise<{ content: string; summary: string; citations: Citation[]; model: string; basedOn: string[]; allowed?: string[] }>;
 }
 
 /** Component #4. Placing an order is I/O; the engine records `search_ordered` only after the provider accepts. */
@@ -150,8 +152,9 @@ export interface MessageOverride { subject?: string | null; body?: string | null
 
 export interface ClientComms {
   readonly name: string;
-  sendStatusUpdate(input: { tenantId: string; matterId: string; template: string; context: Record<string, unknown>; override?: MessageOverride | null; attachments?: Array<{ name: string; bytes: Buffer; contentType: string }>; /** Files as a secure link (the default for files to a client). */ link?: { url: string; files: string[] } | null }): Promise<{ channel: 'email' | 'whatsapp' | 'mock'; messageId: string | null; /** where it went, for the case's record */ address?: string | null }>;
+  sendStatusUpdate(input: { tenantId: string; matterId: string; template: string; context: Record<string, unknown>; override?: MessageOverride | null; attachments?: Array<{ name: string; bytes: Buffer; contentType: string }>; /** Files as a secure link (the default for files to a client). */ link?: { url: string; files: string[] } | null; /** An engine-drafted document going with it (the completion statement): checked by its own outbound rules before it goes. */ document?: { kind: 'completion_statement'; content: string } | null }): Promise<{ channel: 'email' | 'whatsapp' | 'mock'; messageId: string | null; /** where it went, for the case's record */ address?: string | null }>;
   /** Only ever called after assertCanSendReport passes — the engine, not the port, guards this. */
+  /** `draftDocument` is the client's copy filed as it goes (REPORT_ON_TITLE: the approved clean text), never the reviewer's draft. */
   sendReportOnTitle(input: { tenantId: string; matterId: string; draftDocument: DocumentRef; link?: { url: string; files: string[] } | null }): Promise<{ channel: string; messageId: string | null }>;
 }
 

@@ -243,7 +243,7 @@ export const resolveSchema = z.object({
   /** Escalating: the colleague it goes to (someone who can open the case). */
   escalateTo: z.string().uuid().nullish(),
   /** A proposal approved with its words changed: what actually goes. */
-  edited: z.object({ subject: z.string().max(300).nullish(), body: z.string().max(20000).nullish(), messages: z.array(z.object({ id: z.string().max(60), subject: z.string().max(300).nullish(), body: z.string().max(20000).nullish(), asAttachments: z.boolean().optional(), alwaysAttach: z.boolean().optional() })).max(10).nullish() }).nullish(),
+  edited: z.object({ subject: z.string().max(300).nullish(), body: z.string().max(100000).nullish(), /** A proposal's document (the completion statement): the client's copy as edited. */ document: z.string().max(100000).nullish(), messages: z.array(z.object({ id: z.string().max(60), subject: z.string().max(300).nullish(), body: z.string().max(20000).nullish(), asAttachments: z.boolean().optional(), alwaysAttach: z.boolean().optional() })).max(10).nullish() }).nullish(),
   note: z.string().max(4000).nullish(),
   /** Addendum 2: required for option 'verify' on a bank-details decision; the machine validates the method. */
   verification: z.object({ method: z.string().max(60), reference: z.string().max(200).nullish(), cop: z.enum(['match', 'close_match', 'no_match', 'unavailable']).nullish() }).nullish(),
@@ -251,6 +251,8 @@ export const resolveSchema = z.object({
   engagement: engagementSchema.nullish(),
   /** note_actions: which of the note's proposals the conveyancer is applying. Omitted means all of them. */
   selection: z.array(z.string().min(1).max(60)).max(40).nullish(),
+  /** Approving a review with warnings: why each flagged line is fine (lib/server/engine/warnings.ts). */
+  warnings: z.array(z.object({ text: z.string().max(600), answer: z.string().max(1000) })).max(40).nullish(),
 });
 
 export const levelSchema = z.object({ action: z.string().regex(/^(acknowledgement|chase|client_update|search_order|auto_clear)(:[A-Za-z0-9_]{1,40})?$/), level: z.enum(TRUST_LEVELS) });

@@ -34,6 +34,9 @@ import { computeSdlt } from './sdlt';
 import { workingDaysBetween } from './working-days';
 import { checkDraft, draftCheckLine, pointsNotInReport, renderChecked, type DraftCheck } from './draft-check';
 import { buildCompletionStatement } from './completion-statement';
+import { createHash } from 'node:crypto';
+import { clientCopy, gapsReason } from './client-copy';
+import { OutboundHeldError } from './outbound-rules';
 import { caseBrief } from './brief';
 import { decide, assertCanSendReport, reportReady, reportDraftProblem, type Command } from './machine';
 import { profileOf } from './transactions';
@@ -66,6 +69,7 @@ const ACK_WINDOW_MS = 4 * 60 * 60 * 1000;
 import type { EventStore } from './store';
 import { evaluateSearch, evaluateEnquiryReply, evaluateMortgageOffer, evaluateLease, evaluateTitle, evaluateIdCheck } from './rules';
 import { describeIdDocument, reviewIdDocument } from './id-document';
+import { declarationPdf } from './declaration-pdf';
 import { evaluateProofOfFunds, factsFromSubmission, renderDeclaration, reviewTransactions, type EvidenceDocument, type ProofOfFundsSubmission, type StatementFacts } from './proof-of-funds';
 import type { Flag as PofFlag } from './types';
 import { isUserActor, isResolved, openIssues, openPofQueries, openWaits, awayOn, awayNow, deedsToSign, deedsReadyToSign, deedSigned, SIGNED_DOCUMENT_LABEL, type SignedDocument, type SigningMethod } from './types';
@@ -79,7 +83,7 @@ import { FOLLOW_UP_PARTY, PARTY_LABEL, whoNeedsToHear } from './recipients';
 
 /** Who the firm acts for on this case, as the drafter is told. */
 /** A file's name as the client sees it: the report on title by what it is, anything else by its name. */
-const fileNameForClient = (doc: DocumentRef | null, id: string): string => (doc?.docType === 'REPORT_ON_TITLE_DRAFT' ? 'Report on title.docx' : (doc?.fileName ?? `Document ${id.slice(0, 8)}`).replace(/\.txt$/i, '.docx'));
+const fileNameForClient = (doc: DocumentRef | null, id: string): string => (doc?.docType === 'REPORT_ON_TITLE_DRAFT' || doc?.docType === 'REPORT_ON_TITLE' ? 'Report on title.docx' : (doc?.fileName ?? `Document ${id.slice(0, 8)}`).replace(/\.txt$/i, '.docx'));
 const weActFor = (s: MatterState): string => { const side = profileOf(s.transactionType).side; return side === 'seller' ? 'the seller' : side === 'owner' ? 'the owner (a remortgage or transfer)' : 'the buyer'; };
 /** A party, as the client would read it in a reply. */
 const PARTY_WORDS: Record<MessageParty, string> = { client: 'you', seller_solicitor: "the other side's solicitor", estate_agent: 'the estate agent', lender: 'the lender' };
@@ -415,7 +419,15 @@ export class EngineService {
       const ov = clientOverview(await this.getState(tenantId, matterId), this.ports.now(), { ...this.idProviderOpts(tenantId), reminderHours });
       // Files that go with it: a copy the client asked for, or a document (the completion statement).
       // As a secure link (the default), or attached for a client who asked for attachments (or on this one email).
-      const attachId = (detail as { attachDocumentId?: string }).attachDocumentId;
+      let attachId = (detail as { attachDocumentId?: string }).attachDocumentId;
+      // The engine's completion statement goes as the client's copy: the approved words (or the draft's own clean copy), filed, never the reviewer's draft.
+      const attachedDoc = attachId ? await this.ports.documents.get(tenantId, attachId).catch(() => null) : null;
+      const draftStatement = attachedDoc?.docType === 'COMPLETION_STATEMENT' ? (attachedDoc.extractedFacts as { content?: string } | null)?.content ?? null : null;
+      const statement = draftStatement ? ((detail as { clientCopy?: string | null }).clientCopy?.trim() || clientCopy(draftStatement)) : null;
+      // A line still [TO CONFIRM] is held at the send by the statement's own rule (cs_no_to_confirm), read on this copy.
+      if (statement && attachId) {
+        attachId = (await this.fileClientCopy(tenantId, matterId, 'COMPLETION_STATEMENT', 'Completion statement', statement)).id;
+      }
       const fileIds = [...((detail as { attachFileIds?: string[] }).attachFileIds ?? []), ...(attachId ? [attachId] : [])];
       const attached = (detail as { asAttachments?: boolean }).asAttachments === true || (await this.getState(tenantId, matterId)).fileDelivery === 'attachments' || !this.ports.fileShares;
       let attachments: Array<{ name: string; bytes: Buffer; contentType: string }> = [];
@@ -430,7 +442,8 @@ export class EngineService {
       if (fileIds.length && !link && this.ports.files) {
         for (const id of fileIds) { const f = await this.ports.files.bytes(tenantId, id).catch(() => null); if (f) attachments.push(f); }
       }
-      const sent = await this.ports.clientComms.sendStatusUpdate({ tenantId, matterId, template: d.template, context: { ...d.context, overview: ov.text }, override: (detail as { edited?: MessageOverride }).edited ?? null, attachments, ...(link ? { link } : {}) });
+      // The engine's completion statement goes with its own outbound rules (figures reconcile, nothing left to confirm, the fraud warning), read on the client's copy.
+      const sent = await this.ports.clientComms.sendStatusUpdate({ tenantId, matterId, template: d.template, context: { ...d.context, overview: ov.text }, override: (detail as { edited?: MessageOverride }).edited ?? null, attachments, ...(link ? { link } : {}), ...(statement ? { document: { kind: 'completion_statement' as const, content: statement } } : {}) });
       // A letter about one thing (this survey) remembers it was sent, so a re-read does not send it again.
       const aboutKey = (d as { about?: unknown }).about;
       const about = typeof aboutKey === 'string' ? [aboutKey] : [];
@@ -627,7 +640,9 @@ export class EngineService {
     const isExplained = (f: PofFlag) => explained.some((q) => q.flagCode === f.code && q.transaction && f.locator?.quote?.startsWith(`${q.transaction.date} ${q.transaction.description}`));
     const review = { ...lineReview, flags: [...lineReview.flags.filter((f) => !isExplained(f)), ...analysis.flags], queries: [...lineReview.queries.filter((q) => !analysis.explainedKeys.includes(q.key)), ...analysis.queries] };
     const declaration = renderDeclaration(facts, sub, evidenceNames) + (analysis.report ? `\n${analysis.report}` : '');
-    const doc = await this.ports.documents.createGenerated({ tenantId, matterId, docType: 'PROOF_OF_FUNDS_DECLARATION', fileName: readableName(`Proof of funds declaration${facts.round > 1 ? ` (round ${facts.round})` : ''}`, this.ports.now()), content: declaration });
+    // What the conveyancer opens is the form laid out as the client filled it in; the text is what is read and searched.
+    const pdf = (() => { try { return declarationPdf(facts, sub, evidenceNames, { analysis: analysis.report ?? null }); } catch (err) { this.ports.log('proof-of-funds form PDF failed — the text alone is filed', err); return null; } })();
+    const doc = await this.ports.documents.createGenerated({ tenantId, matterId, docType: 'PROOF_OF_FUNDS_DECLARATION', fileName: readableName(`Proof of funds declaration${facts.round > 1 ? ` (round ${facts.round})` : ''}`, this.ports.now()), content: declaration, pdf });
     const verdict = evaluateProofOfFunds(facts, { coBuyers: state.partyNames.slice(1), hasLinkedSale: state.relatedMatter?.relation === 'sale' ? true : state.relatedMatter ? undefined : false, acceptsNonFamilyGift: state.lenderRequirements?.acceptsNonFamilyGift ?? null, acceptsLoanDeposit: state.lenderRequirements?.acceptsLoanDeposit ?? null, acceptsDonorAbroad: state.lenderRequirements?.acceptsDonorAbroad ?? null });
     const flags = [...(verdict.outcome === 'flag' ? verdict.flags : []), ...review.flags];
     let summary = null;
@@ -1280,7 +1295,7 @@ export class EngineService {
     return { document, result };
   }
 
-  async resolveDecision(tenantId: string, matterId: string, decisionEventId: string, userId: string, option: DecisionOption, note?: string | null, verification?: { method: string; reference?: string | null } | null, engagement?: Engagement | null, selection?: string[] | null, edited?: { subject?: string | null; body?: string | null; /** An email's task: each message as the person edited it. */ messages?: Array<{ id: string; subject?: string | null; body?: string | null }> | null } | null, escalateTo?: string | null): Promise<RunResult> {
+  async resolveDecision(tenantId: string, matterId: string, decisionEventId: string, userId: string, option: DecisionOption, note?: string | null, verification?: { method: string; reference?: string | null } | null, engagement?: Engagement | null, selection?: string[] | null, edited?: { subject?: string | null; body?: string | null; /** A proposal's document (the completion statement): the client's copy as edited. */ document?: string | null; /** An email's task: each message as the person edited it. */ messages?: Array<{ id: string; subject?: string | null; body?: string | null }> | null } | null, escalateTo?: string | null): Promise<RunResult> {
     return this.run(tenantId, matterId, { type: 'resolve_decision', userId, decisionEventId, option, note: note ?? null, verification: verification ?? null, engagement: engagement ?? null, selection: selection ?? null, edited: edited ?? null, escalateTo: escalateTo ?? null });
   }
 
@@ -1337,13 +1352,16 @@ export class EngineService {
     const documents = (await Promise.all([...docIds].map((id) => this.ports.documents.get(tenantId, id)))).filter((d): d is DocumentRef => !!d);
     // The drafter sees the fact register (what the file says, with page and quote) and nothing it writes escapes the check against it.
     const register = this.ports.documents.loadRegister ? await this.ports.documents.loadRegister(tenantId, matterId).catch(() => null) : null;
-    const draft = await this.ports.reportDrafter.draft({ state, documents, register: register?.facts });
+    // What the matter row says (address, price, clients) and who signs: the drafter writes them in, a gap where the file has none.
+    const rec = await this.caseRecord(tenantId, matterId);
+    const record = rec ? { ...rec, ...(await this.signerOf(tenantId, matterId)) } : null;
+    const draft = await this.ports.reportDrafter.draft({ state, documents, register: register?.facts, record });
     const draftId = `rot-${this.ports.newId()}`;
     let content = draft.content;
     let summary = draft.summary;
     let check: DraftCheck | null = null;
     if (register) {
-      check = checkDraft(draft.content, register.facts, { allowed: [...register.allowed, state.targetExchangeDate ?? '', state.targetCompletionDate ?? '', state.exchange.completionDate ?? ''] });
+      check = checkDraft(draft.content, register.facts, { allowed: [...register.allowed, state.targetExchangeDate ?? '', state.targetCompletionDate ?? '', state.exchange.completionDate ?? '', ...(draft.allowed ?? []), ...(record ? [record.propertyAddress ?? '', ...record.buyerNames, ...record.sellerNames] : [])] });
       content = renderChecked(draft.content, check);
       summary = `${draft.summary}\n${draftCheckLine(check)}${check.notFromFile.length ? `\nNot from the file: ${check.notFromFile.map((n) => n.text).join('; ')}.` : ''}`;
     }
@@ -1495,6 +1513,15 @@ export class EngineService {
     } catch { return null; }
   }
 
+  /** Who signs a report: the case's fee earner and the firm (null in tests, or when the row cannot be read). */
+  private async signerOf(tenantId: string, matterId: string): Promise<{ feeEarnerName: string | null; firmName: string | null }> {
+    try {
+      const { queryOne } = await import('../db');
+      const r = await queryOne<{ fee: string | null; firm: string | null }>(`select coalesce(u.display_name, u.email) as fee, t.name as firm from matter m join tenant t on t.id = m.tenant_id left join app_user u on u.id = coalesce(m.assigned_to, m.created_by) where m.id = $1 and m.tenant_id = $2`, [matterId, tenantId]);
+      return { feeEarnerName: r?.fee ?? null, firmName: r?.firm && !/^Tenant-[0-9a-f-]{36}$/i.test(r.firm) ? r.firm : null };
+    } catch { return { feeEarnerName: null, firmName: null }; }
+  }
+
   /** Send the APPROVED report. The machine's invariant is checked before any I/O and again when recording. */
   async sendReportOnTitle(tenantId: string, matterId: string, actor: string): Promise<RunResult> {
     const state = await this.getState(tenantId, matterId);
@@ -1502,12 +1529,45 @@ export class EngineService {
     // It goes by itself once approved: a later Send finds it gone and does nothing.
     if (state.reportOnTitle.status === 'sent' && state.reportOnTitle.draftId === draftId && state.reportOnTitle.sentAt) return { state, events: [] };
     assertCanSendReport(state, draftId);
-    const doc = await this.requireDoc(tenantId, matterId, state.reportOnTitle.draftDocumentId as string);
+    const draft = await this.requireDoc(tenantId, matterId, state.reportOnTitle.draftDocumentId as string);
+    // The client's copy: the words the approver approved (edited), else the draft's own clean copy. Never the reviewer's
+    // draft with its source numbers, lists and [NOT ON FILE] marks. A gap only a person can fill holds it, saying which.
+    const text = state.reportOnTitle.clientCopy?.trim() || clientCopy((draft.extractedFacts as { content?: string } | null)?.content ?? '');
+    let doc: DocumentRef;
+    try {
+      const gaps = gapsReason('report', text);
+      if (gaps) throw new OutboundHeldError(gaps);
+      doc = await this.fileClientCopy(tenantId, matterId, 'REPORT_ON_TITLE', state.reportOnTitle.interim ? 'Report on title (interim)' : 'Report on title', text);
+    } catch (err) {
+      await this.recordSendFailure(tenantId, matterId, 'report_on_title', { kind: 'report_on_title', draftId }, err);
+      throw err;
+    }
     // As a secure link, unless this client asked for attachments.
     const made = state.fileDelivery !== 'attachments' && this.ports.fileShares ? await this.ports.fileShares.create({ tenantId, matterId, files: [{ id: doc.id, fileName: 'Report on title.docx' }] }).catch((err) => { this.ports.log('secure link could not be made; attaching instead', err); return null; }) : null;
     const link = made ? { url: made.url, files: ['Report on title.docx'] } : null;
-    const sent = await this.ports.clientComms.sendReportOnTitle({ tenantId, matterId, draftDocument: doc, ...(link ? { link } : {}) });
-    return this.run(tenantId, matterId, { type: 'record_report_on_title_sent', actor, draftId, channel: sent.channel, messageId: sent.messageId });
+    let sent: { channel: string; messageId: string | null };
+    try {
+      sent = await this.ports.clientComms.sendReportOnTitle({ tenantId, matterId, draftDocument: doc, ...(link ? { link } : {}) });
+    } catch (err) {
+      // Held by the report's outbound rules (draft markers left in it) or not delivered: a task with the reason, never silence.
+      await this.recordSendFailure(tenantId, matterId, 'report_on_title', { kind: 'report_on_title', draftId }, err);
+      throw err;
+    }
+    return this.run(tenantId, matterId, { type: 'record_report_on_title_sent', actor, draftId, channel: sent.channel, messageId: sent.messageId, clientCopyDocumentId: doc.id });
+  }
+
+  /**
+   * File the client's copy of a document (the report, the completion statement) as it goes. One per text: a send that is
+   * held or tried again files nothing new for the same words.
+   */
+  private clientCopies = new Map<string, DocumentRef>();
+  private async fileClientCopy(tenantId: string, matterId: string, docType: string, name: string, content: string): Promise<DocumentRef> {
+    const key = `${tenantId}:${matterId}:${docType}:${createHash('sha256').update(content).digest('hex')}`;
+    const had = this.clientCopies.get(key);
+    if (had) return had;
+    const doc = await this.ports.documents.createGenerated({ tenantId, matterId, docType, fileName: readableName(name, this.ports.now()), content });
+    this.clientCopies.set(key, doc);
+    return doc;
   }
 
   // ───────────── timers (2.6) ─────────────
@@ -2455,7 +2515,9 @@ export class EngineService {
     if (!packed) throw Object.assign(new Error('This one cannot be sent again automatically; send it by hand using the message in the task, then resolve it.'), { status: 409 });
     const { action, detail } = JSON.parse(Buffer.from(packed, 'base64url').toString('utf8')) as { action: EngineAction; detail: Record<string, unknown> };
     try {
-      await this.perform(tenantId, matterId, action, detail);
+      // The report on title goes again as its approver sent it (the database lets only the approver record it sent).
+      if ((action as string) === 'report_on_title') await (this.ports.asApprover ?? ((f) => f()))(() => this.sendReportOnTitle(tenantId, matterId, s.reportOnTitle.approvedBy ?? userId));
+      else await this.perform(tenantId, matterId, action, detail);
     } catch (err) {
       throw Object.assign(new Error(explainSendError(err).reason), { status: 502 });
     }
