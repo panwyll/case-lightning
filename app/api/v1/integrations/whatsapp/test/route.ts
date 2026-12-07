@@ -29,6 +29,12 @@ export async function POST(req: NextRequest) {
       const r = await wa.client.sendTemplate(to, UPDATE_TEMPLATE.name, ['there', 'test from CONVEYi'], UPDATE_TEMPLATE.language);
       return ok({ sent: 'template', messageId: r.messageId });
     }
+    // The deployment's own number (WHATSAPP_* in the environment, no firm connection): Meta's test numbers come with
+    // its hello_world template already approved, so a test reaches a phone on the number's recipient list.
+    if (!wa.connection) {
+      const r = await wa.client.sendTemplate(to, 'hello_world', [], 'en_US');
+      return ok({ sent: 'template', messageId: r.messageId });
+    }
     throw Object.assign(new Error('Send a WhatsApp message to your firm\'s number from that phone first. Meta only lets a business message someone who has written to it in the last 24 hours, until the update template is approved.'), { status: 409 });
   } catch (error) {
     return fail(error);
