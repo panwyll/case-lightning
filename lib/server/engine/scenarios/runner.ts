@@ -44,9 +44,10 @@ export async function runScenario(input: RunInput): Promise<RunResult> {
   const buyers = side === 'buyer' ? [cast.buyer] : side === 'owner' ? ['Sandbox Owner A', 'Sandbox Owner B'] : [];
   const sellers = side === 'seller' ? [cast.seller] : [];
   const row = await queryOne<{ id: string }>(
-    `insert into matter (tenant_id, matter_ref, property_address, buyer_names, seller_names, created_by, folder_path, transaction_type, sandbox, sandbox_scenario, assigned_to, lender)
-     values ($1, $2, $3, $4, $5, $6, '', $7, true, $8, $6, $9) returning id`,
-    [input.tenantId, matterRef, address, buyers, sellers, input.userId, scenario.transactionType, `${scenario.id}${flagged ? ':flagged' : ''}`, scenario.hasLender ? cast.lender : null]
+    `insert into matter (tenant_id, matter_ref, property_address, buyer_names, seller_names, created_by, folder_path, transaction_type, sandbox, sandbox_scenario, assigned_to, lender, purchase_price)
+     values ($1, $2, $3, $4, $5, $6, '', $7, true, $8, $6, $9, $10) returning id`,
+    // The price is on the case from instruction, as it is on a real one: what the engine writes later is checked against it.
+    [input.tenantId, matterRef, address, buyers, sellers, input.userId, scenario.transactionType, `${scenario.id}${flagged ? ':flagged' : ''}`, scenario.hasLender ? cast.lender : null, cast.pricePennies ? `£${(cast.pricePennies / 100).toLocaleString('en-GB')}` : null]
   );
   const matterId = row!.id;
   rememberSandbox(input.tenantId, matterId);
