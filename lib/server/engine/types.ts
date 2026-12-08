@@ -1781,6 +1781,8 @@ export interface MatterState {
     interim?: boolean;
     /** When an interim report went to the client (the supplementary is what is due now). */
     interimSentAt?: string | null;
+    /** The file changed while this draft waited for approval (an enquiry raised or answered, a search back, the title read again): what changed. The engine withdraws the draft and writes it again. */
+    outOfDate?: string | null;
     /** The client's copy the approver edited (from the approval event); null → the draft's own clean copy is what goes. */
     clientCopy?: string | null;
     /** The client's copy as it went, filed under Documents. */

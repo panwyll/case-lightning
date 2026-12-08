@@ -841,7 +841,12 @@ function automatic(state: MatterState, now: Date): NewEvent[] {
     const sameAs = (p: (typeof pending)[number]) => p.action === 'acknowledgement' ? `ack:${String(p.detail.recipientRole)}:${String(p.detail.what)}` : p.action === 'enquiry_draft' ? `enq:${String(p.detail.subject).slice(0, 400)}` : p.action === 'client_update' ? `cu:${String(p.detail.template)}:${JSON.stringify(p.detail.context ?? {}).slice(0, 400)}` : null;
     const seenKeys = new Set<string>();
     const duplicate = pending.find((p) => { const k = sameAs(p); if (!k) return false; if (seenKeys.has(k)) return true; seenKeys.add(k); return false; });
-    if (duplicate && !staleChase) {
+    const rot = s.reportOnTitle;
+    if (rot.status === 'drafted' && rot.outOfDate && rot.draftId && rot.draftEventId) {
+      // The report waiting for approval was written before this: it would go out missing it. Withdrawn, and written again
+      // from the whole file (on its own once title, searches and enquiries are resolved), so nobody approves a stale report.
+      ev = { type: 'report_on_title_rejected', actor: SYSTEM, payload: { draftId: rot.draftId, decisionEventId: rot.draftEventId, note: `Withdrawn by the engine: ${rot.outOfDate} after it was drafted, so it is drafted again from the whole file.` }, sourceDocumentId: rot.draftDocumentId };
+    } else if (duplicate && !staleChase) {
       ev = { type: 'action_rejected', actor: SYSTEM, payload: { proposalEventId: duplicate.eventId, action: duplicate.action, detail: duplicate.detail, note: 'Withdrawn by the system: the same thing is already proposed.' } };
     } else if (staleChase) {
       // The thing we were going to chase for has arrived: the proposal is withdrawn, not left for a person to reject.

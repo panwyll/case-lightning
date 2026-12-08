@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { decide, stageBlockers, assertCanSendReport } from '../../../lib/server/engine/machine';
+import { decide, stageBlockers, assertCanSendReport, reportReady } from '../../../lib/server/engine/machine';
 import { project } from '../../../lib/server/engine/projection';
 import { initialState, EngineError, type EngineEvent, type NewEvent } from '../../../lib/server/engine/types';
 import { harness, resolve, firstDecision, FIXTURE_LEVELS, TENANT, MATTER, USER, SENIOR, idClear, searchClear, searchFlagged, titleClear, offerClear } from './helpers';
@@ -181,6 +181,29 @@ test('report on title: never sent without a human approval event; rejection allo
   assert.deepEqual(sent.events.map((e) => e.type), ['report_on_title_sent', 'stage_advanced']);
   assert.equal(sent.state.stage, 'pre_exchange');
   assert.equal((sent.events[0] as EngineEvent<'report_on_title_sent'>).payload.approvedEventId, s.reportOnTitle.approvedEventId);
+});
+
+test('a report waiting for approval is withdrawn when an enquiry is raised after it, and written again once enquiries resolve', () => {
+  const { state } = runPure([
+    { type: 'enrol', actor: USER, requireProofOfFunds: false, requireExchangeAuthority: false, hasLender: false, requiredSearches: ['CON29'] },
+    { type: 'request_id_check', actor: USER, provider: 'p' },
+    { type: 'id_check_result', actor: 'external', documentId: 'd1', facts: idClear() },
+    { type: 'record_search_ordered', actor: 'system', searchType: 'CON29', provider: 'mock' },
+    { type: 'search_returned', actor: 'external', searchType: 'CON29', documentId: 'd-con29' },
+    { type: 'search_extracted', actor: 'system', searchType: 'CON29', facts: searchClear('CON29'), extractor: 'fixture' },
+    { type: 'title_extracted', actor: 'system', documentId: 'd-title', facts: titleClear(), extractor: 'fixture' },
+  ]);
+  const drafted = decide(state, { type: 'draft_report_on_title', draftId: 'rot-1', draftDocumentId: 'd-rot', model: 'template', summary: 'Draft ready', citations: [{ documentId: 'd-title', label: 'Title' }] }, { now }).state;
+  assert.ok(reportReady(drafted) === false);
+  const raised = decide(drafted, { type: 'raise_enquiry', actor: USER, enquiryId: 'E1', subject: 'Please confirm who maintains the rear boundary fence.' }, { now });
+  assert.deepEqual(raised.events.map((e) => e.type), ['enquiry_raised', 'report_on_title_rejected']);
+  assert.equal(raised.events[1].actor, 'system');
+  assert.match(String((raised.events[1].payload as { note?: string }).note), /new enquiry was raised after it was drafted/);
+  assert.equal(raised.state.reportOnTitle.status, 'not_started', 'not a redraft task while the file is still moving');
+  assert.equal(Object.values(raised.state.decisions).filter((d) => d.kind === 'report_on_title' && d.status === 'pending').length, 0, 'nothing stale left to approve');
+  assert.equal(reportReady(raised.state), false, 'the enquiry is open');
+  // A report a person rejected is still theirs to redraft; only the engine's withdrawal resets it.
+  assert.equal(drafted.reportOnTitle.outOfDate ?? null, null);
 });
 
 test('a leasehold title on a matter enrolled as freehold halts automation (tenure mismatch)', () => {

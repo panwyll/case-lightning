@@ -233,6 +233,7 @@ function applyInPlace(s: MatterState, e: EngineEvent): MatterState {
     }
     case 'search_returned': {
       const p = e.payload as Payloads['search_returned'];
+      reportOutOfDate(s, 'a search came back');
       const sr = s.searches[p.searchType];
       if (sr) {
         sr.status = 'returned';
@@ -281,6 +282,7 @@ function applyInPlace(s: MatterState, e: EngineEvent): MatterState {
     // ── Enquiries ──
     case 'enquiry_raised': {
       const p = e.payload as Payloads['enquiry_raised'];
+      reportOutOfDate(s, 'a new enquiry was raised');
       for (const id of [p.origin?.issueId, ...(p.origin?.alsoIssueIds ?? [])].filter(Boolean) as string[]) {
         const fromIssue = s.issues[id];
         if (!fromIssue) continue;
@@ -304,6 +306,7 @@ function applyInPlace(s: MatterState, e: EngineEvent): MatterState {
     }
     case 'enquiry_reply_received': {
       const p = e.payload as Payloads['enquiry_reply_received'];
+      reportOutOfDate(s, 'the seller answered an enquiry');
       const q = s.enquiries[p.enquiryId];
       if (q) {
         q.status = 'replied';
@@ -370,6 +373,7 @@ function applyInPlace(s: MatterState, e: EngineEvent): MatterState {
     // ── Title ──
     case 'title_extracted': {
       const p = e.payload as Payloads['title_extracted'];
+      reportOutOfDate(s, 'the title was read again');
       s.title.status = 'extracted';
       // Read again after the report went: a supplementary report is due (property.md 9.3).
       if (s.reportOnTitle.status === 'sent' && !s.exchange.exchangedAt) s.reportOnTitle = { ...s.reportOnTitle, status: 'not_started', interim: false, interimSentAt: s.reportOnTitle.sentAt, sentAt: null };
@@ -432,7 +436,9 @@ function applyInPlace(s: MatterState, e: EngineEvent): MatterState {
     }
     case 'report_on_title_rejected': {
       const p = e.payload as Payloads['report_on_title_rejected'];
-      if (s.reportOnTitle.draftId === p.draftId) s.reportOnTitle.status = 'rejected';
+      // Withdrawn by the engine because the file moved on: back to not started, so it is written again from the whole file
+      // (on its own once title, searches and enquiries are all resolved), not left as a task to redraft something still changing.
+      if (s.reportOnTitle.draftId === p.draftId) s.reportOnTitle = e.actor === 'system' ? { ...s.reportOnTitle, status: 'not_started', draftId: null, draftEventId: null, draftDocumentId: null, outOfDate: null } : { ...s.reportOnTitle, status: 'rejected' };
       resolveDecision(s, p.decisionEventId, 'reject', p.note, e);
       break;
     }
@@ -1602,4 +1608,9 @@ function defaultResolveBy(s: MatterState, kind: IssueKind, gate: IssueGate, rais
  */
 function closePackIfIn(s: MatterState, e: EngineEvent): void {
   if (s.readiness.contractDocumentId && s.title.status !== 'awaiting') closeWait(s, 'contract_pack', '', e);
+}
+
+/** A report on title waiting for approval no longer matches the file: noted once, the engine withdraws it (machine.automatic). */
+function reportOutOfDate(s: MatterState, why: string): void {
+  if (s.reportOnTitle.status === 'drafted' && !s.reportOnTitle.outOfDate) s.reportOnTitle.outOfDate = why;
 }
