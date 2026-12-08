@@ -2,6 +2,7 @@
 import Link from 'next/link';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import Tour, { type TourStep } from '@/app/shared/assist/Tour';
+import { DevEmailSidebar } from '@/app/shared/DevEmailSidebar';
 import { Suspense, useEffect, useState } from 'react';
 import { paths, APP_BASE } from '@/lib/paths';
 import type { ComponentType } from 'react';
@@ -113,6 +114,7 @@ export const SHELL_CSS = `
 .sh-out{background:none;border:none;color:#94a3b8;font-size:12.5px;font-weight:600;cursor:pointer;padding:4px 6px;font-family:inherit}
 .sh-out:hover{color:#0f172a}
 @media (max-width:820px){.sh-side{display:none}.sh-main{padding:16px}}
+@media (max-width:820px){.sh-phone{display:none}.sh-me>span:first-child{display:none}.sh-top{gap:8px;padding:0 12px}}
 `;
 
 /** What needs the person: decisions on Tasks, email to file. Read once the shell is up; never holds the nav. */
@@ -218,6 +220,13 @@ function ShowMeAround() {
 }
 
 /** Demo only: every case back to its known state (lib/server/demo-reset.ts). Asks once, then waits and reloads. */
+/** Demo only: the WhatsApp phone, opened on the case being looked at. */
+function PhoneLink() {
+  const pathname = usePathname();
+  const matter = pathname?.match(/\/matters\/([0-9a-f-]{36})/i)?.[1];
+  return <a className="sh-reseed sh-phone" href={`/dev/whatsapp${matter ? `?matter=${matter}` : ''}`} target="_blank" rel="noopener noreferrer">WhatsApp Phone</a>;
+}
+
 function Reseed() {
   const [state, setState] = useState<'idle' | 'ask' | 'busy'>('idle');
   const [error, setError] = useState<string | null>(null);
@@ -269,6 +278,7 @@ export function AppShell({ me, children }: { me: Me | null; children: React.Reac
           </div>
         )}
         {me && <ShowMeAround />}
+        {me?.demo && <PhoneLink />}
         {me?.demo && <Reseed />}
         {me && (
           <div className="sh-me">
@@ -288,6 +298,8 @@ export function AppShell({ me, children }: { me: Me | null; children: React.Reac
         </nav>
         <main className="sh-main">{children}</main>
       </div>
+      {/* Demo servers only: every email sent and filed on the case, as one conversation. */}
+      {me?.demo && <DevEmailSidebar />}
     </div>
   );
 }

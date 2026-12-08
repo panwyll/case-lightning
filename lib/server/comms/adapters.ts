@@ -15,6 +15,7 @@ import { WhatsAppClient } from './whatsapp';
 import { holdForReply, sendUpdateNudge, whatsappFor, windowOpen } from './whatsapp-firm';
 import { resolveCounterparty } from '../engine/counterparty';
 import { ClientQaService, ProductionChaser, ProductionClientComms, type CommsDeps, type MatterContactInfo, type OutboundBase } from './client-comms';
+import { devMailboxOn } from '../dev-mailbox';
 
 export function whatsappConfigured(): boolean {
   return !!(config.whatsappPhoneNumberId && config.whatsappAccessToken);
@@ -100,7 +101,8 @@ async function fileGeneratedDocx(tenantId: string, matterId: string, fileName: s
 export function productionCommsDeps(): CommsDeps {
   const wa = whatsappClient();
   const resend = config.resendApiKey && config.resendFromEmail ? new Resend(config.resendApiKey) : null;
-  const graphOk = missingFor('graph').length === 0;
+  // A demo server sends through the stand-in mailbox (dev-mailbox.ts): kept for the Emails sidebar, never delivered.
+  const graphOk = missingFor('graph').length === 0 || devMailboxOn();
   return {
     contactInfo,
     portalLink: async (tenantId, matterId) => {

@@ -51,7 +51,7 @@ async function ensureAccessToken(userId: string): Promise<string> {
 
 export async function graphClientForUser(userId: string): Promise<Client> {
   // Local development without a connected mailbox: the stand-in mailbox (dev-mailbox.ts) answers instead.
-  if (devMailboxOn() && !(await queryOne<{ t: string | null }>(`select graph_access_token as t from app_user where id = $1`, [userId]))?.t) return devMailboxClient();
+  if (devMailboxOn() && !(await queryOne<{ t: string | null }>(`select graph_access_token as t from app_user where id = $1`, [userId]))?.t) return devMailboxClient(userId);
   const token = await ensureAccessToken(userId);
   return Client.init({ authProvider: (done) => done(null, token) });
 }

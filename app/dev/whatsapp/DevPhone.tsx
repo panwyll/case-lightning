@@ -1,159 +1,234 @@
 'use client';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
-type Person = { phone: string; name: string; who: string; kind: 'client' | 'staff'; userId: string | null; note: string | null };
+type As = 'client' | 'fee_earner' | 'management';
+type Case = { id: string; ref: string; address: string | null; client: string | null; handler: string | null };
 type Msg = { id: string; direction: 'IN' | 'OUT'; body: string; template: string | null; status: string; at: string };
-type View = { connected: boolean; firmNumber: string | null; people: Person[]; thread: Msg[] };
+type Holder = { as: As; phone: string; name: string; userId: string | null; setUp: string[] };
+type View = { connected: boolean; firm: string; firmNumber: string | null; cases: Case[]; holder?: Holder; thread?: Msg[] };
+
+const AS: Array<[As, string, string]> = [
+  ['client', 'Client', 'A client on the case. They ask where things are, what is waiting on them, how long things take, and CONVEYi answers at once from their portal. Anything else goes to the fee earner as a task.'],
+  ['fee_earner', 'Fee Earner', 'The case\'s fee earner. They hear on their mobile the moment one of their cases turns urgent: a payment hold, an issue near exchange, a possible fraud.'],
+  ['management', 'Management', 'The firm\'s management. A heads-up each working morning on where the firm stands, and urgent alerts too.'],
+];
+const SUGGEST: Record<As, string[]> = {
+  client: ['Where are we up to?', 'Is there anything you need from me?', 'How long does exchange usually take?', 'Should I be worried about the survey?'],
+  fee_earner: ['Thanks, on it'],
+  management: ['Thanks'],
+};
 
 const time = (iso: string) => new Date(iso).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
 const day = (iso: string) => new Date(iso).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' });
+const pretty = (digits: string) => (digits.startsWith('44') ? `0${digits.slice(2, 6)} ${digits.slice(6)}` : `+${digits}`);
+const store = {
+  get: (k: string) => { try { return localStorage.getItem(`conveyi:dev-phone:${k}`); } catch { return null; } },
+  set: (k: string, v: string) => { try { localStorage.setItem(`conveyi:dev-phone:${k}`, v); } catch { /* storage off */ } },
+};
 
-async function call<T>(path: string, init?: RequestInit): Promise<T> {
-  const r = await fetch(`/api/v1/dev/whatsapp${path}`, { credentials: 'include', headers: { 'content-type': 'application/json' }, cache: 'no-store', ...init });
+async function call<T>(query: string, init?: RequestInit): Promise<T> {
+  const r = await fetch(`/api/v1/dev/whatsapp${query}`, { credentials: 'include', headers: { 'content-type': 'application/json' }, cache: 'no-store', ...init });
   const b = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(b?.error || `HTTP ${r.status}`);
   return b as T;
 }
 
-/** Local only: the demo phone. Pick who you are, type, and see what CONVEYi does with it, as it would live. */
+/**
+ * Demo servers only: a phone on WhatsApp with the firm's number. Choose who is holding it (a client, a fee earner, the
+ * firm's management) and the case, and show what CONVEYi does: a client's question answered from their portal or
+ * passed to the fee earner, an urgent alert, the morning heads-up. Messages arrive as Meta would deliver them.
+ */
 export function DevPhone() {
   const [v, setV] = useState<View | null>(null);
-  const [me, setMe] = useState<Person | null>(null);
+  const [as, setAs] = useState<As>('client');
+  const [matter, setMatter] = useState<string>('');
   const [text, setText] = useState('');
-  const [busy, setBusy] = useState<'send' | 'summary' | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [note, setNote] = useState<string | null>(null);
+  const [ready, setReady] = useState(false);
   const [err, setErr] = useState<string | null>(null);
-  const end = useRef<HTMLDivElement | null>(null);
+  const chat = useRef<HTMLDivElement | null>(null);
 
-  const load = useCallback(async (phone: string | null) => {
-    try {
-      const r = await call<View>(phone ? `?phone=${encodeURIComponent(phone)}` : '');
-      setV(r);
-      setErr(null);
-    } catch (e) { setErr(e instanceof Error ? e.message : 'Could not load.'); }
+  useEffect(() => {
+    const a = store.get('as'); if (a === 'client' || a === 'fee_earner' || a === 'management') setAs(a);
+    const m = new URLSearchParams(window.location.search).get('matter') ?? store.get('matter'); if (m) setMatter(m);
+    setReady(true);
   }, []);
 
-  useEffect(() => { void load(null); }, [load]);
-  useEffect(() => { if (v && !me && v.people.length) setMe(v.people.find((p) => p.kind === 'client') ?? v.people[0]); }, [v, me]);
-  // Live: what CONVEYi sends (an answer, an alert from something done elsewhere) shows up without a reload.
-  useEffect(() => {
-    if (!me) return;
-    void load(me.phone);
-    const t = setInterval(() => void load(me.phone), 3000);
-    return () => clearInterval(t);
-  }, [me, load]);
-  useEffect(() => { end.current?.scrollIntoView({ block: 'end' }); }, [v?.thread.length, me?.phone]);
-
-  const send = async () => {
-    if (!me || !text.trim()) return;
-    setBusy('send');
+  const load = useCallback(async () => {
+    if (!ready) return;
     try {
-      await call('', { method: 'POST', body: JSON.stringify({ phone: me.phone, text: text.trim(), name: me.name }) });
-      setText('');
-      await load(me.phone);
+      const q = matter || as === 'management' ? `?as=${as}${matter ? `&matter=${matter}` : ''}` : '';
+      const r = await call<View>(q);
+      setV(r);
+      // A case asked for that is not open here (closed, or from before a reseed): the first one instead.
+      if (r.cases.length && !r.cases.some((x) => x.id === matter)) setMatter(r.cases[0].id);
+    } catch (e) { setErr(e instanceof Error ? e.message : 'Could not load.'); }
+  }, [as, matter, ready]);
+
+  useEffect(() => { setNote(null); setErr(null); void load(); }, [load]);
+  // Live: what CONVEYi sends shows up without a reload.
+  useEffect(() => { const t = setInterval(() => void load(), 3000); return () => clearInterval(t); }, [load]);
+  useEffect(() => { const el = chat.current; if (el) el.scrollTop = el.scrollHeight; }, [v?.thread?.length, v?.holder?.phone]);
+
+  const pick = (a: As) => { setAs(a); store.set('as', a); };
+  const pickCase = (id: string) => { setMatter(id); store.set('matter', id); };
+
+  const post = async (label: string, payload: Record<string, unknown>) => {
+    if (!v?.holder) return;
+    setBusy(label); setErr(null);
+    try {
+      const r = await call<{ note?: string }>('', { method: 'POST', body: JSON.stringify({ phone: v.holder.phone, ...payload }) });
+      setNote(r.note ?? null);
+      await load();
     } catch (e) { setErr(e instanceof Error ? e.message : 'Not sent.'); }
     finally { setBusy(null); }
   };
-  const summary = async () => {
-    if (!me) return;
-    setBusy('summary');
-    try { await call('', { method: 'POST', body: JSON.stringify({ phone: me.phone, action: 'summary' }) }); await load(me.phone); }
-    catch (e) { setErr(e instanceof Error ? e.message : 'Not sent.'); }
-    finally { setBusy(null); }
+  const send = async (words: string) => {
+    if (!words.trim() || !v?.holder) return;
+    setText('');
+    await post('send', { text: words.trim(), name: v.holder.name });
   };
 
-  if (!v) return <main className="dp"><style>{CSS}</style><p className="dp-empty">{err ?? 'Loading…'}</p></main>;
-  const staff = v.people.filter((p) => p.kind === 'staff');
-  const clients = v.people.filter((p) => p.kind === 'client');
+  const c = v?.cases.find((x) => x.id === matter);
+  // Only once the phone is in the hands just chosen: a click before then would act as the last person.
+  const h = v?.holder?.as === as ? v.holder : undefined;
   let lastDay = '';
 
   return (
     <main className="dp">
       <style>{CSS}</style>
-      <aside className="dp-list">
-        <h1>WhatsApp</h1>
-        {!v.connected && <p className="dp-err">Not connected. Run npm run dev:db.</p>}
-        {[['Your People', staff], ['Clients', clients]].map(([label, list]) => (list as Person[]).length > 0 && (
-          <section key={label as string}>
-            <h2>{label as string}</h2>
-            {(list as Person[]).map((p) => (
-              <button key={p.phone} className={`dp-who${me?.phone === p.phone ? ' on' : ''}`} onClick={() => setMe(p)}>
-                <b>{p.name}</b>
-                <span>{p.who}</span>
-                {p.note && <i>{p.note}</i>}
-              </button>
-            ))}
-          </section>
-        ))}
-      </aside>
+      <section className="dp-side">
+        <h1>WhatsApp Demo</h1>
+        <p className="dp-lead">Hold the phone as anyone on a case and message the firm. What you see is what CONVEYi does live. Nothing leaves this server.</p>
 
-      {me && (
-        <div className="dp-phone">
-          <header>
-            <div className="dp-av">C</div>
-            <div><b>Anwyll &amp; Co</b><span>{v.firmNumber ?? 'WhatsApp'}</span></div>
-            <small>{me.name}</small>
-          </header>
-          <div className="dp-chat">
-            {v.thread.length === 0 && <p className="dp-empty">No messages yet.</p>}
-            {v.thread.map((m) => {
-              const d = day(m.at);
-              const showDay = d !== lastDay;
-              lastDay = d;
-              // The person holding the phone wrote IN (to the firm): their bubbles are on the right.
-              const mine = m.direction === 'IN';
-              return (
-                <div key={m.id}>
-                  {showDay && <div className="dp-day">{d}</div>}
-                  <div className={`dp-msg ${mine ? 'mine' : 'theirs'}`}>
-                    {m.template && !mine && m.template.startsWith('conveyi_') && !m.status.includes('held until') && <em>Template</em>}
-                    <p>{m.body}</p>
-                    <span>{time(m.at)}{m.status.startsWith('FAILED') ? ' · Not Delivered' : ''}</span>
-                  </div>
-                </div>
-              );
-            })}
-            <div ref={end} />
+        <div className="dp-field">
+          <span className="dp-label" id="dp-as-label">View As</span>
+          <div className="dp-seg" role="radiogroup" aria-labelledby="dp-as-label">
+            {AS.map(([k, label]) => <button key={k} type="button" role="radio" aria-checked={as === k} className={as === k ? 'on' : ''} onClick={() => pick(k)}>{label}</button>)}
           </div>
-          {me.kind === 'staff' && me.note?.includes('Summary') && (
-            <div className="dp-tools"><button onClick={() => void summary()} disabled={!!busy}>{busy === 'summary' ? 'Sending…' : 'Send Summary Now'}</button></div>
-          )}
-          <form className="dp-in" onSubmit={(e) => { e.preventDefault(); void send(); }}>
-            <input value={text} onChange={(e) => setText(e.target.value)} placeholder="Message" disabled={!!busy} />
-            <button type="submit" disabled={!!busy || !text.trim()}>{busy === 'send' ? 'Sending…' : 'Send'}</button>
-          </form>
-          {err && <p className="dp-err">{err}</p>}
+          <p className="dp-help">{AS.find(([k]) => k === as)?.[2]}</p>
         </div>
-      )}
+
+        <div className="dp-field">
+          <label className="dp-label" htmlFor="dp-case">Case</label>
+          <select id="dp-case" value={matter} onChange={(e) => pickCase(e.target.value)}>
+            {v?.cases.map((x) => <option key={x.id} value={x.id}>{x.ref}{x.address ? `, ${x.address.split(',')[0]}` : ''}{x.client ? ` (${x.client})` : ''}</option>)}
+          </select>
+          {c && <p className="dp-help">Client {c.client ?? 'not named'}. Fee earner {c.handler ?? 'not assigned'}.</p>}
+        </div>
+
+        {h && (
+          <div className="dp-card">
+            <b>{h.name}</b>
+            <span>{pretty(h.phone)}</span>
+            <div className="dp-tags">{h.setUp.map((s) => <i key={s}>{s}</i>)}</div>
+          </div>
+        )}
+
+        {h && as !== 'client' && (
+          <div className="dp-actions">
+            <button type="button" onClick={() => void post('alert', { action: 'alert', matter })} disabled={!!busy || !matter}>{busy === 'alert' ? 'Sending…' : 'Send An Urgent Alert On This Case'}</button>
+            {as === 'management' && <button type="button" onClick={() => void post('summary', { action: 'summary' })} disabled={!!busy}>{busy === 'summary' ? 'Sending…' : 'Send The Morning Heads-Up'}</button>}
+          </div>
+        )}
+        {note && <p className="dp-note" role="status">{note}</p>}
+        {err && <p className="dp-err" role="alert">{err}</p>}
+        {v && !v.connected && <p className="dp-err">WhatsApp is not connected for this firm. Reseed the demo.</p>}
+      </section>
+
+      <div className="dp-phone" aria-label="Phone">
+        <div className="dp-status"><span>{new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}</span><span className="dp-notch" /><span>5G ▮▮▮</span></div>
+        <header>
+          <span className="dp-back" aria-hidden="true">‹</span>
+          <div className="dp-av">{(v?.firm ?? 'F').slice(0, 1)}</div>
+          <div className="dp-who">
+            <b>{v?.firm ?? 'The firm'} <span className="dp-tick" title="Business account" aria-label="Business account">✓</span></b>
+            <span>{v?.firmNumber ?? 'Business account'}</span>
+          </div>
+        </header>
+        <div className="dp-chat" ref={chat}>
+          <div className="dp-sys">Messages to this business are kept by the firm on your case.</div>
+          {!h && <p className="dp-empty">{err ?? 'Loading…'}</p>}
+          {h && v?.thread?.length === 0 && <p className="dp-empty">No messages yet. Type one below, or pick a suggestion.</p>}
+          {v?.thread?.map((m) => {
+            const d = day(m.at);
+            const showDay = d !== lastDay;
+            lastDay = d;
+            // The person holding the phone wrote IN (to the firm): their bubbles are on the right.
+            const mine = m.direction === 'IN';
+            return (
+              <div key={m.id}>
+                {showDay && <div className="dp-day">{d}</div>}
+                <div className={`dp-msg ${mine ? 'mine' : 'theirs'}`}>
+                  {!mine && m.template?.startsWith('conveyi_') && <em>Business template</em>}
+                  <p>{m.body}</p>
+                  <span>{time(m.at)}{mine ? ' ✓✓' : ''}{m.status.startsWith('FAILED') ? ' · Not delivered' : ''}</span>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+        {h && SUGGEST[as].length > 0 && (
+          <div className="dp-chips">{SUGGEST[as].map((s) => <button key={s} type="button" disabled={!!busy} onClick={() => void send(s)}>{s}</button>)}</div>
+        )}
+        <form className="dp-in" onSubmit={(e) => { e.preventDefault(); void send(text); }}>
+          <input id="dp-text" aria-label="Message" value={text} onChange={(e) => setText(e.target.value)} placeholder="Message" disabled={!h || !!busy} />
+          <button type="submit" aria-label="Send" disabled={!h || !!busy || !text.trim()}>{busy === 'send' ? '…' : '➤'}</button>
+        </form>
+        <div className="dp-home" aria-hidden="true" />
+      </div>
     </main>
   );
 }
 
 const CSS = `
-.dp{display:flex;gap:32px;padding:32px;min-height:100vh;background:#f4f5f8;font-family:Inter,system-ui,sans-serif;color:#0f172a;justify-content:center}
-.dp-list{width:300px;flex:none}
-.dp-list h1{font-size:20px;margin:0 0 16px}
-.dp-list h2{font-size:12px;text-transform:uppercase;letter-spacing:.04em;color:#64748b;margin:18px 0 8px}
-.dp-who{display:flex;flex-direction:column;gap:2px;width:100%;text-align:left;padding:10px 12px;border:1px solid #e6e8ee;border-radius:10px;background:#fff;margin-bottom:6px;cursor:pointer;font:inherit}
-.dp-who b{font-size:14px}.dp-who span{font-size:12px;color:#64748b}.dp-who i{font-style:normal;font-size:11px;color:#15803d;font-weight:600}
-.dp-who.on{border-color:#5a27e0;box-shadow:0 0 0 2px #5a27e01f}
-.dp-phone{width:390px;height:760px;flex:none;border-radius:36px;border:10px solid #111827;background:#efeae2;display:flex;flex-direction:column;overflow:hidden;box-shadow:0 20px 50px #0f172a33}
-.dp-phone header{display:flex;align-items:center;gap:10px;padding:14px 14px 12px;background:#075e54;color:#fff}
-.dp-phone header b{display:block;font-size:15px}.dp-phone header span{display:block;font-size:12px;opacity:.8}
-.dp-phone header small{margin-left:auto;font-size:11px;opacity:.85;text-align:right;max-width:110px}
-.dp-av{width:34px;height:34px;border-radius:50%;background:#5a27e0;display:grid;place-items:center;font-weight:700}
-.dp-chat{flex:1;overflow-y:auto;padding:12px 10px}
+.dp{display:flex;flex-wrap:wrap;gap:40px;padding:36px 24px;min-height:100vh;box-sizing:border-box;background:#eef0f4;font-family:var(--font-manrope),Inter,system-ui,sans-serif;color:#0f172a;justify-content:center;align-items:flex-start}
+.dp-side{width:340px;max-width:100%;display:flex;flex-direction:column;gap:16px}
+.dp-side h1{font-size:24px;margin:0}
+.dp-lead{margin:0;font-size:14px;line-height:1.5;color:#475569}
+.dp-field{display:flex;flex-direction:column;gap:7px}
+.dp-label{font-size:13px;font-weight:700;color:#334155}
+.dp-seg{display:flex;background:#e2e5ec;border-radius:10px;padding:3px;gap:3px}
+.dp-seg button{flex:1;border:0;background:none;border-radius:8px;padding:8px 6px;font:700 13px var(--font-manrope),system-ui,sans-serif;color:#475569;cursor:pointer}
+.dp-seg button.on{background:#fff;color:#5a27e0;box-shadow:0 1px 3px #0f172a1f}
+.dp-help{margin:0;font-size:12.5px;line-height:1.5;color:#64748b}
+.dp-side select{border:1px solid #d6dae3;border-radius:9px;padding:9px 10px;font:600 13.5px var(--font-manrope),system-ui,sans-serif;background:#fff;color:#0f172a;max-width:100%}
+.dp-card{background:#fff;border:1px solid #e3e6ee;border-radius:12px;padding:12px 14px;display:flex;flex-direction:column;gap:3px}
+.dp-card b{font-size:15px}.dp-card span{font-size:13px;color:#64748b}
+.dp-tags{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+.dp-tags i{font-style:normal;font-size:11.5px;font-weight:700;color:#15803d;background:#ecfdf3;border-radius:6px;padding:2px 7px}
+.dp-actions{display:flex;flex-direction:column;gap:8px}
+.dp-actions button{border:1px solid #5a27e0;background:#fff;color:#5a27e0;border-radius:10px;padding:10px;font:700 13.5px var(--font-manrope),system-ui,sans-serif;cursor:pointer}
+.dp-actions button:disabled{opacity:.5;cursor:default}
+.dp-note{margin:0;font-size:13px;line-height:1.5;background:#f3efff;border:1px solid #ddd2fb;color:#3b1d9e;border-radius:10px;padding:10px 12px}
+.dp-err{margin:0;color:#b91c1c;font-size:13px}
+.dp button:focus-visible,.dp select:focus-visible,.dp input:focus-visible{outline:2px solid #5a27e0;outline-offset:2px}
+.dp-phone{width:380px;max-width:100%;height:780px;max-height:calc(100vh - 40px);min-height:560px;flex:none;border-radius:48px;border:12px solid #0b0d12;background:#efeae2;display:flex;flex-direction:column;overflow:hidden;box-shadow:0 24px 60px #0f172a40,inset 0 0 0 1px #2a2d35;position:relative;box-sizing:border-box}
+.dp-status{display:flex;justify-content:space-between;align-items:center;padding:10px 22px 4px;background:#075e54;color:#fff;font-size:12px;font-weight:700}
+.dp-notch{width:96px;height:22px;border-radius:12px;background:#0b0d12}
+.dp-phone header{display:flex;align-items:center;gap:10px;padding:6px 12px 10px;background:#075e54;color:#fff}
+.dp-back{font-size:26px;line-height:1;opacity:.9}
+.dp-who{min-width:0}
+.dp-who b{display:block;font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.dp-who>span{display:block;font-size:12px;opacity:.8}
+.dp-tick{display:inline-grid;place-items:center;width:15px;height:15px;border-radius:50%;background:#25d366;color:#fff;font-size:10px;vertical-align:1px;margin-left:3px}
+.dp-av{width:36px;height:36px;flex:none;border-radius:50%;background:#5a27e0;display:grid;place-items:center;font-weight:800}
+.dp-chat{flex:1;overflow-y:auto;padding:10px 10px 6px;background-color:#efeae2;background-image:radial-gradient(#00000008 1px,transparent 1px);background-size:14px 14px}
+.dp-sys{margin:4px auto 8px;max-width:86%;text-align:center;font-size:11.5px;line-height:1.4;color:#54656f;background:#fff7d1;border-radius:8px;padding:6px 10px}
 .dp-day{text-align:center;font-size:11px;color:#54656f;background:#fff;border-radius:8px;padding:3px 10px;margin:10px auto;width:max-content}
 .dp-msg{max-width:82%;margin:4px 0;padding:7px 9px 5px;border-radius:9px;font-size:14px;line-height:1.38;box-shadow:0 1px 1px #0000001a}
-.dp-msg p{margin:0;white-space:pre-wrap;word-wrap:break-word}
+.dp-msg p{margin:0;white-space:pre-wrap;overflow-wrap:anywhere}
 .dp-msg span{display:block;text-align:right;font-size:11px;color:#667781;margin-top:3px}
-.dp-msg em{display:block;font-style:normal;font-size:10px;font-weight:700;text-transform:uppercase;color:#5a27e0;margin-bottom:2px}
-.dp-msg.mine{margin-left:auto;background:#d9fdd3}.dp-msg.theirs{background:#fff}
-.dp-tools{padding:6px 10px;background:#efeae2}
-.dp-tools button{width:100%;padding:8px;border:1px solid #5a27e0;color:#5a27e0;background:#fff;border-radius:18px;font:inherit;font-weight:600;cursor:pointer}
-.dp-in{display:flex;gap:8px;padding:8px 10px 14px;background:#efeae2}
-.dp-in input{flex:1;border:0;border-radius:20px;padding:10px 14px;font:inherit;font-size:14px;outline:none}
-.dp-in button{border:0;border-radius:20px;padding:0 16px;background:#00a884;color:#fff;font:inherit;font-weight:600;cursor:pointer}
-.dp-in button:disabled,.dp-tools button:disabled{opacity:.5;cursor:default}
-.dp-empty{color:#64748b;font-size:13px;text-align:center}
-.dp-err{color:#b91c1c;font-size:12px;padding:0 12px}
+.dp-msg em{display:block;font-style:normal;font-size:10.5px;font-weight:700;color:#5a27e0;margin-bottom:2px}
+.dp-msg.mine{margin-left:auto;background:#d9fdd3;border-top-right-radius:3px}.dp-msg.theirs{background:#fff;border-top-left-radius:3px}
+.dp-chips{display:flex;gap:6px;overflow-x:auto;padding:6px 10px 0;background:#efeae2}
+.dp-chips button{flex:none;border:1px solid #c9e9df;background:#fff;color:#075e54;border-radius:16px;padding:6px 11px;font:600 12.5px var(--font-manrope),system-ui,sans-serif;cursor:pointer}
+.dp-chips button:disabled{opacity:.5}
+.dp-in{display:flex;gap:8px;padding:8px 10px 10px;background:#efeae2}
+.dp-in input{flex:1;min-width:0;border:0;border-radius:22px;padding:11px 15px;font:inherit;font-size:14px;outline:none;background:#fff}
+.dp-in button{border:0;border-radius:50%;width:42px;height:42px;flex:none;background:#00a884;color:#fff;font-size:16px;cursor:pointer}
+.dp-in button:disabled{opacity:.5;cursor:default}
+.dp-home{height:5px;width:120px;border-radius:3px;background:#0b0d12;margin:2px auto 8px;opacity:.85}
+.dp-empty{color:#54656f;font-size:13px;text-align:center;margin:24px 12px}
+@media (max-width:520px){.dp{padding:20px 16px;gap:24px}.dp-phone{width:100%;border-width:8px;border-radius:36px}}
 `;

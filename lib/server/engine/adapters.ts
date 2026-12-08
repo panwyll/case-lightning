@@ -46,6 +46,7 @@ import type { CaseBackend } from './backend';
 import { nativeBackend } from '../backends/native';
 import { leapBackend } from '../backends/leap';
 import { PgDocumentBytesLoader, PgDocumentFactsWriter, PgDocumentRepository, setDocumentFacts } from './pg-documents';
+import { localOnly } from '../local-demo';
 export { PgDocumentBytesLoader, PgDocumentFactsWriter, PgDocumentRepository, setDocumentFacts };
 
 /** Adapts the extractor's classify() to the DocumentClassifier port. */
@@ -128,7 +129,9 @@ function chooseIntegrations(): { searchProvider: EnginePorts['searchProvider']; 
 
 /** Real client comms + chaser (#5) when any channel is configured (WhatsApp, Resend or Graph); mocks otherwise. */
 function chooseComms(): { clientComms: EnginePorts['clientComms']; chaser: EnginePorts['chaser'] } {
-  const useReal = config.engineComms === 'real' || (config.engineComms === 'auto' && commsConfigured());
+  // A demo server always sends for real into the stand-in mailbox, so what went shows in the Emails sidebar; nothing
+  // leaves it (dev-mailbox.ts).
+  const useReal = localOnly() || config.engineComms === 'real' || (config.engineComms === 'auto' && commsConfigured());
   if (!useReal) return { clientComms: new MockClientComms(), chaser: new MockChaser() };
   return { clientComms: productionClientComms(), chaser: productionChaser() };
 }
