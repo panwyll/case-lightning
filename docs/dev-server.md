@@ -46,7 +46,7 @@ linked to `conveyi-dev` (`scripts/deploy-dev-server.sh`), so this repo's own Ver
 ## Showing email and WhatsApp
 
 - **Emails sidebar:** the tab on the right edge of every page. Each case's emails as one group conversation: what
-  CONVEYi sent (kept in `dev_mail`, migration 149) and every email filed to the case, the firm on the right. It follows
+  CONVEYi sent (kept in `dev_mail`, migration 150) and every email filed to the case, the firm on the right. It follows
   the page: open a case or one of its tasks and its conversation shows (`app/shared/DevEmailSidebar.tsx`).
 - **WhatsApp phone:** WhatsApp Phone in the top bar, or `/dev/whatsapp`. View as the case's client, its fee earner or
   management, and pick the case. That person is made ready as they would be live (a demo number from Ofcom's drama

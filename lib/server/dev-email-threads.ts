@@ -3,7 +3,7 @@
  * Everything the firm sent on the case and everything filed to it, oldest first, read from where each already lives:
  *
  *   sent       dev_mail (what the stand-in mailbox "sent", 150), and client_message for a send it holds that the
- *              stand-in mailbox did not see (a message from before 149, or one the seed wrote)
+ *              stand-in mailbox did not see (a message from before 150, or one the seed wrote)
  *   received   email_message and email_queue rows filed to the case, and client_message for a client's email reply
  *
  * Emails sent on no case are their own conversation ("Not on a case"). Nothing here is shown on prod: the route checks
