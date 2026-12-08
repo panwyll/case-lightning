@@ -103,7 +103,7 @@ const addresses = (list: unknown): string[] =>
   (Array.isArray(list) ? list : []).map((r) => String((r as { emailAddress?: { address?: string } })?.emailAddress?.address ?? r ?? '')).filter(Boolean);
 
 /**
- * A send, kept for the demo's Emails sidebar (dev_mail, migration 149). The case it belongs to: the conversation's case,
+ * A send, kept for the demo's Emails sidebar (dev_mail, migration 150). The case it belongs to: the conversation's case,
  * else a case reference the email names, else the one open case its recipients are on. A sent email is never delivered.
  */
 async function keepSent(userId: string | null, msg: Record<string, unknown> | undefined): Promise<void> {

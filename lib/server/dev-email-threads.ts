@@ -2,7 +2,7 @@
  * Demo servers only: a case's emails as one conversation, for the Emails sidebar (app/shared/DevEmailSidebar.tsx).
  * Everything the firm sent on the case and everything filed to it, oldest first, read from where each already lives:
  *
- *   sent       dev_mail (what the stand-in mailbox "sent", 149), and client_message for a send it holds that the
+ *   sent       dev_mail (what the stand-in mailbox "sent", 150), and client_message for a send it holds that the
  *              stand-in mailbox did not see (a message from before 149, or one the seed wrote)
  *   received   email_message and email_queue rows filed to the case, and client_message for a client's email reply
  *
