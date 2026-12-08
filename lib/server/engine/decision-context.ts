@@ -2,6 +2,7 @@
  * A decision's brief as the panel shows it (checklist, narrative, files), built the same way for showing it
  * (GET /decisions/:id) and for checking an approval against its warnings (POST /decisions/:id/resolve).
  */
+import { concise } from './concise';
 import { engine, productionPorts } from './adapters';
 import { query, queryOne } from '../db';
 import { taskContext } from './context';
@@ -77,5 +78,7 @@ export async function loadDecisionContext(tenantId: string, matterId: string, ev
       }
     }
   }
+  // Every warning titled by what is wrong in a few words, its particulars under it, no register or condition codes.
+  if (context) context.checklist = concise(context.checklist);
   return { context, state, events, matter };
 }

@@ -44,6 +44,8 @@ export interface TaskContext {
   related: string[];
   unblocks: string | null;
 }
+const cap = (t: string) => t.trim().replace(/^./, (c) => c.toUpperCase());
+
 export interface ChecklistItem {
   text: string;
   status: 'ok' | 'flag' | 'open';
@@ -560,8 +562,10 @@ function buildChecklist(s: MatterState, d: DecisionState, checks: string[], rais
   const facts = d.kind === 'contract' ? rp.terms : rp.facts;
   const passed = passedChecks({ s, d, facts, docId: d.sourceDocumentId ?? null, crosschecks: x.crosschecks, now: x.now, targetDate: s.targetExchangeDate ?? x.matter.exchangeTargetDate ?? null, review: x.review ? { pages: x.review.pages, read: x.review.read } : null });
   // The file card says what the document is; a line a warning already says is not said again under it.
-  const said = new Set(built.flatMap((i) => [i.text, ...i.evidence.map((e) => e.text)]).map((t) => t.trim().toLowerCase()));
-  const files = sourceFile(s, d, raised, x).map((f) => ({ ...f, lines: f.lines.filter((l) => !said.has(l.text.trim().toLowerCase())) }));
+  // Compared without a "Covenant: " style label or a code, so the card does not repeat a warning in other words.
+  const bare = (t: string) => t.trim().toLowerCase().replace(/^(?:[a-z][a-z ]{2,20}|[a-z]{1,3}\d+(?:\.\d+)*):\s*/, '').replace(/^restriction:\s*/, '');
+  const said = new Set(built.flatMap((i) => [i.text, ...i.evidence.map((e) => e.text)]).map(bare));
+  const files = sourceFile(s, d, raised, x).map((f) => ({ ...f, lines: f.lines.filter((l) => !said.has(bare(l.text))) }));
   return { checklist: built, narrative: [], files, submitted: receivedLine(d, raised), passed };
 }
 
@@ -629,7 +633,7 @@ function sourceFile(s: MatterState, d: DecisionState, raised: EngineEvent | null
   }
   if (d.kind === 'title') {
     const f = s.title.facts;
-    const entries = (label: string, arr: { code: string; text: string; locator?: { page?: number; quote?: string } }[]): Ev[] => arr.map((e) => ({ text: `${label}: ${e.text}`, documentId: docId, page: e.locator?.page ?? null, quote: e.locator?.quote ?? e.text.slice(0, 80), warn: true }));
+    const entries = (label: string, arr: { code: string; text: string; locator?: { page?: number; quote?: string } }[]): Ev[] => arr.map((e) => ({ text: `${label}: ${e.text.replace(/^RESTRICTION:\s*/i, '')}`, documentId: docId, page: e.locator?.page ?? null, quote: e.locator?.quote ?? e.text.slice(0, 80), warn: true }));
     const cards: TaskContext['files'] = [{ documentId: docId, title, summary: [f ? `Official copy of ${f.titleNumber}, ${f.tenure}${f.unregistered ? ', UNREGISTERED' : ''}` : 'Official copy', f ? ([f.restrictions.length ? n(f.restrictions.length, 'restriction') : null, f.charges.length ? n(f.charges.length, 'charge') : null, f.covenants.length ? n(f.covenants.length, 'covenant') : null].filter(Boolean).join(', ') || 'no restrictions, charges or covenants') : null, read].filter(Boolean).join(', '), lines: f ? [...entries('Restriction', f.restrictions), ...entries('Charge', f.charges), ...entries('Covenant', f.covenants)] : [], warn: !!f && (f.restrictions.length + f.charges.length + f.covenants.length) > 0 }];
     const l = f?.lease;
     const lfl = l ? leaseFlags(l, s.lenderRequirements?.minUnexpiredYears ?? null) : [];
@@ -678,10 +682,9 @@ function buildChecklistItems(s: MatterState, d: DecisionState, checks: string[],
     const status = f?.status ?? 'unclear';
     const ref = enquiryRef(f?.enquiryId ?? '');
     const out: ChecklistItem[] = [
-      item('The reply answers the question actually asked', status === 'answered' ? 'ok' : 'flag', [
-        { text: `Asked${ref ? ` (${ref})` : ''}: ${q?.subject ?? d.subject ?? 'the enquiry'}` },
-        ...(f?.replyText ? [{ text: `Replied: “${f.replyText}”`, documentId: docId, page: f.locator?.page ?? null, quote: f.locator?.quote ?? f.replyText.slice(0, 80) }] : []),
-        { text: `The reply ${status === 'answered' ? 'answers it' : status === 'partial' ? 'answers part of it' : status === 'refused' ? 'declines to answer' : 'is unclear'}`, documentId: docId, warn: status !== 'answered' },
+      item(status === 'answered' ? 'The reply answers the question asked' : status === 'partial' ? 'Reply answers only part of it' : status === 'refused' ? 'Seller declines to answer' : 'Reply is unclear', status === 'answered' ? 'ok' : 'flag', [
+        { text: q?.subject ? `Asked: ${q.subject}` : `Asked: ${enquiryName(f?.enquiryId ?? d.subject?.replace(/^[a-z_]+:/, '') ?? '', s)}` },
+        ...(f?.replyText ? [{ text: `Replied: “${f.replyText}”`, documentId: docId, page: f.locator?.page ?? null, quote: f.locator?.quote ?? f.replyText.slice(0, 80), warn: status !== 'answered' }] : []),
         ...(f?.issues ?? []).map((fl) => flagEv(fl)),
       ]),
       ...checks.slice(1).map((t) => item(t, 'open')),
@@ -699,9 +702,9 @@ function buildChecklistItems(s: MatterState, d: DecisionState, checks: string[],
     const tight = f?.expiryDate && target ? Date.parse(f.expiryDate) < Date.parse(target) + 14 * 86_400_000 : false;
     const names = mismatch('buyer_names');
     return [
-      item('Every special condition is something the file can meet', special.length ? 'flag' : 'ok', [
-        ...(special.length ? special.map((c) => ({ text: `${c.code}: ${c.text}`, documentId: docId, page: c.locator?.page ?? null, quote: c.locator?.quote ?? c.text.slice(0, 80), warn: true })) : [{ text: f ? 'No special conditions' : 'The offer could not be read' }]),
-        ...(standard ? [{ text: `${n(standard, 'standard condition')} the rules cleared (insurance, occupancy, the usual)` }] : []),
+      item(special.length ? `${special.length === 1 ? 'Special condition' : `${special.length} special conditions`} to meet` : 'Every special condition is something the file can meet', special.length ? 'flag' : 'ok', [
+        ...(special.length ? special.map((c) => ({ text: c.text, documentId: docId, page: c.locator?.page ?? null, quote: c.locator?.quote ?? c.text.slice(0, 80), warn: true })) : [{ text: f ? 'No special conditions' : 'The offer could not be read' }]),
+        ...(standard ? [{ text: `${n(standard, 'standard condition')} cleared (insurance, occupancy)` }] : []),
       ]),
       item('The offer is valid to completion', daysLeft != null && daysLeft < 0 ? 'flag' : tight ? 'flag' : daysLeft == null ? 'open' : 'ok', [
         { text: f?.expiryDate ? `Expires ${day(f.expiryDate)}${daysLeft != null ? ` (${daysLeft < 0 ? `${-daysLeft} days ago` : `in ${daysLeft} days`})` : ''}${target ? ` · target ${hasEx ? 'exchange' : 'completion'} ${day(target)}` : ` · no target ${hasEx ? 'exchange' : 'completion'} date set`}` : 'No expiry date read from the offer', warn: !!tight || (daysLeft != null && daysLeft < 0), documentId: docId },
@@ -738,15 +741,15 @@ function buildChecklistItems(s: MatterState, d: DecisionState, checks: string[],
   if (d.kind === 'title') {
     const f = s.title.facts;
     const sellers = mismatch('seller_names');
-    const entries = (label: string, arr: { code: string; text: string; locator?: { page?: number; quote?: string; section?: string } }[]): Ev[] => arr.map((e) => ({ text: `${e.code}: ${e.text}`, documentId: docId, page: e.locator?.page ?? null, quote: e.locator?.quote ?? e.text.slice(0, 80), warn: true }));
+    const entries = (label: string, arr: { code: string; text: string; locator?: { page?: number; quote?: string; section?: string } }[]): Ev[] => arr.map((e) => ({ text: cap(e.text.replace(/^RESTRICTION:\s*/i, '')), documentId: docId, page: e.locator?.page ?? null, quote: e.locator?.quote ?? e.text.slice(0, 80), warn: true }));
     const out: ChecklistItem[] = [
       item('The registered proprietor is the seller named in the contract', sellers ? 'flag' : x.crosschecks.some((c) => c.check === 'seller_names' && c.status === 'match') ? 'ok' : 'open', [
         { text: `${f?.titleNumber ?? 'Title'} · ${f?.tenure ?? 'tenure unknown'}${f?.unregistered ? ' · UNREGISTERED' : ''}`, documentId: docId },
         ...(sellers ? [{ text: sellers.message, warn: true }] : []),
       ]),
-      item('Restrictions: whose consent or certificate is needed before registration', f?.restrictions.length ? 'flag' : 'ok', f?.restrictions.length ? entries('restriction', f.restrictions) : [{ text: 'No restriction on the proprietorship register' }]),
-      item('Charges to be discharged on completion', f?.charges.length ? 'flag' : 'ok', f?.charges.length ? entries('charge', f.charges) : [{ text: 'No registered charge' }]),
-      item("Covenants and easements: do they affect the client's use or the lender", f?.covenants.length ? 'flag' : 'ok', f?.covenants.length ? entries('covenant', f.covenants) : [{ text: 'No covenant or easement noted' }]),
+      item(f?.restrictions.length ? (f.restrictions.length === 1 ? 'Restriction on the title' : `${f.restrictions.length} restrictions on the title`) : 'Restrictions: whose consent or certificate is needed before registration', f?.restrictions.length ? 'flag' : 'ok', f?.restrictions.length ? entries('restriction', f.restrictions) : [{ text: 'No restriction on the proprietorship register' }]),
+      item(f?.charges.length ? `${f.charges.length === 1 ? 'Charge' : `${f.charges.length} charges`} to clear on completion` : 'Charges to clear on completion', f?.charges.length ? 'flag' : 'ok', f?.charges.length ? entries('charge', f.charges) : [{ text: 'No registered charge' }]),
+      item(f?.covenants.length ? `${n(f.covenants.length, 'covenant')} on the title` : 'Covenants and easements', f?.covenants.length ? 'flag' : 'ok', f?.covenants.length ? entries('covenant', f.covenants) : [{ text: 'No covenant or easement noted' }]),
     ];
     // The title plans: the map beside the register. Each is checked against the register's title number and for what it marks beyond the red edging.
     for (const pl of s.title.plans ?? []) {
@@ -851,7 +854,7 @@ function buildChecklistItems(s: MatterState, d: DecisionState, checks: string[],
         { text: `${rv.verified} of ${n(rv.facts, 'quoted fact')} found on the page`, documentId: docId },
         ...rv.unverified.slice(0, 6).map((u) => ({ text: `Not found in the documents: ${u.value}`, warn: true })),
       ] : [{ text: 'Not yet checked against the documents on file' }]),
-      item(pendingBits.length ? `The report must tell the client these are still outstanding: ${pendingBits.join('; ')}` : 'Everything the report covers has come in', pendingBits.length ? 'flag' : 'ok', pendingBits.length ? [] : [{ text: 'Every search, enquiry and issue holding exchange is resolved' }]),
+      item(pendingBits.length ? 'Report must list what is outstanding' : 'Everything the report covers has come in', pendingBits.length ? 'flag' : 'ok', pendingBits.length ? pendingBits.map((b) => ({ text: cap(b), warn: true })) : [{ text: 'Every search, enquiry and issue holding exchange is resolved' }]),
       item('Mortgage conditions the client must meet are in it', s.hasLender ? 'open' : 'ok', s.hasLender && s.mortgage.facts ? s.mortgage.facts.conditions.filter((c) => !c.standard).map((c) => ({ text: c.text })) : []),
       item('Reads plainly, and agrees with what the client has already been told', 'open'),
     ];
@@ -905,9 +908,10 @@ function attachFlags(checks: string[], flags: Flag[], docId: string | null, okEv
       items.forEach((it, i) => { const o = [...words(it.text)].filter((w) => fw.has(w)).length; if (o >= 2 && o > score) { score = o; best = i; } });
     }
     const ev: Ev = { text: seeTail(f.description), documentId: docId, page: f.locator?.page ?? null, quote: f.locator?.quote ?? f.locator?.section ?? null, warn: f.severity === 'high' || f.severity === 'medium' };
-    if (best >= 0) { items[best].status = 'flag'; items[best].evidence.push(ev); } else unplaced.push(f);
+    // Something for the client to know (the road is adopted) is a pass with its evidence, not a warning.
+    if (best >= 0) { if (ev.warn) items[best].status = 'flag'; else if (items[best].status === 'open') items[best].status = 'ok'; items[best].evidence.push(ev); } else unplaced.push(f);
   }
-  for (const f of unplaced) items.unshift({ text: seeTail(f.description), status: 'flag', evidence: [{ text: f.severity === 'high' ? 'Serious' : f.severity === 'medium' ? 'Needs a decision' : 'For the client to know', documentId: docId, page: f.locator?.page ?? null, quote: f.locator?.quote ?? null, warn: f.severity === 'high' }] });
+  for (const f of unplaced) items.unshift({ text: seeTail(f.description), status: f.severity === 'high' || f.severity === 'medium' ? 'flag' : 'ok', evidence: [{ text: f.severity === 'high' ? 'Serious' : f.severity === 'medium' ? 'Needs a decision' : 'For the client to know', documentId: docId, page: f.locator?.page ?? null, quote: f.locator?.quote ?? null, warn: f.severity === 'high' }] });
   if (!flags.length && items.length) { items[0].status = 'ok'; items[0].evidence.push(...okEvidence); }
   return items;
 }
@@ -1039,8 +1043,13 @@ function pofChecklist(s: MatterState, docId: string | null, x: BuildExtras): Bui
     const lenderIssue = Object.values(s.issues).find((i) => i.kind === 'lender_approval' && /gift/i.test(i.title));
     const outstanding = donorChecks.filter((pc) => pc.status !== 'cleared' && pc.status !== 'reviewed');
     const g = gifts[0]?.gift;
-    const title = gifts.length ? `Gift of ${gbp(gifts.reduce((a, b) => a + b.amountPennies, 0))} from ${gifts.map((gg) => gg.gift!.donorName).join(' and ')}: ${[outstanding.length ? `${outstanding.length === 1 ? 'donor ID check' : 'donor ID checks'} outstanding` : 'donors identified', s.hasLender ? (lenderIssue?.status === 'resolved' ? 'lender told' : 'lender to be told') : null, g?.repayable ? 'REPAYABLE' : null].filter(Boolean).join(', ')}` : 'A loan forms part of the funds';
+    const giftLine = gifts.length ? `Gift of ${gbp(gifts.reduce((a, b) => a + b.amountPennies, 0))} from ${gifts.map((gg) => gg.gift!.donorName).join(' and ')}${g?.repayable ? ' (repayable)' : ''}` : null;
+    const lenderToTell = gifts.length && s.hasLender && lenderIssue?.status !== 'resolved';
+    // Titled by what is wrong; the gift itself is the first line under it.
+    const title = !gifts.length ? 'A loan forms part of the funds' : outstanding.length ? (outstanding.length === 1 ? 'Donor ID check outstanding' : `${outstanding.length} donor ID checks outstanding`) : g?.repayable ? 'Gift is repayable' : lenderToTell ? 'Lender to be told about the gift' : giftLine!;
     const ev: Ev[] = [
+      ...(giftLine && title !== giftLine ? [{ text: giftLine }] : []),
+      ...(lenderToTell && title !== 'Lender to be told about the gift' ? [{ text: 'Lender to be told', warn: true }] : []),
       ...gifts.map((gg): Ev => ({ text: `${gg.gift!.donorAbroad ? 'Donor abroad · ' : ''}${gg.gift!.jointDonorName ? `joint account with ${gg.gift!.jointDonorName} · ` : ''}${gg.evidenceCount ? n(gg.evidenceCount, 'donor document') : 'no donor documents'}`, documentId: docId, warn: gg.evidenceCount === 0 })),
       ...gflags.map(flagEv),
       ...donorChecks.map((pc): Ev => ({ text: `${pc.label}: ID / AML ${pc.status === 'cleared' || pc.status === 'reviewed' ? 'done' : pc.status.replace(/_/g, ' ')}`, warn: pc.status !== 'cleared' && pc.status !== 'reviewed', documentId: pc.documentId })),
@@ -1115,11 +1124,12 @@ function contractReview(s: MatterState, t: Partial<ContractFacts>, m: MatterFact
       ...(t.sellers?.length ? [ev(`Sellers: ${t.sellers.join(' & ')}`)] : []), ...(proprietors.length ? [ev(`Registered owners: ${proprietors.join(' & ')}`, sellersVsTitle === false)] : []),
       ...(t.buyers?.length ? [ev(`Buyers: ${t.buyers.join(' & ')}`)] : []), ...(ourClients?.length ? [ev(`Our ${ourClients.length === 1 ? 'client' : 'clients'}: ${ourClients.join(' & ')}`, buyersVsInstr === false)] : []),
     ]),
-    item('The deposit: how much, and who holds it', dep == null ? 'open' : depPct != null && depPct < 10 ? 'flag' : 'ok', dep != null ? [ev(`${gbp0(dep)}${depPct != null ? ` (${depPct}% of the price)` : ''}${t.depositHolder ? `, held as ${t.depositHolder}` : ''}`, depPct != null && depPct < 10), ...(depPct != null && depPct < 10 ? [ev('Less than 10%: the seller can still claim the full 10% if the buyer defaults (SCS 6.1), so the client must know', true)] : [])] : [ev('The deposit was not read')]),
-    item('The title number is the one on the official copies', titleOff ? 'flag' : t.titleNumber && titleNo ? 'ok' : 'open', [ev(`Contract: ${t.titleNumber ?? 'not stated'}`), ...(titleNo ? [ev(`Official copies: ${titleNo}`, titleOff)] : [])]),
-    item(specials.length ? `Special conditions: what each one does to the client (${specials.length})` : 'Special conditions', specials.length ? 'flag' : 'ok', specials.length ? specials.map((c) => ev(`${c.code}: ${c.text}`, false, c.locator)) : [ev('None beyond the standard conditions')]),
-    ...(t.indemnities?.length ? [item('Indemnities the client gives or takes', 'flag', t.indemnities.map((c) => ev(c.text, false, c.locator)))] : []),
-    ...(flags.length ? [item('What the rules found', 'flag', flags.map((f) => ev(f.description, f.severity === 'high' || f.severity === 'medium', f.locator)))] : []),
+    item(depPct != null && depPct < 10 ? 'Deposit below 10%' : 'The deposit: how much, and who holds it', dep == null ? 'open' : depPct != null && depPct < 10 ? 'flag' : 'ok', dep != null ? [ev(`${gbp0(dep)}${depPct != null ? ` (${depPct}% of the price)` : ''}${t.depositHolder ? `, held by ${t.depositHolder.replace(/^(?:held )?(?:as |by )?/i, '')}` : ''}`, depPct != null && depPct < 10), ...(depPct != null && depPct < 10 ? [ev('If the buyer defaults, the seller can still claim the full 10% (SCS 6.1)', true)] : [])] : [ev('The deposit was not read')]),
+    item(titleOff ? 'Title number mismatch' : 'The title number is the one on the official copies', titleOff ? 'flag' : t.titleNumber && titleNo ? 'ok' : 'open', [ev(`Contract: ${t.titleNumber ?? 'not stated'}`), ...(titleNo ? [ev(`Official copies: ${titleNo}`, titleOff)] : [])]),
+    item(specials.length ? n(specials.length, 'special condition') : 'Special conditions', specials.length ? 'flag' : 'ok', specials.length ? specials.map((c) => ev(c.text, false, c.locator)) : [ev('None beyond the standard conditions')]),
+    ...(t.indemnities?.length ? [item(t.indemnities.length === 1 ? 'Indemnity in the contract' : `${t.indemnities.length} indemnities in the contract`, 'flag', t.indemnities.map((c) => ev(c.text, false, c.locator)))] : []),
+    // Each thing the rules found is its own warning (concise.ts shortens its title); one a line above already says is not said again.
+    ...flags.filter((f) => !(f.code === 'TITLE_NUMBER' && titleOff) && !(f.code === 'DEPOSIT' && depPct != null && depPct < 10)).map((f): ChecklistItem => ({ text: f.description, status: f.severity === 'high' || f.severity === 'medium' ? 'flag' : 'open', evidence: [], ...(docId ? { link: { documentId: docId, page: f.locator?.page ?? null, quote: f.locator?.quote ?? f.locator?.section ?? null } } : {}) })),
     item('Completion date and notice to complete', 'open', [ev(t.completionDate ? `Completion ${day(t.completionDate)}` : 'Completion date blank: agreed at exchange'), ...(t.noticeToCompleteDays != null ? [ev(`Notice to complete: ${t.noticeToCompleteDays} working days`)] : [])]),
   ];
   return { headline, rows, checklist };

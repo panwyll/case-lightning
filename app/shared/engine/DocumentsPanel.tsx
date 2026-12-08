@@ -199,7 +199,7 @@ export function DocumentsPanel({ matterId, api, view, events, busy, setBusy, onC
           <div id={`doc-${id}`} className="ep-row" style={{ cursor: reviewOf(id) || checked.has(id) ? 'pointer' : undefined, ...(doc && id === doc ? { background: '#faf8ff', boxShadow: 'inset 3px 0 0 #5A27E0', paddingLeft: 8, borderRadius: 6 } : {}) }} onClick={() => { if (!reviewOf(id) && !checked.has(id)) return; if (openReview === id) { setOpenReview(null); setTable(null); } else void loadTable(id); }}>
             <span className="ep-note" style={{ minWidth: 120 }}>{whenIn(dd.createdAt, g)}</span>
             <b style={{ minWidth: 0, overflowWrap: 'anywhere' }}>{dd.fileName ?? pretty((dd.docType ?? 'document').toLowerCase())}</b>
-            <span className="ep-note">{e ? `${pretty(e.type)}${typeof e.payload.searchType === 'string' ? ` ${e.payload.searchType}` : ''}${typeof e.payload.enquiryId === 'string' ? ` ${e.payload.enquiryId}` : ''}${e.confidenceScore != null ? ` · confidence ${Math.round(e.confidenceScore * 100)}%` : ''}` : 'Filed'}</span>
+            <span className="ep-note">{e ? usedAs(e.type, e.actor) : 'Filed'}</span>
             <a className="ep-note" href={`/api/v1/documents/${id}/raw`} target="_blank" rel="noopener noreferrer" onClick={(ev) => ev.stopPropagation()}>Open</a>
             <button className="ep-btn" style={{ padding: '2px 8px', fontSize: 12 }} disabled={rereading === id} onClick={(ev) => { ev.stopPropagation(); void readAgain(id); }}>{rereading === id ? <Spin>Reading…</Spin> : 'Read Again'}</button>
             {reread[id] && <span className="ep-note">{reread[id]}</span>}
@@ -363,4 +363,18 @@ export function DocumentsPanel({ matterId, api, view, events, busy, setBusy, onC
       )}
     </div>
   );
+}
+
+/** What happened to a file, in a word or two ("Read", "Reviewed"), never the event's own name or an enquiry's code. */
+function usedAs(type: string, actor?: string | null): string {
+  if (type === 'report_on_title_drafted') return 'Drafted';
+  if (type === 'report_on_title_rejected') return actor === 'system' ? 'Out Of Date' : 'Sent Back';
+  if (type === 'report_on_title_approved') return 'Approved';
+  if (type === 'report_on_title_sent') return 'Sent';
+  if (/_flagged$/.test(type)) return 'Flagged';
+  if (/auto_clear|_cleared$/.test(type)) return 'Cleared';
+  if (/_reviewed$|_confirmed$|_approved$/.test(type)) return 'Reviewed';
+  if (/^issue_/.test(type)) return 'Issue Resolved';
+  if (/_received$|_extracted$|_returned$|_read$/.test(type)) return 'Read';
+  return 'Filed';
 }

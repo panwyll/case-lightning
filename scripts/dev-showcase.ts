@@ -44,6 +44,8 @@ export interface ShowcaseOptions {
   /** The ID report as the provider's PDF (the demo's: scripts/dev-demo-documents.ts); a typed report otherwise. */
   idReportPdf?: (c: { name: string; passport: string; dob: string; short: string; born: string; addressGiven: string; addressOnProof: string; completed: Date }) => Buffer;
   story?: { client: string; email: string; address: string; price: string; lender: string; seller: string };
+  /** The pack's papers as the issuer's PDF (the demo's: scripts/dev-demo-papers.ts renderPaper); a typed page otherwise. */
+  renderPaper?: (docType: string, facts: unknown) => { name: string; bytes: Buffer } | null;
 }
 
 export async function run(opts: ShowcaseOptions = {}): Promise<void> {
@@ -81,7 +83,9 @@ export async function run(opts: ShowcaseOptions = {}): Promise<void> {
 
   /** A document on the case as the reading would leave it: the PDF a person opens, and what was read from it. */
   const file = async (matterId: string, fileName: string, docType: string, lines: string[], facts: unknown, register: Array<{ role: string; key: string; value: string; page: number; quote?: string }> = [], drawn?: Buffer | null) => {
-    const bytes = drawn ?? textPdf([...lines, ...FOOT], { title: fileName, linesPerPage: 46 });
+    const paper = drawn ? null : opts.renderPaper?.(docType === 'TITLE_REGISTER' ? 'TITLE' : docType, facts) ?? null;
+    if (paper) fileName = `${paper.name}.pdf`;
+    const bytes = drawn ?? paper?.bytes ?? textPdf([...lines, ...FOOT], { title: fileName, linesPerPage: 46 });
     const d = (await runAsSystem(() => queryOne<{ id: string }>(
       `insert into document (tenant_id, matter_id, source_type, storage_path, file_name, mime_type, size_bytes, hash_sha256, doc_type, extracted_facts, extraction_confidence, created_by, created_at)
        values ($1,$2,'EMAIL_ATTACHMENT',$3,$4,'application/pdf',$5,$6,$7,$8::jsonb,0.96,$9,$10) returning id`,
