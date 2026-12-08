@@ -159,7 +159,7 @@ const STAND_IN = {
 };
 
 /** The HTML the live sender builds is plain text with line breaks; take it back to text for the file. */
-const htmlToText = (html: string): string => html.replace(/<br\s*\/?>/gi, '\n').replace(/<[^>]+>/g, '').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&').trim();
+const htmlToText = (html: string): string => html.replace(/<br\s*\/?>/gi, '\n').replace(/<\/(?:div|p|tr|li|h\d)>/gi, '\n').replace(/<[^>]+>/g, '').replace(/\n{3,}/g, '\n\n').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&').trim();
 
 /**
  * The sandbox outbox as comms dependencies: the real contact lookup with stand-in addresses

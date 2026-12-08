@@ -42,16 +42,37 @@ type Sent = { id: string; matter_id: string | null; at: Date; subject: string | 
 type Logged = { id: string; matter_id: string | null; at: Date; direction: 'IN' | 'OUT'; address: string | null; subject: string | null; body: string; status: string };
 type Filed = { id: string; matter_id: string | null; at: Date; subject: string | null; body: string | null; from_name: string | null; from_address: string | null; to_list: unknown; sent: boolean };
 
+/** A sandbox outbox file is a header block (To, Subject, At…), a blank line, then the email. */
+const outboxBody = (content: string | null): string => {
+  // The copy's own header lines (SANDBOX OUTBOX, To, Subject, Status, At), up to the first blank line, are not the email.
+  const lines = (content ?? '').split('\n');
+  let i = 0;
+  while (i < lines.length && /^(SANDBOX OUTBOX|To:|Cc:|From:|Subject:|Status:|At:|Date:)/.test(lines[i])) i++;
+  return (i > 0 && lines[i] === '' ? lines.slice(i + 1) : lines).join('\n').trim();
+};
+
 /** One query per source, for one case (matterId), for the emails on no case (null), or for every case (undefined). */
 async function sources(tenantId: string, matterId: string | null | undefined) {
   const scope = (col: string) => (matterId === undefined ? 'true' : matterId === null ? `${col} is null` : `${col} = $2`);
   const args = matterId ? [tenantId, matterId] : [tenantId];
-  const sent = await query<Sent>(
+  const sent: Sent[] = await query<Sent>(
     `select d.id, d.matter_id, d.sent_at as at, d.subject, d.body, d.to_list, d.attachments, u.display_name as from_name, u.email as from_email
        from dev_mail d left join app_user u on u.id = d.from_user_id
       where d.tenant_id = $1 and ${scope('d.matter_id')} order by d.sent_at desc limit 500`,
     args
   ).catch(() => []);
+  // What a sandbox case "sent" (every demo case is one: the scenario runner builds them): the sandbox files each email on
+  // the case (engine/sandbox.ts SANDBOX_EMAIL) instead of handing it to a mailbox, so dev_mail never sees it.
+  const outbox = (await query<Sent & { content: string | null }>(
+    `select d.id::text as id, d.matter_id, coalesce((d.extracted_facts->>'at')::timestamptz, d.created_at) as at, d.extracted_facts->>'subject' as subject,
+            d.extracted_facts->>'content' as content, null::text as body, to_jsonb(string_to_array(coalesce(d.extracted_facts->>'to', ''), ', ')) as to_list,
+            '[]'::jsonb as attachments, u.display_name as from_name, u.email as from_email
+       from document d left join app_user u on u.id = d.created_by
+      where d.tenant_id = $1 and d.doc_type = 'SANDBOX_EMAIL' and coalesce(d.extracted_facts->>'status', 'SENT') = 'SENT' and ${scope('d.matter_id')}
+      order by 3 desc limit 500`,
+    args
+  ).catch(() => [])).map((o) => ({ ...o, body: outboxBody(o.content) }));
+  sent.push(...outbox);
   // A message to a client, and a client's email reply. On no case: never (client_message always has a case or is the bot's).
   const logged = matterId === null ? [] : await query<Logged>(
     `select id, matter_id, created_at as at, direction, address, subject, body, status from client_message
@@ -145,6 +166,85 @@ export async function threadList(tenantId: string): Promise<ThreadSummary[]> {
   const ids = [...by.keys()].filter(Boolean);
   if (ids.length) {
     const ms = await query<{ id: string; matter_ref: string; property_address: string | null }>(`select id, matter_ref, property_address from matter where tenant_id = $1 and id = any($2::uuid[])`, [tenantId, ids]).catch(() => []);
+    for (const m of ms) Object.assign(by.get(m.id)!, { ref: m.matter_ref, address: m.property_address });
+  }
+  return [...by.values()].sort((a, b) => b.lastAt.localeCompare(a.lastAt));
+}
+
+// ───────────── The client's WhatsApp, for the WhatsApp sidebar ─────────────
+
+type WaRow = { id: string; matter_id: string | null; at: Date; direction: 'IN' | 'OUT'; subject: string | null; body: string | null; content?: string | null; channel: 'whatsapp' | 'email' };
+
+/**
+ * What the client has on their phone: the case's WhatsApp messages, and every email that went to the client or came from
+ * them, as WhatsApp would carry it (the demo client has agreed to updates on WhatsApp, so whatever reaches them by email
+ * reaches them here too). The firm on the right, the client on the left. On no case: nothing (a client is always on one).
+ */
+async function waSources(tenantId: string, matterId: string | undefined): Promise<WaRow[]> {
+  const scope = (col: string) => (matterId === undefined ? 'true' : `${col} = $2`);
+  const args = matterId ? [tenantId, matterId] : [tenantId];
+  const logged = await query<WaRow>(
+    `select id::text, matter_id, created_at as at, direction, subject, body, channel from client_message
+      where tenant_id = $1 and ${scope('matter_id')} and channel in ('whatsapp', 'email') and (direction = 'IN' or status like 'SENT%')
+      order by created_at desc limit 500`,
+    args
+  ).catch(() => [] as WaRow[]);
+  const outbox = await query<WaRow>(
+    `select d.id::text, d.matter_id, coalesce((d.extracted_facts->>'at')::timestamptz, d.created_at) as at, 'OUT' as direction,
+            d.extracted_facts->>'subject' as subject, null::text as body, d.extracted_facts->>'content' as content, 'email' as channel
+       from document d
+      where d.tenant_id = $1 and d.doc_type = 'SANDBOX_EMAIL' and coalesce(d.extracted_facts->>'status', 'SENT') = 'SENT' and ${scope('d.matter_id')}
+        and exists (select 1 from matter_contact c where c.matter_id = d.matter_id and c.role = 'CLIENT' and c.email is not null
+                    and position(lower(c.email) in lower(coalesce(d.extracted_facts->>'to', ''))) > 0)
+      order by 3 desc limit 500`,
+    args
+  ).catch(() => [] as WaRow[]);
+  return [...outbox.map((o) => ({ ...o, body: outboxBody(o.content ?? null) })), ...logged];
+}
+
+/** An email as a WhatsApp message: the text without the sign-off block (the subject is shown as its heading). */
+const asChat = (body: string, firm: string): string => {
+  const lines = body.replace(/\n(?:Kind regards|Best regards|Regards|Yours sincerely|Many thanks),?[\s\S]*$/i, '').split('\n');
+  // The signature block: the signer's name, then the firm's name and its details.
+  const at = lines.findIndex((l) => l.trim() === firm);
+  if (at > 0) return lines.slice(0, lines[at - 1].trim() && lines[at - 1].length < 40 ? at - 1 : at).join('\n').trim();
+  return lines.join('\n').trim();
+};
+
+export async function waThreadMessages(tenantId: string, matterId: string): Promise<ThreadMessage[]> {
+  const [rows, firm, client] = await Promise.all([
+    waSources(tenantId, matterId),
+    query<{ name: string }>(`select name from tenant where id = $1`, [tenantId]).then((r) => r[0]?.name ?? 'The firm').catch(() => 'The firm'),
+    query<{ name: string | null }>(`select name from matter_contact where tenant_id = $1 and matter_id = $2 and role = 'CLIENT' order by name limit 1`, [tenantId, matterId]).then((r) => r[0]?.name ?? 'Client').catch(() => 'Client'),
+  ]);
+  const out: ThreadMessage[] = [];
+  for (const r of rows.sort((a, b) => iso(a.at).localeCompare(iso(b.at)))) {
+    const at = iso(r.at);
+    const body = r.channel === 'email' ? asChat(r.body ?? '', firm) : (r.body ?? '');
+    // The same email kept twice (the sandbox copy and the client log): one is enough.
+    if (r.channel === 'email' && out.some((m) => m.who === (r.direction === 'OUT' ? 'firm' : 'other') && m.subject === r.subject && Math.abs(Date.parse(m.at) - Date.parse(at)) < 10 * 60_000)) continue;
+    out.push({ id: `w:${r.channel}:${r.id}`, at, who: r.direction === 'OUT' ? 'firm' : 'other', fromName: r.direction === 'OUT' ? firm : client, fromAddress: null, role: null, to: [], subject: r.subject, body, attachments: [], how: 'sent' });
+  }
+  return out.slice(-300);
+}
+
+export async function waThreadList(tenantId: string): Promise<ThreadSummary[]> {
+  const rows = await waSources(tenantId, undefined);
+  const by = new Map<string, ThreadSummary>();
+  for (const r of rows) {
+    if (!r.matter_id) continue;
+    const at = iso(r.at);
+    const t = by.get(r.matter_id) ?? { matterId: r.matter_id, ref: null, address: null, count: 0, lastAt: at, lastFrom: '', lastSubject: null };
+    t.count += 1;
+    if (at >= t.lastAt) Object.assign(t, { lastAt: at, lastSubject: r.subject });
+    by.set(r.matter_id, t);
+  }
+  const ids = [...by.keys()];
+  if (ids.length) {
+    // Open cases only: a closed case's client has long stopped messaging (and the demo's 800 closed history cases would bury the live ones).
+    const ms = await query<{ id: string; matter_ref: string; property_address: string | null }>(`select id, matter_ref, property_address from matter where tenant_id = $1 and id = any($2::uuid[]) and coalesce(status, 'OPEN') <> 'CLOSED'`, [tenantId, ids]).catch(() => []);
+    const open = new Set(ms.map((m) => m.id));
+    for (const id of ids) if (!open.has(id)) by.delete(id);
     for (const m of ms) Object.assign(by.get(m.id)!, { ref: m.matter_ref, address: m.property_address });
   }
   return [...by.values()].sort((a, b) => b.lastAt.localeCompare(a.lastAt));

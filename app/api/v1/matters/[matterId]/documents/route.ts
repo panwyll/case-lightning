@@ -16,7 +16,7 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ mat
     const { matterId } = z.object({ matterId: z.string().uuid() }).parse(await params);
     await assertMatterAccess(user, matterId);
     const documents = await query(
-      `select id, file_name, web_url, storage_path, mime_type, created_at
+      `select id, file_name, web_url, storage_path, mime_type, created_at, doc_type, superseded_at
        from document where matter_id = $1 and tenant_id = $2 order by created_at desc`,
       [matterId, user.tenantId]
     );

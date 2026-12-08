@@ -261,7 +261,9 @@ function WarningAction({ action, onDone }: { action: { label: string; decisionEv
   );
 }
 
-type CaseDoc = { id: string; file_name: string | null; created_at: string };
+type CaseDoc = { id: string; file_name: string | null; created_at: string; doc_type?: string | null; superseded_at?: string | null };
+/** Our own working records (drafts, proposals, the sandbox's email copies): never something to attach (engine/file-finder.ts INTERNAL). */
+const NOT_ATTACHABLE = new Set(['FILE_NOTE', 'EMAIL', 'ESCALATION_DOSSIER', 'DEADLINE_DOSSIER', 'PROPOSAL', 'BANK_DETAILS_NOTE', 'SANDBOX_EMAIL', 'REPORT_ON_TITLE_DRAFT']);
 /**
  * Under an email on a task: files from the case to go with it, and Open In Outlook (the task is approved and the email
  * is put in the fee earner's Outlook Drafts, files and all, to finish and send there). A file only on someone's computer
@@ -380,6 +382,9 @@ export function DecisionPanel({ eventId, inline = false, onResolved }: { eventId
   const engaged = d?.kind === 'proposal' || d?.kind === 'auto_clear' || scrolled || dwell >= UI_DWELL_MS;
   const isBank = d?.kind === 'bank_details';
   // EPA (docs/epa.md §2): a decision opened on its own page is time on it; one open in place is counted by the list that opened it.
+  // A review opened in place (on Tasks) is on a case the address bar does not name: say which, for the demo's Emails sidebar.
+  const focusCase = d?.matterId ?? null;
+  useEffect(() => { if (focusCase) window.dispatchEvent(new CustomEvent('conveyi:case-focus', { detail: focusCase })); }, [focusCase]);
   useAttention(!inline && d && pending ? { item: `task:${d.matterId}:${eventId}`, matterId: d.matterId, ...fromTask({ kind: d.taskKind ?? (d.kind === 'proposal' ? `proposal:${d.subject ?? ''}` : d.kind), chip: d.chip }) } : null);
   const noteLines = detail?.noteActions ?? null;
   const openQueries = detail?.openQueries ?? 0;
@@ -543,7 +548,7 @@ export function DecisionPanel({ eventId, inline = false, onResolved }: { eventId
     api<{ people: Array<{ id: string; name: string; title: string | null }> }>(`/matters/${d.matterId}/escalate-to`).then((r) => setPeople(r.people)).catch(() => setPeople([]));
   }, [choice, people, d]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const loadDocs = () => { if (!caseDocs && d) void api<{ documents: CaseDoc[] }>(`/matters/${d.matterId}/documents`).then((r) => setCaseDocs(r.documents)).catch(() => setCaseDocs([])); };
+  const loadDocs = () => { if (!caseDocs && d) void api<{ documents: CaseDoc[] }>(`/matters/${d.matterId}/documents`).then((r) => setCaseDocs(r.documents.filter((x) => !x.superseded_at && !NOT_ATTACHABLE.has(x.doc_type ?? '')))).catch(() => setCaseDocs([])); };
   /** What Approve sends besides the words: the files chosen, and (Open In Outlook) a draft there instead of a send. */
   const howFor = (k: string, outlook: string | null) => ({ ...(attachFor[k]?.length ? { attach: attachFor[k] } : {}), ...(outlook === k ? { outlook: true } : {}) });
   const openInOutlook = (k: string) => {

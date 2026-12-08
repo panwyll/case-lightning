@@ -9,7 +9,7 @@ import { X } from '@/app/shared/icons';
 
 type Turn = { role: 'user' | 'assistant'; content: string };
 
-const SUGGEST = ['How do I connect InTouch?', 'What happens when I approve a task?', 'How does email filing work?', 'What does my client see on their portal?'];
+const SUGGEST = ['How do I connect my case management system?', 'What happens when I approve a task?', 'How does email filing work?', 'What does my client see on their portal?'];
 const KEY = 'conveyi:help';
 
 const CSS = `
@@ -29,7 +29,6 @@ const CSS = `
 .hc-a p{margin:0 0 8px}.hc-a p:last-child{margin-bottom:0}
 .hc-a ul,.hc-a ol{margin:0 0 8px;padding-left:20px}.hc-a li{margin:2px 0}
 .hc-a code{background:#f3f1fa;border-radius:4px;padding:0 4px;font-size:13px}
-.hc-hello{color:#475569;font-size:14px;line-height:1.5}
 .hc-chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:4px}
 .hc-chips button{border:1px solid #ddd5f7;background:#faf8ff;color:#4a1fbe;border-radius:999px;padding:6px 11px;font:600 12.5px var(--font-manrope),system-ui,sans-serif;cursor:pointer;text-align:left}
 .hc-dots{display:inline-flex;gap:4px;padding:6px 0}.hc-dots i{width:6px;height:6px;border-radius:50%;background:#a99be0;animation:hc-b 1s infinite ease-in-out}.hc-dots i:nth-child(2){animation-delay:.15s}.hc-dots i:nth-child(3){animation-delay:.3s}
@@ -39,7 +38,7 @@ const CSS = `
 .hc-in textarea{flex:1;min-width:0;resize:none;border:1px solid #d9d4ea;border-radius:10px;padding:9px 11px;font:14px/1.4 var(--font-manrope),system-ui,sans-serif;max-height:120px}
 .hc-in button{border:0;border-radius:10px;background:#5A27E0;color:#fff;padding:10px 14px;font:700 13.5px var(--font-manrope),system-ui,sans-serif;cursor:pointer}
 .hc-in button:disabled{opacity:.5;cursor:default}
-.hc-foot{padding:0 12px 10px;font-size:11.5px;color:#64748b}
+
 @media (max-width:520px){.hc{right:8px;left:8px;width:auto;max-width:none;bottom:8px;height:calc(100vh - 72px)}.hc-open{right:12px;bottom:12px;width:42px;height:42px}}
 `;
 
@@ -147,7 +146,6 @@ export function HelpChat() {
         <div className="hc-list" ref={list} aria-live="polite">
           {turns.length === 0 && (
             <>
-              <div className="hc-hello">Ask how anything in CONVEYi works, or how to do something. Answers come from CONVEYi&apos;s own guides.</div>
               <div className="hc-chips">{SUGGEST.map((s) => <button key={s} type="button" onClick={() => void ask(s)}>{s}</button>)}</div>
             </>
           )}
@@ -161,7 +159,6 @@ export function HelpChat() {
             onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); void ask(text); } }} />
           <button type="submit" disabled={busy || !text.trim()}>Ask</button>
         </form>
-        <div className="hc-foot">It knows how CONVEYi works. It cannot see your cases or change anything.</div>
       </section>
     </>
   );
