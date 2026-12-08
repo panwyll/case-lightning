@@ -3,6 +3,7 @@ import Link from 'next/link';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import Tour, { type TourStep } from '@/app/shared/assist/Tour';
 import { DevEmailSidebar } from '@/app/shared/DevEmailSidebar';
+import { HelpChat } from '@/app/shared/HelpChat';
 import { Suspense, useEffect, useState } from 'react';
 import { paths, APP_BASE } from '@/lib/paths';
 import type { ComponentType } from 'react';
@@ -300,6 +301,8 @@ export function AppShell({ me, children }: { me: Me | null; children: React.Reac
       </div>
       {/* Demo servers only: every email sent and filed on the case, as one conversation. */}
       {me?.demo && <DevEmailSidebar />}
+      {/* The helper: how CONVEYi works, from its guides (lib/server/help). */}
+      {me && <HelpChat />}
     </div>
   );
 }

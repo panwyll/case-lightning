@@ -62,7 +62,7 @@ const CONVEYANCING_PRIMER =
 
 type Tier = 'draft' | 'fast' | 'classify';
 
-async function resolveProvider(
+export async function resolveProvider(
   userId: string
 ): Promise<{ provider: 'anthropic' | 'groq'; apiKey: string; byok: boolean }> {
   const row = await queryOne<{ ai_api_key_enc: string | null }>(

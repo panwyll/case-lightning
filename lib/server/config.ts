@@ -65,6 +65,8 @@ export const config = {
   anthropicModel: env('ANTHROPIC_MODEL') ?? 'claude-opus-4-8',
   anthropicFastModel: env('ANTHROPIC_FAST_MODEL') ?? 'claude-sonnet-5',
   anthropicClassifyModel: env('ANTHROPIC_CLASSIFY_MODEL') ?? 'claude-haiku-4-5',
+  /** The in-app helper (lib/server/help): answers questions about CONVEYi from its docs. */
+  helpModel: env('HELP_MODEL') ?? 'claude-opus-5-5',
 
   // Conveyancing engine models. Extraction reads scanned PDFs and must be right —
   // it runs on the most capable tier; summaries/report drafts likewise (they are

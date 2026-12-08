@@ -47,7 +47,9 @@ export type UsageFeature =
   | 'WORKLOAD_CLASSIFY'
   // EPA, live: what kind of work an InTouch task is, read once per task name (epa/live.ts)
   | 'EPA_TASK_KIND'
-  | 'INTOUCH_TASK_MAP';
+  | 'INTOUCH_TASK_MAP'
+  // The in-app helper: a question about how CONVEYi works, answered from its docs (lib/server/help)
+  | 'HELP_CHAT';
 
 export interface UsageContext {
   tenantId: string;
