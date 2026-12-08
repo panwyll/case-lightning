@@ -75,3 +75,4 @@
 A dev preview is at `/portal/dev-preview-portal-000000` (code 123456), showing the dev harness's case.
 
 - **Tax questions on the portal**: until the answers are on the case, a buyer's For You list starts with Tax Questions (the SDLT questions, yes or no each) and a seller's with the two CGT questions; answering records them as the client's (`record_sdlt_facts` / `record_cgt_facts`) and the firm's matching task clears.
+- **An email on a task can carry files and go through Outlook**: Attach adds files from the case to it; Open In Outlook approves the task and puts the email, files and all, in the fee earner's Outlook Drafts to finish and send there, and opens it. Either way the case records the email as gone, as a plain Approve does (`MailTools` in `DecisionPanel.tsx`, `comms/send-how.ts`).

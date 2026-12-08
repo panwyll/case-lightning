@@ -96,6 +96,7 @@ import { expectationDue, FORMS_ISSUE_PREFIX } from './machine';
 const ARRIVAL_ISSUES = new Set<string>(['survey_report_outstanding', 'mortgage_offer_outstanding', 'search_delayed', 'freeholder_info_outstanding']);
 import type { IssueKind } from './issues';
 import { issueSteps, ISSUE_KIND_SPEC } from './issues';
+import { sendHow, sendHowOf, withSendHow } from '../comms/send-how';
 
 export interface RunResult {
   events: EngineEvent[];
@@ -355,6 +356,10 @@ export class EngineService {
 
   /** Do what a person approved. The same code the assist/auto path runs; only the gate differs. */
   private async perform(tenantId: string, matterId: string, action: EngineAction, detail: Record<string, unknown>): Promise<void> {
+    // Attach and Open In Outlook, chosen on the task: the email is made that way (comms/send-how.ts); the engine records
+    // the send as it always does.
+    const how = sendHowOf(detail);
+    if (how && !sendHow()) return withSendHow({ tenantId, ...how }, () => this.perform(tenantId, matterId, action, detail));
     if (action === 'acknowledgement') {
       const d = detail as { forEventId: string; forEventType: EventType; recipientRole: string; what: string };
       const sent = await this.ports.chaser.sendAcknowledgement({ tenantId, matterId, recipientRole: d.recipientRole as never, what: d.what, forEventType: d.forEventType, override: (detail as { edited?: MessageOverride }).edited ?? null });
@@ -1295,7 +1300,7 @@ export class EngineService {
     return { document, result };
   }
 
-  async resolveDecision(tenantId: string, matterId: string, decisionEventId: string, userId: string, option: DecisionOption, note?: string | null, verification?: { method: string; reference?: string | null } | null, engagement?: Engagement | null, selection?: string[] | null, edited?: { subject?: string | null; body?: string | null; /** A proposal's document (the completion statement): the client's copy as edited. */ document?: string | null; /** An email's task: each message as the person edited it. */ messages?: Array<{ id: string; subject?: string | null; body?: string | null }> | null } | null, escalateTo?: string | null): Promise<RunResult> {
+  async resolveDecision(tenantId: string, matterId: string, decisionEventId: string, userId: string, option: DecisionOption, note?: string | null, verification?: { method: string; reference?: string | null } | null, engagement?: Engagement | null, selection?: string[] | null, edited?: { subject?: string | null; body?: string | null; /** A proposal's document (the completion statement): the client's copy as edited. */ document?: string | null; /** Case files added to the email, by id. */ attach?: string[] | null; /** Open In Outlook: a draft there, not sent. */ outlook?: boolean | null; /** An email's task: each message as the person edited it. */ messages?: Array<{ id: string; subject?: string | null; body?: string | null; attach?: string[] | null; outlook?: boolean | null }> | null } | null, escalateTo?: string | null): Promise<RunResult> {
     return this.run(tenantId, matterId, { type: 'resolve_decision', userId, decisionEventId, option, note: note ?? null, verification: verification ?? null, engagement: engagement ?? null, selection: selection ?? null, edited: edited ?? null, escalateTo: escalateTo ?? null });
   }
 
@@ -2319,8 +2324,8 @@ export class EngineService {
           for (const m of outgoing) {
             if (!m.body?.trim()) continue;
             const [action, detail] = m.to === 'client'
-              ? ['client_update' as const, { template: 'email_reply', context: { subject: m.subject }, triggeredByEventId: e.id, edited: { subject: m.subject, body: m.body }, ...('attach' in m && m.attach?.length ? { attachFileIds: m.attach.map((x) => x.id), attachFileNames: m.attach.map((x) => x.fileName), ...(m.asAttachments ? { asAttachments: true } : {}) } : {}) }]
-              : ['chase' as const, { kind: 'party_message', recipientRole: m.to, subject: m.subject, body: m.body, triggeredByEventId: e.id }];
+              ? ['client_update' as const, { template: 'email_reply', context: { subject: m.subject }, triggeredByEventId: e.id, edited: { subject: m.subject, body: m.body }, ...('attach' in m && m.attach?.length ? { attachFileIds: m.attach.map((x) => x.id), attachFileNames: m.attach.map((x) => x.fileName), ...(m.asAttachments ? { asAttachments: true } : {}) } : {}), ...('sendHow' in m && m.sendHow ? { sendHow: m.sendHow } : {}) }]
+              : ['chase' as const, { kind: 'party_message', recipientRole: m.to, subject: m.subject, body: m.body, triggeredByEventId: e.id, ...('sendHow' in m && m.sendHow ? { sendHow: m.sendHow } : {}) }];
             try { await this.perform(tenantId, matterId, action, detail); } catch (err) { this.ports.log(`the message to ${m.to} could not be sent`, err); await this.recordSendFailure(tenantId, matterId, action, detail, err); }
           }
         }

@@ -27,6 +27,7 @@ import { outboundHoldReason, type CaseRecordLite, type OutboundCtx, type Outboun
 import type { KnownDetails } from './details-check';
 import type { RegisterFact } from '../engine/draft-check';
 import type { MatterState } from '../engine/types';
+import { sendHow } from './send-how';
 
 // ───────────────────────────── dependencies ─────────────────────────────
 
@@ -236,7 +237,9 @@ export class ProductionClientComms implements ClientComms {
     // The exchange and completion messages (every kind of case) ask how we did, with the link to the one-tap rating.
     const ask = portal && SURVEY_ASK.test(template) && this.deps.surveysOn ? await this.deps.surveysOn(tenantId).catch(() => false) : false;
     const body = portal && !text.includes(portal) ? withPortal(text, portal, ask ? (template.startsWith('completed') ? SURVEY_LINE.completed : SURVEY_LINE.exchanged) : undefined) : text;
-    const wa = this.deps.whatsapp;
+    // Open In Outlook on the task (send-how.ts): an email draft in the fee earner's Outlook, never WhatsApp or a sender.
+    const outlook = !!sendHow()?.outlook;
+    const wa = outlook ? null : this.deps.whatsapp;
     const phone = info.clientPhone;
     let nudged: { messageId: string | null } | null = null;
     if (wa && phone && (!wa.available || (await wa.available(tenantId).catch(() => false)))) {
@@ -271,13 +274,14 @@ export class ProductionClientComms implements ClientComms {
       if (this.deps.mailbox && info.feeEarnerUserId) {
         try {
           const r = await this.deps.mailbox.send(info.feeEarnerUserId, to, subject, emailHtml(body, info), attachments);
-          await this.deps.log({ tenantId, matterId, direction: 'OUT', channel: 'email', address, template, subject, body, providerRef: r.messageId, status: 'SENT' });
+          await this.deps.log({ tenantId, matterId, direction: 'OUT', channel: 'email', address, template, subject, body, providerRef: r.messageId, status: outlook ? 'DRAFTED' : 'SENT' });
           return { channel: 'email', messageId: r.messageId, address };
         } catch (err) {
-          if (!this.deps.email) throw err;
+          if (!this.deps.email || outlook) throw err;
           await this.deps.log({ tenantId, matterId, direction: 'OUT', channel: 'email', address, template, subject, body, providerRef: null, status: `FAILED: mailbox — ${(err as Error).message}; falling back to the transactional sender` });
         }
       }
+      if (outlook) throw new Error('Open In Outlook needs the fee earner\'s Outlook connected to CONVEYi.');
       if (this.deps.email) {
         const r = await this.deps.email.send({ to, subject, text: emailText(body, info), fromUserId: info.feeEarnerUserId });
         await this.deps.log({ tenantId, matterId, direction: 'OUT', channel: 'email', address, template, subject, body, providerRef: r.messageId, status: 'SENT' });

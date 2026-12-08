@@ -6,7 +6,7 @@
 import { Resend } from 'resend';
 import { config, missingFor } from '../config';
 import { query, queryOne } from '../db';
-import { createDraftMessage, sendMailTracked } from '../graph';
+import { addAttachmentToMessage, createDraftMessage, sendMailTracked } from '../graph';
 import { createTask } from '../tasks';
 import { emitMatterEvent } from '../events';
 import { addDraftReady } from '../worklist';
@@ -16,6 +16,7 @@ import { holdForReply, sendUpdateNudge, whatsappFor, windowOpen } from './whatsa
 import { resolveCounterparty } from '../engine/counterparty';
 import { ClientQaService, ProductionChaser, ProductionClientComms, type CommsDeps, type MatterContactInfo, type OutboundBase } from './client-comms';
 import { devMailboxOn } from '../dev-mailbox';
+import { sendHow, type SendHow } from './send-how';
 
 export function whatsappConfigured(): boolean {
   return !!(config.whatsappPhoneNumberId && config.whatsappAccessToken);
@@ -98,6 +99,23 @@ async function fileGeneratedDocx(tenantId: string, matterId: string, fileName: s
   if (row) await putBlob(tenantId, row.id, bytes, { mime });
 }
 
+/** The case's files a task chose to attach, read from the case (a file no longer there is left out). */
+async function chosenFiles(how: SendHow | undefined): Promise<Array<{ name: string; bytes: Buffer; contentType: string }>> {
+  if (!how?.attach.length) return [];
+  const { fileBytes } = await import('../engine/file-finder');
+  const out: Array<{ name: string; bytes: Buffer; contentType: string }> = [];
+  for (const id of how.attach) { const f = await fileBytes(how.tenantId, id).catch(() => null); if (f) out.push(f); }
+  return out;
+}
+
+/** A draft in the fee earner's Outlook, with its files: the person finishes and sends it there. Its id. */
+async function outlookDraft(userId: string, to: string[], subject: string, bodyHtml: string, files: Array<{ name: string; bytes: Buffer; contentType: string }>): Promise<string | null> {
+  const d = (await createDraftMessage(userId, subject, bodyHtml, to)) as { id?: string } | null;
+  const id = d?.id ?? null;
+  if (id) for (const f of files) await addAttachmentToMessage(userId, id, f.name, f.bytes, f.contentType);
+  return id;
+}
+
 export function productionCommsDeps(): CommsDeps {
   const wa = whatsappClient();
   const resend = config.resendApiKey && config.resendFromEmail ? new Resend(config.resendApiKey) : null;
@@ -145,12 +163,15 @@ export function productionCommsDeps(): CommsDeps {
     mailbox: graphOk
       ? {
           send: async (userId, to, subject, bodyHtml, attachments) => {
-            const r = await sendMailTracked(userId, to, subject, bodyHtml, attachments);
+            // As the task asked (send-how.ts): the case's files chosen on it, and Open In Outlook leaves a draft instead.
+            const how = sendHow();
+            const all = [...(attachments ?? []), ...(await chosenFiles(how))];
+            if (how?.outlook) return { messageId: await outlookDraft(userId, Array.isArray(to) ? to : [to], subject, bodyHtml, all) };
+            const r = await sendMailTracked(userId, to, subject, bodyHtml, all);
             return { messageId: r.internetMessageId };
           },
           draft: async (userId, to, subject, bodyHtml) => {
-            const d = await createDraftMessage(userId, subject, bodyHtml, Array.isArray(to) ? to : [to]);
-            return { messageId: (d as { id?: string } | null)?.id ?? null };
+            return { messageId: await outlookDraft(userId, Array.isArray(to) ? to : [to], subject, bodyHtml, await chosenFiles(sendHow())) };
           },
         }
       : null,

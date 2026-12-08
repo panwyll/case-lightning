@@ -162,7 +162,7 @@ type CommandBody =
   | { type: 'title_extracted'; actor: Actor; documentId: string; facts: TitleFacts; extractor: string; summary?: SummaryOverride | null }
   | { type: 'lease_extracted'; actor: Actor; documentId: string; facts: LeaseFacts; extractor: string; summary?: SummaryOverride | null }
   | { type: 'open_decision_source'; userId: string; decisionEventId: string; documentId: string }
-  | { type: 'resolve_decision'; userId: string; decisionEventId: string; option: DecisionOption; note?: string | null; verification?: { method: string; reference?: string | null; cop?: 'match' | 'close_match' | 'no_match' | 'unavailable' | null } | null; engagement?: Engagement | null; selection?: string[] | null; edited?: { subject?: string | null; body?: string | null; /** A document that goes with a proposal (the completion statement): the client's copy as the person edited it. */ document?: string | null; /** An email's task: each message as the person edited it. */ messages?: Array<{ id: string; subject?: string | null; body?: string | null }> | null } | null; /** Escalating: the person it goes to (required). */ escalateTo?: string | null }
+  | { type: 'resolve_decision'; userId: string; decisionEventId: string; option: DecisionOption; note?: string | null; verification?: { method: string; reference?: string | null; cop?: 'match' | 'close_match' | 'no_match' | 'unavailable' | null } | null; engagement?: Engagement | null; selection?: string[] | null; edited?: { subject?: string | null; body?: string | null; /** A document that goes with a proposal (the completion statement): the client's copy as the person edited it. */ document?: string | null; /** Case files the person added to the email, by id. */ attach?: string[] | null; /** Open In Outlook: a draft in the fee earner's Outlook for them to send, not sent. */ outlook?: boolean | null; /** An email's task: each message as the person edited it. */ messages?: Array<{ id: string; subject?: string | null; body?: string | null; attach?: string[] | null; outlook?: boolean | null }> | null } | null; /** Escalating: the person it goes to (required). */ escalateTo?: string | null }
   | { type: 'record_note'; actor: Actor; kind: NoteKind; text: string; noteId?: string | null; documentId?: string | null; durationSeconds?: number | null; from?: NoteSender | null }
   | { type: 'note_extracted'; noteId: string; drafts: NoteActionDraft[]; extractor: string; /** Filed without anyone looking (a reply on a filed conversation): put before a person even when nothing is proposed. */ surface?: boolean; /** Both checks read it as a pure acknowledgement. */ acknowledgement?: boolean; /** The reply drafted to the writer from the case. */ reply?: NoteReply | null; /** Every message the task carries (recipients.ts). */ messages?: NoteMessage[] }
   | { type: 'note_action_refused'; noteId: string; actionId: string; reason: string }
@@ -3656,7 +3656,14 @@ function pendingDecision(s: MatterState, id: string): DecisionState {
 }
 
 /** Events for a human's resolution of a pending decision. */
-function resolveEvents(s: MatterState, d: DecisionState, option: DecisionOption, note: string | null, userId: string, verification: { method: string; reference?: string | null; cop?: 'match' | 'close_match' | 'no_match' | 'unavailable' | null } | null = null, engagement: Engagement | null = null, selection: string[] | null = null, editedIn: { subject?: string | null; body?: string | null; document?: string | null; messages?: Array<{ id: string; subject?: string | null; body?: string | null; asAttachments?: boolean; alwaysAttach?: boolean }> | null } | null = null, escalateTo: string | null = null): NewEvent[] {
+/** What a person chose on an email's task beyond its words: case files to attach (ids), and Open In Outlook. */
+function howOf(e: { attach?: string[] | null; outlook?: boolean | null } | null | undefined): { attach: string[]; outlook: boolean } | null {
+  const attach = [...new Set((e?.attach ?? []).filter((x) => typeof x === 'string' && x.length > 0))].slice(0, 20);
+  const outlook = e?.outlook === true;
+  return attach.length || outlook ? { attach, outlook } : null;
+}
+
+function resolveEvents(s: MatterState, d: DecisionState, option: DecisionOption, note: string | null, userId: string, verification: { method: string; reference?: string | null; cop?: 'match' | 'close_match' | 'no_match' | 'unavailable' | null } | null = null, engagement: Engagement | null = null, selection: string[] | null = null, editedIn: { subject?: string | null; body?: string | null; document?: string | null; attach?: string[] | null; outlook?: boolean | null; messages?: Array<{ id: string; subject?: string | null; body?: string | null; asAttachments?: boolean; alwaysAttach?: boolean; attach?: string[] | null; outlook?: boolean | null }> | null } | null = null, escalateTo: string | null = null): NewEvent[] {
   const out: NewEvent[] = [];
   const subject = d.subject ?? '';
 
@@ -3665,7 +3672,9 @@ function resolveEvents(s: MatterState, d: DecisionState, option: DecisionOption,
     const p = s.proposals[d.eventId];
     if (!p) reject('Proposal not found for this decision.', 500);
     // Approved as worded, or with a person's edits: the edits are what goes, and the log keeps both.
-    const edited = editedIn && (editedIn.subject?.trim() || editedIn.body?.trim()) ? { subject: editedIn.subject?.trim() || null, body: editedIn.body?.trim() || null } : null;
+    // Files the person added, and Open In Outlook, go with the words (comms/send-how.ts reads them at the send).
+    const how = howOf(editedIn);
+    const edited = editedIn && (editedIn.subject?.trim() || editedIn.body?.trim() || how) ? { subject: editedIn.subject?.trim() || null, body: editedIn.body?.trim() || null, ...(how ?? {}) } : null;
     // A document that goes with it (the completion statement): the client's copy as the person edited it goes, not the draft.
     const clientCopy = editedIn?.document?.trim() || null;
     if (option === 'approve') return [{ type: 'action_approved', actor: userId, payload: { proposalEventId: d.eventId, action: p.action, detail: edited || clientCopy ? { ...p.detail, ...(edited ? { edited } : {}), ...(clientCopy ? { clientCopy } : {}) } : p.detail, note, ...(edited ? { edited } : {}) }, sourceDocumentId: d.sourceDocumentId }];
@@ -3723,7 +3732,8 @@ function resolveEvents(s: MatterState, d: DecisionState, option: DecisionOption,
       const attach = (m.attach ?? []).filter((x) => n.actions.some((a) => applied.includes(a.id) && ((a.command?.type === 'send_file_copy' && a.command.what === x.what) || (x.what === '' && a.command?.type === 'set_file_delivery'))));
       const how = e as { asAttachments?: boolean; alwaysAttach?: boolean } | null;
       const asAttachments = attach.length > 0 && (how?.asAttachments ?? m.asAttachments ?? false);
-      return { id: m.id, to: m.to, subject: (e?.subject ?? '').trim() || m.subject, body: (e?.body ?? '').trim() || m.body, ...(attach.length ? { attach } : {}), ...(asAttachments ? { asAttachments: true } : {}), ...(asAttachments && (how?.alwaysAttach ?? m.alwaysAttach) ? { alwaysAttach: true } : {}) };
+      const sendHow = howOf(e as { attach?: string[] | null; outlook?: boolean | null } | null);
+      return { id: m.id, to: m.to, subject: (e?.subject ?? '').trim() || m.subject, body: (e?.body ?? '').trim() || m.body, ...(attach.length ? { attach } : {}), ...(asAttachments ? { asAttachments: true } : {}), ...(asAttachments && (how?.alwaysAttach ?? m.alwaysAttach) ? { alwaysAttach: true } : {}), ...(sendHow ? { sendHow } : {}) };
     });
     const skipped = n.actions.filter((a) => !applied.includes(a.id)).map((a) => a.id);
     // An email that proposed nothing (Read And Reply, or an acknowledgement): Approve is "dealt with" and applies nothing.

@@ -176,6 +176,22 @@ const CSS = `
 .dp-said q{font-style:italic}
 .dp-reply:not(.on) textarea,.dp-reply:not(.on) input.eg-in{opacity:.55}
 .dp-reply{display:grid;gap:6px;border:1px solid #e6e8ee;border-radius:10px;padding:10px;background:#fff;margin-top:4px}
+.dp-mt{display:grid;gap:8px;margin-top:8px}
+.dp-mt-row{display:flex;flex-wrap:wrap;gap:8px}
+.dp-mt-b{display:inline-flex;align-items:center;gap:6px;border:1px solid #d9d2ec;background:#fff;color:#5A27E0;border-radius:8px;padding:6px 11px;font:inherit;font-size:13px;font-weight:700;cursor:pointer}
+.dp-mt-b:hover:not(:disabled){border-color:#5A27E0}
+.dp-mt-b:disabled{opacity:.5;cursor:default}
+.dp-mt-b:focus-visible,.dp-mt-chips button:focus-visible{outline:2px solid #5A27E0;outline-offset:2px}
+.dp-mt-chips{display:flex;flex-wrap:wrap;gap:6px}
+.dp-mt-chips span{display:inline-flex;align-items:center;gap:5px;max-width:100%;font-size:12.5px;background:#f3efff;border:1px solid #e4dcfb;border-radius:7px;padding:3px 4px 3px 8px;overflow-wrap:anywhere}
+.dp-mt-chips button{border:0;background:none;color:#5A27E0;cursor:pointer;display:inline-flex;padding:2px}
+.dp-mt-pick{border:1px solid #e6e8ee;border-radius:10px;padding:8px;background:#fafbfd;display:grid;gap:6px}
+.dp-mt-q{border:1px solid #d9dde6;border-radius:8px;padding:6px 9px;font:inherit;font-size:13px;min-width:0}
+.dp-mt-pick ul{list-style:none;margin:0;padding:0;max-height:220px;overflow-y:auto;display:grid;gap:2px}
+.dp-mt-pick label{display:flex;align-items:center;gap:8px;font-size:13px;padding:4px 6px;border-radius:6px;cursor:pointer;overflow-wrap:anywhere}
+.dp-mt-pick label:hover{background:#f1f3f8}
+.dp-mt-pick p{margin:0;font-size:12.5px;color:#64748b}
+.dp-mt-note{font-size:12px!important}
 .dp-reply.on{border-color:#c4b5fd;background:#faf8ff}
 .dp-reply-h{display:flex;align-items:center;gap:8px;font-size:12.5px;font-weight:800;color:#0f172a}
 .dp-reply textarea{font-family:inherit;font-size:13px;line-height:1.5;resize:vertical;width:100%;box-sizing:border-box}
@@ -245,6 +261,43 @@ function WarningAction({ action, onDone }: { action: { label: string; decisionEv
   );
 }
 
+type CaseDoc = { id: string; file_name: string | null; created_at: string };
+/**
+ * Under an email on a task: files from the case to go with it, and Open In Outlook (the task is approved and the email
+ * is put in the fee earner's Outlook Drafts, files and all, to finish and send there). A file only on someone's computer
+ * is added in Outlook.
+ */
+function MailTools({ chosen, docs, onLoad, onChange, onOutlook, disabled }: { chosen: string[]; docs: CaseDoc[] | null; onLoad: () => void; onChange: (ids: string[]) => void; onOutlook?: () => void; disabled: boolean }) {
+  const [open, setOpen] = useState(false);
+  const [q, setQ] = useState('');
+  const name = (id: string) => docs?.find((d) => d.id === id)?.file_name ?? 'File';
+  const shown = (docs ?? []).filter((d) => !q.trim() || (d.file_name ?? '').toLowerCase().includes(q.trim().toLowerCase())).slice(0, 60);
+  return (
+    <div className="dp-mt">
+      {chosen.length > 0 && (
+        <div className="dp-mt-chips">{chosen.map((id) => (
+          <span key={id}><Paperclip size={14} />{name(id)}<button type="button" aria-label={`Remove ${name(id)}`} disabled={disabled} onClick={() => onChange(chosen.filter((x) => x !== id))}><X size={12} /></button></span>
+        ))}</div>
+      )}
+      <div className="dp-mt-row">
+        <button type="button" className="dp-mt-b" disabled={disabled} aria-expanded={open} onClick={() => { if (!open) onLoad(); setOpen(!open); }}><Paperclip size={15} />Attach</button>
+        {onOutlook && <button type="button" className="dp-mt-b" disabled={disabled} onClick={onOutlook} title="Approves this task and puts the email in your Outlook Drafts, attachments and all, for you to check and send from there.">Open In Outlook</button>}
+      </div>
+      {open && (
+        <div className="dp-mt-pick" role="group" aria-label="Files on the case">
+          <input className="dp-mt-q" type="search" placeholder="Find a file on the case" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Find a file on the case" />
+          {docs === null ? <p>Loading the case's files…</p> : shown.length === 0 ? <p>{docs.length ? 'No file by that name.' : 'No files on this case yet.'}</p> : (
+            <ul>{shown.map((d) => (
+              <li key={d.id}><label><input type="checkbox" checked={chosen.includes(d.id)} disabled={disabled} onChange={(e) => onChange(e.target.checked ? [...chosen, d.id] : chosen.filter((x) => x !== d.id))} />{d.file_name ?? 'Untitled'}</label></li>
+            ))}</ul>
+          )}
+          <p className="dp-mt-note">A file only on your computer: use Open In Outlook and add it there.</p>
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function DecisionPanel({ eventId, inline = false, onResolved }: { eventId: string; inline?: boolean; onResolved?: () => void }) {
   const [detail, setDetail] = useState<DecisionDetail | null>(null);
   const [source, setSource] = useState<SourceDoc | null>(null);
@@ -264,6 +317,9 @@ export function DecisionPanel({ eventId, inline = false, onResolved }: { eventId
   const [drafts, setDrafts] = useState<Record<string, { subject: string; body: string }>>({});
   /** Per message with files: attach them instead of the secure link, and whether for this client from now on. */
   const [fileHow, setFileHow] = useState<Record<string, { asAttachments: boolean; alwaysAttach: boolean }>>({});
+  // Attach and Open In Outlook (MailTools): case files chosen for each email ('msg' for a proposal's), and the case's files.
+  const [attachFor, setAttachFor] = useState<Record<string, string[]>>({});
+  const [caseDocs, setCaseDocs] = useState<CaseDoc[] | null>(null);
   const [page, setPage] = useState<number | null>(null);
   const [done, setDone] = useState<string | null>(null);
   // engagement
@@ -487,24 +543,39 @@ export function DecisionPanel({ eventId, inline = false, onResolved }: { eventId
     api<{ people: Array<{ id: string; name: string; title: string | null }> }>(`/matters/${d.matterId}/escalate-to`).then((r) => setPeople(r.people)).catch(() => setPeople([]));
   }, [choice, people, d]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const resolve = async (option: string) => {
-    if (!d) return;
+  const loadDocs = () => { if (!caseDocs && d) void api<{ documents: CaseDoc[] }>(`/matters/${d.matterId}/documents`).then((r) => setCaseDocs(r.documents)).catch(() => setCaseDocs([])); };
+  /** What Approve sends besides the words: the files chosen, and (Open In Outlook) a draft there instead of a send. */
+  const howFor = (k: string, outlook: string | null) => ({ ...(attachFor[k]?.length ? { attach: attachFor[k] } : {}), ...(outlook === k ? { outlook: true } : {}) });
+  const openInOutlook = (k: string) => {
+    // The tab opens at the click (a browser only allows that), then goes to the draft once the task is approved.
+    const tab = window.open('about:blank', '_blank');
+    const since = new Date(Date.now() - 2000).toISOString();
+    void resolve('approve', k).then((okay) => {
+      if (!tab) return;
+      if (okay) tab.location.href = `/api/v1/decisions/${eventId}/outlook?since=${encodeURIComponent(since)}`;
+      else tab.close();
+    });
+  };
+  const resolve = async (option: string, outlook: string | null = null): Promise<boolean> => {
+    if (!d) return false;
     setBusy(true);
     setErr(null);
     try {
       const engagement: Engagement = { scrolledSource: scrolled, dwellMs: dwell };
       const selection = detail?.noteActions && option === 'approve' ? [...(picked ?? [])] : null;
-      await api(`/decisions/${eventId}/resolve`, { method: 'POST', body: JSON.stringify({ option, note: note.trim() || null, verification: isBank && option === 'verify' ? { method, reference: reference || null, cop: cop || null } : null, engagement, selection, warnings: option === 'approve' && warnings.length ? warnings.map((c) => ({ text: c.text, answer: (answers[c.text] ?? '').trim() })) : null, edited: option === 'approve' ? (detail?.noteActions?.messages?.length ? { messages: detail.noteActions.messages.filter((m) => (drafts[m.id] && (drafts[m.id].subject.trim() !== m.subject || drafts[m.id].body.trim() !== m.body.trim())) || (fileHow[m.id] && (fileHow[m.id].asAttachments !== !!m.asAttachments || fileHow[m.id].alwaysAttach))).map((m) => ({ id: m.id, subject: drafts[m.id]?.subject.trim() || null, body: drafts[m.id]?.body.trim() || null, ...(fileHow[m.id] ? { asAttachments: fileHow[m.id].asAttachments, alwaysAttach: fileHow[m.id].asAttachments && fileHow[m.id].alwaysAttach } : {}) })) } : editedCopy()) : null, escalateTo: option === 'escalate' ? escalateTo || null : null }) });
+      await api(`/decisions/${eventId}/resolve`, { method: 'POST', body: JSON.stringify({ option, note: note.trim() || null, verification: isBank && option === 'verify' ? { method, reference: reference || null, cop: cop || null } : null, engagement, selection, warnings: option === 'approve' && warnings.length ? warnings.map((c) => ({ text: c.text, answer: (answers[c.text] ?? '').trim() })) : null, edited: option === 'approve' ? (detail?.noteActions?.messages?.length ? { messages: detail.noteActions.messages.filter((m) => (drafts[m.id] && (drafts[m.id].subject.trim() !== m.subject || drafts[m.id].body.trim() !== m.body.trim())) || (fileHow[m.id] && (fileHow[m.id].asAttachments !== !!m.asAttachments || fileHow[m.id].alwaysAttach)) || Object.keys(howFor(m.id, outlook)).length > 0).map((m) => ({ id: m.id, subject: drafts[m.id]?.subject.trim() || null, body: drafts[m.id]?.body.trim() || null, ...(fileHow[m.id] ? { asAttachments: fileHow[m.id].asAttachments, alwaysAttach: fileHow[m.id].asAttachments && fileHow[m.id].alwaysAttach } : {}), ...howFor(m.id, outlook) })) } : (() => { const c = editedCopy(); const h = howFor('msg', outlook); return c || Object.keys(h).length ? { ...(c ?? {}), ...h } : null; })()) : null, escalateTo: option === 'escalate' ? escalateTo || null : null }) });
       setEditing(false);
       setDone(option);
       // The list moves on at once; the panel's own refresh happens behind it.
       onResolved?.();
       window.dispatchEvent(new Event('conveyi:counts'));
       void load().catch(() => {});
+      return true;
     } catch (e: unknown) {
       // Already dealt with (another tab, a double click): nothing is wrong, the item just goes.
-      if ((e as { status?: number }).status === 409) { onResolved?.(); window.dispatchEvent(new Event('conveyi:counts')); return; }
+      if ((e as { status?: number }).status === 409) { onResolved?.(); window.dispatchEvent(new Event('conveyi:counts')); return false; }
       setErr(e instanceof Error ? e.message : 'Could not record the decision.');
+      return false;
     } finally {
       setBusy(false);
     }
@@ -613,6 +684,11 @@ export function DecisionPanel({ eventId, inline = false, onResolved }: { eventId
                     <div className="s">{msg.subject}</div>
                     <pre className="b">{msg.body}</pre>
                   </>}
+                  {pending && msg.kind === 'message' && msg.channel !== 'none' && (
+                    <MailTools chosen={attachFor.msg ?? []} docs={caseDocs} onLoad={loadDocs} disabled={busy}
+                      onChange={(ids) => setAttachFor((cur) => ({ ...cur, msg: ids }))}
+                      onOutlook={d.options.includes('approve') ? () => openInOutlook('msg') : undefined} />
+                  )}
                 </>
               )}
             </div>
@@ -723,6 +799,11 @@ export function DecisionPanel({ eventId, inline = false, onResolved }: { eventId
                     <label className="dp-reply-h"><input type="checkbox" checked={on} disabled={busy} onChange={(e) => setPicked((prev) => { const next = new Set(prev ?? []); if (e.target.checked) next.add(m.id); else next.delete(m.id); return next; })} />{m.id === 'reply' ? 'Reply' : 'Email'} To {PARTY_TITLE[m.to] ?? m.to}</label>
                     <input className="eg-in" value={dr.subject} onChange={(e) => set({ subject: e.target.value })} disabled={busy || !on} aria-label="Subject" />
                     <textarea className="eg-in" rows={Math.min(16, Math.max(on ? 5 : 3, dr.body.split('\n').length + 1))} value={dr.body} onChange={(e) => set({ body: e.target.value })} disabled={busy || !on} aria-label="Message" />
+                    {on && (
+                      <MailTools chosen={attachFor[m.id] ?? []} docs={caseDocs} onLoad={loadDocs} disabled={busy}
+                        onChange={(ids) => setAttachFor((cur) => ({ ...cur, [m.id]: ids }))}
+                        onOutlook={() => openInOutlook(m.id)} />
+                    )}
                     {(() => {
                       const files = m.attach?.filter((x) => noteLines.actions.some((a) => picked?.has(a.id) && ((a.command === 'send_file_copy') || (x.what === '' && a.command === 'set_file_delivery'))));
                       if (!files?.length) return null;
