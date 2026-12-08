@@ -14,4 +14,4 @@ export const CONTACT_EMAIL = 'admin@caselightning.co.uk';
 export const ICO_REG = 'ZC321194';
 export const ICO_REGISTER_URL = `https://ico.org.uk/ESDWebPages/Entry/${ICO_REG}`;
 /** Whether the ICO has published the entry yet. Until it has, the security page shows the badge without the number or the link. */
-export const ICO_ON_REGISTER = false;
+export const ICO_ON_REGISTER = true;
