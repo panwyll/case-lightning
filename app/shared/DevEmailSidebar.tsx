@@ -53,7 +53,7 @@ const CSS = `
 .dm-cp-list button{border:0;background:none;text-align:left;padding:7px 9px;border-radius:6px;font:600 13px var(--font-manrope),system-ui,sans-serif;color:#14101f;cursor:pointer}
 .dm-cp-list button:hover{background:#f1edfb}.dm-cp-list button.on{background:#e4dcfb;color:#3b149e}
 .dm-cp-none{padding:8px;font-size:12.5px;color:#3f3a4a}
-.dm-as{display:flex;gap:5px;overflow-x:auto;padding-bottom:2px}
+.dm-as{display:flex;flex-wrap:wrap;gap:5px}
 .dm-as button{flex:none;border:1px solid #b9b2a4;background:#fff;border-radius:14px;padding:4px 10px;font:700 12px var(--font-manrope),system-ui,sans-serif;color:#14101f;cursor:pointer}
 .dm-as button.on{background:#5A27E0;border-color:#5A27E0;color:#fff}
 .dm-pick{width:100%;min-width:0;border:1px solid #8f86a3;border-radius:8px;padding:7px 9px;font:700 13px var(--font-manrope),system-ui,sans-serif;color:#14101f;background:#fff}
