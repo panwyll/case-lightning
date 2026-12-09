@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { AlertTriangle, Check, ChevronDown, ChevronRight, Hand } from '@/app/shared/icons';
 import { BusyButton } from './BusyButton';
 import { IssuesPanel } from './IssuesPanel';
+import { CaseAttach } from './CaseAttach';
 import type { Api, EngineState } from './types';
 import { WORK_CSS } from './WorkPanel';
 import { CASE_SHAPES, SHAPE_SPEC } from '@/lib/server/engine/shapes';
@@ -129,6 +130,10 @@ export function CaseQuickActions({ api, matterId, onChanged, lazy = false }: { a
       ...opt('cdd_refused', 'Client Will Not Give ID Or Source Of Funds', !completed), ...opt('cash_paid_in', 'Client Paid Cash In', !completed), ...opt('sanctions_designated', 'Someone Is Now On A Sanctions List', !completed),
       ...opt('sar', 'Report Made To The NCA (Hold)', !holdPending), ...opt('daml_granted', 'NCA Consent Received', holdPending), ...opt('daml_refused', 'NCA Consent Refused', holdPending),
     ] },
+    { id: 'mortgage', label: 'Mortgage', options: completed || !buying || !state?.hasLender ? [] : [
+      ...opt('mortgage_withdrawn', 'The Lender Withdrew The Offer', !!state?.mortgage && state.mortgage.status !== 'awaiting' && state.mortgage.status !== 'not_required'),
+      ...opt('mortgage_risk', 'The Mortgage Is At Risk'),
+    ] },
     { id: 'property', label: 'The Property', options: completed ? [] : [
       ...opt('damaged', 'The Property Was Damaged'), ...opt('not_vacant', 'Vacant Possession Not Given', exchanged), ...opt('early_access', 'Early Access Before Completion'), ...opt('seller_stays', 'The Seller Stays On After Completion'),
       ...opt('boundary_mismatch', 'The Boundary Differs From The Plan'), ...opt('adverse_possession', 'Part Of It Is Held Without Title', !exchanged), ...opt('deeds_lost', 'The Deeds Are Lost', !exchanged),
@@ -161,6 +166,7 @@ export function CaseQuickActions({ api, matterId, onChanged, lazy = false }: { a
   return (
     <span className="cqa" ref={box}>
       <style>{WORK_CSS + CSS}</style>
+      {live && <CaseAttach api={api} matterId={matterId} onChanged={onChanged} />}
       {live && <button type="button" data-tour="case-raise-issue" className="cqa-b" aria-label="Raise Issue" {...hover('issue')} onClick={() => { setTip(null); setErr(null); setReason(''); setWho(state?.partyNames?.[0] ?? ''); setWhat(''); setGroup(holdPending ? 'aml' : null); setAdded(null); setOpen(open === 'issue' ? null : 'issue'); }}><AlertTriangle size={16} /></button>}
       {!done && <button type="button" data-tour="case-take-over" className={`cqa-b${manual ? ' on' : ''}`} aria-label={manual ? 'Resume Automation' : 'Take Over Manually'} {...hover('manual')} onClick={() => { setTip(null); setErr(null); setReason(''); try { setWarnHidden(localStorage.getItem(WARN_KEY) === '1'); } catch { /* storage blocked */ } setOpen(open === 'manual' ? null : 'manual'); }}><Hand size={16} /></button>}
       {tip && !open && <span className="cqa-tip" role="tooltip" style={tip.which === 'issue' && !done ? { right: 38 } : { right: 0 }}>{TIPS[tip.which]}</span>}
@@ -203,7 +209,7 @@ export function CaseQuickActions({ api, matterId, onChanged, lazy = false }: { a
                   {!!what && <BusyButton disabled={!what || (isIsa && !until) || (isParty && !who.trim()) || (!isParty && !isShape && !isIsa && !['sar', 'daml_granted', 'daml_refused'].includes(what) && !reason.trim())} busyLabel="Recording…" doneLabel="Recorded" onClick={async () => {
                     setErr(null);
                     const deal = ['contract_race', 'lockout', 'reservation', 'renegotiated', 'sitting_tenant', 'nominee', 'buy_out', 'incentive', 'deposit_direct'].includes(what);
-                    const body = what === 'sdlt_amend' ? { type: 'sdlt_amended', newAmountPennies: Math.round(Number(fee.replace(/[£,\s]/g, '') || 0) * 100), reason: reason.trim() } : isCe ? { type: 'record_completion_event', event: what.slice(3), detail: reason.trim(), amountPennies: fee.trim() ? Math.round(Number(fee.replace(/[£,\s]/g, '')) * 100) : null, until: until || null } : isIsa ? { type: 'record_isa', isa: what.slice(4), ...(what === 'isa:lifetime_isa' ? { openedOn: until } : { closedOn: until }) } : isShape ? { type: 'add_shape', shape: what.slice(6) } : deal ? { type: 'record_deal_event', event: what, detail: reason.trim(), until: until || null, amountPennies: fee.trim() ? Math.round(Number(fee.replace(/[£,\s]/g, '')) * 100) : null } : ['damaged', 'not_vacant', 'early_access', 'seller_stays', 'boundary_mismatch', 'adverse_possession', 'deeds_lost', 'land_charge_entry', 'searches_declined'].includes(what) ? { type: 'record_property_event', event: what, detail: reason.trim() } : what === 'sar' ? { type: 'sar_made', note: reason.trim() || null } : what === 'daml_granted' || what === 'daml_refused' ? { type: 'daml_response', decision: what === 'daml_granted' ? 'granted' : 'refused', note: reason.trim() || null } : { type: 'record_party_event', event: what, party: who.trim(), hasAttorney: what === 'capacity_lost' ? lpa : null, note: reason.trim() || null };
+                    const body = what === 'mortgage_withdrawn' ? { type: 'mortgage_offer_withdrawn', reason: reason.trim() } : what === 'mortgage_risk' ? { type: 'raise_issue', kind: 'mortgage_at_risk', title: `Mortgage at risk: ${reason.trim()}`, gate: 'exchange' } : what === 'sdlt_amend' ? { type: 'sdlt_amended', newAmountPennies: Math.round(Number(fee.replace(/[£,\s]/g, '') || 0) * 100), reason: reason.trim() } : isCe ? { type: 'record_completion_event', event: what.slice(3), detail: reason.trim(), amountPennies: fee.trim() ? Math.round(Number(fee.replace(/[£,\s]/g, '')) * 100) : null, until: until || null } : isIsa ? { type: 'record_isa', isa: what.slice(4), ...(what === 'isa:lifetime_isa' ? { openedOn: until } : { closedOn: until }) } : isShape ? { type: 'add_shape', shape: what.slice(6) } : deal ? { type: 'record_deal_event', event: what, detail: reason.trim(), until: until || null, amountPennies: fee.trim() ? Math.round(Number(fee.replace(/[£,\s]/g, '')) * 100) : null } : ['damaged', 'not_vacant', 'early_access', 'seller_stays', 'boundary_mismatch', 'adverse_possession', 'deeds_lost', 'land_charge_entry', 'searches_declined'].includes(what) ? { type: 'record_property_event', event: what, detail: reason.trim() } : what === 'sar' ? { type: 'sar_made', note: reason.trim() || null } : what === 'daml_granted' || what === 'daml_refused' ? { type: 'daml_response', decision: what === 'daml_granted' ? 'granted' : 'refused', note: reason.trim() || null } : { type: 'record_party_event', event: what, party: who.trim(), hasAttorney: what === 'capacity_lost' ? lpa : null, note: reason.trim() || null };
                     try { await cmd(body); setReason(''); return true; }
                     catch (e: unknown) { setErr(e instanceof Error ? e.message : 'It did not save.'); return false; }
                   }}>Record</BusyButton>}

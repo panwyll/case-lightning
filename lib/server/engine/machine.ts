@@ -847,7 +847,11 @@ function automatic(state: MatterState, now: Date): NewEvent[] {
     const seenKeys = new Set<string>();
     const duplicate = pending.find((p) => { const k = sameAs(p); if (!k) return false; if (seenKeys.has(k)) return true; seenKeys.add(k); return false; });
     const rot = s.reportOnTitle;
-    if (rot.status === 'drafted' && rot.outOfDate && rot.draftId && rot.draftEventId) {
+    // The offer that was withdrawn has been replaced: a new one is in and checked, so the issue it raised is answered.
+    const replacedOffer = (s.mortgage.status === 'cleared' || s.mortgage.status === 'reviewed') ? Object.values(s.issues).find((i) => i.kind === 'mortgage_at_risk' && (i.status === 'open' || i.status === 'negotiating') && i.title.startsWith('Mortgage offer withdrawn') && !i.title.includes('after exchange')) : undefined;
+    if (replacedOffer) {
+      ev = { type: 'issue_resolved', actor: SYSTEM, payload: { issueId: replacedOffer.id, resolution: 'lender_confirmed', note: 'A new mortgage offer is in and checked.', costPennies: null, paidBy: null } };
+    } else if (rot.status === 'drafted' && rot.outOfDate && rot.draftId && rot.draftEventId) {
       // The report waiting for approval was written before this: it would go out missing it. Withdrawn, and written again
       // from the whole file (on its own once title, searches and enquiries are resolved), so nobody approves a stale report.
       ev = { type: 'report_on_title_rejected', actor: SYSTEM, payload: { draftId: rot.draftId, decisionEventId: rot.draftEventId, note: `Withdrawn by the engine: ${rot.outOfDate} after it was drafted, so it is drafted again from the whole file.` }, sourceDocumentId: rot.draftDocumentId };
@@ -2043,7 +2047,9 @@ function decideCore(s: MatterState, cmd: Command, ctx: DecideContext): NewEvent[
         const raised = issue(s, issueIds(s)(), 'mortgage_at_risk', `Mortgage offer withdrawn after exchange${cmd.reason ? `: ${cmd.reason}` : ''}`, `The client is bound to complete on ${s.exchange.completionDate ?? 'the contract date'} with or without the advance. Today: find out why the lender withdrew and whether it can be reinstated; look for replacement funding (another lender, bridging, family money, each with its own source-of-funds check); tell the client in writing that if they cannot complete the seller may serve notice and keep the deposit; keep the seller's solicitor informed if the date is at risk.`, 'completion');
         return [{ ...raised, payload: { ...(raised.payload as object), severity: 'critical' } } as NewEvent];
       }
-      return [{ type: 'mortgage_offer_withdrawn', actor: cmd.actor, payload: { reason: cmd.reason, lender: cmd.lender ?? s.mortgage.facts?.lender ?? null } }];
+      // Before exchange: the case waits for a new offer, and the issue carries the work (ask the lender or broker, ask the client, record the outcome).
+      const atRisk = openOf(s, 'mortgage_at_risk', 'Mortgage offer withdrawn') ? [] : [issue(s, issueIds(s)(), 'mortgage_at_risk', `Mortgage offer withdrawn${cmd.reason ? `: ${cmd.reason}` : ''}`, 'The lender has withdrawn the offer. Find out why and whether it can be reinstated, or a new lender found; do not exchange until a new offer is in and checked.', 'exchange')];
+      return [{ type: 'mortgage_offer_withdrawn', actor: cmd.actor, payload: { reason: cmd.reason, lender: cmd.lender ?? s.mortgage.facts?.lender ?? null } }, ...atRisk];
     }
     case 'withdraw_enquiry': {
       requireEnrolled(s);

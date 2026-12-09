@@ -1,5 +1,6 @@
 'use client';
 import { lowerTo } from './ProposalMessage';
+import { CaseAttach } from './CaseAttach';
 import { Spin } from './BusyButton';
 import { paths } from '@/lib/paths';
 import { CheckedDraft } from './CheckedDraft';
@@ -684,6 +685,7 @@ export function DecisionPanel({ eventId, inline = false, onResolved }: { eventId
               {ctx?.submitted ? <p className="dp-sub">{ctx.submitted.by}{ctx.submitted.at ? ` · ${fmtWhen(ctx.submitted.at)}` : ''}</p> : lead ? <p className="dp-sub">{lead}</p> : null}
             </div>
             <div className="dp-case" style={{ display: 'flex', gap: 8, alignItems: 'center', flexShrink: 0 }}>
+              <CaseAttach api={api} matterId={d.matterId} onChanged={() => void load().catch(() => {})} />
               {detail.shadowed && <span className="eg-chip shadow">shadow</span>}
               <span className={`eg-chip ${d.status === 'pending' ? 'pending' : d.status === 'actioned' ? 'ok' : 'info'}`}>{d.status}</span>
               <a href={`/conveyi/engine/${d.matterId}`} style={{ display: 'inline-flex', alignItems: 'center', gap: 2 }}>{detail.matter?.matterRef ?? d.matterRef}<ChevronRight size={16} /></a>
