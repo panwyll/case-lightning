@@ -8,6 +8,8 @@ A decision is a person's call on something the engine read or wants to do. It is
 - **Every option leads somewhere** (`rules.ts OPTIONS_FOR`):
   - approve → the step proceeds;
   - request further → an enquiry/query goes and a wait opens; the answer comes back as a new decision;
+    on an ID check it is **Ask The Client For More Information**: the email to the client is written in place (drafted,
+    then edited) and sent, and the check waits on the client again (`askClientOnDecision`);
   - refer to client / indemnity → recorded, the step proceeds on that basis;
   - reject (a proposal) → not sent; if the case still needs it, **Send It** ([triggers.md](triggers.md)); reject (a report) → **Draft Again**;
   - escalate → see below.
@@ -16,6 +18,10 @@ A decision is a person's call on something the engine read or wants to do. It is
 - **A report on title never waits on an out-of-date file**: if an enquiry is raised or answered, a search comes back or the title is read again while a report is waiting for approval, the engine withdraws that draft (`report_on_title_rejected` by the system, saying what changed). The report goes back to not started, not to a Draft Again task, and is written again from the whole file once title, searches and enquiries are resolved. A report a person rejected is still theirs to redraft.
 - **The client gets the client copy**: on a report on title, or a proposal that sends the completion statement, the reviewer reads the marked-up draft and edits the **Client Copy** (markers stripped, gaps kept, `client-copy.ts`); what is approved is what is sent and filed. A gap left in holds the send with a task naming it.
 - **Escalating names a person** who can open the case (`/matters/:id/escalate-to`); the machine refuses without one or to oneself. It leaves the handler's list and lands on theirs. Their answer settles the original in its own terms (a report approved/returned, a proposal sent/not, a held clear applied). Timer escalations go to the case handler.
+- **A possible PEP is a point on the ID review, not an issue of its own.** The reviewer weighs it: approving (with the
+  warning answered, e.g. a namesake with another date of birth) says it is not them; escalating raises the PEP issue
+  (enhanced due diligence, source of wealth and funds, the senior approval MLR 2017 reg 35 asks for, closer monitoring).
+  A sanctions match is still raised at once: a hard stop.
 - **Every decision cites its source** (a document, a page).
 - **Quick approve** only for standard sends; anything that reads a document or an AI draft opens to review. The same
   set can be approved from WhatsApp (Send / Don't Send / Later, `staff-approvals.ts`), as the person, with the Tasks
