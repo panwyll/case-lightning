@@ -513,8 +513,8 @@ function AdminPageInner() {
       window.localStorage.setItem(TOKEN_KEY, decodeURIComponent(m[1]));
       history.replaceState(null, '', window.location.pathname + window.location.search);
     }
-    api<{ userId?: string; role: string; email: string; displayName: string | null; tenantName?: string }>('/me')
-      .then((m) => { setMe(m); try { sessionStorage.setItem(ME_CACHE, JSON.stringify(m)); } catch { /* storage off */ } })
+    api<{ userId?: string; role: string; email: string; displayName: string | null; tenantName?: string; demo?: boolean }>('/me')
+      .then((m) => { setMe(m); if (m.demo) setTaskSort((cur) => (cur === 'urgency' ? 'case' : cur)); /* the demo reads one case after another */ try { sessionStorage.setItem(ME_CACHE, JSON.stringify(m)); } catch { /* storage off */ } })
       .catch(() => { setMe(null); try { sessionStorage.removeItem(ME_CACHE); } catch { /* storage off */ } })
       .finally(() => setMeLoading(false));
   }, []);

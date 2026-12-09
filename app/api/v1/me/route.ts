@@ -1,3 +1,4 @@
+import { localOnly } from '@/lib/server/local-demo';
 import { assertFeature } from '@/lib/server/config';
 import { requireUser } from '@/lib/server/session';
 import { queryOne } from '@/lib/server/db';
@@ -15,7 +16,7 @@ export async function GET() {
       `select t.name, t.onboarded_at, (select is_developer from app_user where id = $2) as is_developer from tenant t where t.id = $1`,
       [user.tenantId, user.userId]
     ).catch(() => null);
-    return ok({ ...user, tenantName: t?.name ?? null, onboarded: !!t?.onboarded_at, isDeveloper: !!t?.is_developer });
+    return ok({ ...user, tenantName: t?.name ?? null, onboarded: !!t?.onboarded_at, isDeveloper: !!t?.is_developer, demo: localOnly() });
   } catch (error) {
     return fail(error);
   }
