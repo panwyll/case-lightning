@@ -29,6 +29,8 @@ const CSS = `
 .wa-how ol{margin:10px 0 12px;padding-left:22px;display:grid;gap:6px}
 .wa-how li{display:list-item;list-style:decimal}
 .wa-how li::marker{font-weight:700;color:#475569}
+.wa-how ul,.wa-list{margin:8px 0 4px;padding-left:20px;display:grid;gap:5px;font-size:13.5px;line-height:1.55;max-width:760px}
+.wa-how ul li,.wa-list li{list-style:disc}
 .wa-note{margin:0;padding:10px 12px;border:1px solid #bbf7d0;background:#f0fdf4;border-radius:8px}
 .wa-copy{display:flex;gap:8px;align-items:center;margin-top:6px;max-width:760px}
 .wa-copy input{flex:1;min-width:0;padding:8px 10px;border:1px solid #cbd5e1;border-radius:8px;font-size:12.5px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;background:#f8fafc;color:#0f172a}
@@ -49,6 +51,35 @@ function Copy({ id, label, value }: { id: string; label: string; value: string }
         <input id={id} readOnly value={value} onFocus={(e) => e.currentTarget.select()} />
         <button className="eg-btn" type="button" onClick={() => { void navigator.clipboard.writeText(value).then(() => { setDone(true); setTimeout(() => setDone(false), 1800); }).catch(() => {}); }}>{done ? <><Check /> Copied</> : 'Copy'}</button>
       </div>
+    </div>
+  );
+}
+
+/** What a firm needs before Meta's window: the number, the business account, the name, the logo, a card. */
+function BeforeYouStart() {
+  return (
+    <div className="wa-how">
+      <b>Before You Start</b>
+      <ul>
+        <li>A number your firm owns that can take a text or call for the code. It can&apos;t be on the ordinary WhatsApp app: delete that WhatsApp account on the phone first.</li>
+        <li>Your firm&apos;s Meta business account (or create one in Meta&apos;s window).</li>
+        <li>The display name clients will see: your firm&apos;s trading name, as on your website. Meta reviews it.</li>
+        <li>Your logo, square, and a card for Meta&apos;s charges.</li>
+      </ul>
+    </div>
+  );
+}
+
+/** Clients see the firm, never CONVEYi: the profile is set in Meta's WhatsApp Manager. */
+function YourBrand() {
+  return (
+    <div className="eg-card" style={{ padding: 14, marginBottom: 12 }}>
+      <b>Your Firm On WhatsApp</b>
+      <ul className="wa-list">
+        <li>In <a href="https://business.facebook.com/wa/manage/phone-numbers/" target="_blank" rel="noreferrer">WhatsApp Manager</a> &gt; Phone Numbers &gt; your number &gt; <b>Profile</b>: your logo as the profile picture, and the About, Description, Address, Email and Website clients see.</li>
+        <li>The display name shows there as approved, pending or rejected. Until it is approved, clients may see the number instead.</li>
+        <li>WhatsApp Manager &gt; Settings &gt; <b>Payment Methods</b>: a card. Meta bills your firm directly.</li>
+      </ul>
     </div>
   );
 }
@@ -255,6 +286,7 @@ export default function WhatsAppPage() {
             </div>
             {registering && c?.statusDetail && <div className="eg-err" style={{ marginTop: 10 }}>{c.statusDetail}</div>}
             {registering && s.canManage && <RegisterNumber onDone={() => void load()} />}
+            {!connected && !registering && s.canManage && <BeforeYouStart />}
             {!connected && !registering && s.canManage && s.signup && <ConnectWithMeta signup={s.signup} onDone={() => void load()} />}
             {!connected && !registering && s.canManage && s.signup && (
               <button className="eg-btn" type="button" style={{ marginTop: 10 }} onClick={() => setOwnApp(!ownApp)}>{ownApp ? 'Hide' : 'Use Your Own Meta App'}</button>
@@ -270,6 +302,8 @@ export default function WhatsAppPage() {
               </>
             )}
           </div>
+
+          {connected && s.canManage && <YourBrand />}
 
           {connected && (
             <div className="eg-card" style={{ padding: 14, marginBottom: 12 }}>

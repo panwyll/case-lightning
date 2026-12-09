@@ -1,6 +1,6 @@
 # WhatsApp
 
-Each firm connects its own WhatsApp Business number on Meta's Cloud API (Tools → WhatsApp,
+The firm-facing setup guide is `whatsapp-setup.md`. Each firm connects its own WhatsApp Business number on Meta's Cloud API (Tools → WhatsApp,
 `lib/server/comms/whatsapp-firm.ts`, migration 146). Clients hear from the firm, and the firm owns
 the conversations. `WHATSAPP_*` in the environment is only a fallback for a deployment serving one firm.
 

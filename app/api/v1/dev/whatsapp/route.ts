@@ -14,7 +14,7 @@ export const dynamic = 'force-dynamic';
 export const maxDuration = 120;
 
 type As = 'client' | 'fee_earner' | 'management';
-type Msg = { id: string; direction: 'IN' | 'OUT'; body: string; template: string | null; status: string; at: string };
+type Msg = { id: string; direction: 'IN' | 'OUT'; body: string; template: string | null; status: string; at: string; subject?: string | null };
 
 /**
  * Demo servers only: the demo phone (/dev/whatsapp). Choose who is holding it (a case's client, its fee earner, or the
@@ -74,14 +74,20 @@ async function holder(tenantId: string, userId: string, as: As, matterId: string
   return { phone, name: u.display_name ?? u.email, userId: u.id as string | null, setUp: as === 'management' ? ['Daily Heads-Up', 'Urgent Alerts'] : ['Urgent Alerts On Their Cases'] };
 }
 
-async function thread(tenantId: string, phone: string): Promise<Msg[]> {
+async function thread(tenantId: string, phone: string, clientOf: string | null): Promise<Msg[]> {
   const rows = await query<{ id: string; direction: 'IN' | 'OUT'; body: string; template: string | null; status: string; at: Date }>(
     `select id, direction, body, template, status, created_at as at from client_message
       where tenant_id = $1 and channel = 'whatsapp' and regexp_replace(coalesce(address, ''), '\\D', '', 'g') = $2
       order by created_at asc, direction desc limit 300`,
     [tenantId, phone]
   );
-  return rows.map((m) => ({ ...m, at: m.at.toISOString() }));
+  const wa: Msg[] = rows.map((m) => ({ ...m, at: m.at.toISOString() }));
+  if (!clientOf) return wa;
+  // A client's phone also carries every email to or from them: whatever reaches them by email reaches them here.
+  // The 'there is an update' template is left out: here the message itself shows.
+  const { clientEmailsAsChat } = await import('@/lib/server/dev-email-threads');
+  const emails: Msg[] = (await clientEmailsAsChat(tenantId, clientOf)).map((e) => ({ id: e.id, direction: e.direction, body: e.body, subject: e.subject, template: null, status: 'SENT', at: e.at }));
+  return [...wa.filter((m) => m.template !== 'conveyi_case_update'), ...emails].sort((a, b) => a.at.localeCompare(b.at)).slice(-300);
 }
 
 export async function GET(req: NextRequest) {
@@ -105,7 +111,7 @@ export async function GET(req: NextRequest) {
     const as = asOf(p.get('as'));
     const matterId = p.get('matter') ? z.string().uuid().parse(p.get('matter')) : null;
     const who = await holder(user.tenantId, user.userId, as, matterId);
-    return ok({ ...base, holder: { as, ...who }, thread: await thread(user.tenantId, who.phone) });
+    return ok({ ...base, holder: { as, ...who }, thread: await thread(user.tenantId, who.phone, as === 'client' ? matterId : null) });
   } catch (error) {
     return fail(error);
   }

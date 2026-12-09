@@ -9,6 +9,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { usePathname } from 'next/navigation';
 import { Mail, Paperclip, ChevronRight, WhatsAppIcon } from '@/app/shared/icons';
+import { DevPhone } from '@/app/dev/whatsapp/DevPhone';
 
 type Msg = { id: string; at: string; who: 'firm' | 'other'; fromName: string; fromAddress: string | null; role: string | null; to: string[]; subject: string | null; body: string; attachments: string[]; how: 'sent' | 'filed' };
 type Channel = 'email' | 'whatsapp';
@@ -23,8 +24,17 @@ const CSS = `
 .dm-tab span.v{writing-mode:vertical-rl;transform:rotate(180deg);letter-spacing:.02em}
 .dm-tab .n{min-width:18px;height:18px;border-radius:9px;background:#fff;color:#1c1530;font-size:11px;font-weight:800;display:flex;align-items:center;justify-content:center;padding:0 4px;box-sizing:border-box}
 .dm-tab:focus-visible,.dm-x:focus-visible,.dm-more:focus-visible,.dm-pick:focus-visible{outline:2px solid #1c1530;outline-offset:2px}
-.dm-panel{position:fixed;width:400px;height:min(760px,calc(100vh - ${TOP + 28}px));min-width:300px;min-height:280px;max-width:calc(100vw - 16px);max-height:calc(100vh - 16px);resize:both;overflow:hidden;z-index:45;background:#e9e5dd;border:1px solid #8f86a3;border-radius:12px;box-shadow:0 12px 36px rgba(28,21,48,.28);display:flex;flex-direction:column;font-family:var(--font-manrope),system-ui,sans-serif;color:#14101f}
-.dm-panel.wa{background:#e5ddd5}
+.dm-panel{position:fixed;width:400px;height:min(760px,calc(100vh - ${TOP + 84}px));min-width:300px;min-height:280px;max-width:calc(100vw - 16px);max-height:calc(100vh - 16px);overflow:visible;z-index:45;background:#e9e5dd;border:1px solid #8f86a3;border-radius:12px;box-shadow:0 12px 36px rgba(28,21,48,.28);display:flex;flex-direction:column;font-family:var(--font-manrope),system-ui,sans-serif;color:#14101f}
+.dm-panel.wa{background:#efeae2}
+.dm-panel>.dm-head{border-radius:11px 11px 0 0}
+.dm-panel>.dm-list{border-radius:0 0 11px 11px;min-height:0}
+.dm-panel>.dp-emb{border-radius:0 0 11px 11px;overflow:hidden;min-height:0}
+.dm-edge{position:absolute;z-index:2}
+.dm-edge.n,.dm-edge.s{left:10px;right:10px;height:8px;cursor:ns-resize}.dm-edge.n{top:-4px}.dm-edge.s{bottom:-4px}
+.dm-edge.e,.dm-edge.w{top:10px;bottom:10px;width:8px;cursor:ew-resize}.dm-edge.e{right:-4px}.dm-edge.w{left:-4px}
+.dm-edge.ne,.dm-edge.nw,.dm-edge.se,.dm-edge.sw{width:14px;height:14px}
+.dm-edge.ne{top:-5px;right:-5px;cursor:nesw-resize}.dm-edge.sw{bottom:-5px;left:-5px;cursor:nesw-resize}
+.dm-edge.nw{top:-5px;left:-5px;cursor:nwse-resize}.dm-edge.se{bottom:-5px;right:-5px;cursor:nwse-resize}
 .dm-head{background:#fff;border-bottom:1px solid #cfc8ba;padding:12px 14px 10px;display:flex;flex-direction:column;gap:8px;cursor:move;user-select:none;touch-action:none}
 .dm-head button,.dm-head select{cursor:pointer}
 .dm-panel.wa .dm-head{background:#075e54;border-bottom:0;color:#fff}
@@ -66,6 +76,25 @@ const dayOf = (iso: string) => {
 const timeOf = (iso: string) => new Date(iso).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
 const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
 
+type Box = { x: number; y: number; w: number; h: number };
+type Edge = 'n' | 's' | 'e' | 'w' | 'ne' | 'nw' | 'se' | 'sw';
+const EDGES: Edge[] = ['n', 's', 'e', 'w', 'ne', 'nw', 'se', 'sw'];
+const MIN_W = 320, MIN_H = 300;
+/** The window after dragging an edge (or the header, 'move') by dx, dy: never smaller than its least, never off the screen. */
+function reshape(b: Box, edge: Edge | 'move', dx: number, dy: number): Box {
+  const W = window.innerWidth, H = window.innerHeight;
+  let { x, y, w, h } = b;
+  if (edge === 'move') { x += dx; y += dy; }
+  else {
+    if (edge.includes('e')) w = Math.max(MIN_W, Math.min(W - x, w + dx));
+    if (edge.includes('s')) h = Math.max(MIN_H, Math.min(H - y, h + dy));
+    if (edge.includes('w')) { const nx = Math.max(0, Math.min(x + w - MIN_W, x + dx)); w += x - nx; x = nx; }
+    if (edge.includes('n')) { const ny = Math.max(0, Math.min(y + h - MIN_H, y + dy)); h += y - ny; y = ny; }
+  }
+  w = Math.min(w, W); h = Math.min(h, H);
+  return { x: Math.min(Math.max(0, x), W - w), y: Math.min(Math.max(0, y), H - h), w, h };
+}
+
 const store = {
   get: (k: string): string | null => { try { return localStorage.getItem(`conveyi:dev-mail:${k}`); } catch { return null; } },
   set: (k: string, v: string) => { try { localStorage.setItem(`conveyi:dev-mail:${k}`, v); } catch { /* storage off */ } },
@@ -78,12 +107,12 @@ async function getJson<T>(url: string): Promise<T | null> {
   } catch { return null; }
 }
 
-function Bubble({ m, wa }: { m: Msg; wa: boolean }) {
+function Bubble({ m }: { m: Msg }) {
   const [open, setOpen] = useState(false);
   const long = m.body.split('\n').length > 9 || m.body.length > 600;
   return (
     <div className={`dm-b ${m.who}`}>
-      <div className="dm-from" style={{ color: m.who === 'firm' ? (wa ? '#075e54' : '#3b149e') : inkOf(m.fromAddress ?? m.fromName) }}>
+      <div className="dm-from" style={{ color: m.who === 'firm' ? '#3b149e' : inkOf(m.fromAddress ?? m.fromName) }}>
         {m.fromName}{m.role && <span className="dm-role">{m.role}</span>}
       </div>
       {m.to.length > 0 && <div className="dm-to">to {m.to.join(', ')}</div>}
@@ -100,24 +129,23 @@ export function DevEmailSidebar() {
   const pathname = usePathname();
   const [open, setOpen] = useState<Channel | null>(null);
   const [threads, setThreads] = useState<Thread[]>([]);
-  const [waThreads, setWaThreads] = useState<Thread[]>([]);
-  const [waSeen, setWaSeen] = useState(0);
   const [picked, setPicked] = useState<string>(NONE);
   const [messages, setMessages] = useState<Msg[] | null>(null);
   const [seen, setSeen] = useState(0);
   const list = useRef<HTMLDivElement>(null);
   const atBottom = useRef(true);
-  // Where the window sits: dragged by its header anywhere on the screen, remembered; null = its place on the right.
-  const [pos, setPos] = useState<{ x: number; y: number } | null>(null);
+  // The window: dragged by its header and sized from any edge or corner, remembered; null = its place on the right.
+  const [box, setBox] = useState<Box | null>(null);
   const panel = useRef<HTMLElement>(null);
-  const drag = (e: ReactPointerEvent<HTMLDivElement>) => {
-    if ((e.target as HTMLElement).closest('button,select') || !panel.current) return;
+  const grab = (e: ReactPointerEvent<HTMLElement>, edge: Edge | 'move') => {
+    if (!panel.current) return;
+    if (edge === 'move' && (e.target as HTMLElement).closest('button,select,input,a')) return;
     const r = panel.current.getBoundingClientRect();
-    const dx = e.clientX - r.left, dy = e.clientY - r.top;
-    const clamp = (x: number, y: number) => ({ x: Math.min(Math.max(0, x), window.innerWidth - 80), y: Math.min(Math.max(0, y), window.innerHeight - 48) });
-    let last = { x: r.left, y: r.top };
-    const move = (ev: PointerEvent) => { last = clamp(ev.clientX - dx, ev.clientY - dy); setPos(last); };
-    const up = () => { window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); store.set('pos', JSON.stringify(last)); };
+    const start = { x: r.left, y: r.top, w: r.width, h: r.height };
+    const sx = e.clientX, sy = e.clientY;
+    let last = start;
+    const move = (ev: PointerEvent) => { last = reshape(start, edge, ev.clientX - sx, ev.clientY - sy); setBox(last); };
+    const up = () => { window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); store.set('box', JSON.stringify(last)); };
     window.addEventListener('pointermove', move);
     window.addEventListener('pointerup', up);
     e.preventDefault();
@@ -127,19 +155,17 @@ export function DevEmailSidebar() {
     const o = store.get('open');
     setOpen(o === 'whatsapp' ? 'whatsapp' : o === '1' || o === 'email' ? 'email' : null);
     setSeen(Number(store.get('seen') ?? 0));
-    setWaSeen(Number(store.get('wa-seen') ?? 0));
     const p = store.get('picked');
     if (p) setPicked(p);
-    try { const q = JSON.parse(store.get('pos') ?? 'null'); if (q && typeof q.x === 'number' && typeof q.y === 'number') setPos({ x: Math.min(q.x, window.innerWidth - 80), y: Math.min(q.y, window.innerHeight - 48) }); } catch { /* the default place */ }
+    try { const q = JSON.parse(store.get('box') ?? 'null'); if (q && [q.x, q.y, q.w, q.h].every((n) => typeof n === 'number')) setBox(reshape(q, 'move', 0, 0)); } catch { /* the default place */ }
   }, []);
 
   const loadThreads = useCallback(async () => {
-    const [e, w] = await Promise.all([getJson<{ threads: Thread[] }>('/api/v1/dev/email-threads'), getJson<{ threads: Thread[] }>('/api/v1/dev/email-threads?channel=whatsapp')]);
+    const e = await getJson<{ threads: Thread[] }>('/api/v1/dev/email-threads');
     if (e) setThreads(e.threads);
-    if (w) setWaThreads(w.threads);
   }, []);
-  const loadMessages = useCallback(async (key: string, ch: Channel) => {
-    const r = await getJson<{ messages: Msg[] }>(`/api/v1/dev/email-threads?${ch === 'whatsapp' ? 'channel=whatsapp&' : ''}matter=${encodeURIComponent(key)}`);
+  const loadMessages = useCallback(async (key: string) => {
+    const r = await getJson<{ messages: Msg[] }>(`/api/v1/dev/email-threads?matter=${encodeURIComponent(key)}`);
     if (r) setMessages(r.messages);
   }, []);
 
@@ -166,30 +192,29 @@ export function DevEmailSidebar() {
     return () => clearInterval(t);
   }, [open, loadThreads]);
   useEffect(() => {
-    if (!open) return;
+    if (open !== 'email') return;
     setMessages(null);
     atBottom.current = true;
-    void loadMessages(picked, open);
-    const t = setInterval(() => void loadMessages(picked, open), 4000);
+    void loadMessages(picked);
+    const t = setInterval(() => void loadMessages(picked), 4000);
     return () => clearInterval(t);
   }, [open, picked, loadMessages]);
 
   const total = useMemo(() => threads.reduce((n, t) => n + t.count, 0), [threads]);
-  const waTotal = useMemo(() => waThreads.reduce((n, t) => n + t.count, 0), [waThreads]);
   useEffect(() => {
     if (open === 'email' && total) { setSeen(total); store.set('seen', String(total)); }
-    if (open === 'whatsapp' && waTotal) { setWaSeen(waTotal); store.set('wa-seen', String(waTotal)); }
-  }, [open, total, waTotal]);
+  }, [open, total]);
   useEffect(() => {
     const el = list.current;
     if (el && atBottom.current) el.scrollTop = el.scrollHeight;
   }, [messages]);
 
   const toggle = (v: Channel | null) => { setOpen(v); store.set('open', v ?? '0'); };
+  const choose = (id: string) => { setPicked(id); store.set('picked', id); };
   const fresh = Math.max(0, total - seen);
-  const waFresh = Math.max(0, waTotal - waSeen);
   const wa = open === 'whatsapp';
-  const shown = wa ? waThreads : threads;
+  // In reference order (CL-2501 before CL-2510), the emails on no case last.
+  const shown = useMemo(() => [...threads].sort((a, b) => (!a.matterId ? 1 : !b.matterId ? -1 : (a.ref ?? '').localeCompare(b.ref ?? '', 'en', { numeric: true }))), [threads]);
   const known = shown.some((t) => (t.matterId ?? NONE) === picked);
   const current = shown.find((t) => (t.matterId ?? NONE) === picked);
 
@@ -202,10 +227,9 @@ export function DevEmailSidebar() {
           <span className="v">Emails</span>
           {fresh > 0 && <span className="n">{fresh > 99 ? '99+' : fresh}</span>}
         </button>
-        <button type="button" className="dm-tab wa" onClick={() => toggle('whatsapp')} aria-label={`Open the client's WhatsApp${waFresh ? `, ${waFresh} new` : ''}`}>
+        <button type="button" className="dm-tab wa" onClick={() => toggle('whatsapp')} aria-label="Open the WhatsApp phone">
           <WhatsAppIcon size={16} />
           <span className="v">WhatsApp</span>
-          {waFresh > 0 && <span className="n">{waFresh > 99 ? '99+' : waFresh}</span>}
         </button>
       </>
     );
@@ -215,38 +239,43 @@ export function DevEmailSidebar() {
   return (
     <>
       <style>{CSS}</style>
-      <aside ref={panel} className={`dm-panel${wa ? ' wa' : ''}`} style={pos ? { left: pos.x, top: pos.y, maxHeight: `calc(100vh - ${pos.y + 8}px)` } : { right: 12, top: TOP + 12 }} aria-label={wa ? "The client's WhatsApp" : 'Demo emails'}>
-        <div className="dm-head" onPointerDown={drag} onDoubleClick={(e) => { if (!(e.target as HTMLElement).closest('button,select')) { setPos(null); store.set('pos', 'null'); } }}>
+      <aside ref={panel} className={`dm-panel${wa ? ' wa' : ''}`} style={box ? { left: box.x, top: box.y, width: box.w, height: box.h } : { right: 12, top: TOP + 12 }} aria-label={wa ? 'WhatsApp phone' : 'Demo emails'}>
+        {EDGES.map((d) => <div key={d} className={`dm-edge ${d}`} onPointerDown={(e) => grab(e, d)} aria-hidden="true" />)}
+        <div className="dm-head" onPointerDown={(e) => grab(e, 'move')} onDoubleClick={(e) => { if (!(e.target as HTMLElement).closest('button,select')) { setBox(null); store.set('box', 'null'); } }}>
           <div className="dm-row">
-            <div className="dm-title">{wa ? <WhatsAppIcon size={18} /> : <Mail size={18} />}{current?.ref ? `${current.ref}${current.address ? `, ${current.address}` : ''}` : wa ? 'WhatsApp' : picked === NONE ? 'Emails On No Case' : 'Emails'}</div>
-            <button type="button" className="dm-x" onClick={() => toggle(wa ? 'email' : 'whatsapp')} aria-label={wa ? 'Show the emails' : "Show the client's WhatsApp"}>{wa ? <Mail size={16} /> : <WhatsAppIcon size={16} />}</button>
+            <div className="dm-title">{wa ? <><WhatsAppIcon size={18} />WhatsApp</> : <><Mail size={18} />{current?.ref ? `${current.ref}${current.address ? `, ${current.address}` : ''}` : picked === NONE ? 'Emails On No Case' : 'Emails'}</>}</div>
+            <button type="button" className="dm-x" onClick={() => toggle(wa ? 'email' : 'whatsapp')} aria-label={wa ? 'Show the emails' : 'Show the WhatsApp phone'}>{wa ? <Mail size={16} /> : <WhatsAppIcon size={16} />}</button>
             <button type="button" className="dm-x" onClick={() => toggle(null)} aria-label="Fold the sidebar away"><ChevronRight size={16} /></button>
           </div>
-          <select id="dm-pick" className="dm-pick" value={picked} aria-label="Conversation" onChange={(e) => { setPicked(e.target.value); store.set('picked', e.target.value); }}>
-            {!known && picked !== NONE && <option value={picked}>{wa ? 'This case (no messages yet)' : 'This case (no emails yet)'}</option>}
-            {shown.map((t) => (
-              <option key={t.matterId ?? NONE} value={t.matterId ?? NONE}>
-                {t.matterId ? `${t.ref ?? 'Case'}${t.address ? `, ${t.address}` : ''}` : 'Not on a case'} ({t.count})
-              </option>
-            ))}
-            {!wa && !threads.some((t) => !t.matterId) && <option value={NONE}>Not on a case (0)</option>}
-          </select>
+          {!wa && (
+            <select id="dm-pick" className="dm-pick" value={picked} aria-label="Conversation" onChange={(e) => choose(e.target.value)}>
+              {!known && picked !== NONE && <option value={picked}>This case (no emails yet)</option>}
+              {shown.map((t) => (
+                <option key={t.matterId ?? NONE} value={t.matterId ?? NONE}>
+                  {t.matterId ? [t.ref ?? 'Case', t.address?.split(',')[0]].filter(Boolean).join(' · ') : 'Not on a case'} ({t.count})
+                </option>
+              ))}
+              {!threads.some((t) => !t.matterId) && <option value={NONE}>Not on a case (0)</option>}
+            </select>
+          )}
         </div>
-        <div className="dm-list" ref={list} onScroll={(e) => { const el = e.currentTarget; atBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 60; }}>
-          {messages === null && <div className="dm-empty">Loading…</div>}
-          {messages?.length === 0 && <div className="dm-empty">{wa ? 'No messages with the client yet.' : 'No emails on this case yet.'}</div>}
-          {messages?.map((m) => {
-            const day = dayOf(m.at);
-            const sep = day !== lastDay;
-            lastDay = day;
-            return (
-              <div key={m.id} style={{ display: 'contents' }}>
-                {sep && <div className="dm-day">{day}</div>}
-                <Bubble m={m} wa={wa} />
-              </div>
-            );
-          })}
-        </div>
+        {wa ? <DevPhone embedded caseId={picked} onCase={choose} /> : (
+          <div className="dm-list" ref={list} onScroll={(e) => { const el = e.currentTarget; atBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 60; }}>
+            {messages === null && <div className="dm-empty">Loading…</div>}
+            {messages?.length === 0 && <div className="dm-empty">No emails on this case yet.</div>}
+            {messages?.map((m) => {
+              const day = dayOf(m.at);
+              const sep = day !== lastDay;
+              lastDay = day;
+              return (
+                <div key={m.id} style={{ display: 'contents' }}>
+                  {sep && <div className="dm-day">{day}</div>}
+                  <Bubble m={m} />
+                </div>
+              );
+            })}
+          </div>
+        )}
       </aside>
     </>
   );

@@ -16,7 +16,7 @@ import { databaseIsLocal } from '../local-demo';
 const CUSTOMER_DOCS = [
   'spec/README.md', 'spec/tasks.md', 'spec/triggers.md', 'spec/waits.md', 'spec/issues.md', 'spec/decisions.md', 'spec/ui.md', 'spec/variants.md', 'spec/documents.md',
   'conveyancing-process-model.md', 'transaction-types.md', 'case-model.md', 'caseload-ux.md', 'conveyance-engine.md', 'engine-issues.md', 'engine-eventualities.md',
-  'conditions-register.md', 'intake.md', 'email-filing.md', 'sign-in.md', 'proof-of-funds.md', 'whatsapp.md',
+  'conditions-register.md', 'intake.md', 'email-filing.md', 'sign-in.md', 'proof-of-funds.md', 'whatsapp.md', 'whatsapp-setup.md',
   'intouch-integration.md', 'leap-integration.md', 'infotrack-integration.md', 'two-way-sync-design.md',
   'epa.md', 'epa-categories.md',
   'document-rules/inbound.md', 'document-rules/outbound.md',

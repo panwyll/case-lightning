@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 
 type As = 'client' | 'fee_earner' | 'management';
 type Case = { id: string; ref: string; address: string | null; client: string | null; handler: string | null };
-type Msg = { id: string; direction: 'IN' | 'OUT'; body: string; template: string | null; status: string; at: string };
+type Msg = { id: string; direction: 'IN' | 'OUT'; body: string; template: string | null; status: string; at: string; subject?: string | null };
 type Holder = { as: As; phone: string; name: string; userId: string | null; setUp: string[] };
 type View = { connected: boolean; firm: string; firmNumber: string | null; cases: Case[]; holder?: Holder; thread?: Msg[] };
 
@@ -18,6 +18,16 @@ const SUGGEST: Record<As, string[]> = {
   management: ['Thanks'],
 };
 
+/** A long message folds to its first lines, with Show More. */
+function Body({ text }: { text: string }) {
+  const [open, setOpen] = useState(false);
+  const long = text.split('\n').length > 9 || text.length > 600;
+  return <>{<p className={long && !open ? 'clip' : ''}>{text}</p>}{long && <button type="button" className="dp-more" onClick={() => setOpen(!open)}>{open ? 'Show Less' : 'Show More'}</button>}</>;
+}
+
+/** Cases in reference order (CL-2501 before CL-2510), each as reference, client, street. */
+const sorted = (cs: Case[]) => [...cs].sort((a, b) => a.ref.localeCompare(b.ref, 'en', { numeric: true }));
+const caseLabel = (x: Case) => [x.ref, x.client, x.address?.split(',')[0]].filter(Boolean).join(' · ');
 const time = (iso: string) => new Date(iso).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
 const day = (iso: string) => new Date(iso).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' });
 const pretty = (digits: string) => (digits.startsWith('44') ? `0${digits.slice(2, 6)} ${digits.slice(6)}` : `+${digits}`);
@@ -38,7 +48,7 @@ async function call<T>(query: string, init?: RequestInit): Promise<T> {
  * firm's management) and the case, and show what CONVEYi does: a client's question answered from their portal or
  * passed to the fee earner, an urgent alert, the morning heads-up. Messages arrive as Meta would deliver them.
  */
-export function DevPhone() {
+export function DevPhone({ embedded = false, caseId, onCase }: { embedded?: boolean; caseId?: string; onCase?: (id: string) => void } = {}) {
   const [v, setV] = useState<View | null>(null);
   const [as, setAs] = useState<As>('client');
   const [matter, setMatter] = useState<string>('');
@@ -54,6 +64,8 @@ export function DevPhone() {
     const m = new URLSearchParams(window.location.search).get('matter') ?? store.get('matter'); if (m) setMatter(m);
     setReady(true);
   }, []);
+  // In the sidebar the case follows the page.
+  useEffect(() => { if (embedded && caseId && caseId !== 'none') setMatter(caseId); }, [embedded, caseId]);
 
   const load = useCallback(async () => {
     if (!ready) return;
@@ -62,7 +74,7 @@ export function DevPhone() {
       const r = await call<View>(q);
       setV(r);
       // A case asked for that is not open here (closed, or from before a reseed): the first one instead.
-      if (r.cases.length && !r.cases.some((x) => x.id === matter)) setMatter(r.cases[0].id);
+      if (r.cases.length && !r.cases.some((x) => x.id === matter)) setMatter(sorted(r.cases)[0].id);
     } catch (e) { setErr(e instanceof Error ? e.message : 'Could not load.'); }
   }, [as, matter, ready]);
 
@@ -72,7 +84,7 @@ export function DevPhone() {
   useEffect(() => { const el = chat.current; if (el) el.scrollTop = el.scrollHeight; }, [v?.thread?.length, v?.holder?.phone]);
 
   const pick = (a: As) => { setAs(a); store.set('as', a); };
-  const pickCase = (id: string) => { setMatter(id); store.set('matter', id); };
+  const pickCase = (id: string) => { setMatter(id); store.set('matter', id); onCase?.(id); };
 
   const post = async (label: string, payload: Record<string, unknown>) => {
     if (!v?.holder) return;
@@ -94,6 +106,68 @@ export function DevPhone() {
   // Only once the phone is in the hands just chosen: a click before then would act as the last person.
   const h = v?.holder?.as === as ? v.holder : undefined;
   let lastDay = '';
+  const cases = sorted(v?.cases ?? []);
+  const conversation = (
+    <>
+        <div className="dp-chat" ref={chat}>
+          <div className="dp-sys">Messages to this business are kept by the firm on your case.</div>
+          {!h && <p className="dp-empty">{err ?? 'Loading…'}</p>}
+          {h && v?.thread?.length === 0 && <p className="dp-empty">No messages yet. Type one below, or pick a suggestion.</p>}
+          {v?.thread?.map((m) => {
+            const d = day(m.at);
+            const showDay = d !== lastDay;
+            lastDay = d;
+            // The person holding the phone wrote IN (to the firm): their bubbles are on the right.
+            const mine = m.direction === 'IN';
+            return (
+              <div key={m.id}>
+                {showDay && <div className="dp-day">{d}</div>}
+                <div className={`dp-msg ${mine ? 'mine' : 'theirs'}`}>
+                  {!mine && m.template?.startsWith('conveyi_') && <em>Business template</em>}
+                  {m.subject && <b className="dp-subj">{m.subject}</b>}
+                  <Body text={m.body} />
+                  <span>{time(m.at)}{mine ? ' ✓✓' : ''}{m.status.startsWith('FAILED') ? ' · Not delivered' : ''}</span>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+        {h && SUGGEST[as].length > 0 && (
+          <div className="dp-chips">{SUGGEST[as].map((s) => <button key={s} type="button" disabled={!!busy} onClick={() => void send(s)}>{s}</button>)}</div>
+        )}
+        <form className="dp-in" onSubmit={(e) => { e.preventDefault(); void send(text); }}>
+          <input id="dp-text" aria-label="Message" value={text} onChange={(e) => setText(e.target.value)} placeholder="Message" disabled={!h || !!busy} />
+          <button type="submit" aria-label="Send" disabled={!h || !!busy || !text.trim()}>{busy === 'send' ? '…' : '➤'}</button>
+        </form>
+    </>
+  );
+
+  if (embedded) {
+    return (
+      <div className="dp dp-emb">
+        <style>{CSS}</style>
+        <div className="dp-bar">
+          <div className="dp-seg" role="radiogroup" aria-label="View As">
+            {AS.map(([k, label]) => <button key={k} type="button" role="radio" aria-checked={as === k} className={as === k ? 'on' : ''} onClick={() => pick(k)}>{label}</button>)}
+          </div>
+          <select aria-label="Case" value={matter} onChange={(e) => pickCase(e.target.value)}>
+            {cases.map((x) => <option key={x.id} value={x.id}>{caseLabel(x)}</option>)}
+          </select>
+          {h && <div className="dp-holder"><b>{h.name}</b><span>{pretty(h.phone)}</span></div>}
+          {h && as !== 'client' && (
+            <div className="dp-actions row">
+              <button type="button" onClick={() => void post('alert', { action: 'alert', matter })} disabled={!!busy || !matter}>{busy === 'alert' ? 'Sending…' : 'Urgent Alert'}</button>
+              {as === 'management' && <button type="button" onClick={() => void post('summary', { action: 'summary' })} disabled={!!busy}>{busy === 'summary' ? 'Sending…' : 'Morning Heads-Up'}</button>}
+            </div>
+          )}
+          {note && <p className="dp-note" role="status">{note}</p>}
+          {err && <p className="dp-err" role="alert">{err}</p>}
+          {v && !v.connected && <p className="dp-err">WhatsApp is not connected for this firm. Reseed the demo.</p>}
+        </div>
+        {conversation}
+      </div>
+    );
+  }
 
   return (
     <main className="dp">
@@ -113,7 +187,7 @@ export function DevPhone() {
         <div className="dp-field">
           <label className="dp-label" htmlFor="dp-case">Case</label>
           <select id="dp-case" value={matter} onChange={(e) => pickCase(e.target.value)}>
-            {v?.cases.map((x) => <option key={x.id} value={x.id}>{x.ref}{x.address ? `, ${x.address.split(',')[0]}` : ''}{x.client ? ` (${x.client})` : ''}</option>)}
+            {cases.map((x) => <option key={x.id} value={x.id}>{caseLabel(x)}</option>)}
           </select>
           {c && <p className="dp-help">Client {c.client ?? 'not named'}. Fee earner {c.handler ?? 'not assigned'}.</p>}
         </div>
@@ -147,35 +221,7 @@ export function DevPhone() {
             <span>{v?.firmNumber ?? 'Business account'}</span>
           </div>
         </header>
-        <div className="dp-chat" ref={chat}>
-          <div className="dp-sys">Messages to this business are kept by the firm on your case.</div>
-          {!h && <p className="dp-empty">{err ?? 'Loading…'}</p>}
-          {h && v?.thread?.length === 0 && <p className="dp-empty">No messages yet. Type one below, or pick a suggestion.</p>}
-          {v?.thread?.map((m) => {
-            const d = day(m.at);
-            const showDay = d !== lastDay;
-            lastDay = d;
-            // The person holding the phone wrote IN (to the firm): their bubbles are on the right.
-            const mine = m.direction === 'IN';
-            return (
-              <div key={m.id}>
-                {showDay && <div className="dp-day">{d}</div>}
-                <div className={`dp-msg ${mine ? 'mine' : 'theirs'}`}>
-                  {!mine && m.template?.startsWith('conveyi_') && <em>Business template</em>}
-                  <p>{m.body}</p>
-                  <span>{time(m.at)}{mine ? ' ✓✓' : ''}{m.status.startsWith('FAILED') ? ' · Not delivered' : ''}</span>
-                </div>
-              </div>
-            );
-          })}
-        </div>
-        {h && SUGGEST[as].length > 0 && (
-          <div className="dp-chips">{SUGGEST[as].map((s) => <button key={s} type="button" disabled={!!busy} onClick={() => void send(s)}>{s}</button>)}</div>
-        )}
-        <form className="dp-in" onSubmit={(e) => { e.preventDefault(); void send(text); }}>
-          <input id="dp-text" aria-label="Message" value={text} onChange={(e) => setText(e.target.value)} placeholder="Message" disabled={!h || !!busy} />
-          <button type="submit" aria-label="Send" disabled={!h || !!busy || !text.trim()}>{busy === 'send' ? '…' : '➤'}</button>
-        </form>
+        {conversation}
         <div className="dp-home" aria-hidden="true" />
       </div>
     </main>
@@ -219,6 +265,9 @@ const CSS = `
 .dp-msg{max-width:82%;margin:4px 0;padding:7px 9px 5px;border-radius:9px;font-size:14px;line-height:1.38;box-shadow:0 1px 1px #0000001a}
 .dp-msg p{margin:0;white-space:pre-wrap;overflow-wrap:anywhere}
 .dp-msg span{display:block;text-align:right;font-size:11px;color:#667781;margin-top:3px}
+.dp-subj{display:block;font-size:13.5px;margin-bottom:2px}
+.dp-msg p.clip{display:-webkit-box;-webkit-line-clamp:9;-webkit-box-orient:vertical;overflow:hidden}
+.dp-more{border:0;background:none;color:#027eb5;font:700 12.5px var(--font-manrope),system-ui,sans-serif;padding:2px 0;cursor:pointer}
 .dp-msg em{display:block;font-style:normal;font-size:10.5px;font-weight:700;color:#5a27e0;margin-bottom:2px}
 .dp-msg.mine{margin-left:auto;background:#d9fdd3;border-top-right-radius:3px}.dp-msg.theirs{background:#fff;border-top-left-radius:3px}
 .dp-chips{display:flex;gap:6px;overflow-x:auto;padding:6px 10px 0;background:#efeae2}
@@ -230,5 +279,12 @@ const CSS = `
 .dp-in button:disabled{opacity:.5;cursor:default}
 .dp-home{height:5px;width:120px;border-radius:3px;background:#0b0d12;margin:2px auto 8px;opacity:.85}
 .dp-empty{color:#54656f;font-size:13px;text-align:center;margin:24px 12px}
+.dp-emb{display:flex;flex-direction:column;flex-wrap:nowrap;gap:0;padding:0;min-height:0;height:100%;flex:1;background:#efeae2;align-items:stretch;justify-content:flex-start}
+.dp-bar{display:flex;flex-direction:column;gap:8px;padding:10px 12px;background:#fff;border-bottom:1px solid #cfc8ba}
+.dp-bar select{border:1px solid #8f86a3;border-radius:8px;padding:7px 9px;font:700 13px var(--font-manrope),system-ui,sans-serif;background:#fff;color:#14101f;width:100%}
+.dp-holder{display:flex;gap:8px;align-items:baseline;font-size:13px}.dp-holder span{color:#3f3a4a}
+.dp-actions.row{flex-direction:row}.dp-actions.row button{flex:1;padding:7px}
+.dp-emb .dp-seg button.on{color:#075e54}
+.dp-emb .dp-note,.dp-emb .dp-err{font-size:12.5px;padding:7px 10px}
 @media (max-width:520px){.dp{padding:20px 16px;gap:24px}.dp-phone{width:100%;border-width:8px;border-radius:36px}}
 `;
