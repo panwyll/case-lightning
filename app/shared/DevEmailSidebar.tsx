@@ -9,7 +9,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { usePathname } from 'next/navigation';
 import { Mail, Paperclip, ChevronRight, WhatsAppIcon } from '@/app/shared/icons';
-import { DevPhone } from '@/app/dev/whatsapp/DevPhone';
+import { DevPhone, AS_LABELS, type As } from '@/app/dev/whatsapp/DevPhone';
 
 type Msg = { id: string; at: string; who: 'firm' | 'other'; fromName: string; fromAddress: string | null; role: string | null; to: string[]; subject: string | null; body: string; attachments: string[]; how: 'sent' | 'filed' };
 type Channel = 'email' | 'whatsapp';
@@ -37,7 +37,10 @@ const CSS = `
 .dm-edge.nw{top:-5px;left:-5px;cursor:nwse-resize}.dm-edge.se{bottom:-5px;right:-5px;cursor:nwse-resize}
 .dm-head{background:#fff;border-bottom:1px solid #cfc8ba;padding:12px 14px 10px;display:flex;flex-direction:column;gap:8px;cursor:move;user-select:none;touch-action:none}
 .dm-head button,.dm-head select{cursor:pointer}
-.dm-panel.wa .dm-head{background:#075e54;border-bottom:0;color:#fff}
+.dm-panel.wa .dm-head{background:#075e54;border-bottom:0;color:#fff;padding:8px 10px}
+.dm-seg{display:flex;flex:1;min-width:0;background:rgba(255,255,255,.14);border-radius:8px;padding:2px;gap:2px}
+.dm-seg button{flex:1;min-width:0;border:0;background:none;color:#fff;border-radius:6px;padding:5px 4px;font:700 12px var(--font-manrope),system-ui,sans-serif;cursor:pointer;white-space:nowrap}
+.dm-seg button.on{background:#fff;color:#075e54}
 .dm-row{display:flex;align-items:center;gap:10px}
 .dm-title{font-weight:800;font-size:15px;flex:1;min-width:0;display:flex;align-items:center;gap:8px}
 .dm-x{border:1px solid #b9b2a4;background:#fff;border-radius:8px;width:30px;height:30px;display:flex;align-items:center;justify-content:center;cursor:pointer;color:#14101f;flex:none}
@@ -130,6 +133,8 @@ export function DevEmailSidebar() {
   const [open, setOpen] = useState<Channel | null>(null);
   const [threads, setThreads] = useState<Thread[]>([]);
   const [picked, setPicked] = useState<string>(NONE);
+  // Who holds the WhatsApp phone (the phone keeps it under its own key).
+  const [holder, setHolder] = useState<As>('client');
   const [messages, setMessages] = useState<Msg[] | null>(null);
   const [seen, setSeen] = useState(0);
   const list = useRef<HTMLDivElement>(null);
@@ -155,6 +160,7 @@ export function DevEmailSidebar() {
     const o = store.get('open');
     setOpen(o === 'whatsapp' ? 'whatsapp' : o === '1' || o === 'email' ? 'email' : null);
     setSeen(Number(store.get('seen') ?? 0));
+    try { const a = localStorage.getItem('conveyi:dev-phone:as'); if (a === 'client' || a === 'fee_earner' || a === 'management') setHolder(a); } catch { /* storage off */ }
     const p = store.get('picked');
     if (p) setPicked(p);
     try { const q = JSON.parse(store.get('box') ?? 'null'); if (q && [q.x, q.y, q.w, q.h].every((n) => typeof n === 'number')) setBox(reshape(q, 'move', 0, 0)); } catch { /* the default place */ }
@@ -243,7 +249,7 @@ export function DevEmailSidebar() {
         {EDGES.map((d) => <div key={d} className={`dm-edge ${d}`} onPointerDown={(e) => grab(e, d)} aria-hidden="true" />)}
         <div className="dm-head" onPointerDown={(e) => grab(e, 'move')} onDoubleClick={(e) => { if (!(e.target as HTMLElement).closest('button,select')) { setBox(null); store.set('box', 'null'); } }}>
           <div className="dm-row">
-            <div className="dm-title">{wa ? <><WhatsAppIcon size={18} />WhatsApp</> : <><Mail size={18} />{current?.ref ? `${current.ref}${current.address ? `, ${current.address}` : ''}` : picked === NONE ? 'Emails On No Case' : 'Emails'}</>}</div>
+            <div className="dm-title">{wa ? <><WhatsAppIcon size={18} /><span className="dm-seg" role="radiogroup" aria-label="View As">{AS_LABELS.map(([k, label]) => <button key={k} type="button" role="radio" aria-checked={holder === k} className={holder === k ? 'on' : ''} onClick={() => { setHolder(k); try { localStorage.setItem('conveyi:dev-phone:as', k); } catch { /* storage off */ } }}>{label}</button>)}</span></> : <><Mail size={18} />{current?.ref ? `${current.ref}${current.address ? `, ${current.address}` : ''}` : picked === NONE ? 'Emails On No Case' : 'Emails'}</>}</div>
             <button type="button" className="dm-x" onClick={() => toggle(wa ? 'email' : 'whatsapp')} aria-label={wa ? 'Show the emails' : 'Show the WhatsApp phone'}>{wa ? <Mail size={16} /> : <WhatsAppIcon size={16} />}</button>
             <button type="button" className="dm-x" onClick={() => toggle(null)} aria-label="Fold the sidebar away"><ChevronRight size={16} /></button>
           </div>
@@ -259,7 +265,7 @@ export function DevEmailSidebar() {
             </select>
           )}
         </div>
-        {wa ? <DevPhone embedded caseId={picked} onCase={choose} /> : (
+        {wa ? <DevPhone embedded caseId={picked} onCase={choose} holderAs={holder} /> : (
           <div className="dm-list" ref={list} onScroll={(e) => { const el = e.currentTarget; atBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 60; }}>
             {messages === null && <div className="dm-empty">Loading…</div>}
             {messages?.length === 0 && <div className="dm-empty">No emails on this case yet.</div>}

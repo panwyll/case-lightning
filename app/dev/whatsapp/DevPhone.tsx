@@ -50,13 +50,15 @@ async function call<T>(query: string, init?: RequestInit): Promise<T> {
  * firm's management) and the case, and show what CONVEYi does: a client's question answered from their portal or
  * passed to the fee earner, an urgent alert, the morning heads-up. Messages arrive as Meta would deliver them.
  */
-export function DevPhone({ embedded = false, caseId, onCase }: { embedded?: boolean; caseId?: string; onCase?: (id: string) => void } = {}) {
+export type { As };
+export const AS_LABELS = AS.map(([k, label]) => [k, label] as const);
+
+export function DevPhone({ embedded = false, caseId, onCase, holderAs }: { embedded?: boolean; caseId?: string; onCase?: (id: string) => void; holderAs?: As } = {}) {
   const [v, setV] = useState<View | null>(null);
   const [as, setAs] = useState<As>('client');
   const [matter, setMatter] = useState<string>('');
   const [text, setText] = useState('');
   const [busy, setBusy] = useState<string | null>(null);
-  const [note, setNote] = useState<string | null>(null);
   const [ready, setReady] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const chat = useRef<HTMLDivElement | null>(null);
@@ -68,6 +70,8 @@ export function DevPhone({ embedded = false, caseId, onCase }: { embedded?: bool
   }, []);
   // In the sidebar the case follows the page.
   useEffect(() => { if (embedded && caseId && caseId !== 'none') setMatter(caseId); }, [embedded, caseId]);
+  // In the sidebar, who holds the phone is chosen in its header.
+  useEffect(() => { if (holderAs) setAs(holderAs); }, [holderAs]);
 
   const load = useCallback(async () => {
     if (!ready) return;
@@ -80,7 +84,7 @@ export function DevPhone({ embedded = false, caseId, onCase }: { embedded?: bool
     } catch (e) { setErr(e instanceof Error ? e.message : 'Could not load.'); }
   }, [as, matter, ready]);
 
-  useEffect(() => { setNote(null); setErr(null); void load(); }, [load]);
+  useEffect(() => { setErr(null); void load(); }, [load]);
   // Live: what CONVEYi sends shows up without a reload.
   useEffect(() => { const t = setInterval(() => void load(), 3000); return () => clearInterval(t); }, [load]);
   useEffect(() => { const el = chat.current; if (el) el.scrollTop = el.scrollHeight; }, [v?.thread?.length, v?.holder?.phone]);
@@ -92,8 +96,7 @@ export function DevPhone({ embedded = false, caseId, onCase }: { embedded?: bool
     if (!v?.holder) return;
     setBusy(label); setErr(null);
     try {
-      const r = await call<{ note?: string }>('', { method: 'POST', body: JSON.stringify({ phone: v.holder.phone, ...payload }) });
-      setNote(r.note ?? null);
+      await call('', { method: 'POST', body: JSON.stringify({ phone: v.holder.phone, ...payload }) });
       await load();
     } catch (e) { setErr(e instanceof Error ? e.message : 'Not sent.'); }
     finally { setBusy(null); }
@@ -150,21 +153,9 @@ export function DevPhone({ embedded = false, caseId, onCase }: { embedded?: bool
       <div className="dp dp-emb">
         <style>{CSS}</style>
         <div className="dp-bar">
-          <div className="dp-seg" role="radiogroup" aria-label="View As">
-            {AS.map(([k, label]) => <button key={k} type="button" role="radio" aria-checked={as === k} className={as === k ? 'on' : ''} onClick={() => pick(k)}>{label}</button>)}
-          </div>
           <select aria-label="Case" value={matter} onChange={(e) => pickCase(e.target.value)}>
             {cases.map((x) => <option key={x.id} value={x.id}>{caseLabel(x)}</option>)}
           </select>
-          {h && <div className="dp-holder"><b>{h.name}</b><span>{pretty(h.phone)}</span></div>}
-          {h && as !== 'client' && (
-            <div className="dp-actions row">
-              <button type="button" onClick={() => void post('alert', { action: 'alert', matter })} disabled={!!busy || !matter}>{busy === 'alert' ? 'Sending…' : 'Urgent Alert'}</button>
-              <button type="button" onClick={() => void post('drafts', { action: 'drafts', matter })} disabled={!!busy || !matter}>{busy === 'drafts' ? 'Sending…' : 'Drafts To Approve'}</button>
-              {as === 'management' && <button type="button" onClick={() => void post('summary', { action: 'summary' })} disabled={!!busy}>{busy === 'summary' ? 'Sending…' : 'Morning Heads-Up'}</button>}
-            </div>
-          )}
-          {note && <p className="dp-note" role="status">{note}</p>}
           {err && <p className="dp-err" role="alert">{err}</p>}
           {v && !v.connected && <p className="dp-err">WhatsApp is not connected for this firm. Reseed the demo.</p>}
         </div>
@@ -206,12 +197,10 @@ export function DevPhone({ embedded = false, caseId, onCase }: { embedded?: bool
 
         {h && as !== 'client' && (
           <div className="dp-actions">
-            <button type="button" onClick={() => void post('alert', { action: 'alert', matter })} disabled={!!busy || !matter}>{busy === 'alert' ? 'Sending…' : 'Send An Urgent Alert On This Case'}</button>
             <button type="button" onClick={() => void post('drafts', { action: 'drafts', matter })} disabled={!!busy || !matter}>{busy === 'drafts' ? 'Sending…' : 'Send The Drafts Waiting On This Case'}</button>
             {as === 'management' && <button type="button" onClick={() => void post('summary', { action: 'summary' })} disabled={!!busy}>{busy === 'summary' ? 'Sending…' : 'Send The Morning Heads-Up'}</button>}
           </div>
         )}
-        {note && <p className="dp-note" role="status">{note}</p>}
         {err && <p className="dp-err" role="alert">{err}</p>}
         {v && !v.connected && <p className="dp-err">WhatsApp is not connected for this firm. Reseed the demo.</p>}
       </section>
@@ -289,11 +278,10 @@ const CSS = `
 .dp-home{height:5px;width:120px;border-radius:3px;background:#0b0d12;margin:2px auto 8px;opacity:.85}
 .dp-empty{color:#54656f;font-size:13px;text-align:center;margin:24px 12px}
 .dp-emb{display:flex;flex-direction:column;flex-wrap:nowrap;gap:0;padding:0;min-height:0;height:100%;flex:1;background:#efeae2;align-items:stretch;justify-content:flex-start}
-.dp-bar{display:flex;flex-direction:column;gap:8px;padding:10px 12px;background:#fff;border-bottom:1px solid #cfc8ba}
-.dp-bar select{border:1px solid #8f86a3;border-radius:8px;padding:7px 9px;font:700 13px var(--font-manrope),system-ui,sans-serif;background:#fff;color:#14101f;width:100%}
-.dp-holder{display:flex;gap:8px;align-items:baseline;font-size:13px}.dp-holder span{color:#3f3a4a}
-.dp-actions.row{flex-direction:row}.dp-actions.row button{flex:1;padding:7px}
+.dp-bar{display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:6px 8px;background:#fff;border-bottom:1px solid #cfc8ba}
+.dp-bar .dp-err{flex-basis:100%}
+.dp-bar select{border:1px solid #8f86a3;border-radius:8px;padding:7px 9px;font:700 13px var(--font-manrope),system-ui,sans-serif;background:#fff;color:#14101f;flex:1;min-width:0;width:auto}
 .dp-emb .dp-seg button.on{color:#075e54}
-.dp-emb .dp-note,.dp-emb .dp-err{font-size:12.5px;padding:7px 10px}
+.dp-emb .dp-err{font-size:12.5px;padding:7px 10px}
 @media (max-width:520px){.dp{padding:20px 16px;gap:24px}.dp-phone{width:100%;border-width:8px;border-radius:36px}}
 `;
