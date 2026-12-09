@@ -79,8 +79,10 @@ shows them, in fixed words (no model writes it). The message and the answer are 
 | What is waiting on them | Their portal's To Do, with the link |
 | A file | What we have sent them, on their portal's Documents. Nothing sent yet: a person decides |
 
-Everything else goes to their fee earner as below, and the client is told it has ("I have passed this to Asha, who will
-reply to you here"; not for a plain "thanks"). That is anything asking for advice or what something means for them,
+The number is an automatic line about the case, and says so: every answer ends by saying it is an automatic reply and
+what it can do, and never invites questions for the lawyer. Everything else is filed to the case and read as below, and
+the client is told what the line is for and to email their fee earner for anything else (`botOnlyReply`; not for a
+plain "thanks"); nothing says a person will answer on WhatsApp. That is anything asking for advice or what something means for them,
 whether to do something, about a document their lawyer wrote, money, a problem, a complaint, bank details, a long
 message, or two questions at once. Where things are and how long also go to a person whenever the case has an issue
 holding it, a payment hold, or reads Critical (`clientStatusAnswer`): a cheerful automatic summary would be wrong then.

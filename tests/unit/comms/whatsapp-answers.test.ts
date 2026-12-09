@@ -59,7 +59,8 @@ test('what is waiting on them: their portal\'s to-do list, with the portal link,
   assert.match(reply, /Identity Check/);
   assert.match(reply, /Proof Of Funds/);
   assert.match(reply, /portal\/abc/);
-  assert.match(reply, /Peter Anwyll will reply/);
+  assert.match(reply, /automatic reply/);
+  assert.doesNotMatch(reply, /will reply/);
 });
 
 test('where things are and how long: typical times, never a promised exchange date', async () => {

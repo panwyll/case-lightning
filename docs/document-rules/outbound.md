@@ -39,7 +39,7 @@ The guard does **not** check raw ISO dates, wrong-side words, `ISS-`/`-F1` enqui
 
 The outbound rules run at each of these and also on `sendReportOnTitle` (its hold rules only: no draft markers; the content is checked, never changed) and, for an engine completion statement sent with its covering message, on the statement (`sendStatusUpdate`'s `document`, passed by `service.ts perform`). A held report raises "Report on title unsuccessful" (`service.ts sendReportOnTitle` → `recordSendFailure`); Try Again sends it again as its approver.
 
-**Where it does not run:** the guard does not run on `sendReportOnTitle`; neither the guard nor the outbound rules run on `ClientQaService` replies (562-632), WhatsApp auto-answers and `passedOnReply` (`whatsapp-firm.ts:427-472`), held WhatsApp releases (whatsapp-firm.ts:245-262), access-code emails, workflow EMAIL nodes and automation replies.
+**Where it does not run:** the guard does not run on `sendReportOnTitle`; neither the guard nor the outbound rules run on `ClientQaService` replies (562-632), WhatsApp auto-answers and `botOnlyReply` (`whatsapp-firm.ts:427-472`), held WhatsApp releases (whatsapp-firm.ts:245-262), access-code emails, workflow EMAIL nodes and automation replies.
 
 ### 0.2 Rendering: `render`
 `templates.ts:160-175`.
@@ -271,7 +271,7 @@ Links (`lib/server/file-shares.ts`): random 24-byte token stored hashed; 60 days
 
 ## 12. WhatsApp
 
-**Inbound auto-answers** (`client-answers.ts`; `whatsapp-firm.ts:375-468`): only from an exact client number, text, no media. `clientIntent` is null over 400 characters or on any `FOR_A_PERSON` match (advice, risk, legal terms, money, gifts, bank details), one intent only. `answerClient`: none on a closed case; files only lists documents already sent; status and timing refused on a gating or critical issue, a pending bank-details decision, critical health or a completed case; timing says "typical times, not promises". Otherwise `passedOnReply`. **No `messageProblem` and no death stop.**
+**Inbound auto-answers** (`client-answers.ts`; `whatsapp-firm.ts:375-468`): only from an exact client number, text, no media. `clientIntent` is null over 400 characters or on any `FOR_A_PERSON` match (advice, risk, legal terms, money, gifts, bank details), one intent only. `answerClient`: none on a closed case; files only lists documents already sent; status and timing refused on a gating or critical issue, a pending bank-details decision, critical health or a completed case; timing says "typical times, not promises". Otherwise `botOnlyReply`. **No `messageProblem` and no death stop.**
 
 **`ClientQaService`** (client-comms.ts:554-633; `comms/guard.ts`): `BLOCK_PATTERNS` route to a person; FAQ match ≥ 0.5; the AI may only rephrase and `validateFaqReply` refuses new figures, "you should / in your case", under 40 characters, or over 2×answer+200.
 
@@ -469,5 +469,5 @@ Engine text documents, none sent automatically: notice to complete (refused unle
 | `memo_details` Price, deposit and completion date as agreed | The memorandum must record the terms exchanged on. | warn | drafted from the case |
 
 
-**Not covered by the rules yet:** WhatsApp auto-answers and `passedOnReply`, held WhatsApp releases, `ClientQaService` replies (FAQ-only, with their own validator), access-code emails, workflow EMAIL nodes and Outlook automation replies (§0.1). Doc Packs `fillTemplate` AI blocks keep the draft check (§10), which already strikes any title number or postcode not on the file.
+**Not covered by the rules yet:** WhatsApp auto-answers and `botOnlyReply`, held WhatsApp releases, `ClientQaService` replies (FAQ-only, with their own validator), access-code emails, workflow EMAIL nodes and Outlook automation replies (§0.1). Doc Packs `fillTemplate` AI blocks keep the draft check (§10), which already strikes any title number or postcode not on the file.
 

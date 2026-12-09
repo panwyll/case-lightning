@@ -72,8 +72,10 @@ function portalLine(c: AnswerContext, what: string): string {
   return c.portalUrl ? `${what}: ${c.portalUrl}` : '';
 }
 
-function closing(c: AnswerContext): string {
-  return `If you have a question about the legal side, just ask here and ${c.feeEarner} will reply.`;
+/** What this number is: an automatic line about the case, never an invitation to ask the lawyer things here. */
+const WHAT_I_DO = 'This is an automatic reply. Here I can tell you where your case is, what we need from you, and send your documents.';
+function closing(_c: AnswerContext): string {
+  return WHAT_I_DO;
 }
 
 const join = (...parts: Array<string | null | false | undefined>) => parts.filter(Boolean).join('\n\n');
@@ -94,7 +96,7 @@ export function answerClient(intent: ClientIntent, c: AnswerContext): string | n
     const ours = c.documents.filter((d) => d.from === 'us');
     if (!ours.length || !c.portalUrl) return null; // nothing sent yet: they may want something new, which a person decides
     const names = ours.slice(0, 6).map((d) => `• ${d.name} (${day(d.at)})`);
-    return join(hello, `Everything we have sent you is under Documents on your portal:`, names.join('\n'), portalLine(c, 'Open it here'), `If you need something that is not there, say which and ${c.feeEarner} will send it.`);
+    return join(hello, `Everything we have sent you is under Documents on your portal:`, names.join('\n'), portalLine(c, 'Open it here'), WHAT_I_DO);
   }
 
   // Where things are, and how long things take, describe the case: not while something a person should explain is open.
@@ -132,7 +134,10 @@ export function answerClient(intent: ClientIntent, c: AnswerContext): string | n
   );
 }
 
-/** The reply when a message goes to the fee earner instead: they know it arrived and who will answer. */
-export function passedOnReply(firstName: string | null, feeEarner: string): string {
-  return `Hi ${firstName?.trim() || 'there'}, thank you. I have passed this to ${feeEarner}, who will reply to you here.`;
+/**
+ * The reply to anything the automatic line does not answer: what it is for, and that other questions go by email.
+ * It never says a person will answer here, so the number does not become a second inbox for the lawyer.
+ */
+export function botOnlyReply(firstName: string | null, feeEarner: string): string {
+  return `Hi ${firstName?.trim() || 'there'}, this is an automatic line for updates on your case. I can tell you where things are, what we need from you, how long things usually take, and send your documents. For anything else, please email ${feeEarner}.`;
 }

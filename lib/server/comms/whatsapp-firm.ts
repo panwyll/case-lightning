@@ -18,7 +18,7 @@ import { config } from '../config';
 import { decryptSecret, encryptSecret } from '../crypto';
 import { putBlob } from '../blob-store';
 import { WhatsAppClient, exchangeSignupCode, normaliseE164, type InboundItem, type InboundStatus } from './whatsapp';
-import { answerClient, clientIntent, passedOnReply, type ClientIntent } from './client-answers';
+import { answerClient, botOnlyReply, clientIntent, type ClientIntent } from './client-answers';
 import { devWhatsAppOn, devWhatsAppTransport } from '../dev-whatsapp';
 
 /** The template that tells a client there is an update, outside Meta's 24 hours. Submitted from the WhatsApp page. */
@@ -377,11 +377,11 @@ export async function fileInbound(tenantId: string, inboundId: string, matterId:
     const text = `From: ${who} (+${r.phone}), on WhatsApp\nDate: ${r.received_at.toISOString()}\n\n${words}`;
     const doc = await productionPorts().documents.createGenerated({ tenantId, matterId, docType: 'WHATSAPP', fileName: `WhatsApp ${r.received_at.toISOString().slice(0, 16).replace('T', ' ')}.txt`, content: text, createdBy: m.handler });
     // A client's plain question (where things are, how long, what is waiting on them, a file already sent) is answered
-    // at once from their portal, and kept on the case: no task. Anything else goes to their fee earner as below, and
-    // they are told it has.
+    // at once from their portal, and kept on the case: no task. Anything else is filed as below, and they are told
+    // the line is automatic and to email anything else.
     const wa = client ?? (await whatsappFor(tenantId))?.client ?? null;
     // Only a message that arrived from a client's own number on this case (exactly, not a near match, and never one a
-    // person filed here by hand) is answered or told it was passed on: anything said back describes this case.
+    // person filed here by hand) is answered or told what the line is for: anything said back describes this case.
     if (opts.arrived && wa && r.body && !r.media && (await isClientOf(tenantId, matterId, r.phone))) {
       // Their message first, so the case's message history reads in order.
       await logMessage({ tenantId, matterId, direction: 'IN', address: r.phone, template: null, body: words, providerRef: null, status: 'RECEIVED' });
@@ -462,13 +462,13 @@ async function answerClientMessage(tenantId: string, matterId: string, phone: st
   return true;
 }
 
-/** Tell a client their message has gone to their fee earner (not for a plain "thanks"). */
+/** Tell a client what the automatic line is for, and to email anything else (not for a plain "thanks"). */
 async function tellPassedOn(tenantId: string, matterId: string, phone: string, body: string, wa: WhatsAppClient): Promise<void> {
   const { isAcknowledgement } = await import('../engine/notes');
   if (isAcknowledgement(body)) return;
   const { commsDeps } = await import('./adapters');
   const info = await commsDeps().contactInfo(tenantId, matterId);
-  const reply = passedOnReply(info.clientFirstName, info.feeEarnerName ?? info.firmName);
+  const reply = botOnlyReply(info.clientFirstName, info.feeEarnerName ?? info.firmName);
   const sent = await wa.sendText(phone, reply);
   await logMessage({ tenantId, matterId, direction: 'OUT', address: phone, template: 'passed_on', body: reply, providerRef: sent.messageId, status: 'SENT' });
 }
