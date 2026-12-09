@@ -69,6 +69,10 @@ export interface ScenarioCast {
     searches?: Partial<Record<F.SearchTypeLike, SearchFacts>>;
     /** What pays into the donor's account (a pension, not the client's salary): the library's salary otherwise. */
     donorIncome?: F.StatementIncome[];
+    /** The official copies' facts as the demo's own register reads (its points for a person to catch); the library's otherwise. */
+    titleFacts?: unknown;
+    /** The draft contract's facts as the demo's own contract reads; the library's otherwise. */
+    contractFacts?: unknown;
   };
 }
 
@@ -190,7 +194,8 @@ const sellerForms = (leasehold: boolean): ScenarioStep[] => [
 
 const title = (leasehold: boolean): ScenarioStep[] => [
   step('title', 'Official copies received', async (c) => {
-    const facts = leasehold ? { ...F.titleClear(c.cast.titleNumber), tenure: 'leasehold' as const, ...(c.flagged ? { lease: F.leaseShort() } : {}) } : c.flagged ? F.titleWithCharge(c.cast.titleNumber, c.cast.sellerLender) : F.titleClear(c.cast.titleNumber);
+    const own = c.cast.story?.titleFacts as ReturnType<typeof F.titleClear> | undefined;
+    const facts = own ?? (leasehold ? { ...F.titleClear(c.cast.titleNumber), tenure: 'leasehold' as const, ...(c.flagged ? { lease: F.leaseShort() } : {}) } : c.flagged ? F.titleWithCharge(c.cast.titleNumber, c.cast.sellerLender) : F.titleClear(c.cast.titleNumber));
     const doc = await c.doc({ docType: 'TITLE', fileName: 'official-copy-of-the-register.txt', facts, body: F.body('Official copy of the register', [`Title number ${c.cast.titleNumber}`, `Tenure: ${leasehold ? 'leasehold' : 'freehold'}`, ...(c.flagged && !leasehold ? [`C1 Registered charge dated 12 May 2019 in favour of ${c.cast.sellerLender}`] : []), ...(c.flagged && leasehold ? ['Lease: 78 years unexpired; ground rent £350 a year doubling every 10 years'] : [])]) });
     await c.svc.titleReceived(c.tenantId, c.matterId, doc);
   }),
@@ -285,6 +290,13 @@ const proofOfFunds = (price: number, advance: number | null): ScenarioStep[] => 
 
 /** The contract, ready to exchange: the draft in the pack approved from its task, and our client's signed part back. */
 const contractBuyer = (): ScenarioStep[] => [
+  // The draft contract arrives and is read: its own step, so a run can stop with the contract's review waiting.
+  step('contract_in', 'The draft contract received and read', async (c) => {
+    const s = await c.svc.getState(c.tenantId, c.matterId);
+    if (s.readiness.contractDocumentId) return;
+    const doc = await c.doc({ docType: 'CONTRACT', fileName: 'draft-contract.txt', facts: (c.cast.story?.contractFacts as ReturnType<typeof F.contract> | undefined) ?? F.contract(c.cast), body: F.body('Draft contract', ['Standard Conditions of Sale (5th edition)', 'Deposit 10%']) });
+    await c.svc.contractReceived(c.tenantId, c.matterId, doc);
+  }),
   step('contract', 'The draft contract reviewed and approved for signature', async (c) => {
     let s = await c.svc.getState(c.tenantId, c.matterId);
     if (!s.readiness.contractDocumentId) {

@@ -14,13 +14,13 @@ The demo firm, as on localhost (`npm run dev:db`), on Vercel and Supabase, for d
   again, as `npm run dev:db` does, in the server, next to the database (`lib/server/demo-reset.ts`). About four minutes
   hosted, under a minute locally. The same button is on localhost.
 - **The demo:** one purchase told as a chain, "here's one I made earlier" (`scripts/dev-demo-ladder.ts`, a local
-  file): Olivia Bennett buying on Ashgrove Road, CL-2501 (just instructed) to CL-2513 (registered). Each case stops the
+  file): Olivia Bennett buying on Ashgrove Road, CL-2501 (just instructed) to CL-2514 (registered). Each case stops the
   moment something arrives from outside (the ID result, the client's form, the searches, the offer, the official
-  copies, the seller's forms, the replies, the signed contract and deposit, the money, completion, registration), so
+  copies, the seller's forms, the replies, the draft contract, the signed contract and deposit, the money, completion, registration), so
   its Tasks are exactly the fee earner's next work; the next case is that work done and the next thing arrived. Doing
   each case's tasks in turn is the whole transaction's fee-earner work. The Email inbox has four to file live, each
   arriving on the case just before its stop: Northgate's offer for CL-2505, Searchflow's environmental search for
-  CL-2504 (each read on filing), the agent chasing CL-2509, and Olivia on CL-2501. CL-2511 has an acknowledgement on
+  CL-2504 (each read on filing), the agent chasing CL-2509, and Olivia on CL-2501. CL-2512 has an acknowledgement on
   Tasks with nothing to do but close. The demo's PDFs are read from their stored
   facts on any demo server (`lib/server/demo-readings.ts`), so a demo reads the same with or without an AI key.
   Analytics: two years of finished cases (HIST-, closed, for the Cases tab) and eight weeks of timed work and email
