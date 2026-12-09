@@ -239,6 +239,9 @@ export async function clientEmailsAsChat(tenantId: string, matterId: string): Pr
     query<Row>(
       `select id::text, created_at as at, direction, subject, body from client_message
         where tenant_id = $1 and matter_id = $2 and channel = 'email' and (direction = 'IN' or status like 'SENT%')
+          -- Only the client's own: what went to the other side or the agent is logged here too, and is not theirs to see.
+          and exists (select 1 from matter_contact c where c.matter_id = client_message.matter_id and c.role = 'CLIENT' and c.email is not null
+                      and position(lower(c.email) in lower(coalesce(client_message.address, ''))) > 0)
         order by created_at desc limit 300`, [tenantId, matterId]).catch(() => [] as Row[]),
     query<Row>(
       `select d.id::text, coalesce((d.extracted_facts->>'at')::timestamptz, d.created_at) as at, 'OUT' as direction,

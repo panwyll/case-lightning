@@ -236,7 +236,7 @@ export async function devSendPreview(target: { decision: string } | { step: stri
   const message = r ? { kind: (d.kind === 'proof_of_funds_request' ? 'form' : 'message') as 'form' | 'message', to, address: 'jane.smith@example.com', channel: 'email' as const, subject: r.subject, body: r.body, note: null } : null;
   const items = plan.items.map((it) =>
     it.kind === 'form' ? { kind: 'form' as const, label: it.label, url: `${APP_BASE}/form-preview/pof?dev=1` }
-    : it.kind === 'external' ? { kind: 'unavailable' as const, label: it.label, reason: `On ${it.provider}'s own site, from the link.` }
+    : it.kind === 'external' ? { kind: 'unavailable' as const, label: it.label, reason: `The client does this on ${it.provider}'s site, through the link in the email.` }
     : it.kind === 'client_copy' ? (it.text ? { kind: 'text' as const, label: it.label, text: it.text } : { kind: 'unavailable' as const, label: it.label, reason: 'The draft has no words yet.' })
     : it.kind === 'deed' ? { kind: 'unavailable' as const, label: it.label, reason: 'Not on the case yet. Add it under Documents.' }
     : { kind: 'document' as const, label: it.label, fileName: it.fileName ?? null, url: `/api/v1/documents/${it.documentId}/raw` });

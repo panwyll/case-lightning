@@ -63,7 +63,7 @@ export async function sendPreview(tenantId: string, matterId: string, target: Se
     if (it.kind === 'form') items.push({ kind: 'form', label: it.label, url: `${APP_BASE}/form-preview/pof?m=${matterId}&src=${encodeURIComponent(src)}` });
     else if (it.kind === 'external') {
       const { idProviderLabel } = svc.idProviderOpts(tenantId);
-      items.push({ kind: 'unavailable', label: it.label, reason: `On ${idProviderLabel || it.provider}'s own site, from the link.` });
+      items.push({ kind: 'unavailable', label: it.label, reason: `The client does this on ${idProviderLabel || it.provider}'s site, through the link in the email.` });
     } else if (it.kind === 'document') {
       const doc = await svc.getDocument(tenantId, matterId, it.documentId).catch(() => null);
       const name = it.fileName ?? doc?.fileName ?? null;
