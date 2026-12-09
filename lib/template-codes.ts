@@ -39,6 +39,7 @@ export const EMAIL_TEMPLATE_CODES: Record<string, string> = {
   file_copy: 'UPD-13',
   file_password: 'UPD-14',
   id_check_request: 'UPD-15',
+  id_check_request_party: 'UPD-34',
   mortgage_change_query: 'UPD-16',
   mortgage_offer_checked: 'UPD-17',
   mortgage_offer_checked__remortgage: 'UPD-17-REM',

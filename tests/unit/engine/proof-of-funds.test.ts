@@ -149,7 +149,8 @@ test('flow: fire the form → the client wait opens and is chased → submission
   s = await h.svc.getState(TENANT, MATTER);
   const donor = Object.values(s.partyChecks).find((pc) => pc.role === 'donor')!;
   assert.ok(donor && donor.label === 'Anita Shah (donor)' && donor.status === 'requested', 'the donor\'s ID check was requested on declaration');
-  await assert.rejects(resolve(h, d.eventId, 'approve'), /Sign-off waits for the donor's ID \/ AML check: Anita Shah \(donor\) requested/);
+  // The donor's check is its own gate: it holds exchange while it is out, not the client's source-of-funds sign-off.
+  assert.ok(stageBlockers({ ...s, stage: 'pre_exchange' }).some((b) => /ID\/AML check for Anita Shah \(donor\) requested/.test(b)), 'the donor\'s check holds exchange');
   await h.svc.idCheckResultReceived(TENANT, MATTER, h.doc(idClear()), donor.party);
   s = await h.svc.getState(TENANT, MATTER);
   assert.equal(s.partyChecks[donor.party].status, 'cleared');
@@ -552,7 +553,7 @@ test('joint accounts: a gift from a joint account makes both holders donors (bot
   const donors = Object.values(s.partyChecks).filter((pc) => pc.role === 'donor').map((pc) => pc.label).sort();
   assert.deepEqual(donors, ['Anita Shah (donor)', 'Dev Patel (joint account holder, not buying)', 'Vikram Shah (donor, joint account with Anita Shah)']);
   const d = pendingDecisions(s).find((x) => x.kind === 'proof_of_funds')!;
-  await assert.rejects(resolve(h, d.eventId, 'approve'), /Sign-off waits for the donor's ID \/ AML check: .*Vikram Shah/);
+  assert.ok(stageBlockers({ ...s, stage: 'pre_exchange' }).some((b) => /Vikram Shah/.test(b)), 'each donor\'s check holds exchange');
   for (const pc of Object.values(s.partyChecks)) await h.svc.idCheckResultReceived(TENANT, MATTER, h.doc(idClear()), pc.party);
   for (const q of openPofQueries(await h.svc.getState(TENANT, MATTER)).filter((x) => x.flagCode === 'GIFT_NOT_EVIDENCED')) await h.svc.run(TENANT, MATTER, { type: 'withdraw_proof_of_funds_query', actor: USER, queryId: q.id, reason: "Donors' statements held on file" });
   await resolve(h, d.eventId, 'approve');

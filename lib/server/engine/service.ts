@@ -555,6 +555,27 @@ export class EngineService {
         this.ports.log('ID check email could not be sent', err);
         await this.recordSendFailure(tenantId, matterId, 'client_update', { template: 'id_check_request', context }, err);
       }
+    } else if (pc) {
+      // Anyone else (a gift donor, an attorney, a director): we have no address for them, so the client, who knows them,
+      // is asked to pass on the link, or to send us their details. Something always goes: a step that asks for something sends.
+      const name = pc.label.replace(/\s*\([^)]*\)\s*$/, '');
+      const first = name.split(/\s+/)[0] || name;
+      const reason: Record<string, string> = {
+        donor: `As ${name} is giving you money towards the ${profileOf(before.transactionType ?? 'freehold_purchase').side === 'seller' ? 'sale' : 'purchase'}, we must verify ${first}'s identity too.`,
+        attorney: `As ${name} is acting for you under a power of attorney, we must verify ${first}'s identity too.`,
+        director: `As ${name} is a director or person with significant control of the company, we must verify ${first}'s identity too.`,
+        executor: `As ${name} is acting as a personal representative or trustee, we must verify ${first}'s identity too.`,
+      };
+      const partyLinkLine = link ? `Please forward ${first} this link to start the check: ${link}` : `Please send us ${first}'s email address and mobile number, and we will send ${first} a secure link to start the check.`;
+      const context = { partyName: name, partyReason: reason[pc.role] ?? `We must verify ${first}'s identity too.`, partyLinkLine, transaction: profileOf(before.transactionType ?? 'freehold_purchase').side === 'seller' ? 'sale' : 'purchase' };
+      try {
+        const sent = await this.ports.clientComms.sendStatusUpdate({ tenantId, matterId, template: 'id_check_request_party', context });
+        const ev = result.events.find((e) => e.type === 'id_check_requested') ?? result.events[0];
+        await this.run(tenantId, matterId, { type: 'record_client_update', update: { template: 'id_check_request_party', recipientRole: 'client', channel: sent.channel, messageId: sent.messageId, to: sent.address ?? null, triggeredByEventId: ev?.id ?? '' } } as never);
+      } catch (err) {
+        this.ports.log('ID check email for another party could not be sent', err);
+        await this.recordSendFailure(tenantId, matterId, 'client_update', { template: 'id_check_request_party', context }, err);
+      }
     }
     return result;
   }

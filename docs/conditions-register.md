@@ -37,7 +37,7 @@ practice guide.
 | Client outside the UK / non-UK documents | enhanced verification (certified copies, video) | **flagged** (donors only) | `POF_GIFT_DONOR_ABROAD`; nothing for a client abroad |
 | ID older than the firm's refresh period (long matter) | refresh EID&V, address, PEP / sanctions | **flagged** | the timer raises `cdd_refresh` a year after the first client's check resolved (LSAG 6.21); holds nothing |
 | Name differs across documents (marriage, deed poll) | evidence of the change | **gated** | `name_change_evidenced` (a person, from the certificate): the alias is one person to the cross-checks; an undocumented difference stays a `document_mismatch` |
-| Gift donor | own check; holds proof-of-funds sign-off | **gated** | LSAG §6.17.2.1 |
+| Gift donor | own check, requested through the client (who is asked to pass on the link or send their details); holds exchange, not the client's source-of-funds sign-off | **gated** | LSAG §6.17.2.1 |
 | Gift from a joint account | both holders are donors; both checked; both on the gift letter; both to the lender | **gated** | shipped 2026-09-27; declared on the form (`jointDonorName`) or caught on the statement (`JOINT_ACCOUNT_UNDECLARED`) |
 | Client's own account held jointly with a non-buyer | the other holder is a contributor: checked, no-interest confirmation, lender told | **gated** | `jointHolderName`; same mechanism |
 | Unrepresented other side | their ID against the title, no undertakings, lender told | **gated** | shape `unrepresented_counterparty` → issue holding exchange (PG 67); chase templates still assume a solicitor |

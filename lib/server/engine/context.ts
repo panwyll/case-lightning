@@ -1046,13 +1046,15 @@ function pofChecklist(s: MatterState, docId: string | null, x: BuildExtras): Bui
     const giftLine = gifts.length ? `Gift of ${gbp(gifts.reduce((a, b) => a + b.amountPennies, 0))} from ${gifts.map((gg) => gg.gift!.donorName).join(' and ')}${g?.repayable ? ' (repayable)' : ''}` : null;
     const lenderToTell = gifts.length && s.hasLender && lenderIssue?.status !== 'resolved';
     // Titled by what is wrong; the gift itself is the first line under it.
-    const title = !gifts.length ? 'A loan forms part of the funds' : outstanding.length ? (outstanding.length === 1 ? 'Donor ID check outstanding' : `${outstanding.length} donor ID checks outstanding`) : g?.repayable ? 'Gift is repayable' : lenderToTell ? 'Lender to be told about the gift' : giftLine!;
+    // The donor's ID check is its own task and holds exchange, not this sign-off: shown here for information only.
+    void outstanding;
+    const title = !gifts.length ? 'A loan forms part of the funds' : g?.repayable ? 'Gift is repayable' : lenderToTell ? 'Lender to be told about the gift' : giftLine!;
     const ev: Ev[] = [
       ...(giftLine && title !== giftLine ? [{ text: giftLine }] : []),
       ...(lenderToTell && title !== 'Lender to be told about the gift' ? [{ text: 'Lender to be told', warn: true }] : []),
       ...gifts.map((gg): Ev => ({ text: `${gg.gift!.donorAbroad ? 'Donor abroad · ' : ''}${gg.gift!.jointDonorName ? `joint account with ${gg.gift!.jointDonorName} · ` : ''}${gg.evidenceCount ? n(gg.evidenceCount, 'donor document') : 'no donor documents'}`, documentId: docId, warn: gg.evidenceCount === 0 })),
       ...gflags.map(flagEv),
-      ...donorChecks.map((pc): Ev => ({ text: `${pc.label}: ID / AML ${pc.status === 'cleared' || pc.status === 'reviewed' ? 'done' : pc.status.replace(/_/g, ' ')}`, warn: pc.status !== 'cleared' && pc.status !== 'reviewed', documentId: pc.documentId })),
+      ...donorChecks.map((pc): Ev => ({ text: `${pc.label}: ID / AML ${pc.status === 'cleared' || pc.status === 'reviewed' ? 'done' : `${pc.status === 'not_started' ? 'not yet sent' : pc.status.replace(/_/g, ' ')} (its own check; it holds exchange)`}`, documentId: pc.documentId })),
     ];
     items.push(item(title, ev.some((e) => e.warn) ? 'flag' : 'open', ev));
   }

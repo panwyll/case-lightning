@@ -609,6 +609,8 @@ export function stageBlockers(s: MatterState): string[] {
       if (s.hasLender && !isResolved(s.mortgage.status)) b.push(`mortgage offer ${s.mortgage.status} (withdrawn or awaiting re-issue)`);
       b.push(...issueBlockers(s, 'exchange'));
       if (proofOfFundsHolds(s)) b.push(`proof of funds ${proofOfFundsHoldReason(s)}`);
+      // A gift donor's ID check is its own gate: their money is not relied on (no exchange) until they are verified.
+      for (const pc of Object.values(s.partyChecks)) if (pc.role === 'donor' && !isResolved(pc.status)) b.push(`ID/AML check for ${pc.label} ${pc.status.replace(/_/g, ' ')}`);
       if (surveyPending(s)) b.push('survey booked by the client, report not back');
       if (surveyHolds(s)) b.push(`survey: client not yet ${s.survey.status === 'further_investigation' ? 'able to decide — further investigation outstanding' : s.survey.status === 'client_renegotiating' ? 'satisfied — renegotiating' : 'confirmed satisfied with the physical condition'}`);
       if (!s.readiness.contractApprovedAt) b.push(s.readiness.contractDocumentId ? 'contract not yet approved' : "draft contract not yet received from the seller's solicitor");
@@ -3871,8 +3873,7 @@ function resolveEvents(s: MatterState, d: DecisionState, option: DecisionOption,
 function pofConsequences(s: MatterState, d: DecisionState, option: DecisionOption, note: string | null, userId: string, out: NewEvent[], escalated = false): void {
     const facts = s.proofOfFunds.facts;
     const open = openPofQueries(s);
-    const donorsPending = Object.values(s.partyChecks).filter((pc) => pc.role === 'donor' && !isResolved(pc.status));
-    if (option === 'approve' && donorsPending.length) reject(`Sign-off waits for the donor's ID / AML check: ${donorsPending.map((pc) => `${pc.label} ${pc.status.replace(/_/g, ' ')}`).join('; ')}.`);
+    // The donor's own ID check is separate from the client's source of funds: it holds exchange (stageBlockers), not this sign-off.
     if (option === 'approve' && open.length) {
       // The warning stands, the person decides: a reason signs off regardless and withdraws each open query with that reason on the record.
       if (!note?.trim()) reject(`${open.length} quer${open.length === 1 ? 'y is' : 'ies are'} still open (${open.map((q) => q.id).join(', ')}). Send them to the client (Query the client), withdraw each with a reason, or give a reason here to sign off regardless — it is recorded against each query.`, 409);
