@@ -2121,6 +2121,19 @@ export class EngineService {
               try { await this.perform(tenantId, matterId, 'client_update', detail); } catch (err) { this.ports.log('mortgage query could not be sent', err); await this.recordSendFailure(tenantId, matterId, 'client_update', detail, err); }
             }
           }
+          // Something the lender must be told (a gifted deposit, an indemnity policy, a price change): the letter is drafted at
+          // once and waits to be sent, like any send. The issue is in hand while it waits and once it has gone (work.ts issueInHand);
+          // the lender's confirmation is recorded on the issue when it comes.
+          if (p.kind === 'lender_approval' && state.hasLender) {
+            const title = p.title.replace(/^Tell the lender:\s*/i, '').replace(/\s*\[[a-z-]+:[^\]]*\]/g, '').trim();
+            const side = profileOf(state.transactionType).side;
+            // What is reported, not the issue's own note (that is for us).
+            const body = `We act for the ${side === 'seller' ? 'seller' : side === 'owner' ? 'borrower' : 'buyer'} on this matter. We report the following under the UK Finance Mortgage Lenders' Handbook: ${title.charAt(0).toLowerCase()}${title.slice(1)}.\n\nPlease confirm your instructions.`;
+            const detail = { kind: 'party_message', recipientRole: 'lender', subject: `Report to the lender: ${title}`, body, issueId: p.issueId, triggeredByEventId: e.id };
+            if (!(await this.proposeUnless(tenantId, matterId, subflows, 'chase', 'lender', `lender_report:${p.issueId}`, detail, `REPORT TO THE LENDER\n\nTo: the lender\nWhat: ${title}`))) {
+              try { await this.perform(tenantId, matterId, 'chase', detail); } catch (err) { this.ports.log('report to the lender could not be sent', err); await this.recordSendFailure(tenantId, matterId, 'chase', detail, err); }
+            }
+          }
           if (p.kind === 'transaction_at_risk') {
             // Their client's side of the deal: they buy what we sell, and sell what we buy. Our own note of what we were told stays ours.
             const theirs = profileOf(state.transactionType).side === 'seller' ? 'purchase' : 'sale';

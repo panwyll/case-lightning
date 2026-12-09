@@ -2236,6 +2236,8 @@ export function issueInHand(s: MatterState, i: IssueState): boolean {
   if (i.sourceDocumentId && Object.values(s.decisions).some((d) => d.status === 'pending' && d.sourceDocumentId === i.sourceDocumentId)) return true;
   const about = (o: { issueId?: string | null; alsoIssueIds?: string[] | null } | null | undefined) => !!o && (o.issueId === i.id || (o.alsoIssueIds ?? []).includes(i.id));
   if (Object.values(s.proposals).some((p) => p.status === 'pending' && p.action === 'enquiry_draft' && about(p.detail as never))) return true;
+  // A report to the lender drafted and waiting to be sent: once it has gone, the issue is the task of recording the lender's reply.
+  if (i.kind === 'lender_approval' && Object.values(s.proposals).some((p) => p.status === 'pending' && about(p.detail as never))) return true;
   return Object.values(s.enquiries).some((q) => (q.status === 'raised' || q.status === 'replied' || q.status === 'flagged') && about(q.origin));
 }
 /** Whether a deed on the list has been signed and recorded. */
