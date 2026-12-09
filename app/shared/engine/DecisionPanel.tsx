@@ -33,6 +33,8 @@ import { X, Check, ChevronRight, Paperclip, Lock } from '@/app/shared/icons';
 /** A line's kind, as a tag on it (an email often makes several points). */
 /** How long a chosen option counts down on its button before it is recorded (clicking again cancels). */
 const COUNTDOWN_MS = 1000;
+/** The fewest characters a warning's answer needs (lib/server/engine/warnings.ts MIN_ANSWER). */
+const MIN_ANSWER = 5;
 /** Reviews whose "ask for more" is an email to the client, written in place. */
 const asksClient = (kind: string | null | undefined): boolean => kind === 'id_check';
 /** The option, as it is happening. */
@@ -78,6 +80,9 @@ const CSS = `
 .dp-check.missing .ans{border-color:#dc2626;background:#fef2f2}
 .dp-ask{display:flex;flex-direction:column;gap:6px;border:1px solid #e2e8f0;border-radius:10px;padding:10px}
 .dp-ask .h{font-size:12.5px;font-weight:700}
+.dp-check .ans-w{grid-column:2 / span 2;position:relative;display:block}
+.dp-check .ans-w .ans{grid-column:auto;padding-right:44px}
+.dp-check .ans-n{position:absolute;right:9px;top:50%;margin-top:3px;transform:translateY(-50%);font-size:11.5px;font-weight:700;color:#b91c1c}
 .dp-check .ans{grid-column:2 / span 2;margin-top:6px;width:100%;box-sizing:border-box;border:1px solid #e2e8f0;border-radius:8px;padding:7px 10px;font:inherit;font-size:13px;background:#fff}
 .dp-check .ans:focus{outline:2px solid #c4b5fd;border-color:#a78bfa}
 .dp-check .said{grid-column:2 / span 2;font-size:12.5px;color:#15803d;margin-top:4px}
@@ -633,7 +638,7 @@ export function DecisionPanel({ eventId, inline = false, onResolved }: { eventId
   const shownPdf = shownOther ? shownOther.rawUrl : pdfSrc;
   const shownPdfSrc = shownOther?.rawUrl ? `${shownOther.rawUrl}#page=${page ?? 1}&view=FitH` : pdfSrc;
   const warnings = d.kind === 'note_actions' ? [] : checklist.filter((c) => c.status === 'flag');
-  const unansweredCount = warnings.filter((c) => (answers[c.text] ?? '').trim().length < 5).length;
+  const unansweredCount = warnings.filter((c) => (answers[c.text] ?? '').trim().length < MIN_ANSWER).length;
   // A proposal is its message: no file cards, no narrative, no summary text under it.
   const isProposal = d?.kind === 'proposal';
   const narrative = isProposal ? [] : ctx?.narrative ?? [];
@@ -749,14 +754,17 @@ export function DecisionPanel({ eventId, inline = false, onResolved }: { eventId
               {live.length > 0 && (
                 <ul className="dp-checks" aria-label="Checks">
                   {live.map(({ c, i }) => (
-                    <li key={i} className={`dp-check ${c.status}${pending && (answers[c.text] ?? '').trim().length >= 5 ? ' answered' : ''}${pending && triedApprove && (answers[c.text] ?? '').trim().length < 5 && c.status !== 'ok' ? ' missing' : ''}`}>
-                      <span className="g" aria-label={c.status}>{pending && (answers[c.text] ?? '').trim().length >= 5 ? '✓' : '!'}</span>
+                    <li key={i} className={`dp-check ${c.status}${pending && (answers[c.text] ?? '').trim().length >= MIN_ANSWER ? ' answered' : ''}${pending && triedApprove && (answers[c.text] ?? '').trim().length < MIN_ANSWER && c.status !== 'ok' ? ' missing' : ''}`}>
+                      <span className="g" aria-label={c.status}>{pending && (answers[c.text] ?? '').trim().length >= MIN_ANSWER ? '✓' : '!'}</span>
                       <span className="t">{c.text}</span>
                       {c.link ? evLink(c.link, 'show') ?? <span /> : <span />}
                       {renderEv(c)}
                       {pending && c.action && <WarningAction action={c.action} onDone={() => { void load().catch(() => {}); window.dispatchEvent(new Event('conveyi:counts')); }} />}
                       {pending && choice === 'approve' && warnings.includes(c) && (
-                        <input className="ans" value={answers[c.text] ?? ''} onChange={(e) => { setCountdown(null); setAnswers((a) => ({ ...a, [c.text]: e.target.value })); }} placeholder="Why this is fine" aria-label={`Why this is fine: ${c.text}`} />
+                        <span className="ans-w">
+                          <input className="ans" value={answers[c.text] ?? ''} minLength={MIN_ANSWER} onChange={(e) => { setCountdown(null); setAnswers((a) => ({ ...a, [c.text]: e.target.value })); }} placeholder={`Why this is fine (at least ${MIN_ANSWER} characters)`} aria-label={`Why this is fine: ${c.text}`} />
+                          {(answers[c.text] ?? '').trim().length > 0 && (answers[c.text] ?? '').trim().length < MIN_ANSWER && <span className="ans-n" aria-live="polite">{(answers[c.text] ?? '').trim().length}/{MIN_ANSWER}</span>}
+                        </span>
                       )}
                     </li>
                   ))}
