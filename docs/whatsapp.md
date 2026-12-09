@@ -78,6 +78,8 @@ shows them, in fixed words (no model writes it). The message and the answer are 
 | How long ("when will we exchange?") | How long each part in hand usually takes, and when we expect it back where that can fairly be said. Typical times, never a promised date (once exchanged, the completion date, which is fixed) |
 | What is waiting on them | Their portal's To Do, with the link |
 | A file | What we have sent them, on their portal's Documents. Nothing sent yet: a person decides |
+| Their portal ("send me the portal link", "how do I log in") | The link, and what it shows |
+| Chasing ("have you chased the searches?", "when will you chase them?") | Who we are waiting on for what, when the next chaser goes, and how many have gone |
 
 The number is an automatic line about the case, and says so: every answer ends by saying it is an automatic reply and
 what it can do, and never invites questions for the lawyer. Everything else is filed to the case and read as below, and

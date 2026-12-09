@@ -427,7 +427,7 @@ export const sameClientNumber = (numbers: string[], phone: string): boolean => {
   return !!want && numbers.some((n) => normaliseE164(n) === want);
 };
 
-const INTENT_WORDS: Record<ClientIntent, string> = { status: 'where things are', timing: 'how long things take', waiting_on_me: 'what is waiting on them', files: 'documents sent to them' };
+const INTENT_WORDS: Record<ClientIntent, string> = { status: 'where things are', timing: 'how long things take', waiting_on_me: 'what is waiting on them', files: 'documents sent to them', portal: 'their portal link', chasing: 'when we chase next' };
 
 /**
  * Answer a client's plain question from their portal (client-answers.ts), on WhatsApp inside the 24 hours their message
@@ -444,7 +444,10 @@ async function answerClientMessage(tenantId: string, matterId: string, phone: st
   const { commsDeps } = await import('./adapters');
   const { ensurePortal, portalDocuments } = await import('../client-portal');
   const now = new Date();
-  const status = clientStatusAnswer(caseBrief(state, now), now);
+  const brief = caseBrief(state, now);
+  const status = clientStatusAnswer(brief, now);
+  const { addWorkingDays } = await import('../engine/working-days');
+  const chasing = brief.waiting.filter((w) => w.role !== 'client').map((w) => ({ who: w.who, what: w.what.replace(/^./, (x) => x.toUpperCase()), chasesSent: w.chasesSent, next: w.chaseInWorkingDays === null ? null : addWorkingDays(now, Math.max(0, w.chaseInWorkingDays)).toISOString().slice(0, 10) }));
   const info = await commsDeps().contactInfo(tenantId, matterId);
   const reply = answerClient(intent, {
     view: clientPortalView(state, now),
@@ -453,6 +456,7 @@ async function answerClientMessage(tenantId: string, matterId: string, phone: st
     portalUrl: await runAsSystem(() => ensurePortal(tenantId, matterId)).catch(() => null),
     documents: await portalDocuments({ tenant_id: tenantId, matter_id: matterId }).catch(() => []),
     quietReason: status.canAnswer ? null : status.reason,
+    chasing,
     now,
   });
   if (!reply) return false;

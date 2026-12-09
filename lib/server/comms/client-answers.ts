@@ -1,7 +1,9 @@
 /**
  * What CONVEYi answers itself when a client writes on WhatsApp, and how (docs/whatsapp.md, "Answered at once").
  *
- * Four questions only, each answered from what the client's own portal already shows them, in fixed words:
+ * Six questions only, each answered from what the client's own portal already shows them, in fixed words:
+ *   - their portal link,
+ *   - when we chase next (who we are waiting on, and when the next chaser goes),
  *   - where things are (the stage, what is done, who has what),
  *   - how long things usually take (typical times, never a promised date),
  *   - what is waiting on them (their portal's To Do),
@@ -14,7 +16,7 @@
 import type { ClientPortalView } from '../engine/client-portal';
 import type { PortalDocument } from '../client-portal';
 
-export type ClientIntent = 'status' | 'timing' | 'waiting_on_me' | 'files';
+export type ClientIntent = 'status' | 'timing' | 'waiting_on_me' | 'files' | 'portal' | 'chasing';
 
 /** Anything a person must answer: advice, meaning, money, documents' contents, problems, complaints. */
 const FOR_A_PERSON: RegExp[] = [
@@ -34,6 +36,9 @@ const TIMING = /\b(how long|how soon|when (will|do|should|can|might|could)|when(
 const WAITING_ON_ME = /\b(what do (you|u) need( from (me|us))?|anything (you need|needed|outstanding|else) (from|for) (me|us)|do (you|u) need anything|what('?s| is) (outstanding|left) (for|from) (me|us)|waiting (on|for) (me|us)|what (else )?(should|do|can) (i|we) (do|send)|is there anything (i|we) (need|have) to do|to ?do list|my to ?dos?)\b/i;
 const FILES = /\b(send|resend|re-send|forward|email|share|copy of|copies of|link (to|for)|where (is|are|can i find|do i find)|can i (have|get|see)|could (i|you) (have|get|send|see))\b.{0,50}\b(document|documents|file|files|copy|copies|report|contract|transfer|tr1|completion statement|statement|invoice|bill|letter|form|forms|paperwork|papers|pdf)\b/i;
 
+const PORTAL = /\b(portal|log ?in|sign ?in|my (link|account)|the link|access code|login code)\b/i;
+const CHASING = /\b(chase|chasing|chased|chaser|chasers|follow(ing)?[ -]?up|followed up|nudge|hurry (them|it) up|push (them|it))\b/i;
+
 /** The one plain question a message asks, or null when it needs a person (or asks nothing CONVEYi answers). */
 export function clientIntent(text: string): ClientIntent | null {
   const t = text.replace(/\s+/g, ' ').trim();
@@ -41,11 +46,15 @@ export function clientIntent(text: string): ClientIntent | null {
   if (FOR_A_PERSON.some((re) => re.test(t))) return null;
   // Asking for a file names the file: checked first, so "can you send the contract over, how long will it take" goes to files only when nothing else is asked.
   const hits: ClientIntent[] = [];
-  if (FILES.test(t)) hits.push('files');
+  if (PORTAL.test(t)) hits.push('portal');
+  else if (FILES.test(t)) hits.push('files');
+  if (CHASING.test(t)) hits.push('chasing');
   if (WAITING_ON_ME.test(t)) hits.push('waiting_on_me');
   if (TIMING.test(t)) hits.push('timing');
   if (STATUS.test(t)) hits.push('status');
   if (!hits.length) return null;
+  // "When will you chase them" is about chasing, not how long things take.
+  if (hits.length === 2 && hits.includes('chasing') && (hits.includes('timing') || hits.includes('status'))) return 'chasing';
   // "When will we exchange, where are we" is one ask (status with timings); files or to-dos with anything else is two, and a person answers.
   if (hits.length > 1 && !(hits.length === 2 && hits.includes('status') && hits.includes('timing'))) return null;
   return hits.includes('timing') ? 'timing' : hits[0];
@@ -60,6 +69,8 @@ export interface AnswerContext {
   documents: PortalDocument[];
   /** Why the case's own state should not be described by a machine now (an open issue, a payment hold), else null. */
   quietReason: string | null;
+  /** What we are waiting on from others, and when the next chaser goes (ISO date; null when no more are due). */
+  chasing?: Array<{ who: string; what: string; next: string | null; chasesSent: number }>;
   now?: Date;
 }
 
@@ -92,6 +103,11 @@ export function answerClient(intent: ClientIntent, c: AnswerContext): string | n
     return join(hello, `${v.tasks.length === 1 ? 'There is one thing' : `There are ${v.tasks.length} things`} waiting on you:`, lines.join('\n'), portalLine(c, 'You can do each of them from your portal'), closing(c));
   }
 
+  if (intent === 'portal') {
+    if (!c.portalUrl) return null;
+    return join(hello, `Here is your portal: ${c.portalUrl}`, 'It shows where your case is, what we need from you, and the documents we have sent you.', WHAT_I_DO);
+  }
+
   if (intent === 'files') {
     const ours = c.documents.filter((d) => d.from === 'us');
     if (!ours.length || !c.portalUrl) return null; // nothing sent yet: they may want something new, which a person decides
@@ -104,6 +120,13 @@ export function answerClient(intent: ClientIntent, c: AnswerContext): string | n
   const doing = v.progress.filter((p) => p.state === 'in_progress' || p.state === 'with_you');
   const withOthers = doing.filter((p) => p.withWho && !/^you$/i.test(p.withWho));
   const done = v.progress.filter((p) => p.state === 'done');
+
+  if (intent === 'chasing') {
+    const ch = (c.chasing ?? []).slice(0, 6);
+    if (!ch.length) return join(hello, 'We are not waiting on anyone else at the moment, so there is nobody to chase.', closing(c));
+    const lines = ch.map((x) => `• ${x.what}, from ${x.who}: ${x.next ? `we chase ${x.next <= new Date((c.now ?? new Date()).getTime()).toISOString().slice(0, 10) ? 'today' : `on ${day(x.next)}`}` : 'we are following it up'}${x.chasesSent ? ` (chased ${x.chasesSent === 1 ? 'once' : `${x.chasesSent} times`} so far)` : ''}`);
+    return join(hello, 'What we are waiting on, and when we chase it:', lines.join('\n'), 'We keep chasing until it comes in, and will tell you here when it does.', closing(c));
+  }
 
   if (intent === 'status') {
     const parts = [hello, `Your ${lower(v.transaction)} is at the ${lower(v.stageLabel)} stage.`];

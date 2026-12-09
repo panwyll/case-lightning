@@ -171,3 +171,20 @@ test('labels read as words in a sentence, not Title Case', async () => {
   const reply = answerClient('status', ctx(await h.svc.getState(TENANT, MATTER), now))!;
   assert.doesNotMatch(reply, /Your [A-Z][a-z]+ purchase|[a-z] [A-Z][a-z]+ (Check|Of|Title)/, reply);
 });
+
+test('the portal link and when we chase next are answered by the line itself', async () => {
+  assert.equal(clientIntent('Can you send me the portal link?'), 'portal');
+  assert.equal(clientIntent('How do I log in?'), 'portal');
+  assert.equal(clientIntent('When will you chase the seller\'s solicitor?'), 'chasing');
+  assert.equal(clientIntent('Have you chased the searches?'), 'chasing');
+  const h = await caseWithTasks();
+  const now = h.ports.now();
+  const state = await h.svc.getState(TENANT, MATTER);
+  const portal = answerClient('portal', ctx(state, now))!;
+  assert.match(portal, /portal\/abc/);
+  assert.match(portal, /automatic reply/);
+  const chase = answerClient('chasing', ctx(state, now, { chasing: [{ who: "the seller's solicitor", what: 'Replies to our enquiries', next: '2099-03-02', chasesSent: 2 }] }))!;
+  assert.match(chase, /Replies to our enquiries, from the seller's solicitor: we chase on 2 March/);
+  assert.match(chase, /chased 2 times/);
+  assert.match(answerClient('chasing', ctx(state, now, { chasing: [] }))!, /nobody to chase/);
+});
