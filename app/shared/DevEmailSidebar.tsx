@@ -11,7 +11,8 @@ import { usePathname } from 'next/navigation';
 import { Mail, Paperclip, ChevronRight, WhatsAppIcon } from '@/app/shared/icons';
 import { DevPhone, AS_LABELS, type As } from '@/app/dev/whatsapp/DevPhone';
 
-type Msg = { id: string; at: string; who: 'firm' | 'other'; fromName: string; fromAddress: string | null; role: string | null; to: string[]; subject: string | null; body: string; attachments: string[]; how: 'sent' | 'filed' };
+type Msg = { id: string; at: string; who: 'firm' | 'other'; fromName: string; fromAddress: string | null; role: string | null; to: string[]; fromKey?: string | null; toKeys?: string[]; subject: string | null; body: string; attachments: string[]; how: 'sent' | 'filed' };
+type Participant = { address: string; name: string; role: string | null };
 type Channel = 'email' | 'whatsapp';
 type Thread = { matterId: string | null; ref: string | null; address: string | null; count: number; lastAt: string; lastFrom: string; lastSubject: string | null };
 
@@ -44,6 +45,17 @@ const CSS = `
 .dm-row{display:flex;align-items:center;gap:10px}
 .dm-title{font-weight:800;font-size:15px;flex:1;min-width:0;display:flex;align-items:center;gap:8px}
 .dm-x{border:1px solid #b9b2a4;background:#fff;border-radius:8px;width:30px;height:30px;display:flex;align-items:center;justify-content:center;cursor:pointer;color:#14101f;flex:none}
+.dm-cp{position:relative}
+.dm-cp-btn{text-align:left;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dm-cp-menu{position:absolute;left:0;right:0;top:calc(100% + 4px);z-index:5;background:#fff;border:1px solid #8f86a3;border-radius:10px;box-shadow:0 10px 28px rgba(28,21,48,.25);padding:6px;display:flex;flex-direction:column;gap:6px}
+.dm-cp-q{border:1px solid #cfc8ba;border-radius:7px;padding:7px 9px;font:600 13px var(--font-manrope),system-ui,sans-serif;color:#14101f}
+.dm-cp-list{max-height:280px;overflow-y:auto;display:flex;flex-direction:column}
+.dm-cp-list button{border:0;background:none;text-align:left;padding:7px 9px;border-radius:6px;font:600 13px var(--font-manrope),system-ui,sans-serif;color:#14101f;cursor:pointer}
+.dm-cp-list button:hover{background:#f1edfb}.dm-cp-list button.on{background:#e4dcfb;color:#3b149e}
+.dm-cp-none{padding:8px;font-size:12.5px;color:#3f3a4a}
+.dm-as{display:flex;gap:5px;overflow-x:auto;padding-bottom:2px}
+.dm-as button{flex:none;border:1px solid #b9b2a4;background:#fff;border-radius:14px;padding:4px 10px;font:700 12px var(--font-manrope),system-ui,sans-serif;color:#14101f;cursor:pointer}
+.dm-as button.on{background:#5A27E0;border-color:#5A27E0;color:#fff}
 .dm-pick{width:100%;min-width:0;border:1px solid #8f86a3;border-radius:8px;padding:7px 9px;font:700 13px var(--font-manrope),system-ui,sans-serif;color:#14101f;background:#fff}
 .dm-list{flex:1;overflow-y:auto;padding:12px 12px 18px;display:flex;flex-direction:column;gap:8px}
 .dm-day{align-self:center;font-size:11px;font-weight:800;color:#14101f;background:#d6d0c3;border-radius:7px;padding:3px 9px;margin:6px 0 2px}
@@ -110,11 +122,40 @@ async function getJson<T>(url: string): Promise<T | null> {
   } catch { return null; }
 }
 
-function Bubble({ m }: { m: Msg }) {
+/** The case list: searchable, scrolling, in reference order. */
+function CasePicker({ value, options, onPick }: { value: string; options: Array<{ value: string; label: string }>; onPick: (v: string) => void }) {
+  const [open, setOpen] = useState(false);
+  const [q, setQ] = useState('');
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const away = (e: MouseEvent) => { if (!box.current?.contains(e.target as Node)) setOpen(false); };
+    window.addEventListener('mousedown', away);
+    return () => window.removeEventListener('mousedown', away);
+  }, [open]);
+  const shown = q.trim() ? options.filter((o) => o.label.toLowerCase().includes(q.trim().toLowerCase())) : options;
+  const current = options.find((o) => o.value === value)?.label ?? 'Choose a case';
+  return (
+    <div className="dm-cp" ref={box}>
+      <button type="button" className="dm-pick dm-cp-btn" aria-haspopup="listbox" aria-expanded={open} onClick={() => { setOpen(!open); setQ(''); }}>{current}</button>
+      {open && (
+        <div className="dm-cp-menu">
+          <input autoFocus className="dm-cp-q" placeholder="Find a case" aria-label="Find a case" autoComplete="off" value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => { if (e.key === 'Escape') setOpen(false); if (e.key === 'Enter' && shown[0]) { onPick(shown[0].value); setOpen(false); } }} />
+          <div className="dm-cp-list" role="listbox">
+            {shown.map((o) => <button key={o.value} type="button" role="option" aria-selected={o.value === value} className={o.value === value ? 'on' : ''} onClick={() => { onPick(o.value); setOpen(false); }}>{o.label}</button>)}
+            {!shown.length && <div className="dm-cp-none">No case matches.</div>}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function Bubble({ m, mine }: { m: Msg; mine?: boolean }) {
   const [open, setOpen] = useState(false);
   const long = m.body.split('\n').length > 9 || m.body.length > 600;
   return (
-    <div className={`dm-b ${m.who}`}>
+    <div className={`dm-b ${mine === undefined ? m.who : mine ? 'firm' : 'other'}`}>
       <div className="dm-from" style={{ color: m.who === 'firm' ? '#3b149e' : inkOf(m.fromAddress ?? m.fromName) }}>
         {m.fromName}{m.role && <span className="dm-role">{m.role}</span>}
       </div>
@@ -136,6 +177,10 @@ export function DevEmailSidebar() {
   // Who holds the WhatsApp phone (the phone keeps it under its own key).
   const [holder, setHolder] = useState<As>('client');
   const [messages, setMessages] = useState<Msg[] | null>(null);
+  // Whose eyes the case's emails are read through: everyone (the firm's view), or one person outside the firm.
+  const [participants, setParticipants] = useState<Participant[]>([]);
+  const [viewAs, setViewAs] = useState<string>('');
+  useEffect(() => { setViewAs(''); }, [picked]);
   const [seen, setSeen] = useState(0);
   const list = useRef<HTMLDivElement>(null);
   const atBottom = useRef(true);
@@ -172,7 +217,7 @@ export function DevEmailSidebar() {
   }, []);
   const loadMessages = useCallback(async (key: string) => {
     const r = await getJson<{ messages: Msg[] }>(`/api/v1/dev/email-threads?matter=${encodeURIComponent(key)}`);
-    if (r) setMessages(r.messages);
+    if (r) { setMessages(r.messages); setParticipants((r as { participants?: Participant[] }).participants ?? []); }
   }, []);
 
   // Follow the page: a case, or a task on a case.
@@ -254,29 +299,32 @@ export function DevEmailSidebar() {
             <button type="button" className="dm-x" onClick={() => toggle(null)} aria-label="Fold the sidebar away"><ChevronRight size={16} /></button>
           </div>
           {!wa && (
-            <select id="dm-pick" className="dm-pick" value={picked} aria-label="Conversation" onChange={(e) => choose(e.target.value)}>
-              {!known && picked !== NONE && <option value={picked}>This case (no emails yet)</option>}
-              {shown.map((t) => (
-                <option key={t.matterId ?? NONE} value={t.matterId ?? NONE}>
-                  {t.matterId ? [t.ref ?? 'Case', t.address?.split(',')[0]].filter(Boolean).join(' · ') : 'Not on a case'} ({t.count})
-                </option>
-              ))}
-              {!threads.some((t) => !t.matterId) && <option value={NONE}>Not on a case (0)</option>}
-            </select>
+            <CasePicker value={picked} onPick={(v) => { choose(v); setViewAs(''); }} options={[
+              ...(!known && picked !== NONE ? [{ value: picked, label: 'This case (no emails yet)' }] : []),
+              ...shown.filter((t) => t.matterId).map((t) => ({ value: t.matterId!, label: `${[t.ref ?? 'Case', t.address?.split(',')[0]].filter(Boolean).join(' · ')} (${t.count})` })),
+              { value: NONE, label: `Not on a case (${threads.find((t) => !t.matterId)?.count ?? 0})` },
+            ]} />
+          )}
+          {!wa && participants.length > 0 && (
+            <div className="dm-as" role="radiogroup" aria-label="View As">
+              <button type="button" role="radio" aria-checked={!viewAs} className={!viewAs ? 'on' : ''} onClick={() => setViewAs('')}>Everyone</button>
+              {participants.map((p) => <button key={p.address} type="button" role="radio" aria-checked={viewAs === p.address} className={viewAs === p.address ? 'on' : ''} title={p.address} onClick={() => setViewAs(p.address)}>{p.role ? `${p.name.split(' ')[0]} (${p.role})` : p.name}</button>)}
+            </div>
           )}
         </div>
         {wa ? <DevPhone embedded caseId={picked} onCase={choose} holderAs={holder} /> : (
           <div className="dm-list" ref={list} onScroll={(e) => { const el = e.currentTarget; atBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 60; }}>
             {messages === null && <div className="dm-empty">Loading…</div>}
             {messages?.length === 0 && <div className="dm-empty">No emails on this case yet.</div>}
-            {messages?.map((m) => {
+            {viewAs && messages && !messages.some((m) => m.fromKey === viewAs || m.toKeys?.includes(viewAs)) && <div className="dm-empty">No emails to or from them on this case.</div>}
+            {messages?.filter((m) => !viewAs || m.fromKey === viewAs || m.toKeys?.includes(viewAs)).map((m) => {
               const day = dayOf(m.at);
               const sep = day !== lastDay;
               lastDay = day;
               return (
                 <div key={m.id} style={{ display: 'contents' }}>
                   {sep && <div className="dm-day">{day}</div>}
-                  <Bubble m={m} />
+                  <Bubble m={m} mine={viewAs ? m.fromKey === viewAs : undefined} />
                 </div>
               );
             })}

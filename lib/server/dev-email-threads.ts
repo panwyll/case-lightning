@@ -21,12 +21,17 @@ export interface ThreadMessage {
   /** Client, Seller's solicitor, Fee earner, and so on: what the person is on this case. */
   role: string | null;
   to: string[];
+  /** The addresses, lower case, for seeing the case as one of the people on it. */
+  fromKey?: string | null;
+  toKeys?: string[];
   subject: string | null;
   body: string;
   attachments: string[];
   /** Sent from CONVEYi, or filed to the case from someone's mailbox. */
   how: 'sent' | 'filed';
 }
+/** Someone outside the firm on the case's emails: whose eyes the conversation can be read through. */
+export interface Participant { address: string; name: string; role: string | null }
 export interface ThreadSummary { matterId: string | null; ref: string | null; address: string | null; count: number; lastAt: string; lastFrom: string; lastSubject: string | null }
 
 const ROLE_LABEL: Record<string, string> = {
@@ -123,15 +128,15 @@ export async function threadMessages(tenantId: string, matterId: string | null):
   const out: ThreadMessage[] = [];
   for (const s of sent) {
     const to = list(s.to_list);
-    out.push({ id: `d:${s.id}`, at: iso(s.at), who: 'firm', fromName: s.from_name ?? s.from_email ?? 'The firm', fromAddress: s.from_email, role: 'Fee earner', to: to.map((a) => nameOf(a, null)), subject: s.subject, body: s.body ?? '', attachments: list(s.attachments), how: 'sent' });
+    out.push({ id: `d:${s.id}`, at: iso(s.at), who: 'firm', fromName: s.from_name ?? s.from_email ?? 'The firm', fromAddress: s.from_email, role: 'Fee earner', to: to.map((a) => nameOf(a, null)), fromKey: null, toKeys: to.map(lc), subject: s.subject, body: s.body ?? '', attachments: list(s.attachments), how: 'sent' });
   }
   for (const l of logged) {
     const at = iso(l.at);
     if (l.direction === 'OUT') {
       if (out.some((m) => m.how === 'sent' && sameSend(m, { subject: l.subject, at }))) continue;
-      out.push({ id: `c:${l.id}`, at, who: 'firm', fromName: 'The firm', fromAddress: null, role: 'Fee earner', to: list(l.address).map((a) => nameOf(a, null)), subject: l.subject, body: l.body, attachments: [], how: 'sent' });
+      out.push({ id: `c:${l.id}`, at, who: 'firm', fromName: 'The firm', fromAddress: null, role: 'Fee earner', to: list(l.address).map((a) => nameOf(a, null)), fromKey: null, toKeys: list(l.address).map(lc), subject: l.subject, body: l.body, attachments: [], how: 'sent' });
     } else {
-      out.push({ id: `c:${l.id}`, at, who: 'other', fromName: nameOf(l.address, null), fromAddress: l.address, role: who.get(lc(l.address))?.role ?? 'Client', to: [], subject: l.subject, body: l.body, attachments: [], how: 'filed' });
+      out.push({ id: `c:${l.id}`, at, who: 'other', fromName: nameOf(l.address, null), fromAddress: l.address, role: who.get(lc(l.address))?.role ?? 'Client', to: [], fromKey: lc(l.address), toKeys: [], subject: l.subject, body: l.body, attachments: [], how: 'filed' });
     }
   }
   const seen = new Set<string>();
@@ -142,9 +147,30 @@ export async function threadMessages(tenantId: string, matterId: string | null):
     const firm = f.sent || !!p?.firm;
     const at = iso(f.at);
     if (firm && out.some((m) => m.how === 'sent' && sameSend(m, { subject: f.subject, at }))) continue;
-    out.push({ id: `f:${f.id}`, at, who: firm ? 'firm' : 'other', fromName: p?.name ?? f.from_name ?? f.from_address ?? 'Unknown', fromAddress: f.from_address, role: p?.role ?? null, to: list(f.to_list).map((a) => nameOf(a, null)), subject: f.subject, body: f.body ?? '', attachments: [], how: firm ? 'sent' : 'filed' });
+    out.push({ id: `f:${f.id}`, at, who: firm ? 'firm' : 'other', fromName: p?.name ?? f.from_name ?? f.from_address ?? 'Unknown', fromAddress: f.from_address, role: p?.role ?? null, to: list(f.to_list).map((a) => nameOf(a, null)), fromKey: firm ? null : lc(f.from_address), toKeys: list(f.to_list).map(lc), subject: f.subject, body: f.body ?? '', attachments: [], how: firm ? 'sent' : 'filed' });
   }
   return out.sort((a, b) => a.at.localeCompare(b.at)).slice(-300);
+}
+
+const PERSONAL = /^(gmail|googlemail|hotmail|outlook|live|yahoo|icloud|me|aol|btinternet|sky|clientmail)\./i;
+/** A name for an address nobody on the case is recorded under: the firm's name from its domain, else the address. */
+const nameFromAddress = (a: string): string => {
+  const domain = a.split('@')[1] ?? '';
+  if (!domain || PERSONAL.test(domain)) return a;
+  return domain.split('.')[0].split('-').map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join(' ');
+};
+
+/** Everyone outside the firm on these emails, the client first, so the case can be read as any of them would see it. */
+export async function threadParticipants(tenantId: string, matterId: string, messages: ThreadMessage[]): Promise<Participant[]> {
+  const who = await people(tenantId, matterId);
+  const seen = new Map<string, Participant>();
+  for (const m of messages) for (const k of [m.fromKey, ...(m.toKeys ?? [])]) {
+    if (!k || !k.includes('@') || who.get(k)?.firm || seen.has(k)) continue;
+    const p = who.get(k);
+    seen.set(k, { address: k, name: p?.name ?? nameFromAddress(k), role: p?.role ?? null });
+  }
+  const rank = (p: Participant) => (p.role === 'Client' ? 0 : 1);
+  return [...seen.values()].sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name));
 }
 
 /** Every case with an email on it, the latest first, and the emails sent on no case. */
@@ -165,8 +191,10 @@ export async function threadList(tenantId: string): Promise<ThreadSummary[]> {
   }
   const ids = [...by.keys()].filter(Boolean);
   if (ids.length) {
-    const ms = await query<{ id: string; matter_ref: string; property_address: string | null }>(`select id, matter_ref, property_address from matter where tenant_id = $1 and id = any($2::uuid[])`, [tenantId, ids]).catch(() => []);
+    const ms = await query<{ id: string; matter_ref: string; property_address: string | null; sandbox: boolean | null }>(`select id, matter_ref, property_address, sandbox from matter where tenant_id = $1 and id = any($2::uuid[])`, [tenantId, ids]).catch(() => []);
     for (const m of ms) Object.assign(by.get(m.id)!, { ref: m.matter_ref, address: m.property_address });
+    // Scenario-library cases (sandbox) are not the demo's: only the cases a presenter works.
+    for (const m of ms) if (m.sandbox) by.delete(m.id);
   }
   return [...by.values()].sort((a, b) => b.lastAt.localeCompare(a.lastAt));
 }

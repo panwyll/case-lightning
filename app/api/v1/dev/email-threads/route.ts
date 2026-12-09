@@ -4,7 +4,7 @@ import { requireUser } from '@/lib/server/session';
 import { ok, fail } from '@/lib/server/http';
 import { queryOne } from '@/lib/server/db';
 import { localOnly } from '@/lib/server/local-demo';
-import { threadList, threadMessages } from '@/lib/server/dev-email-threads';
+import { threadList, threadMessages, threadParticipants } from '@/lib/server/dev-email-threads';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -27,7 +27,8 @@ export async function GET(req: NextRequest) {
     const matter = p.get('matter');
     if (matter) {
       const matterId = matter === 'none' ? null : z.string().uuid().parse(matter);
-      return ok({ messages: await threadMessages(user.tenantId, matterId) });
+      const messages = await threadMessages(user.tenantId, matterId);
+      return ok({ messages, participants: matterId ? await threadParticipants(user.tenantId, matterId, messages) : [] });
     }
     return ok({ threads: await threadList(user.tenantId) });
   } catch (error) {
