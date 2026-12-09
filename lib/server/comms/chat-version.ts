@@ -31,6 +31,8 @@ export function chatVersion(input: { subject: string | null; body: string; signe
   const names = [input.signer, input.firm].filter((n): n is string => !!n && !!n.trim()).map((n) => n.trim().toLowerCase());
   let end = lines.findIndex((l) => SIGN_OFF.test(l.trim()) || names.includes(l.trim().toLowerCase()));
   if (end < 0) end = lines.length;
+  // The signer's name sits on the line above the firm's: a short line of its own, straight after the words.
+  else if (end > 0 && lines[end - 1].trim() && lines[end - 1].trim().length < 40 && !/[.:!?]$/.test(lines[end - 1].trim()) && !SIGN_OFF.test(lines[end].trim())) end -= 1;
   const paras = lines.slice(0, end).join('\n').split(/\n\s*\n/).map((p) => p.trim()).filter((p) => p && !GREETING.test(p));
   if (!paras.length) return input.body.trim();
   const kept: string[] = [opening(paras[0])];

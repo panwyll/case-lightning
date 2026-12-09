@@ -144,3 +144,10 @@ test('the WhatsApp version: subject, the opening point, the links and any bank w
   assert.doesNotMatch(t, /Hello Olivia|Peter Anwyll|lets you attach/);
   assert.ok(t.length < body.length);
 });
+
+test('the WhatsApp version drops a signature it knows only the firm of', async () => {
+  const { chatVersion } = await import('../../../lib/server/comms/chat-version');
+  const t = chatVersion({ subject: 'S', body: 'Hello Olivia,\n\nWe have sent our questions. We will chase if they are slow.\nPeter Anwyll\nAnwyll & Co (Demo)\n1 Park Row', firm: 'Anwyll & Co (Demo)' });
+  assert.doesNotMatch(t, /Peter Anwyll|Park Row/);
+  assert.match(t, /We will chase if they are slow\./);
+});
