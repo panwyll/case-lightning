@@ -11,7 +11,12 @@ import { usePathname } from 'next/navigation';
 import { Mail, Paperclip, ChevronRight, WhatsAppIcon } from '@/app/shared/icons';
 import { DevPhone, AS_LABELS, type As } from '@/app/dev/whatsapp/DevPhone';
 
-type Msg = { id: string; at: string; who: 'firm' | 'other'; fromName: string; fromAddress: string | null; role: string | null; to: string[]; fromKey?: string | null; toKeys?: string[]; subject: string | null; body: string; attachments: string[]; how: 'sent' | 'filed' };
+type Msg = { id: string; at: string; who: 'firm' | 'other'; fromName: string; fromAddress: string | null; role: string | null; to: string[]; fromKey?: string | null; toKeys?: string[]; subject: string | null; body: string; attachments: string[]; files?: Record<string, string>; how: 'sent' | 'filed' };
+/** A message's text with every link clickable (a file link, a form, the portal): opens in a new tab. */
+export function Linked({ text }: { text: string }) {
+  const parts = text.split(/(https?:\/\/[^\s)]+)/g);
+  return <>{parts.map((p, i) => (i % 2 ? <a key={i} href={p} target="_blank" rel="noreferrer">{p}</a> : p))}</>;
+}
 type Participant = { address: string; name: string; role: string | null };
 type Channel = 'email' | 'whatsapp';
 type Thread = { matterId: string | null; ref: string | null; address: string | null; count: number; lastAt: string; lastFrom: string; lastSubject: string | null };
@@ -72,6 +77,8 @@ const CSS = `
 .dm-more{border:0;background:none;color:#4a1fbe;font:800 12px var(--font-manrope),system-ui,sans-serif;padding:2px 0;cursor:pointer}
 .dm-panel.wa .dm-more{color:#075e54}
 .dm-att{display:flex;flex-wrap:wrap;gap:5px;margin-top:5px}
+.dm-body a{color:#3b149e;text-decoration:underline;overflow-wrap:anywhere}
+.dm-att a{display:inline-flex;align-items:center;gap:4px;font-size:11.5px;background:#fff;border:1px solid #8f86a3;border-radius:6px;padding:2px 6px;color:#3b149e;text-decoration:none;font-weight:700}
 .dm-att span{display:inline-flex;align-items:center;gap:4px;font-size:11.5px;background:#fff;border:1px solid #b9b2a4;border-radius:6px;padding:2px 6px}
 .dm-meta{display:flex;justify-content:flex-end;gap:6px;font-size:11px;color:#3f3a4a;margin-top:3px}
 .dm-empty{margin:auto;text-align:center;color:#3f3a4a;font-size:13px;max-width:260px;line-height:1.5}
@@ -161,9 +168,9 @@ function Bubble({ m, mine }: { m: Msg; mine?: boolean }) {
       </div>
       {m.to.length > 0 && <div className="dm-to">to {m.to.join(', ')}</div>}
       {m.subject && <div className="dm-subj">{m.subject}</div>}
-      {m.body && <div className={`dm-body${long && !open ? ' clip' : ''}`}>{m.body}</div>}
+      {m.body && <div className={`dm-body${long && !open ? ' clip' : ''}`}><Linked text={m.body} /></div>}
       {long && <button type="button" className="dm-more" onClick={() => setOpen(!open)}>{open ? 'Show Less' : 'Show More'}</button>}
-      {m.attachments.length > 0 && <div className="dm-att">{m.attachments.map((a) => <span key={a}><Paperclip size={12} />{a}</span>)}</div>}
+      {m.attachments.length > 0 && <div className="dm-att">{m.attachments.map((a) => (m.files?.[a] ? <a key={a} href={`/api/v1/documents/${m.files[a]}/raw`} target="_blank" rel="noreferrer"><Paperclip size={12} />{a}</a> : <span key={a}><Paperclip size={12} />{a}</span>))}</div>}
       <div className="dm-meta">{m.how === 'filed' && <span>filed to the case</span>}<span>{timeOf(m.at)}</span></div>
     </div>
   );

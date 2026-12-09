@@ -18,7 +18,8 @@ function Body({ text }: { text: string }) {
   const [open, setOpen] = useState(false);
   const long = text.split('\n').length > 9 || text.length > 600;
   // WhatsApp shows *words* in bold.
-  const parts = text.split(/\*([^*\n]+)\*/g).map((t, i) => (i % 2 ? <b key={i}>{t}</b> : t));
+  // *Bold* as WhatsApp shows it, and every link clickable.
+  const parts = text.split(/\*([^*\n]+)\*/g).map((t, i) => (i % 2 ? <b key={i}>{t}</b> : <span key={i}>{t.split(/(https?:\/\/[^\s)]+)/g).map((u, j) => (j % 2 ? <a key={j} href={u} target="_blank" rel="noreferrer">{u}</a> : u))}</span>));
   return <>{<p className={long && !open ? 'clip' : ''}>{parts}</p>}{long && <button type="button" className="dp-more" onClick={() => setOpen(!open)}>{open ? 'Show Less' : 'Show More'}</button>}</>;
 }
 
@@ -255,6 +256,7 @@ const CSS = `
 .dp-btns button{border:0;background:#fff;color:#027eb5;font:700 13.5px var(--font-manrope),system-ui,sans-serif;padding:9px;cursor:pointer;border-bottom:1px solid #eee}
 .dp-btns button:last-child{border-bottom:0;border-radius:0 0 9px 9px}
 .dp-btns button:disabled{opacity:.5}
+.dp-msg a{color:#027eb5;overflow-wrap:anywhere}
 .dp-subj{display:block;font-size:13.5px;margin-bottom:2px}
 .dp-msg p.clip{display:-webkit-box;-webkit-line-clamp:9;-webkit-box-orient:vertical;overflow:hidden}
 .dp-more{border:0;background:none;color:#027eb5;font:700 12.5px var(--font-manrope),system-ui,sans-serif;padding:2px 0;cursor:pointer}

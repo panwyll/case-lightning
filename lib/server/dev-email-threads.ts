@@ -28,6 +28,8 @@ export interface ThreadMessage {
   subject: string | null;
   body: string;
   attachments: string[];
+  /** Each attachment's file on the case, where one has that name (by attachment name): what the sidebar links to. */
+  files?: Record<string, string>;
   /** Sent from CONVEYi, or filed to the case from someone's mailbox. */
   how: 'sent' | 'filed';
 }
@@ -149,6 +151,14 @@ export async function threadMessages(tenantId: string, matterId: string | null):
     const at = iso(f.at);
     if (firm && out.some((m) => m.how === 'sent' && sameSend(m, { subject: f.subject, at }))) continue;
     out.push({ id: `f:${f.id}`, at, who: firm ? 'firm' : 'other', fromName: p?.name ?? f.from_name ?? f.from_address ?? 'Unknown', fromAddress: f.from_address, role: p?.role ?? null, to: list(f.to_list).map((a) => nameOf(a, null)), fromKey: firm ? null : lc(f.from_address), toKeys: list(f.to_list).map(lc), subject: f.subject, body: f.body ?? '', attachments: [], how: firm ? 'sent' : 'filed' });
+  }
+  // Each attachment linked to its file on the case, by name.
+  const names = [...new Set(out.flatMap((m) => m.attachments))];
+  if (matterId && names.length) {
+    const docs = await query<{ id: string; file_name: string }>(`select id, file_name from document where tenant_id = $1 and matter_id = $2 and file_name = any($3::text[]) order by created_at desc`, [tenantId, matterId, names]).catch(() => []);
+    const byName = new Map<string, string>();
+    for (const d of docs) if (!byName.has(d.file_name)) byName.set(d.file_name, d.id);
+    for (const m of out) { const f = Object.fromEntries(m.attachments.filter((a) => byName.has(a)).map((a) => [a, byName.get(a)!])); if (Object.keys(f).length) m.files = f; }
   }
   return out.sort((a, b) => a.at.localeCompare(b.at)).slice(-300);
 }
