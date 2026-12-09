@@ -30,21 +30,22 @@ test('what a manager or fee earner is asking', () => {
 test('management see the firm: workload by person, risk, completions', () => {
   const base = { admin: true, me: PEOPLE[0], people: PEOPLE, rows, now };
   const w = staffAnswer({ ...base, intent: 'workload' });
-  assert.match(w, /Sarah Cole: 2 live cases, 1 task waiting, 1 at risk/);
-  assert.match(w, /Peter Anwyll: 1 live case, 3 tasks waiting, 1 at risk/);
-  assert.match(staffAnswer({ ...base, intent: 'person', person: 'Sarah' }), /CL-3, 3 High St: Delayed, Searches late/);
+  assert.match(w, /\*Sarah Cole\* · 2 cases · 1 task\n🟧🟩/, 'one square per case, the worst first');
+  assert.match(w, /\*Peter Anwyll\* · 1 case · 3 tasks\n🟥/);
+  assert.match(w, /🟥 Critical/);
+  assert.match(staffAnswer({ ...base, intent: 'person', person: 'Sarah' }), /🟧 CL-3, 3 High St — Searches late/);
   const risk = staffAnswer({ ...base, intent: 'at_risk' });
   assert.ok(risk.indexOf('CL-1') < risk.indexOf('CL-3'), 'Critical first');
   const c = staffAnswer({ ...base, intent: 'completions' });
-  assert.match(c, /Completed: 1 in the last 7 days/);
-  assert.match(c, /15 Dec: CL-1, 1 High St \(Critical\)/);
-  assert.match(staffAnswer({ ...base, intent: 'summary' }), /^Hi Peter/);
+  assert.match(c, /Completed\* · 1 in the last 7 days/);
+  assert.match(c, /🟥 Tue 15 Dec · CL-1, 1 High St/);
+  assert.match(staffAnswer({ ...base, intent: 'summary' }), /Where the firm stands\* · 3 live cases\n\n🟥🟧🟩/);
 });
 
 test('anyone else sees only their own cases, never a colleague\'s', () => {
   const base = { admin: false, me: PEOPLE[1], people: PEOPLE, rows, now };
-  assert.match(staffAnswer({ ...base, intent: 'mine' }), /You have 2 live cases and 1 task waiting/);
+  assert.match(staffAnswer({ ...base, intent: 'mine' }), /Your cases\* · 2 live · 1 task waiting/);
   assert.doesNotMatch(staffAnswer({ ...base, intent: 'at_risk' }), /CL-1/);
   assert.equal(staffAnswer({ ...base, intent: 'person', person: 'Peter' }), staffHelp(false));
-  assert.match(staffAnswer({ ...base, intent: 'workload' }), /You have 2 live cases/);
+  assert.match(staffAnswer({ ...base, intent: 'workload' }), /Your cases\* · 2 live/);
 });

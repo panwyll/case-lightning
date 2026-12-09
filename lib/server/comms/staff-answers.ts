@@ -7,7 +7,6 @@
 import { query, runAsSystem } from '../db';
 import { config } from '../config';
 import { normaliseE164, type WhatsAppClient } from './whatsapp';
-import { composeSummary } from './staff-whatsapp';
 import type { QueueRow } from '../engine/store';
 import type { HealthBand } from '../engine/health';
 
@@ -43,7 +42,8 @@ const LONG = new Intl.DateTimeFormat('en-GB', { weekday: 'short', day: 'numeric'
 const label = (r: Row) => [r.matterRef, r.propertyAddress?.split(',')[0]].filter(Boolean).join(', ') || 'A case';
 const live = (rows: Row[]) => rows.filter((r) => !r.completedAt && !r.endedAt);
 const first = (name: string) => name.trim().split(/\s+/)[0];
-const BAND: Record<HealthBand, string> = { critical: 'Critical', blocked: 'Blocked', delayed: 'Delayed', attention: 'needs attention', normal: 'On Track' };
+const SQUARE: Record<HealthBand, string> = { critical: '🟥', blocked: '🟧', delayed: '🟧', attention: '🟨', normal: '🟩' };
+const KEY = '🟥 Critical  🟧 Blocked or Delayed  🟨 Needs Attention  🟩 On Track';
 
 /** What the line can be asked, for whoever is asking. */
 export function staffHelp(admin: boolean): string {
@@ -59,39 +59,55 @@ export function staffAnswer(input: { intent: StaffIntent; person?: string; admin
   const open = live(scope);
   const link = `${config.appUrl}/conveyi/matters`;
   const risky = (rs: Row[]) => rs.filter((r) => RISKY.includes(r.health.band)).sort((a, b) => ORDER.indexOf(a.health.band) - ORDER.indexOf(b.health.band));
-  const caseLines = (rs: Row[], n = 6) => rs.slice(0, n).map((r) => `• ${label(r)}: ${BAND[r.health.band]}${r.health.headline ? `, ${r.health.headline.replace(/\.$/, '')}` : ''}`).join('\n');
-  const personLine = (p: Person) => {
+  // One square per live case, coloured by its band: the worst first, so the colour reads at a glance.
+  const bar = (rs: Row[]) => {
+    const sq = [...rs].sort((x, y) => ORDER.indexOf(x.health.band) - ORDER.indexOf(y.health.band)).map((r) => SQUARE[r.health.band]);
+    return sq.length > 15 ? `${sq.slice(0, 15).join('')} +${sq.length - 15}` : sq.join('');
+  };
+  const caseLines = (rs: Row[], n = 6) => rs.slice(0, n).map((r) => `${SQUARE[r.health.band]} ${label(r)}${r.health.headline ? ` — ${r.health.headline.replace(/\.$/, '')}` : ''}`).join('\n');
+  const tasksOf = (rs: Row[]) => rs.reduce((n, r) => n + (r.pendingCount ?? 0), 0);
+  const personBlock = (p: Person) => {
     const theirs = live(input.rows.filter((r) => r.assignedTo === p.id));
-    const tasks = theirs.reduce((n, r) => n + (r.pendingCount ?? 0), 0);
-    const bad = risky(theirs).length;
-    return `• ${p.name}: ${theirs.length} live ${theirs.length === 1 ? 'case' : 'cases'}, ${tasks} ${tasks === 1 ? 'task' : 'tasks'} waiting${bad ? `, ${bad} at risk` : ''}`;
+    if (!theirs.length) return `*${p.name}* · no live cases`;
+    const t = tasksOf(theirs);
+    return `*${p.name}* · ${theirs.length} ${theirs.length === 1 ? 'case' : 'cases'} · ${t} ${t === 1 ? 'task' : 'tasks'}\n${bar(theirs)}`;
   };
 
   switch (input.intent) {
-    case 'summary':
+    case 'summary': {
       if (!admin) return staffAnswer({ ...input, intent: 'mine' });
-      return composeSummary({ firstName: first(me.name), cadence: 'daily', rows: input.rows, now }).replace(/^Good morning /, 'Hi ').replace('Your daily CONVEYi summary:', 'Where the firm stands:');
+      const weekAgo = new Date(now.getTime() - 7 * 86_400_000).toISOString();
+      const done = input.rows.filter((r) => r.completedAt && r.completedAt >= weekAgo).length;
+      const opened = input.rows.filter((r) => r.openedAt && r.openedAt >= weekAgo).length;
+      const bad = risky(open);
+      return [
+        `📊 *Where the firm stands* · ${open.length} live ${open.length === 1 ? 'case' : 'cases'}`,
+        `${bar(open)}\n${KEY}`,
+        `✅ ${done} completed · 📥 ${opened} new in the last 7 days · 📋 ${tasksOf(open)} tasks waiting`,
+        bad.length ? `⚠️ *Most at risk*\n${caseLines(bad, 5)}` : '🟩 Nothing is Critical, Blocked or Delayed.',
+        link,
+      ].join('\n\n');
+    }
     case 'workload': {
       if (!admin) return staffAnswer({ ...input, intent: 'mine' });
       const ranked = [...input.people].sort((a, b) => live(input.rows.filter((r) => r.assignedTo === b.id)).length - live(input.rows.filter((r) => r.assignedTo === a.id)).length);
-      const unassigned = open.filter((r) => !r.assignedTo).length;
-      return [`Workload, by live cases:`, ranked.map(personLine).join('\n'), unassigned ? `${unassigned} live ${unassigned === 1 ? 'case has' : 'cases have'} no one assigned.` : '', `${config.appUrl}/conveyi/analytics`].filter(Boolean).join('\n\n');
+      const unassigned = open.filter((r) => !r.assignedTo);
+      return [`📊 *Workload* · live cases by person`, KEY, ranked.map(personBlock).join('\n\n'), unassigned.length ? `*No one assigned* · ${unassigned.length}\n${bar(unassigned)}` : '', `${config.appUrl}/conveyi/analytics`].filter(Boolean).join('\n\n');
     }
     case 'person': {
       const p = input.people.find((x) => first(x.name).toLowerCase() === input.person?.toLowerCase() || x.name.toLowerCase() === input.person?.toLowerCase());
       if (!p || (!admin && p.id !== me.id)) return staffHelp(admin);
-      const theirs = live(input.rows.filter((r) => r.assignedTo === p.id));
-      const bad = risky(theirs);
-      return [personLine(p).slice(2), bad.length ? `At risk:\n${caseLines(bad)}` : 'None of their cases is Critical, Blocked or Delayed.', link].join('\n\n');
+      const bad = risky(live(input.rows.filter((r) => r.assignedTo === p.id)));
+      return [personBlock(p), bad.length ? `⚠️ *At risk*\n${caseLines(bad)}` : '🟩 None of their cases is Critical, Blocked or Delayed.', link].join('\n\n');
     }
     case 'mine': {
-      const tasks = open.reduce((n, r) => n + (r.pendingCount ?? 0), 0);
       const bad = risky(open);
-      return [`You have ${open.length} live ${open.length === 1 ? 'case' : 'cases'} and ${tasks} ${tasks === 1 ? 'task' : 'tasks'} waiting.`, bad.length ? `At risk:\n${caseLines(bad)}` : 'None of your cases is Critical, Blocked or Delayed.', `${config.appUrl}/conveyi/admin?tab=mywork`].join('\n\n');
+      const t = tasksOf(open);
+      return [`📋 *Your cases* · ${open.length} live · ${t} ${t === 1 ? 'task' : 'tasks'} waiting`, open.length ? `${bar(open)}\n${KEY}` : '', bad.length ? `⚠️ *At risk*\n${caseLines(bad)}` : '🟩 None of your cases is Critical, Blocked or Delayed.', `${config.appUrl}/conveyi/admin?tab=mywork`].filter(Boolean).join('\n\n');
     }
     case 'at_risk': {
       const bad = risky(open);
-      return bad.length ? [`${bad.length} ${bad.length === 1 ? 'case is' : 'cases are'} at risk:`, caseLines(bad, 8), link].join('\n\n') : 'Nothing is Critical, Blocked or Delayed.';
+      return bad.length ? [`⚠️ *${bad.length} ${bad.length === 1 ? 'case' : 'cases'} at risk*`, caseLines(bad, 8), link].join('\n\n') : '🟩 Nothing is Critical, Blocked or Delayed.';
     }
     case 'completions': {
       const iso = (d: Date) => d.toISOString().slice(0, 10);
@@ -100,8 +116,8 @@ export function staffAnswer(input: { intent: StaffIntent; person?: string; admin
       const done7 = scope.filter((r) => r.completedAt && r.completedAt >= weekAgo).length;
       const done30 = scope.filter((r) => r.completedAt && r.completedAt >= monthAgo).length;
       return [
-        `Completed: ${done7} in the last 7 days, ${done30} in the last 30.`,
-        soon.length ? `Completing in the next two weeks:\n${soon.slice(0, 8).map((r) => `• ${LONG.format(new Date(`${r.targetCompletionDate}T12:00:00Z`))}: ${label(r)}${RISKY.includes(r.health.band) ? ` (${BAND[r.health.band]})` : ''}`).join('\n')}` : 'Nothing is set to complete in the next two weeks.',
+        `✅ *Completed* · ${done7} in the last 7 days · ${done30} in the last 30`,
+        soon.length ? `📅 *Completing in the next two weeks*\n${soon.slice(0, 8).map((r) => `${SQUARE[r.health.band]} ${LONG.format(new Date(`${r.targetCompletionDate}T12:00:00Z`))} · ${label(r)}`).join('\n')}` : '📅 Nothing is set to complete in the next two weeks.',
       ].join('\n\n');
     }
   }

@@ -134,7 +134,7 @@ export function DevPhone({ embedded = false, caseId, onCase, holderAs }: { embed
           })}
         </div>
         <form className="dp-in" onSubmit={(e) => { e.preventDefault(); void send(text); }}>
-          <input id="dp-text" aria-label="Message" value={text} onChange={(e) => setText(e.target.value)} placeholder="Message" disabled={!h || !!busy} />
+          <input id="dp-text" name="dp-message" autoComplete="off" aria-label="Message" value={text} onChange={(e) => setText(e.target.value)} placeholder="Message" disabled={!h || !!busy} />
           <button type="submit" aria-label="Send" disabled={!h || !!busy || !text.trim()}>{busy === 'send' ? '…' : '➤'}</button>
         </form>
     </>
