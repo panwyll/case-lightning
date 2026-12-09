@@ -258,6 +258,12 @@ export default function TaskList({ who, sort, q }: { who: string; sort: TaskSort
     await api(`/matters/${i.matterId}/engine`, { method: 'POST', body: JSON.stringify(ds.body) });
     gone(); return true;
   };
+  /** Send without opening the preview: the same send; a refusal shows under the task. */
+  const sendNow = async (i: WorkItem): Promise<boolean> => {
+    setQuickErr(null);
+    try { return await sendPreviewed(i); }
+    catch (e: unknown) { setQuickErr({ id: i.ref.id, text: e instanceof Error ? e.message : 'It was unsuccessful.' }); return false; }
+  };
   const load = useCallback(async () => {
     // Only the newest reload is applied: an older, slower one landing after it cannot put things back.
     const mine = ++loadSeq.current;
@@ -363,10 +369,10 @@ export default function TaskList({ who, sort, q }: { who: string; sort: TaskSort
                   <span className={`age${due != null && due < 0 ? ' over' : due != null && due <= 2 ? ' soon' : ''}`}>{due != null ? (due < 0 ? `${-due}d overdue` : due === 0 ? 'due today' : `due in ${due}d`) : i.since ? stamp(i.since) : ''}</span>
                   <span className="tl-acts">
                   {isDecision && forConveyancer(i) && <span className="tl-for">For A Conveyancer</span>}
-                  {isDecision && !forConveyancer(i) && i.preview && !isOpen && <button type="button" className={`tl-btn${isPreview ? ' on' : ' go'}`} aria-expanded={isPreview} onClick={() => setOpen(isPreview ? null : `${key}:send`)}>{isPreview ? 'Close Preview' : 'Preview'}</button>}
+                  {isDecision && !forConveyancer(i) && i.preview && !isOpen && <><button type="button" className={`tl-btn${isPreview ? ' on' : ''}`} aria-expanded={isPreview} onClick={() => setOpen(isPreview ? null : `${key}:send`)}>{isPreview ? 'Close Preview' : 'Preview'}</button>{!isPreview && <BusyButton className="tl-btn go" busyLabel="Sending…" doneLabel="Sent" onClick={() => sendNow(i)}>Send</BusyButton>}</>}
                   {isDecision && !forConveyancer(i) && !i.preview && quickApprovable(i.kind) && !isOpen && <BusyButton className="tl-btn go" busyLabel="Approving…" doneLabel="Approved" onClick={() => quickApprove(key, i.ref.id)}>Approve</BusyButton>}
                   {isStep && i.preview && directStep(i.ref.id)
-                    ? <button type="button" className={`tl-btn${isPreview ? ' on' : ' go'}`} aria-expanded={isPreview} onClick={() => setOpen(isPreview ? null : `${key}:send`)}>{isPreview ? 'Close Preview' : 'Preview'}</button>
+                    ? <><button type="button" className={`tl-btn${isPreview ? ' on' : ''}`} aria-expanded={isPreview} onClick={() => setOpen(isPreview ? null : `${key}:send`)}>{isPreview ? 'Close Preview' : 'Preview'}</button>{!isPreview && <BusyButton className="tl-btn go" busyLabel="Sending…" doneLabel="Sent" onClick={() => sendNow(i)}>{directStep(i.ref.id)!.label}</BusyButton>}</>
                     : isStep && STEP_UPLOADS[i.ref.id]
                     ? <UploadButton label={STEP_UPLOADS[i.ref.id].label} className="tl-btn go" onFiles={async (files, progress) => {
                         setStepMsg((m) => { const n = { ...m }; delete n[key]; return n; });

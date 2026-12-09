@@ -131,7 +131,8 @@ export function PreviewSend({ api, matterId, target, sendLabel, onSend, disabled
   }, [open]);
   return (
     <>
-      <button type="button" className="ep-btn primary" disabled={disabled} onClick={() => setOpen(true)}>Preview</button>
+      <button type="button" className="ep-btn" disabled={disabled} onClick={() => setOpen(true)}>Preview</button>
+      <BusyButton className="ep-btn primary" busyLabel="Sending…" doneLabel="Sent" disabled={disabled} onClick={onSend}>{sendLabel}</BusyButton>
       {open && typeof document !== 'undefined' && createPortal(
         <div className="ep-veil" onMouseDown={(e) => { if (e.target === e.currentTarget) setOpen(false); }}>
           <div role="dialog" aria-label="Preview" style={{ width: '100%', maxWidth: 1240 }}>

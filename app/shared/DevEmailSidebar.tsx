@@ -6,7 +6,7 @@
  * the firm on the right and everyone else on the left, like a group chat. It follows the page: open a case or one of its
  * tasks and its conversation shows. Read from /api/v1/dev/email-threads (lib/server/dev-email-threads.ts).
  */
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { usePathname } from 'next/navigation';
 import { Mail, Paperclip, ChevronRight, WhatsAppIcon } from '@/app/shared/icons';
 
@@ -23,9 +23,10 @@ const CSS = `
 .dm-tab span.v{writing-mode:vertical-rl;transform:rotate(180deg);letter-spacing:.02em}
 .dm-tab .n{min-width:18px;height:18px;border-radius:9px;background:#fff;color:#1c1530;font-size:11px;font-weight:800;display:flex;align-items:center;justify-content:center;padding:0 4px;box-sizing:border-box}
 .dm-tab:focus-visible,.dm-x:focus-visible,.dm-more:focus-visible,.dm-pick:focus-visible{outline:2px solid #1c1530;outline-offset:2px}
-.dm-panel{position:fixed;right:0;top:${TOP}px;bottom:0;width:400px;max-width:100vw;z-index:45;background:#e9e5dd;border-left:1px solid #b9b2a4;box-shadow:-8px 0 24px rgba(28,21,48,.18);display:flex;flex-direction:column;font-family:var(--font-manrope),system-ui,sans-serif;color:#14101f}
+.dm-panel{position:fixed;width:400px;height:min(760px,calc(100vh - ${TOP + 28}px));min-width:300px;min-height:280px;max-width:calc(100vw - 16px);max-height:calc(100vh - 16px);resize:both;overflow:hidden;z-index:45;background:#e9e5dd;border:1px solid #8f86a3;border-radius:12px;box-shadow:0 12px 36px rgba(28,21,48,.28);display:flex;flex-direction:column;font-family:var(--font-manrope),system-ui,sans-serif;color:#14101f}
 .dm-panel.wa{background:#e5ddd5}
-.dm-head{background:#fff;border-bottom:1px solid #cfc8ba;padding:12px 14px 10px;display:flex;flex-direction:column;gap:8px}
+.dm-head{background:#fff;border-bottom:1px solid #cfc8ba;padding:12px 14px 10px;display:flex;flex-direction:column;gap:8px;cursor:move;user-select:none;touch-action:none}
+.dm-head button,.dm-head select{cursor:pointer}
 .dm-panel.wa .dm-head{background:#075e54;border-bottom:0;color:#fff}
 .dm-row{display:flex;align-items:center;gap:10px}
 .dm-title{font-weight:800;font-size:15px;flex:1;min-width:0;display:flex;align-items:center;gap:8px}
@@ -106,6 +107,21 @@ export function DevEmailSidebar() {
   const [seen, setSeen] = useState(0);
   const list = useRef<HTMLDivElement>(null);
   const atBottom = useRef(true);
+  // Where the window sits: dragged by its header anywhere on the screen, remembered; null = its place on the right.
+  const [pos, setPos] = useState<{ x: number; y: number } | null>(null);
+  const panel = useRef<HTMLElement>(null);
+  const drag = (e: ReactPointerEvent<HTMLDivElement>) => {
+    if ((e.target as HTMLElement).closest('button,select') || !panel.current) return;
+    const r = panel.current.getBoundingClientRect();
+    const dx = e.clientX - r.left, dy = e.clientY - r.top;
+    const clamp = (x: number, y: number) => ({ x: Math.min(Math.max(0, x), window.innerWidth - 80), y: Math.min(Math.max(0, y), window.innerHeight - 48) });
+    let last = { x: r.left, y: r.top };
+    const move = (ev: PointerEvent) => { last = clamp(ev.clientX - dx, ev.clientY - dy); setPos(last); };
+    const up = () => { window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); store.set('pos', JSON.stringify(last)); };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
+    e.preventDefault();
+  };
 
   useEffect(() => {
     const o = store.get('open');
@@ -114,6 +130,7 @@ export function DevEmailSidebar() {
     setWaSeen(Number(store.get('wa-seen') ?? 0));
     const p = store.get('picked');
     if (p) setPicked(p);
+    try { const q = JSON.parse(store.get('pos') ?? 'null'); if (q && typeof q.x === 'number' && typeof q.y === 'number') setPos({ x: Math.min(q.x, window.innerWidth - 80), y: Math.min(q.y, window.innerHeight - 48) }); } catch { /* the default place */ }
   }, []);
 
   const loadThreads = useCallback(async () => {
@@ -198,8 +215,8 @@ export function DevEmailSidebar() {
   return (
     <>
       <style>{CSS}</style>
-      <aside className={`dm-panel${wa ? ' wa' : ''}`} aria-label={wa ? "The client's WhatsApp" : 'Demo emails'}>
-        <div className="dm-head">
+      <aside ref={panel} className={`dm-panel${wa ? ' wa' : ''}`} style={pos ? { left: pos.x, top: pos.y, maxHeight: `calc(100vh - ${pos.y + 8}px)` } : { right: 12, top: TOP + 12 }} aria-label={wa ? "The client's WhatsApp" : 'Demo emails'}>
+        <div className="dm-head" onPointerDown={drag} onDoubleClick={(e) => { if (!(e.target as HTMLElement).closest('button,select')) { setPos(null); store.set('pos', 'null'); } }}>
           <div className="dm-row">
             <div className="dm-title">{wa ? <WhatsAppIcon size={18} /> : <Mail size={18} />}{current?.ref ? `${current.ref}${current.address ? `, ${current.address}` : ''}` : wa ? 'WhatsApp' : picked === NONE ? 'Emails On No Case' : 'Emails'}</div>
             <button type="button" className="dm-x" onClick={() => toggle(wa ? 'email' : 'whatsapp')} aria-label={wa ? 'Show the emails' : "Show the client's WhatsApp"}>{wa ? <Mail size={16} /> : <WhatsAppIcon size={16} />}</button>

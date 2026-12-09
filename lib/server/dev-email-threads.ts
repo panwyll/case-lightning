@@ -186,9 +186,12 @@ async function waSources(tenantId: string, matterId: string | undefined): Promis
   const logged = await query<WaRow>(
     `select id::text, matter_id, created_at as at, direction, subject, body, channel from client_message
       where tenant_id = $1 and ${scope('matter_id')} and channel in ('whatsapp', 'email') and (direction = 'IN' or status like 'SENT%')
+        and coalesce(template, '') <> 'conveyi_case_update'
       order by created_at desc limit 500`,
     args
   ).catch(() => [] as WaRow[]);
+  // The 'there is an update' template is how the real WhatsApp reaches someone outside Meta's 24 hours; here the message
+  // itself is shown (the email copy below), not the note about the template.
   const outbox = await query<WaRow>(
     `select d.id::text, d.matter_id, coalesce((d.extracted_facts->>'at')::timestamptz, d.created_at) as at, 'OUT' as direction,
             d.extracted_facts->>'subject' as subject, null::text as body, d.extracted_facts->>'content' as content, 'email' as channel
