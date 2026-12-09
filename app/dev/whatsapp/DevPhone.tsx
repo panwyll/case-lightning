@@ -14,8 +14,8 @@ const AS: Array<[As, string, string]> = [
 ];
 const SUGGEST: Record<As, string[]> = {
   client: ['Where are we up to?', 'Is there anything you need from me?', 'How long does exchange usually take?', 'Should I be worried about the survey?'],
-  fee_earner: ['Thanks, on it'],
-  management: ['Thanks'],
+  fee_earner: [],
+  management: [],
 };
 
 /** A long message folds to its first lines, with Show More. */
