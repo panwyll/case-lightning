@@ -144,13 +144,13 @@ export function DevPhone({ embedded = false, caseId, onCase, holderAs }: { embed
     return (
       <div className="dp dp-emb">
         <style>{CSS}</style>
-        <div className="dp-bar">
-          <select aria-label="Case" value={matter} onChange={(e) => pickCase(e.target.value)}>
+        {(as === 'client' || err || (v && !v.connected)) && <div className="dp-bar">
+          {as === 'client' && <select aria-label="Case" value={matter} onChange={(e) => pickCase(e.target.value)}>
             {cases.map((x) => <option key={x.id} value={x.id}>{caseLabel(x)}</option>)}
-          </select>
+          </select>}
           {err && <p className="dp-err" role="alert">{err}</p>}
           {v && !v.connected && <p className="dp-err">WhatsApp is not connected for this firm. Reseed the demo.</p>}
-        </div>
+        </div>}
         {conversation}
       </div>
     );
