@@ -12,6 +12,9 @@ export const PROPOSAL_MESSAGE_CSS = `
 .pm p.warn{color:#92400e}
 `;
 
+/** Who a message goes to, mid-sentence: "The other side's solicitor" reads "the other side's solicitor"; a name stays as it is. */
+export const lowerTo = (to: string | null | undefined): string => (to ?? '').replace(/^The /, 'the ');
+
 export function ProposalMessage({ msg }: { msg: ProposalPreview }) {
   if (msg.kind === 'action') {
     return (
@@ -24,8 +27,8 @@ export function ProposalMessage({ msg }: { msg: ProposalPreview }) {
   const none = msg.channel === 'none';
   return (
     <div className={`pm${none ? ' warn' : ''}`} aria-label="What would be sent">
-      <div className="h">{msg.kind === 'form' ? 'The proof-of-funds form goes to' : msg.channel === 'whatsapp' ? 'WhatsApp to' : msg.channel === 'draft' ? 'Email drafted in Outlook to' : 'Email to'} {msg.to}</div>
-      {none && <p className="warn">There is no address for them on the case, so this cannot go until one is added.</p>}
+      <div className="h">{msg.kind === 'form' ? 'The proof-of-funds form goes to' : msg.channel === 'whatsapp' ? 'WhatsApp to' : msg.channel === 'draft' ? 'Email drafted in Outlook to' : 'Email to'} {lowerTo(msg.to)}</div>
+      {none && <p className="warn">No email address for {lowerTo(msg.to)} yet. Add it to the case's contacts, then approve.</p>}
       <div className="s">{msg.subject}</div>
       <pre className="b">{msg.body}</pre>
     </div>

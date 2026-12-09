@@ -1,4 +1,5 @@
 'use client';
+import { lowerTo } from './ProposalMessage';
 import { Spin } from './BusyButton';
 import { paths } from '@/lib/paths';
 import { CheckedDraft } from './CheckedDraft';
@@ -680,8 +681,8 @@ export function DecisionPanel({ eventId, inline = false, onResolved }: { eventId
                 </>
               ) : (
                 <>
-                  <div className="h">{msg.kind === 'form' ? 'The proof-of-funds form goes to' : msg.channel === 'whatsapp' ? 'WhatsApp to' : msg.channel === 'draft' ? 'Email drafted in Outlook to' : 'Email to'} {msg.to}</div>
-                  {msg.channel === 'none' && <p className="warn">There is no address for them on the case, so this cannot go until one is added.</p>}
+                  <div className="h">{msg.kind === 'form' ? 'The proof-of-funds form goes to' : msg.channel === 'whatsapp' ? 'WhatsApp to' : msg.channel === 'draft' ? 'Email drafted in Outlook to' : 'Email to'} {lowerTo(msg.to)}</div>
+                  {msg.channel === 'none' && <p className="warn">No email address for {lowerTo(msg.to)} yet. Add it to the case's contacts, then approve.</p>}
                   {editing ? <>
                     <input className="dp-ed s" value={eSubject} onChange={(e) => setESubject(e.target.value)} aria-label="Subject" />
                     <textarea className="dp-ed" rows={Math.min(24, Math.max(8, eBody.split('\n').length + 2))} value={eBody} onChange={(e) => setEBody(e.target.value)} aria-label="Message" />
