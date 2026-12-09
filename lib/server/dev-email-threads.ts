@@ -163,13 +163,24 @@ const nameFromAddress = (a: string): string => {
 /** Everyone outside the firm on these emails, the client first, so the case can be read as any of them would see it. */
 export async function threadParticipants(tenantId: string, matterId: string, messages: ThreadMessage[]): Promise<Participant[]> {
   const who = await people(tenantId, matterId);
+  // Who an address is when nobody recorded it: told from the firm's name, and which side we act for.
+  const tx = (await query<{ transaction_type: string | null }>(`select transaction_type from matter where id = $1 and tenant_id = $2`, [matterId, tenantId]).catch(() => []))[0]?.transaction_type ?? '';
+  const otherSide = /sale/.test(tx) ? "Buyer's solicitors" : "Seller's solicitors";
+  const guess = (a: string): string | null => {
+    const d = (a.split('@')[1] ?? '').toLowerCase();
+    if (/law|legal|solicitor|conveyanc|llp/.test(d)) return otherSide;
+    if (/building-?society|bank|mortgage|lend|finance|northgate/.test(d) || /^completions@/.test(a)) return 'Lender';
+    if (/estate|agent|homes|propert|lettings|hunters|sales@/.test(d) || /^sales@/.test(a)) return 'Estate agent';
+    if (/search/.test(d)) return 'Searches';
+    return null;
+  };
   const seen = new Map<string, Participant>();
   for (const m of messages) for (const k of [m.fromKey, ...(m.toKeys ?? [])]) {
     if (!k || !k.includes('@') || who.get(k)?.firm || seen.has(k)) continue;
     const p = who.get(k);
-    seen.set(k, { address: k, name: p?.name ?? nameFromAddress(k), role: p?.role ?? null });
+    seen.set(k, { address: k, name: p?.name ?? nameFromAddress(k), role: p?.role ?? guess(k) });
   }
-  const rank = (p: Participant) => (p.role === 'Client' ? 0 : 1);
+  const rank = (p: Participant) => (p.role === 'Client' ? 0 : /solicitor/i.test(p.role ?? '') ? 1 : 2);
   return [...seen.values()].sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name));
 }
 
@@ -196,6 +207,11 @@ export async function threadList(tenantId: string): Promise<ThreadSummary[]> {
     // Scenario-library cases (sandbox) are not the demo's: only the cases a presenter works.
     for (const m of ms) if (m.sandbox) by.delete(m.id);
   }
+  // Every open case is on the list by name, emails or not, so the page's case can always be picked.
+  const open = await query<{ id: string; matter_ref: string; property_address: string | null }>(
+    `select id, matter_ref, property_address from matter where tenant_id = $1 and coalesce(status, 'OPEN') = 'OPEN' and not coalesce(sandbox, false) and matter_ref not like 'HIST%' limit 500`, [tenantId]
+  ).catch(() => []);
+  for (const m of open) if (!by.has(m.id)) by.set(m.id, { matterId: m.id, ref: m.matter_ref, address: m.property_address, count: 0, lastAt: new Date(0).toISOString(), lastFrom: '', lastSubject: null });
   return [...by.values()].sort((a, b) => b.lastAt.localeCompare(a.lastAt));
 }
 

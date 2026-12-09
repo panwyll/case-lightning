@@ -181,6 +181,12 @@ export function DevEmailSidebar() {
   const [participants, setParticipants] = useState<Participant[]>([]);
   const [viewAs, setViewAs] = useState<string>('');
   useEffect(() => { setViewAs(''); }, [picked]);
+  // A case remembered from before a reseed (or closed since): the first case instead.
+  useEffect(() => {
+    if (!threads.length || picked === NONE || threads.some((t) => t.matterId === picked)) return;
+    const first = [...threads].filter((t) => t.matterId).sort((a, b) => (a.ref ?? '').localeCompare(b.ref ?? '', 'en', { numeric: true }))[0];
+    if (first?.matterId) { setPicked(first.matterId); store.set('picked', first.matterId); }
+  }, [threads, picked]);
   const [seen, setSeen] = useState(0);
   const list = useRef<HTMLDivElement>(null);
   const atBottom = useRef(true);
@@ -300,7 +306,6 @@ export function DevEmailSidebar() {
           </div>
           {!wa && (
             <CasePicker value={picked} onPick={(v) => { choose(v); setViewAs(''); }} options={[
-              ...(!known && picked !== NONE ? [{ value: picked, label: 'This case (no emails yet)' }] : []),
               ...shown.filter((t) => t.matterId).map((t) => ({ value: t.matterId!, label: `${[t.ref ?? 'Case', t.address?.split(',')[0]].filter(Boolean).join(' · ')} (${t.count})` })),
               { value: NONE, label: `Not on a case (${threads.find((t) => !t.matterId)?.count ?? 0})` },
             ]} />
@@ -308,7 +313,7 @@ export function DevEmailSidebar() {
           {!wa && participants.length > 0 && (
             <div className="dm-as" role="radiogroup" aria-label="View As">
               <button type="button" role="radio" aria-checked={!viewAs} className={!viewAs ? 'on' : ''} onClick={() => setViewAs('')}>Everyone</button>
-              {participants.map((p) => <button key={p.address} type="button" role="radio" aria-checked={viewAs === p.address} className={viewAs === p.address ? 'on' : ''} title={p.address} onClick={() => setViewAs(p.address)}>{p.role ? `${p.name.split(' ')[0]} (${p.role})` : p.name}</button>)}
+              {participants.map((p) => <button key={p.address} type="button" role="radio" aria-checked={viewAs === p.address} className={viewAs === p.address ? 'on' : ''} title={p.address} onClick={() => setViewAs(p.address)}>{p.role === 'Client' ? `${p.name.split(' ')[0]} · Client` : p.role ? `${p.name} · ${p.role}` : p.name}</button>)}
             </div>
           )}
         </div>
