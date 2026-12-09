@@ -137,6 +137,13 @@ whose access is removed gets nothing; the summary goes only to admins (checked w
   review instead. Buttons only go inside Meta's 24 hours: outside, the alert template once a day ("a draft is waiting
   for you to approve"), and every draft held since goes with its buttons when they reply.
 
+- **Asking** (`staff-answers.ts`): management (admins) ask about the firm: today's summary, workload by person
+  ("workload", "how is Sarah doing": live cases, tasks waiting, how many at risk), what is at risk, what completes in the
+  next two weeks and how many completed lately. Anyone else asks about their own cases ("my cases"). Fixed words from
+  the caseload queue (what Case View and Analytics show): no model, never a colleague's cases to a non-admin, nothing
+  about a case beyond its reference, street, band and headline. Anything else gets what the line can answer; a plain
+  "thanks", or a reply that only fetched what was held for them, gets nothing.
+
 Inside Meta's 24 hours the words go as they are. Outside, an alert goes as the alert template (its words fit in it),
 and the summary as "your summary is ready", held and sent when they reply. A reply from a person's number releases what
 was held and is never filed or listed as client correspondence.

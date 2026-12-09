@@ -65,7 +65,8 @@ phone.
   (where things are, how long, what is waiting on them) are answered at once.
 - **Staff** turn on urgent alerts, drafts to approve (each standard draft on their cases with **Send**, **Don't Send**
   and **Later** buttons), and admins the morning summary, under **Firm → My WhatsApp**, and prove their
-  number by sending the code shown there from their phone to the firm's number.
+  number by sending the code shown there from their phone to the firm's number. Once set up, they can also ask it: management about the firm (today's summary, workload by person, what is at
+  risk, what completes soon), everyone else about their own cases.
 
 ## If Something Goes Wrong
 
