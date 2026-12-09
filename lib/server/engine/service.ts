@@ -1043,7 +1043,7 @@ export class EngineService {
   async recordNote(
     tenantId: string,
     matterId: string,
-    input: { text: string; kind: NoteKind; actor: string; documentId?: string | null; durationSeconds?: number | null; noteId?: string | null; from?: NoteSender | null; attachments?: string[]; /** Filed without anyone looking: it always comes to a person. */ surface?: boolean; /** Both checks read it as a pure acknowledgement. */ acknowledgement?: boolean; /** The email's subject, for the reply. */ subject?: string | null; /** An email the firm SENT: only what it says the firm has done is read from it, and nobody is written to. */ sent?: { to: SenderRelation[] } | null }
+    input: { text: string; kind: NoteKind; actor: string; documentId?: string | null; durationSeconds?: number | null; noteId?: string | null; from?: NoteSender | null; attachments?: string[]; /** Filed without anyone looking: it always comes to a person. */ surface?: boolean; /** Both checks read it as a pure acknowledgement. */ acknowledgement?: boolean; /** The email's subject, for the reply. */ subject?: string | null; /** An email the firm SENT: only what it says the firm has done is read from it, and nobody is written to. */ sent?: { to: SenderRelation[] } | null; /** Read for what it says, but no reply drafted (a client told WhatsApp is an automatic line). */ noReply?: boolean }
   ): Promise<RunResult> {
     // A decision has to cite something a person can open. A note filed without a document
     // behind it (typed straight into the matter) becomes one — the note IS the evidence.
@@ -1090,7 +1090,7 @@ export class EngineService {
     const kept = [...read.filter((d) => !asked.some((a) => a.quote === d.quote && !d.command)), ...asked, ...(pref ? [pref] : [])];
     if (!kept.length && !stranger && !input.surface) return recorded;
     // Whoever wrote gets a reply answering every point, and anyone else who needs to hear gets a message (recipients.ts), all on this one task.
-    const messages = input.kind === 'email' && input.from && !input.acknowledgement ? await this.draftMessages(tenantId, matterId, recorded.state, input.text, input.subject ?? null, input.from, kept).catch((err) => { this.ports.log('the messages could not be drafted', err); return []; }) : [];
+    const messages = input.kind === 'email' && input.from && !input.acknowledgement && !input.noReply ? await this.draftMessages(tenantId, matterId, recorded.state, input.text, input.subject ?? null, input.from, kept).catch((err) => { this.ports.log('the messages could not be drafted', err); return []; }) : [];
     return this.run(tenantId, matterId, { type: 'note_extracted', noteId, drafts: kept, extractor: reader.name, surface: !!input.surface || messages.length > 0, ...(input.acknowledgement ? { acknowledgement: true } : {}), ...(messages.length ? { messages } : {}) });
   }
 

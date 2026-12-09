@@ -372,6 +372,8 @@ export async function fileInbound(tenantId: string, inboundId: string, matterId:
   }
   const words = [r.body?.trim(), spoken].filter(Boolean).join('\n\n');
   let loggedIn = false;
+  // A client on the automatic line: told what it is for, so their words are read but no reply is drafted.
+  let fromClientLine = false;
   if (words) {
     const { engine, productionPorts } = await import('../engine/adapters');
     const text = `From: ${who} (+${r.phone}), on WhatsApp\nDate: ${r.received_at.toISOString()}\n\n${words}`;
@@ -395,13 +397,16 @@ export async function fileInbound(tenantId: string, inboundId: string, matterId:
         return;
       }
       await tellPassedOn(tenantId, matterId, r.phone, r.body, wa).catch((err) => console.error('[whatsapp] holding reply failed', (err as Error).message));
+      fromClientLine = true;
     }
-    // Read as an email is: what it says becomes lines, and a reply is drafted for a person to approve. It goes back on
-    // WhatsApp, inside the 24 hours their message opened.
+    // Read as an email is: what it says becomes lines (bank details, a complaint, a problem raise what they would by
+    // email). A client on the automatic line was told to email anything else, so no reply is drafted and only what needs
+    // doing comes to a person. Anyone else (another number on the case, or one a person filed by hand): a reply is
+    // drafted for a person to approve, and it always comes to them.
     await runAsSystem(() => engine().recordNote(tenantId, matterId, {
       text: words.slice(0, 20_000), kind: 'email', actor: m.handler, documentId: doc.id,
       from: { address: `+${r.phone}`, name: who, relation: RELATION[m.role ?? ''] ?? 'unknown' },
-      surface: true, subject: 'WhatsApp message', attachments: filedNames,
+      surface: !fromClientLine, noReply: fromClientLine, subject: 'WhatsApp message', attachments: filedNames,
     }));
   }
   if (!loggedIn) await logMessage({ tenantId, matterId, direction: 'IN', address: r.phone, template: null, body: words || (filedNames.length ? `(sent ${filedNames.join(', ')})` : ''), providerRef: null, status: 'RECEIVED' });

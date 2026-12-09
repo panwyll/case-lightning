@@ -91,8 +91,10 @@ holding it, a payment hold, or reads Critical (`clientStatusAnswer`): a cheerful
 
 Each message is kept once (Meta retries), the client's 24 hours are noted, and anything held for them goes.
 
-- From a number on exactly one open case: filed there. Words are read as an email is (lines, and a reply drafted for
-  a person to approve, which goes back on WhatsApp). A photo or document is filed and read like any file that arrives,
+- From a number on exactly one open case: filed there. Words are read as an email is (lines: bank details, a complaint,
+  a problem raise what they would by email). From the client's own number (the automatic line, told to email anything
+  else): no reply is drafted and only what needs doing comes to a person (`noReply`). From anyone else on the case, or
+  filed by hand: a reply is drafted for a person to approve, which goes back on WhatsApp. A photo or document is filed and read like any file that arrives,
   and the fee earner is told.
 - From a number on no case, or on several: it waits under **From Numbers On No Case** on the WhatsApp page, to be
   filed to a case (then read as above) or set aside. Nothing is answered unasked.

@@ -289,3 +289,12 @@ test('a secure link that cannot be made does not stop the email: the files go at
   const sent = (h.ports.clientComms as MockClientComms).sent.filter((m) => m.template === 'email_reply').at(-1)!;
   assert.deepEqual(sent.attachments, ['Local search.pdf']);
 });
+
+test('a client on the automatic WhatsApp line: their words are read, but no reply is drafted for anyone to send', async () => {
+  const h = await withWaits();
+  const text = "Hi, I've uploaded my ID today. Can you resend the ID link as well? When do you think we will exchange?";
+  const res = await h.svc.recordNote(TENANT, MATTER, { text, kind: 'email', actor: USER, documentId: h.doc(null, 'EMAIL'), from: CLIENT, surface: false, noReply: true, subject: 'WhatsApp message' });
+  const note = Object.values(res.state.notes)[0];
+  assert.ok(note, 'still read and kept on the case');
+  assert.equal(note.messages?.length ?? 0, 0, 'no reply drafted');
+});
