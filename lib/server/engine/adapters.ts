@@ -199,6 +199,8 @@ export function productionPorts(): EnginePorts {
         if (be.conclusions) await be.conclusions.onEvents(input);
         // Anything urgent for the fee earner who asked to hear on WhatsApp (staff-whatsapp.ts): once each, never throws.
         await (await import('../comms/staff-whatsapp')).alertOnCaseChange(input);
+        // A standard draft for a fee earner who approves on WhatsApp (staff-approvals.ts): with its buttons. Never throws.
+        await (await import('../comms/staff-approvals')).offerDraftsOnCaseChange(input);
         // A case mirrored from InTouch: what the firm writes back goes now (documents, notes, emails, tasks).
         await (await import('../integrations/intouch/adapters')).writeBackNow(input.tenantId, input.matterId).catch((err) => console.warn('[intouch] write-back after events failed', (err as Error).message));
       },

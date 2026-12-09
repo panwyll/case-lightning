@@ -129,7 +129,7 @@ export function PortalDomainCard({ canEdit }: { canEdit: boolean }) {
   );
 }
 
-type MyWa = { phone: string | null; alerts: boolean; summary: 'off' | 'daily' | 'weekly'; confirmed: boolean; confirmCode: string | null; available: boolean; canSummary: boolean; firmNumber: string | null; ready: boolean };
+type MyWa = { phone: string | null; alerts: boolean; summary: 'off' | 'daily' | 'weekly'; drafts: boolean; confirmed: boolean; confirmCode: string | null; available: boolean; canSummary: boolean; firmNumber: string | null; ready: boolean };
 
 /** Your own WhatsApp (staff-whatsapp.ts): urgent alerts on your cases and, for admins, the firm's summary. */
 export function MyWhatsApp() {
@@ -140,7 +140,7 @@ export function MyWhatsApp() {
   if (!w) return null;
   const save = async () => {
     try {
-      const r = await api<Pick<MyWa, 'phone' | 'alerts' | 'summary' | 'confirmed' | 'confirmCode'>>('/me/whatsapp', { method: 'PATCH', body: JSON.stringify({ phone: phone.trim() || null, alerts: w.alerts, summary: w.summary }) });
+      const r = await api<Pick<MyWa, 'phone' | 'alerts' | 'summary' | 'drafts' | 'confirmed' | 'confirmCode'>>('/me/whatsapp', { method: 'PATCH', body: JSON.stringify({ phone: phone.trim() || null, alerts: w.alerts, summary: w.summary, drafts: w.drafts }) });
       setW({ ...w, ...r }); setPhone(r.phone ? `+${r.phone}` : ''); setErr(null);
       return true;
     } catch (e: unknown) { setErr(e instanceof Error ? e.message : 'Could not save.'); return false; }
@@ -161,6 +161,12 @@ export function MyWhatsApp() {
           <select className="fd-in" value={w.alerts ? 'on' : 'off'} onChange={(e) => setW({ ...w, alerts: e.target.value === 'on' })} style={{ maxWidth: 380 }}>
             <option value="off">Off</option>
             <option value="on">On: Critical Cases, Payment Holds, Dates At Risk</option>
+          </select>
+        </label>
+        <label className="fd-row"><span>Drafts To Approve</span>
+          <select className="fd-in" value={w.drafts ? 'on' : 'off'} onChange={(e) => setW({ ...w, drafts: e.target.value === 'on' })} style={{ maxWidth: 380 }}>
+            <option value="off">Off</option>
+            <option value="on">On: Each Standard Draft, With Send And Don&apos;t Send</option>
           </select>
         </label>
         {w.canSummary && (

@@ -14,7 +14,7 @@ export const dynamic = 'force-dynamic';
 export const maxDuration = 120;
 
 type As = 'client' | 'fee_earner' | 'management';
-type Msg = { id: string; direction: 'IN' | 'OUT'; body: string; template: string | null; status: string; at: string; subject?: string | null };
+type Msg = { id: string; direction: 'IN' | 'OUT'; body: string; template: string | null; status: string; at: string; subject?: string | null; buttons?: Array<{ id: string; title: string }> };
 
 /**
  * Demo servers only: the demo phone (/dev/whatsapp). Choose who is holding it (a case's client, its fee earner, or the
@@ -71,7 +71,9 @@ async function holder(tenantId: string, userId: string, as: As, matterId: string
             whatsapp_summary = case when $3 then (case when whatsapp_summary = 'off' then 'daily' else whatsapp_summary end) else whatsapp_summary end where id = $1`,
     [u.id, phone, as === 'management']
   );
-  return { phone, name: u.display_name ?? u.email, userId: u.id as string | null, setUp: as === 'management' ? ['Daily Heads-Up', 'Urgent Alerts'] : ['Urgent Alerts On Their Cases'] };
+  // Drafts to approve with buttons (migration 151): on for the demo's people.
+  await query(`update app_user set whatsapp_drafts = true where id = $1`, [u.id]).catch(() => {});
+  return { phone, name: u.display_name ?? u.email, userId: u.id as string | null, setUp: as === 'management' ? ['Daily Heads-Up', 'Urgent Alerts', 'Drafts To Approve'] : ['Urgent Alerts On Their Cases', 'Drafts To Approve'] };
 }
 
 async function thread(tenantId: string, phone: string, clientOf: string | null): Promise<Msg[]> {
@@ -81,7 +83,9 @@ async function thread(tenantId: string, phone: string, clientOf: string | null):
       order by created_at asc, direction desc limit 300`,
     [tenantId, phone]
   );
-  const wa: Msg[] = rows.map((m) => ({ ...m, at: m.at.toISOString() }));
+  // A draft to approve carries its buttons (staff-approvals.ts), as the phone shows them.
+  const { draftButtons } = await import('@/lib/server/comms/staff-approvals');
+  const wa: Msg[] = rows.map((m) => ({ ...m, at: m.at.toISOString(), ...(m.template?.startsWith('staff_draft:') ? { buttons: draftButtons(m.template.slice('staff_draft:'.length)) } : {}) }));
   if (!clientOf) return wa;
   // A client's phone also carries every email to or from them: whatever reaches them by email reaches them here.
   // The 'there is an update' template is left out: here the message itself shows.
@@ -121,6 +125,8 @@ const body = z.union([
   z.object({ phone: z.string().min(6).max(30), text: z.string().min(1).max(2000), name: z.string().max(120).nullish() }),
   z.object({ phone: z.string().min(6).max(30), action: z.literal('summary') }),
   z.object({ phone: z.string().min(6).max(30), action: z.literal('alert'), matter: z.string().uuid() }),
+  z.object({ phone: z.string().min(6).max(30), action: z.literal('drafts'), matter: z.string().uuid() }),
+  z.object({ phone: z.string().min(6).max(30), button: z.object({ id: z.string().max(256), title: z.string().max(20) }) }),
 ]);
 
 /** What became of a message typed on the phone, in a few words for whoever is watching the demo. */
@@ -148,6 +154,13 @@ export async function POST(req: NextRequest) {
     if ('action' in b) {
       const who = await queryOne<{ id: string }>(`select id from app_user where tenant_id = $1 and whatsapp_phone = $2`, [user.tenantId, phone]);
       if (!who) throw Object.assign(new Error('That is not one of the firm\'s people.'), { status: 400 });
+      if (b.action === 'drafts') {
+        // The drafts already waiting on the case, as a new one would arrive (its buttons need their 24 hours open).
+        await query(`insert into whatsapp_window (tenant_id, phone, last_inbound_at) values ($1,$2,now()) on conflict (tenant_id, phone) do update set last_inbound_at = now()`, [user.tenantId, phone]);
+        const { offerWaitingDrafts } = await import('@/lib/server/comms/staff-approvals');
+        const n = await offerWaitingDrafts(user.tenantId, b.matter, who.id);
+        return ok({ note: n ? `${n === 1 ? 'The draft' : `${n} drafts`} waiting on the case went, each with Send, Don't Send and Later.` : 'No standard drafts waiting on this case (or they went already).' });
+      }
       if (b.action === 'summary') {
         await sendSummaryNow(user.tenantId, who.id);
         return ok({ note: 'The heads-up went, as it does each working morning.' });
@@ -164,6 +177,15 @@ export async function POST(req: NextRequest) {
       const caseLabel = [m.ref, m.address?.split(',')[0]].filter(Boolean).join(', ');
       const r = await sendStaffAlert(user.tenantId, who.id, { key: `demo:${crypto.randomUUID()}`, caseLabel, headline, matterId: b.matter });
       return ok({ note: r === 'sent' ? 'The alert went, as it would the moment the case turned urgent.' : `Not sent (${r}).` });
+    }
+    if ('button' in b) {
+      // A tap on a button, as Meta delivers it: the button's id and title. Shown on the phone as their reply.
+      await query(`insert into client_message (tenant_id, matter_id, direction, channel, address, template, subject, body, provider_ref, status) values ($1,null,'IN','whatsapp',$2,null,null,$3,null,'RECEIVED')`, [user.tenantId, phone, b.button.title]).catch(() => {});
+      const outcome = await receiveInbound(user.tenantId, {
+        from: phone, messageId: `dev-in-${crypto.randomUUID()}`, text: b.button.title, timestamp: String(Math.floor(Date.now() / 1000)),
+        profileName: null, toPhoneNumberId: wa.connection?.phoneNumberId ?? null, media: null, buttonId: b.button.id,
+      }, wa.client);
+      return ok({ outcome, note: b.button.id.startsWith('cv:ap:') ? 'Approved as them: it went, as from the Tasks list.' : b.button.id.startsWith('cv:rj:') ? 'Not sent, as them, with the reason saying it was decided on WhatsApp.' : 'Left on their Tasks.' });
     }
     const since = new Date(Date.now() - 1000);
     // As Meta delivers it: the same path a real message takes, awaited so the phone shows the answer when it returns.

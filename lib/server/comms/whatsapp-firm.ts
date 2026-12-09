@@ -307,6 +307,10 @@ export async function receiveInbound(tenantId: string, item: InboundItem, client
   const { isStaffPhone, confirmStaffPhone } = await import('./staff-whatsapp');
   if (await confirmStaffPhone(tenantId, phone, item.text, client).catch(() => false) || await isStaffPhone(tenantId, phone)) {
     await runAsSystem(() => query(`update whatsapp_inbound set set_aside_at = now() where id = $1`, [row.id]));
+    // A tap on a draft's Send / Don't Send / Later (staff-approvals.ts), and the drafts held while their 24 hours were closed.
+    const { answerDraftButton, offerHeldDrafts } = await import('./staff-approvals');
+    await answerDraftButton(tenantId, phone, item.buttonId, client).catch((err) => console.error('[whatsapp] draft button failed', (err as Error).message));
+    await offerHeldDrafts(tenantId, phone, client).catch((err) => console.error('[whatsapp] held drafts not sent', (err as Error).message));
     return 'staff';
   }
   const match = await matterForPhone(tenantId, phone);

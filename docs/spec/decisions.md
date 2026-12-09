@@ -17,7 +17,9 @@ A decision is a person's call on something the engine read or wants to do. It is
 - **The client gets the client copy**: on a report on title, or a proposal that sends the completion statement, the reviewer reads the marked-up draft and edits the **Client Copy** (markers stripped, gaps kept, `client-copy.ts`); what is approved is what is sent and filed. A gap left in holds the send with a task naming it.
 - **Escalating names a person** who can open the case (`/matters/:id/escalate-to`); the machine refuses without one or to oneself. It leaves the handler's list and lands on theirs. Their answer settles the original in its own terms (a report approved/returned, a proposal sent/not, a held clear applied). Timer escalations go to the case handler.
 - **Every decision cites its source** (a document, a page).
-- **Quick approve** only for standard sends; anything that reads a document or an AI draft opens to review.
+- **Quick approve** only for standard sends; anything that reads a document or an AI draft opens to review. The same
+  set can be approved from WhatsApp (Send / Don't Send / Later, `staff-approvals.ts`), as the person, with the Tasks
+  list's checks; Don't Send is a reject with the reason "Not sent: decided on WhatsApp".
 
 ## Adding a kind
 

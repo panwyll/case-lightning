@@ -63,7 +63,8 @@ phone.
 - **Clients** turn on updates on WhatsApp from their portal (Help → Updates On WhatsApp), or a fee earner records their
   agreement on the case's contacts. A client who writes to the number is filed to their case, and plain questions
   (where things are, how long, what is waiting on them) are answered at once.
-- **Staff** turn on urgent alerts (and admins the morning summary) under **Firm → My WhatsApp**, and prove their
+- **Staff** turn on urgent alerts, drafts to approve (each standard draft on their cases with **Send**, **Don't Send**
+  and **Later** buttons), and admins the morning summary, under **Firm → My WhatsApp**, and prove their
   number by sending the code shown there from their phone to the firm's number.
 
 ## If Something Goes Wrong

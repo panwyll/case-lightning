@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 
 type As = 'client' | 'fee_earner' | 'management';
 type Case = { id: string; ref: string; address: string | null; client: string | null; handler: string | null };
-type Msg = { id: string; direction: 'IN' | 'OUT'; body: string; template: string | null; status: string; at: string; subject?: string | null };
+type Msg = { id: string; direction: 'IN' | 'OUT'; body: string; template: string | null; status: string; at: string; subject?: string | null; buttons?: Array<{ id: string; title: string }> };
 type Holder = { as: As; phone: string; name: string; userId: string | null; setUp: string[] };
 type View = { connected: boolean; firm: string; firmNumber: string | null; cases: Case[]; holder?: Holder; thread?: Msg[] };
 
@@ -22,7 +22,9 @@ const SUGGEST: Record<As, string[]> = {
 function Body({ text }: { text: string }) {
   const [open, setOpen] = useState(false);
   const long = text.split('\n').length > 9 || text.length > 600;
-  return <>{<p className={long && !open ? 'clip' : ''}>{text}</p>}{long && <button type="button" className="dp-more" onClick={() => setOpen(!open)}>{open ? 'Show Less' : 'Show More'}</button>}</>;
+  // WhatsApp shows *words* in bold.
+  const parts = text.split(/\*([^*\n]+)\*/g).map((t, i) => (i % 2 ? <b key={i}>{t}</b> : t));
+  return <>{<p className={long && !open ? 'clip' : ''}>{parts}</p>}{long && <button type="button" className="dp-more" onClick={() => setOpen(!open)}>{open ? 'Show Less' : 'Show More'}</button>}</>;
 }
 
 /** Cases in reference order (CL-2501 before CL-2510), each as reference, client, street. */
@@ -126,6 +128,7 @@ export function DevPhone({ embedded = false, caseId, onCase }: { embedded?: bool
                   {!mine && m.template?.startsWith('conveyi_') && <em>Business template</em>}
                   {m.subject && <b className="dp-subj">{m.subject}</b>}
                   <Body text={m.body} />
+                  {m.buttons && <div className="dp-btns">{m.buttons.map((x) => <button key={x.id} type="button" disabled={!!busy} onClick={() => void post('tap', { button: x })}>{x.title}</button>)}</div>}
                   <span>{time(m.at)}{mine ? ' ✓✓' : ''}{m.status.startsWith('FAILED') ? ' · Not delivered' : ''}</span>
                 </div>
               </div>
@@ -157,6 +160,7 @@ export function DevPhone({ embedded = false, caseId, onCase }: { embedded?: bool
           {h && as !== 'client' && (
             <div className="dp-actions row">
               <button type="button" onClick={() => void post('alert', { action: 'alert', matter })} disabled={!!busy || !matter}>{busy === 'alert' ? 'Sending…' : 'Urgent Alert'}</button>
+              <button type="button" onClick={() => void post('drafts', { action: 'drafts', matter })} disabled={!!busy || !matter}>{busy === 'drafts' ? 'Sending…' : 'Drafts To Approve'}</button>
               {as === 'management' && <button type="button" onClick={() => void post('summary', { action: 'summary' })} disabled={!!busy}>{busy === 'summary' ? 'Sending…' : 'Morning Heads-Up'}</button>}
             </div>
           )}
@@ -203,6 +207,7 @@ export function DevPhone({ embedded = false, caseId, onCase }: { embedded?: bool
         {h && as !== 'client' && (
           <div className="dp-actions">
             <button type="button" onClick={() => void post('alert', { action: 'alert', matter })} disabled={!!busy || !matter}>{busy === 'alert' ? 'Sending…' : 'Send An Urgent Alert On This Case'}</button>
+            <button type="button" onClick={() => void post('drafts', { action: 'drafts', matter })} disabled={!!busy || !matter}>{busy === 'drafts' ? 'Sending…' : 'Send The Drafts Waiting On This Case'}</button>
             {as === 'management' && <button type="button" onClick={() => void post('summary', { action: 'summary' })} disabled={!!busy}>{busy === 'summary' ? 'Sending…' : 'Send The Morning Heads-Up'}</button>}
           </div>
         )}
@@ -265,6 +270,10 @@ const CSS = `
 .dp-msg{max-width:82%;margin:4px 0;padding:7px 9px 5px;border-radius:9px;font-size:14px;line-height:1.38;box-shadow:0 1px 1px #0000001a}
 .dp-msg p{margin:0;white-space:pre-wrap;overflow-wrap:anywhere}
 .dp-msg span{display:block;text-align:right;font-size:11px;color:#667781;margin-top:3px}
+.dp-btns{display:flex;flex-direction:column;gap:1px;margin:7px -9px -5px;border-top:1px solid #e3e0da}
+.dp-btns button{border:0;background:#fff;color:#027eb5;font:700 13.5px var(--font-manrope),system-ui,sans-serif;padding:9px;cursor:pointer;border-bottom:1px solid #eee}
+.dp-btns button:last-child{border-bottom:0;border-radius:0 0 9px 9px}
+.dp-btns button:disabled{opacity:.5}
 .dp-subj{display:block;font-size:13.5px;margin-bottom:2px}
 .dp-msg p.clip{display:-webkit-box;-webkit-line-clamp:9;-webkit-box-orient:vertical;overflow:hidden}
 .dp-more{border:0;background:none;color:#027eb5;font:700 12.5px var(--font-manrope),system-ui,sans-serif;padding:2px 0;cursor:pointer}

@@ -111,6 +111,33 @@ export class WhatsAppClient {
     return { messageId: parsed.messages?.[0]?.id ?? null };
   }
 
+  /**
+   * Up to three reply buttons under a message (inside the 24h window only). Meta's limits: body 1024 characters, each
+   * button's title 20 and id 256, footer 60. A tap comes back as a message carrying the button's id.
+   */
+  async sendButtons(to: string, body: string, buttons: Array<{ id: string; title: string }>, footer?: string): Promise<{ messageId: string | null }> {
+    const res = await this.transport(`${this.base}/messages`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${this.cfg.accessToken}`, 'content-type': 'application/json' },
+      body: JSON.stringify({
+        messaging_product: 'whatsapp',
+        recipient_type: 'individual',
+        to: normaliseE164(to),
+        type: 'interactive',
+        interactive: {
+          type: 'button',
+          body: { text: body.slice(0, 1024) },
+          ...(footer ? { footer: { text: footer.slice(0, 60) } } : {}),
+          action: { buttons: buttons.slice(0, 3).map((b) => ({ type: 'reply', reply: { id: b.id.slice(0, 256), title: b.title.slice(0, 20) } })) },
+        },
+      }),
+    });
+    const text = await res.text();
+    if (res.status >= 400) throw new Error(metaError(res.status, text));
+    const parsed = JSON.parse(text || '{}') as { messages?: Array<{ id: string }> };
+    return { messageId: parsed.messages?.[0]?.id ?? null };
+  }
+
   /** Approved message template with positional body parameters (outside the 24h window). */
   async sendTemplate(to: string, templateName: string, params: string[], language = 'en_GB'): Promise<{ messageId: string | null }> {
     const res = await this.transport(`${this.base}/messages`, {
@@ -190,6 +217,8 @@ export interface InboundItem {
   /** The business number it was sent to (Meta's phone_number_id): which firm it is for. */
   toPhoneNumberId: string | null;
   media: { id: string; mimeType: string | null; fileName: string | null } | null;
+  /** A tapped button: its id (an interactive reply button's id, or a template quick reply's payload). */
+  buttonId?: string | null;
 }
 
 /** A delivery report: sent, delivered, read, or failed (with Meta's reason). */
@@ -216,7 +245,8 @@ export function parseWebhook(payload: unknown): { messages: InboundItem[]; statu
           if (media.id) messages.push({ ...base, text: String(media.caption ?? ''), media: { id: String(media.id), mimeType: media.mime_type ?? null, fileName: media.filename ?? null } });
         } else if (m.type === 'button' || m.type === 'interactive') {
           const body = String(m.button?.text ?? m.interactive?.button_reply?.title ?? '');
-          if (body.trim()) messages.push({ ...base, text: body, media: null });
+          const buttonId = m.interactive?.button_reply?.id ?? m.button?.payload ?? null;
+          if (body.trim()) messages.push({ ...base, text: body, media: null, buttonId: buttonId ? String(buttonId) : null });
         }
       }
       for (const st of v?.statuses ?? []) {

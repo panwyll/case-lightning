@@ -286,14 +286,14 @@ async function numberTaken(tenantId: string, userId: string, digits: string): Pr
  * Save a person's own WhatsApp settings (Firm → My WhatsApp). A new number has to be proved before anything is sent to
  * it; the heads-up is for admins.
  */
-export async function saveStaffWhatsApp(user: { tenantId: string; userId: string; role: string }, input: { phone: string | null; alerts: boolean; summary: SummaryCadence }): Promise<void> {
+export async function saveStaffWhatsApp(user: { tenantId: string; userId: string; role: string }, input: { phone: string | null; alerts: boolean; summary: SummaryCadence; drafts?: boolean }): Promise<void> {
   let phone: string | null = null;
   if (input.phone?.trim()) {
     const digits = normaliseE164(input.phone);
     if (!/^\d{10,15}$/.test(digits) || (digits.startsWith('44') && !/^447\d{9}$/.test(digits))) throw Object.assign(new Error('Enter your mobile number, like 07700 900123.'), { status: 400 });
     phone = digits;
   }
-  if ((input.alerts || input.summary !== 'off') && !phone) throw Object.assign(new Error('Add your mobile number to get WhatsApp messages.'), { status: 400 });
+  if ((input.alerts || input.summary !== 'off' || input.drafts) && !phone) throw Object.assign(new Error('Add your mobile number to get WhatsApp messages.'), { status: 400 });
   if (phone) {
     const why = await numberTaken(user.tenantId, user.userId, phone);
     if (why) throw Object.assign(new Error(why), { status: 400 });
@@ -308,13 +308,20 @@ export async function saveStaffWhatsApp(user: { tenantId: string; userId: string
   } else {
     await query(`update app_user set whatsapp_alerts = $3, whatsapp_summary = $4 where id = $1 and tenant_id = $2`, [user.userId, user.tenantId, input.alerts, summary]);
   }
+  // Drafts To Approve (staff-approvals.ts, migration 151): its own statement, so the rest saves before 151 is run.
+  if (input.drafts !== undefined) {
+    await query(`update app_user set whatsapp_drafts = $3 where id = $1 and tenant_id = $2`, [user.userId, user.tenantId, input.drafts]).catch((e: Error) => {
+      if (input.drafts) throw Object.assign(new Error(`Drafts To Approve is not ready yet (migration 151): ${e.message}`), { status: 500 });
+    });
+  }
 }
 
-export interface MyStaffWhatsApp { phone: string | null; alerts: boolean; summary: SummaryCadence; confirmed: boolean; confirmCode: string | null }
+export interface MyStaffWhatsApp { phone: string | null; alerts: boolean; summary: SummaryCadence; drafts: boolean; confirmed: boolean; confirmCode: string | null }
 
 export async function staffWhatsApp(user: { tenantId: string; userId: string }): Promise<MyStaffWhatsApp | null> {
   const r = await queryOne<{ whatsapp_phone: string | null; whatsapp_alerts: boolean; whatsapp_summary: SummaryCadence; whatsapp_confirmed_at: Date | null; whatsapp_confirm_code: string | null }>(
     `select whatsapp_phone, whatsapp_alerts, whatsapp_summary, whatsapp_confirmed_at, whatsapp_confirm_code from app_user where id = $1 and tenant_id = $2`, [user.userId, user.tenantId]
   ).catch(() => null);
-  return r ? { phone: r.whatsapp_phone, alerts: r.whatsapp_alerts, summary: r.whatsapp_summary, confirmed: !!r.whatsapp_confirmed_at, confirmCode: r.whatsapp_confirmed_at ? null : r.whatsapp_confirm_code } : null;
+  const drafts = r ? !!(await queryOne<{ on: boolean }>(`select whatsapp_drafts as on from app_user where id = $1 and tenant_id = $2`, [user.userId, user.tenantId]).catch(() => null))?.on : false;
+  return r ? { phone: r.whatsapp_phone, alerts: r.whatsapp_alerts, summary: r.whatsapp_summary, drafts, confirmed: !!r.whatsapp_confirmed_at, confirmCode: r.whatsapp_confirmed_at ? null : r.whatsapp_confirm_code } : null;
 }

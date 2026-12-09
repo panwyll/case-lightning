@@ -121,6 +121,16 @@ whose access is removed gets nothing; the summary goes only to admins (checked w
 - **The firm summary** (admins): live cases by band, the most at risk, completions and new instructions, at 8am on
   working days or on Mondays (cron `whatsapp-summaries`).
 
+- **Drafts to approve** (`staff-approvals.ts`, migration 151): each standard draft on their cases, as it is proposed, on
+  their phone: the case, who it goes to, the subject and the words (cut to Meta's 1024 characters, with the link to
+  read it all), and three buttons: **Send**, **Don't Send**, **Later**. A tap acts as that person, with the same checks
+  as the Tasks list (they can open the case; an assistant only what an assistant may send; the firm is entitled), and
+  is audited as decided on WhatsApp. Don't Send rejects it with the reason "Not sent: decided on WhatsApp", so a case
+  that still needs it gets Send It. Later leaves it on their Tasks. Only what the Tasks list approves from the row
+  (`quickApprovable`): an enquiry or survey advice a model wrote, a report or anything reading a document opens to
+  review instead. Buttons only go inside Meta's 24 hours: outside, the alert template once a day ("a draft is waiting
+  for you to approve"), and every draft held since goes with its buttons when they reply.
+
 Inside Meta's 24 hours the words go as they are. Outside, an alert goes as the alert template (its words fit in it),
 and the summary as "your summary is ready", held and sent when they reply. A reply from a person's number releases what
 was held and is never filed or listed as client correspondence.
