@@ -413,6 +413,8 @@ export interface IdPartyCheck {
   decisionEventId: string | null;
   /** Their own link to the check, when the provider gave one. */
   link?: string | null;
+  /** The result flagged a possible PEP: the reviewer decides whether it is them. */
+  pepMatch?: boolean;
 }
 /** The party id for a named person: stable, readable, safe as a wait subject. */
 export const partyId = (role: IdPartyCheck['role'], name: string): string => `${role}:${name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')}`;
@@ -1745,6 +1747,8 @@ export interface MatterState {
     link?: string | null;
     /** When the first client's check last cleared or was reviewed: the clock for ongoing monitoring (LSAG 6.21). */
     resolvedAt?: string | null;
+    /** The result flagged a possible PEP: the reviewer decides whether it is them (machine.ts resolveEvents). */
+    pepMatch?: boolean;
   };
   /** Every other person who must be identified: a second buyer, seller or owner (holds Instruction) and a gift donor (holds proof-of-funds sign-off). Keyed by party id. */
   partyChecks: Record<string, IdPartyCheck>;

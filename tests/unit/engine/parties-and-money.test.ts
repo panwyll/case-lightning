@@ -21,10 +21,19 @@ const fold = (s: MatterState, cmd: Record<string, unknown>): MatterState => {
 const purchase = (over: Partial<MatterState> = {}): MatterState => ({ ...initialState(TENANT, MATTER), enrolled: true, transactionType: 'freehold_purchase', stage: 'pre_exchange', hasLender: true, partyNames: ['Asha Patel', 'Ben Carter'], ...over });
 const open = (s: MatterState) => Object.values(s.issues).filter((i) => i.status === 'open');
 
-test('a PEP match raises enhanced due diligence and senior approval', () => {
+test('a possible PEP is a point on the ID review; the PEP issue comes from the review, when the reviewer escalates it', () => {
   let s = purchase({ stage: 'instruction', idCheck: { ...initialState(TENANT, MATTER).idCheck, status: 'requested' } });
   s = fold(s, { type: 'id_check_result', documentId: 'd1', facts: { provider: 'x', outcome: 'refer', confidence: 0.99, flags: [{ code: 'PEP_MATCH', severity: 'medium', description: 'Domestic PEP' }] } });
-  const pep = open(s).find((i) => i.title.startsWith('Politically exposed'))!;
+  assert.ok(!open(s).some((i) => i.title.startsWith('Politically exposed')), 'not raised by itself: the reviewer decides');
+  const review = Object.values(s.decisions).find((d) => d.kind === 'id_check' && d.status === 'pending')!;
+  assert.ok(review, 'the ID review waits');
+  s = fold(s, { type: 'open_decision_source', userId: USER, decisionEventId: review.eventId, documentId: 'd1' });
+  // Approved: the match is not them, and no PEP issue.
+  const approved = fold(s, { type: 'resolve_decision', userId: USER, decisionEventId: review.eventId, option: 'approve', note: 'Not her: born 1958, the client 1990.' });
+  assert.ok(!open(approved).some((i) => i.title.startsWith('Politically exposed')));
+  // Escalated: taken to be them, so the PEP issue with its enhanced due diligence and senior approval.
+  const escalated = fold(s, { type: 'resolve_decision', userId: USER, decisionEventId: review.eventId, option: 'escalate', note: 'Likely her: same councillor.', escalateTo: 'u-senior' });
+  const pep = open(escalated).find((i) => i.title.startsWith('Politically exposed'))!;
   assert.ok(pep);
   assert.equal(pep.kind, 'aml_kyc_problem');
   assert.match(pep.detail ?? '', /senior management approval/);

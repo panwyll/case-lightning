@@ -184,7 +184,7 @@ const withOverview = (body: string, context: Record<string, unknown>): string =>
 };
 
 /** The portal line goes in before the sign-off (a short last paragraph), or at the end. */
-export const PORTAL_LINE = 'See where things stand, what we need from you and your documents at any time:';
+export const PORTAL_LINE = 'Your portal:';
 /** The messages that ask for a rating: the client's exchange and completion updates, whatever the kind of case. */
 const SURVEY_ASK = /^(exchanged|completed)(__\w+)?$/;
 export const SURVEY_LINE = { exchanged: 'How are we doing so far? Tell us in one tap:', completed: 'How did we do? One question, and it helps us a lot:' };
@@ -255,7 +255,7 @@ export class ProductionClientComms implements ClientComms {
     // WhatsApp carries a short version (chat-version.ts) and the email the whole message; with no email address for the
     // client, WhatsApp carries the whole message.
     const hasEmail = clientRecipients(info).length > 0;
-    const chat = hasEmail ? chatVersion({ subject, body, signer: info.feeEarnerName, firm: info.firmName }) : body;
+    const chat = hasEmail ? chatVersion({ subject, body, signer: info.feeEarnerName, firm: info.firmName, property: info.propertyAddress }) : body;
     let onWhatsApp: { messageId: string | null } | null = null;
     if (wa && phone && (!wa.available || (await wa.available(tenantId).catch(() => false)))) {
       const open = wa.windowOpen ? await wa.windowOpen(tenantId, phone).catch(() => false) : info.clientWhatsAppOptIn;

@@ -253,6 +253,7 @@ export async function clientEmailsAsChat(tenantId: string, matterId: string): Pr
         order by 2 desc limit 300`, [tenantId, matterId]).catch(() => [] as Row[]),
     query<{ name: string }>(`select name from tenant where id = $1`, [tenantId]).then((r) => r[0]?.name ?? 'The firm').catch(() => 'The firm'),
   ]);
+  const property = (await query<{ property_address: string | null }>(`select property_address from matter where id = $1 and tenant_id = $2`, [matterId, tenantId]).catch(() => []))[0]?.property_address ?? null;
   const out: ChatEmail[] = [];
   const rows = [...outbox.map((o) => ({ ...o, body: outboxBody(o.content ?? null) })), ...logged].sort((a, b) => iso(a.at).localeCompare(iso(b.at)));
   for (const r of rows) {
@@ -260,7 +261,7 @@ export async function clientEmailsAsChat(tenantId: string, matterId: string): Pr
     // The same email kept twice (the sandbox copy and the client log): one is enough.
     if (out.some((m) => m.direction === r.direction && m.subject === r.subject && Math.abs(Date.parse(m.at) - Date.parse(at)) < 10 * 60_000)) continue;
     // What the firm sent goes to WhatsApp as its short version (chat-version.ts), as a live send would; the client's own emails as written.
-    if (r.direction === 'OUT') { out.push({ id: `e:${r.id}`, direction: r.direction, subject: null, body: chatVersion({ subject: r.subject, body: r.body ?? '', firm }), at }); continue; }
+    if (r.direction === 'OUT') { out.push({ id: `e:${r.id}`, direction: r.direction, subject: null, body: chatVersion({ subject: r.subject, body: r.body ?? '', firm, property }), at }); continue; }
     out.push({ id: `e:${r.id}`, direction: r.direction, subject: r.subject, body: asChat(r.body ?? '', firm), at });
   }
   return out;

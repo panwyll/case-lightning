@@ -1206,10 +1206,9 @@ function decideCore(s: MatterState, cmd: Command, ctx: DecideContext): NewEvent[
       // A result (or the client's own photo of their ID) may arrive before anything was requested.
       if (status !== 'requested' && status !== 'not_started') reject(`No ID check${pc ? ` for ${pc.label}` : ''} is awaiting a result (status: ${status}).`);
       // A sanctions match is a hard stop of its own, not only a flag on the review (SAMLA 2018; OFSI): nothing moves until a person clears it.
-      // A politically exposed person: enhanced due diligence and a senior person's approval before going on (MLR 2017 reg 35; parties.md 1.13, 7.5).
-      const pep = (cmd.facts.flags ?? []).some((f) => f.code === 'PEP_MATCH') && !openOf(s, 'aml_kyc_problem', 'Politically exposed')
-        ? [issue(s, issueIds(s)(), 'aml_kyc_problem', `Politically exposed person: ${pc?.label ?? s.partyNames?.[0] ?? 'the client'}`, 'The ID check matched a PEP (or a family member or close associate). Confirm the match; if it is them: senior management approval to act, establish the source of wealth and of the funds, and monitor the matter more closely. Record the approval.', s.exchange.exchangedAt ? 'completion' : 'exchange')]
-        : [];
+      // A possible PEP is not an issue yet: it is a warning on the review, and the reviewer decides whether it is them.
+      // Escalating the review (the senior approval MLR 2017 reg 35 asks for) raises the PEP issue; approving says it is not them.
+      const pep: NewEvent[] = [];
       const sanctions = (cmd.facts.flags ?? []).some((f) => f.code === 'SANCTIONS_MATCH') && !sanctionsHold(s)
         ? [issue(s, issueIds(s, pep)(), 'aml_kyc_problem', `${SANCTIONS_PREFIX}: ${pc?.label ?? s.partyNames?.[0] ?? 'the client'}`, 'The ID check matched a sanctions list. Until it is shown to be a different person (date of birth, address history) or OFSI grants a licence: no money in or out, no exchange, no completion, and no further work that benefits them. Report a true match to OFSI. Never cleared by automation.', s.exchange.exchangedAt ? 'completion' : 'exchange')]
         : [];
@@ -3754,6 +3753,15 @@ function resolveEvents(s: MatterState, d: DecisionState, option: DecisionOption,
       // handled via the generic escalation (the bank record stays unverified, the requisition open, the draft or the proposal waiting): the senior's answer settles it
     } else {
       out.push(reviewedEvent(s, d, option, note, userId, subject, engagement));
+    }
+    // A possible PEP the reviewer takes as a real match: the PEP issue, downstream of their review (enhanced due
+    // diligence, source of wealth and funds, the senior approval, closer monitoring). Approving the review instead says it is not them.
+    if (d.kind === 'id_check') {
+      const pc = Object.values(s.partyChecks).find((x) => x.decisionEventId === d.eventId) ?? null;
+      const target = pc ?? (s.idCheck.decisionEventId === d.eventId ? s.idCheck : null);
+      if (target?.pepMatch && !openOf(s, 'aml_kyc_problem', 'Politically exposed')) {
+        out.push({ ...issue(s, issueIds(s)(), 'aml_kyc_problem', `Politically exposed person: ${pc?.label ?? s.partyNames?.[0] ?? 'the client'}`, 'The reviewer takes the ID check\'s PEP match to be them (or a family member or close associate). Before going on: senior management approval to act, the source of wealth and of the funds established, and closer monitoring of the matter. Record the approval.', s.exchange.exchangedAt ? 'completion' : 'exchange'), actor: userId });
+      }
     }
     const decision: DecisionSpec = {
       kind: 'escalation',

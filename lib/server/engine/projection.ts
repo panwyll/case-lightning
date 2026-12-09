@@ -200,7 +200,7 @@ function applyInPlace(s: MatterState, e: EngineEvent): MatterState {
     case 'id_check_flagged': {
       const p = e.payload as Payloads['id_check_flagged'];
       const target = p.party ? s.partyChecks[p.party] : s.idCheck;
-      if (target) { target.status = 'flagged'; target.documentId = e.sourceDocumentId ?? target.documentId; target.decisionEventId = e.id; }
+      if (target) { target.status = 'flagged'; target.documentId = e.sourceDocumentId ?? target.documentId; target.decisionEventId = e.id; target.pepMatch = (p.facts?.flags ?? []).some((f) => f.code === 'PEP_MATCH'); }
       closeWait(s, 'id_check', p.party ?? '', e);
       break;
     }
