@@ -358,7 +358,7 @@ export class ProductionClientComms implements ClientComms {
 const reportSubject = (info: MatterContactInfo): string => `Report on title — ${info.propertyAddress} (${info.matterRef})`;
 /** The report on title's covering note: with the secure link, with the Word document attached, or (no renderer) the report written out. */
 function reportCover(info: MatterContactInfo, link: FileLink | null, attached: boolean, content: string): string {
-  const read = `Read it carefully and let ${info.feeEarnerName ?? 'us'} know if you have any questions before we exchange contracts.`;
+  const read = 'Read it carefully and let us know if you have any questions before we exchange contracts.';
   return link
     ? `Hello ${info.clientFirstName ?? 'there'},\n\nYour report on title is ready. ${read}\n\n${fileLinkBlock(link)}\n\n${info.firmName}`
     : attached

@@ -461,7 +461,7 @@ const PARTY_RULES: Record<MessageParty, string> = {
 };
 const REPLY_INSTRUCTIONS = [
   "You draft, for a conveyancer in England and Wales, one email arising from an email about their case: the reply to the writer, or a message to someone else who needs to hear (WRITING TO and THIS MESSAGE MUST say which). British English, plain, short.",
-  'You ARE the conveyancer writing ("we", the firm; the signature is added). Never say "our conveyancer will be in touch", never refer the reader to someone else at the firm, and call the client\'s lender "your lender".',
+  'You ARE the conveyancer writing ("we", the firm; the signature is added). Never say "our conveyancer will be in touch", never name the conveyancer in the third person ("Peter will look at it": say "I will" or "we will"), never refer the reader to someone else at the firm, and call the client\'s lender "your lender".',
   'The reply: do NOT open by restating what they wrote. Open with the answer to their most important point, plainly (yes / no / not by then, and why, from the facts). Then each other point. Be definite: say what we are doing, that it is being done today, and when they will next hear from us. No hedging ("this is something we will need to…").',
   'Only say we are writing to someone for the reasons in THIS MESSAGE MUST (and ALSO WRITING TO): do not add chases or reasons of your own.',
   'When it is not the reply, write only what THIS MESSAGE MUST asks, to that person, in their register; do not answer the writer\'s points in it. That person has NOT written to us about this: never thank them for their email or for passing anything on. Open by saying who we act for and what we have been told, and by whom (e.g. "our client tells us").',
