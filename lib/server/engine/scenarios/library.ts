@@ -69,6 +69,8 @@ export interface ScenarioCast {
     searches?: Partial<Record<F.SearchTypeLike, SearchFacts>>;
     /** What pays into the donor's account (a pension, not the client's salary): the library's salary otherwise. */
     donorIncome?: F.StatementIncome[];
+    /** The client's SDLT answers, recorded at enrolment (a demo whose fee earner gave them on an earlier case). */
+    sdltFacts?: { mainResidence: boolean; anyEverOwned: boolean };
     /** The ID check's facts as the demo's own report reads (its referral's points for a person to weigh); the library's otherwise. */
     idFacts?: unknown;
     /** The official copies' facts as the demo's own register reads (its points for a person to catch); the library's otherwise. */
@@ -407,7 +409,7 @@ export const SCENARIOS: Scenario[] = [
     id: 'freehold_purchase', label: 'Freehold Purchase', transactionType: 'freehold_purchase', hasLender: true,
     summary: 'A buyer with a mortgage: ID, four searches, the offer, the title, enquiries, the report on title, exchange, completion, SDLT and registration.',
     steps: [
-      step('enrol', 'Enrolled as a freehold purchase with a lender', async (c) => { await c.run({ type: 'enrol', transactionType: 'freehold_purchase', hasLender: true, requireProofOfFunds: true, requireExchangeAuthority: true, requiredSearches: ['LLC1', 'CON29', 'DRAINAGE_WATER', 'ENVIRONMENTAL'], targetExchangeDate: F.exchangeDate(), targetCompletionDate: F.completionDate() }); await c.run({ type: 'record_price_change', toPennies: PRICE, reason: 'Agreed price per memorandum of sale' }); }),
+      step('enrol', 'Enrolled as a freehold purchase with a lender', async (c) => { await c.run({ type: 'enrol', transactionType: 'freehold_purchase', hasLender: true, requireProofOfFunds: true, requireExchangeAuthority: true, requiredSearches: ['LLC1', 'CON29', 'DRAINAGE_WATER', 'ENVIRONMENTAL'], targetExchangeDate: F.exchangeDate(), targetCompletionDate: F.completionDate() }); await c.run({ type: 'record_price_change', toPennies: PRICE, reason: 'Agreed price per memorandum of sale' }); if (c.cast.story?.sdltFacts) await c.run({ type: 'record_sdlt_facts', ...c.cast.story.sdltFacts }); }),
       ...idCheck(),
       ...proofOfFunds(PRICE, ADVANCE),
       ...searches(['LLC1', 'CON29', 'DRAINAGE_WATER', 'ENVIRONMENTAL']),

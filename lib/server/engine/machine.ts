@@ -799,6 +799,8 @@ export function reportReady(s: MatterState): boolean {
   if (!s.enrolled || s.closedAt || s.abandoned) return false;
   if (profileOf(s.transactionType ?? 'freehold_purchase').side !== 'buyer') return false;
   if (!(s.stage === 'contract_review' || (s.stage === 'pre_exchange' && s.reportOnTitle.interimSentAt)) || s.reportOnTitle.status !== 'not_started') return false;
+  // Not while enquiries are drafted and not yet sent: the report is written once they are out and answered.
+  if (Object.values(s.proposals).some((p) => p.status === 'pending' && p.action === 'enquiry_draft')) return false;
   return isResolved(s.title.status) && !unresolvedSearches(s, true).length && Object.values(s.enquiries).every((q) => isResolved(q.status));
 }
 
