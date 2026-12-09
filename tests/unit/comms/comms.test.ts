@@ -226,3 +226,11 @@ test('client Q&A: a status question is answered from the case, and routed to a p
   assert.match(held.routed[0], /asked for an update/);
   assert.doesNotMatch(b.reply, /Restriction/, 'the holding reply never mentions the problem');
 });
+
+test('letters to another firm open as conveyancers write them: Dear Colleagues to the other side, Dear Sir or Madam to an organisation', async () => {
+  const { salutationFor } = await import('../../../lib/server/comms/client-comms');
+  assert.equal(salutationFor('seller_solicitor', 'Kirkstall Law LLP'), 'Colleagues');
+  assert.equal(salutationFor('seller_solicitor', null), 'Colleagues');
+  assert.equal(salutationFor('lender', 'Northgate Building Society'), 'Sir or Madam');
+  assert.equal(salutationFor('estate_agent', 'Hunters Headingley'), 'Sir or Madam');
+});

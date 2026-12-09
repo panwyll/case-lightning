@@ -195,6 +195,15 @@ export function withPortal(body: string, url: string, lead: string = PORTAL_LINE
   return cut > 0 && last.length <= 60 && !/https?:\/\//.test(last) ? `${body.trimEnd().slice(0, cut)}\n\n${line}\n\n${last}` : `${body.trimEnd()}\n\n${line}`;
 }
 
+/**
+ * The greeting to another firm, as conveyancers write it: "Dear Colleagues" to the other side's solicitors and
+ * "Dear Sir or Madam" to a lender, an agent or any other organisation. Never the contact's name: it is usually the
+ * firm's ("Dear Kirkstall Law LLP"), and a firm's name and a person's cannot be told apart.
+ */
+export function salutationFor(role: string, _name?: string | null): string {
+  return role === 'seller_solicitor' || role === 'other_side' ? 'Colleagues' : 'Sir or Madam';
+}
+
 export class ProductionClientComms implements ClientComms {
   readonly name = 'client-comms';
   constructor(private deps: CommsDeps) {}
@@ -386,7 +395,7 @@ export class ProductionChaser implements ThirdPartyChaser {
   /** How a letter to this role opens: the firm or lender by name, else the formal form. */
   private nameFor(info: MatterContactInfo, role: string): string {
     const c = role === 'seller_solicitor' ? info.contacts.seller_solicitor : role === 'lender' ? info.contacts.lender : null;
-    return c?.name || (role === 'seller_solicitor' ? 'Colleagues' : 'Sir or Madam');
+    return salutationFor(role, c?.name);
   }
 
   private chaseVars(info: MatterContactInfo, ctx: Record<string, unknown>): Record<string, string> {
@@ -439,7 +448,7 @@ export class ProductionChaser implements ThirdPartyChaser {
   /** The acknowledgement exactly as sendAcknowledgement would send it. */
   async previewAcknowledgement(input: { tenantId: string; matterId: string; recipientRole: string; what: string }): Promise<MessagePreview> {
     const info = await this.deps.contactInfo(input.tenantId, input.matterId);
-    const vars = { matterRef: info.matterRef, address: info.propertyAddress, property: info.propertyAddress, firstName: info.clientFirstName ?? 'there', firmName: info.firmName, feeEarner: info.feeEarnerName ?? info.firmName, what: input.what, recipientName: (input.recipientRole === 'lender' ? info.contacts.lender?.name : info.contacts.seller_solicitor?.name) || 'Colleagues' };
+    const vars = { matterRef: info.matterRef, address: info.propertyAddress, property: info.propertyAddress, firstName: info.clientFirstName ?? 'there', firmName: info.firmName, feeEarner: info.feeEarnerName ?? info.firmName, what: input.what, recipientName: salutationFor(input.recipientRole === 'lender' ? 'lender' : 'seller_solicitor', input.recipientRole === 'lender' ? info.contacts.lender?.name : info.contacts.seller_solicitor?.name) };
     const r = render(await resolveTemplate(this.deps, input.tenantId, input.recipientRole === 'client' ? ACKS.ack_client : ACKS.ack_counterparty), vars);
     const who = this.recipient(info, input.recipientRole === 'client' ? 'client' : 'seller_solicitor');
     return { ...who, channel: who.channel === 'draft' ? 'email' : who.channel, subject: r.subject, body: r.body };
@@ -494,7 +503,7 @@ export class ProductionChaser implements ThirdPartyChaser {
     const party = !!(PARTY_NOTICES[input.key] ?? PARTY_NOTICES[base]);
     const t: Template = { key: input.key, channel: client ? 'client' : 'chase', subject: input.subject, body: input.body, requires: [] };
     const word = info.transaction === 'transfer' ? 'transfer of equity' : info.transaction ?? 'purchase';
-    const other = info.contacts.seller_solicitor?.name ?? 'Colleagues';
+    const other = salutationFor('seller_solicitor', info.contacts.seller_solicitor?.name);
     const vars: Record<string, string> = client ? new ProductionClientComms(this.deps).vars(info, {}) : party
       ? { matterRef: info.matterRef, address: info.propertyAddress, firmName: info.firmName, feeEarner: info.feeEarnerName ?? info.firmName, recipientName: other, solicitorName: other, completionDate: info.completionDate ?? 'the agreed date', leaseholdForms: '', transaction: word, ourSide: info.transaction === 'sale' ? 'seller' : 'buyer' }
       : this.chaseVars(info, {});
@@ -510,7 +519,7 @@ export class ProductionChaser implements ThirdPartyChaser {
     const to = info.contacts[input.recipientRole];
     const label = input.recipientRole === 'seller_solicitor' ? "The other side's solicitor" : input.recipientRole === 'estate_agent' ? 'The estate agent' : 'The lender';
     const ctx = input.context;
-    const r = render(t, { matterRef: info.matterRef, address: info.propertyAddress, firmName: info.firmName, feeEarner: info.feeEarnerName ?? info.firmName, recipientName: to?.name || 'Sir or Madam', completionDate: typeof ctx.completionDate === 'string' && ctx.completionDate ? ctx.completionDate : info.completionDate ?? 'the agreed date', leaseholdForms: typeof ctx.leaseholdForms === 'string' ? ctx.leaseholdForms : '', transaction: info.transaction === 'transfer' ? 'transfer of equity' : info.transaction ?? 'purchase' });
+    const r = render(t, { matterRef: info.matterRef, address: info.propertyAddress, firmName: info.firmName, feeEarner: info.feeEarnerName ?? info.firmName, recipientName: salutationFor(input.recipientRole, to?.name), completionDate: typeof ctx.completionDate === 'string' && ctx.completionDate ? ctx.completionDate : info.completionDate ?? 'the agreed date', leaseholdForms: typeof ctx.leaseholdForms === 'string' ? ctx.leaseholdForms : '', transaction: info.transaction === 'transfer' ? 'transfer of equity' : info.transaction ?? 'purchase' });
     return { to: `${label}${to?.name ? ` (${to.name})` : ''}`, address: to?.email ?? null, channel: to?.email ? 'email' : 'none', subject: r.subject, body: r.body };
   }
 
@@ -523,7 +532,7 @@ export class ProductionChaser implements ThirdPartyChaser {
     const label = input.recipientRole === 'seller_solicitor' ? "the seller's solicitor" : input.recipientRole === 'estate_agent' ? 'the estate agent' : 'the lender';
     if (!to?.email) throw new Error(`There is no email address for ${label} on the case, so this could not be sent. Add them as a contact, then Try Again.`);
     const ctx = input.context;
-    const r = render(t, { matterRef: info.matterRef, address: info.propertyAddress, firmName: info.firmName, feeEarner: info.feeEarnerName ?? info.firmName, recipientName: to.name || 'Sir or Madam', completionDate: typeof ctx.completionDate === 'string' && ctx.completionDate ? ctx.completionDate : info.completionDate ?? 'the agreed date', leaseholdForms: typeof ctx.leaseholdForms === 'string' ? ctx.leaseholdForms : '', transaction: info.transaction === 'transfer' ? 'transfer of equity' : info.transaction ?? 'purchase' });
+    const r = render(t, { matterRef: info.matterRef, address: info.propertyAddress, firmName: info.firmName, feeEarner: info.feeEarnerName ?? info.firmName, recipientName: salutationFor(input.recipientRole, to.name), completionDate: typeof ctx.completionDate === 'string' && ctx.completionDate ? ctx.completionDate : info.completionDate ?? 'the agreed date', leaseholdForms: typeof ctx.leaseholdForms === 'string' ? ctx.leaseholdForms : '', transaction: info.transaction === 'transfer' ? 'transfer of equity' : info.transaction ?? 'purchase' });
     if (r.missing.length) throw new Error(`Request template ${t.key} missing ${r.missing.join(', ')}`);
     { const why = messageProblem(r); if (why) throw new MessageHeldError(why); }
     await holdUnlessRulesPass(this.deps, input.tenantId, input.matterId, info, 'counterparty_message', r, { template: t.key, recipients: [{ role: input.recipientRole, addresses: [to.email] }] });
