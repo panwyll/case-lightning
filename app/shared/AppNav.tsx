@@ -221,13 +221,6 @@ function ShowMeAround() {
 }
 
 /** Demo only: every case back to its known state (lib/server/demo-reset.ts). Asks once, then waits and reloads. */
-/** Demo only: the WhatsApp phone, opened on the case being looked at. */
-function PhoneLink() {
-  const pathname = usePathname();
-  const matter = pathname?.match(/\/matters\/([0-9a-f-]{36})/i)?.[1];
-  return <a className="sh-reseed sh-phone" href={`/dev/whatsapp${matter ? `?matter=${matter}` : ''}`} target="_blank" rel="noopener noreferrer">WhatsApp Phone</a>;
-}
-
 function Reseed() {
   const [state, setState] = useState<'idle' | 'ask' | 'busy'>('idle');
   const [error, setError] = useState<string | null>(null);
@@ -279,7 +272,6 @@ export function AppShell({ me, children }: { me: Me | null; children: React.Reac
           </div>
         )}
         {me && <ShowMeAround />}
-        {me?.demo && <PhoneLink />}
         {me?.demo && <Reseed />}
         {me && (
           <div className="sh-me">
