@@ -21,7 +21,7 @@
  *   responsibilityOwner — the fee-earner accountable for it happening. Never null.
  */
 import { noteDecisionGroups } from './note-topics';
-import { isUserActor, SIGNED_DOCUMENT_LABEL } from './types';
+import { isUserActor, issueInHand, SIGNED_DOCUMENT_LABEL } from './types';
 import { amlHoldActive } from './people';
 import { acknowledgementTitle, emailChip, noteTaskTitle, nothingToActTitle, replyTitle } from './notes';
 import { profileOf } from './transactions';
@@ -449,6 +449,7 @@ export function matterWork(s: MatterState, now: Date = new Date(), ctx: WorkCont
   for (const i of openIssues(s)) {
     const spec = ISSUE_KIND_SPEC[i.kind];
     if (spec.context) continue; // context: on the file and in status answers, not a task
+    if (issueInHand(s, i)) continue; // a warning on its document's review, or an enquiry about it is out: dealt with there
     // Our client's own sale and purchase exchange together: nothing to chase, nobody to ask. It waits on our
     // other file, whose own tasks are on the list, and clears itself when that file can exchange.
     if (i.kind === 'chain_dependency' && s.relatedMatter && /^Linked (sale|purchase):/.test(i.title)) {

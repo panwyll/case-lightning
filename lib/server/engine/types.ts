@@ -2227,5 +2227,16 @@ export function deedsReadyToSign(s: MatterState): SignedDocument[] {
     : d === 'deed_of_trust' ? true
     : approved);
 }
+/**
+ * A point a reading raised that is already being dealt with where it arose: its document's review is open (the point is a
+ * warning there), or an enquiry about it is drafted or out with the other side. Not a task of its own while it is in hand:
+ * the generic issue form is for what outlives all of that (work.ts).
+ */
+export function issueInHand(s: MatterState, i: IssueState): boolean {
+  if (i.sourceDocumentId && Object.values(s.decisions).some((d) => d.status === 'pending' && d.sourceDocumentId === i.sourceDocumentId)) return true;
+  const about = (o: { issueId?: string | null; alsoIssueIds?: string[] | null } | null | undefined) => !!o && (o.issueId === i.id || (o.alsoIssueIds ?? []).includes(i.id));
+  if (Object.values(s.proposals).some((p) => p.status === 'pending' && p.action === 'enquiry_draft' && about(p.detail as never))) return true;
+  return Object.values(s.enquiries).some((q) => (q.status === 'raised' || q.status === 'replied' || q.status === 'flagged') && about(q.origin));
+}
 /** Whether a deed on the list has been signed and recorded. */
 export const deedSigned = (s: MatterState, d: SignedDocument): boolean => (d === 'contract' ? !!s.readiness.signedContractHeldAt : d === 'transfer' ? !!s.deeds.transferDeedAt : d === 'mortgage_deed' ? !!s.deeds.mortgageDeedAt : !!s.deeds.deedOfTrustAt);

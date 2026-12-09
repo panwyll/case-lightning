@@ -3841,6 +3841,7 @@ function resolveEvents(s: MatterState, d: DecisionState, option: DecisionOption,
       if (option === 'approve') {
         requireStageAtLeast(s, 'contract_review', 'Approving the contract');
         out.push({ type: 'contract_approved', actor: userId, payload: { note, decisionEventId: d.eventId }, sourceDocumentId: d.sourceDocumentId });
+        out.push(...closeReviewedPoints(s, d, note, userId, subject));
         return out;
       }
       out.push({ type: 'contract_reviewed', actor: userId, payload: { decisionEventId: d.eventId, option, note }, sourceDocumentId: d.sourceDocumentId });
@@ -3870,9 +3871,33 @@ function resolveEvents(s: MatterState, d: DecisionState, option: DecisionOption,
   if (option === 'indemnity' && s.hasLender && !s.exchange.exchangedAt && (d.kind === 'search' || d.kind === 'title' || d.kind === 'enquiry')) {
     out.push(lenderApprovalIssue(s, `${d.kind}:${subject || d.eventId}:indemnity:lender`, `Tell the lender: indemnity policy proposed for ${d.kind === 'search' ? searchName(subject || null) : d.kind === 'title' ? 'the title' : `the reply to ${enquiryName(subject, s)}`}`, d.sourceDocumentId, null));
   }
+  if (option === 'approve' && (d.kind === 'title' || d.kind === 'search' || d.kind === 'enquiry' || d.kind === 'mortgage' || d.kind === 'management_pack')) out.push(...closeReviewedPoints(s, d, note, userId, subject));
   // Proof of funds (docs/proof-of-funds.md): sign-off closes the source-of-funds issues it answers; a gift on a
   // lender-funded purchase must be declared to the lender; rejection is a hard stop like a failed ID check.
   if (d.kind === 'proof_of_funds') pofConsequences(s, d, option, note, userId, out);
+  return out;
+}
+
+/**
+ * The points a reading raised from a document were warnings on its review: approving it, each answered, closes them with
+ * that answer (docs/spec/decisions.md). An approved reply to an enquiry closes the points the enquiry was about.
+ */
+function closeReviewedPoints(s: MatterState, d: DecisionState, note: string | null, userId: string, subject: string | null): NewEvent[] {
+  const out: NewEvent[] = [];
+  const answerFor = (title: string): string | null => {
+    const line = (note ?? '').split('\n').find((l) => l.startsWith('- ') && title.toLowerCase().includes(l.slice(2).split(':')[0].trim().toLowerCase().slice(0, 24)));
+    return line ? line.slice(2).split(':').slice(1).join(':').trim() || null : null;
+  };
+  const q = d.kind === 'enquiry' && subject ? s.enquiries[subject] : null;
+  const about = (i: IssueState) => !!q?.origin && (q.origin.issueId === i.id || (q.origin.alsoIssueIds ?? []).includes(i.id));
+  for (const i of Object.values(s.issues)) {
+    if (i.status !== 'open' && i.status !== 'negotiating') continue;
+    if (!(i.sourceDocumentId && i.sourceDocumentId === d.sourceDocumentId) && !about(i)) continue;
+    const res = ISSUE_KIND_SPEC[i.kind]?.resolutions ?? [];
+    const resolution = (['accepted_as_is', 'evidence_provided', 'other'] as const).find((r) => res.includes(r as never)) ?? 'other';
+    const why = answerFor(i.title) ?? note?.trim() ?? 'Reviewed and accepted.';
+    out.push({ type: 'issue_resolved', actor: userId, payload: { issueId: i.id, resolution, note: q ? `Answered by the reply to ${enquiryName(q.enquiryId, s)}: ${why}` : `Accepted on review of the document: ${why}`, costPennies: null, paidBy: null } });
+  }
   return out;
 }
 

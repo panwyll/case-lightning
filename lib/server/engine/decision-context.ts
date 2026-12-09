@@ -78,6 +78,20 @@ export async function loadDecisionContext(tenantId: string, matterId: string, ev
       }
     }
   }
+  // Each point the reading raised from this document is a warning on its review, answered here (approving closes it with
+  // that answer: machine.ts resolveEvents). Not a task of its own while the review is open (work.ts issueInHand).
+  if (context && sourceDocumentId) {
+    const d = state.decisions[eventId];
+    if (d?.status === 'pending') {
+      const have = new Set(context.checklist.map((c) => c.text.toLowerCase()));
+      for (const i of Object.values(state.issues)) {
+        if ((i.status !== 'open' && i.status !== 'negotiating') || i.sourceDocumentId !== sourceDocumentId) continue;
+        const title = i.title.replace(/\s*\[[a-z-]+:[^\]]*\]/g, '').trim();
+        if (have.has(title.toLowerCase())) continue;
+        context.checklist.push({ text: title, status: 'flag', evidence: i.detail ? [{ text: i.detail.split('\n')[0].slice(0, 240), documentId: sourceDocumentId, warn: true }] : [] });
+      }
+    }
+  }
   // Every warning titled by what is wrong in a few words, its particulars under it, no register or condition codes.
   if (context) context.checklist = concise(context.checklist);
   return { context, state, events, matter };

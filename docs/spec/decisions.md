@@ -22,6 +22,11 @@ A decision is a person's call on something the engine read or wants to do. It is
   warning answered, e.g. a namesake with another date of birth) says it is not them; escalating raises the PEP issue
   (enhanced due diligence, source of wealth and funds, the senior approval MLR 2017 reg 35 asks for, closer monitoring).
   A sanctions match is still raised at once: a hard stop.
+- **A point a reading raises is a warning on that document's review, not a task of its own** (`issueInHand`): the
+  register's entries on the title review, the contract's terms on the contract review, a search's entries on the search
+  review. Approving the review, each warning answered, closes the points with those answers; a TA6 point is in hand while
+  its enquiry is drafted or with the seller's solicitor, and the approved reply closes it. The generic issue form is for a
+  point that outlives all of that.
 - **Every decision cites its source** (a document, a page).
 - **Quick approve** only for standard sends; anything that reads a document or an AI draft opens to review. The same
   set can be approved from WhatsApp (Send / Don't Send / Later, `staff-approvals.ts`), as the person, with the Tasks
