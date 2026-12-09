@@ -15,6 +15,12 @@ export interface OcrPage { text: string; confidence: number }
 
 const require = createRequire(import.meta.url);
 
+/** A promise that gives up: OCR is best-effort, and a stuck worker must never hold a read (or an upload) open. */
+function withTimeout<T>(p: Promise<T>, ms: number, why: string): Promise<T> {
+  let t: ReturnType<typeof setTimeout>;
+  return Promise.race([p, new Promise<T>((_, reject) => { t = setTimeout(() => reject(new Error(why)), ms); })]).finally(() => clearTimeout(t));
+}
+
 type Worker = { recognize(image: Buffer): Promise<{ data: { text: string; confidence: number } }>; terminate(): Promise<unknown> };
 /** Two Tesseract workers per process: a long scan reads two pages at a time. Started on first use; language data cached under /tmp. */
 const POOL = 2;
@@ -24,7 +30,9 @@ async function worker(slot = 0): Promise<Worker> {
   if (!workers[i]) {
     const p = (async () => {
       const { createWorker } = require('tesseract.js') as { createWorker: (lang: string, oem?: number, opts?: Record<string, unknown>) => Promise<Worker> };
-      return createWorker('eng', 1, { cachePath: process.env.TESSERACT_CACHE ?? os.tmpdir(), logger: () => {} });
+      // A worker that cannot load (its WebAssembly missing from the bundle, the language data unreachable) never
+      // settles on its own: give up after a while so the read goes on without OCR.
+      return withTimeout(createWorker('eng', 1, { cachePath: process.env.TESSERACT_CACHE ?? os.tmpdir(), logger: () => {}, errorHandler: () => {} }), 30_000, 'OCR did not start');
     })();
     workers[i] = p;
     p.catch(() => { workers[i] = null; });
@@ -40,7 +48,7 @@ export async function terminateOcr(): Promise<void> {
 
 export async function ocrImage(png: Buffer, slot = 0): Promise<OcrPage> {
   const w = await worker(slot);
-  const r = await w.recognize(png);
+  const r = await withTimeout(w.recognize(png), 60_000, 'OCR took too long');
   return { text: r.data.text.replace(/\s+\n/g, '\n').trim(), confidence: Math.round(r.data.confidence) };
 }
 

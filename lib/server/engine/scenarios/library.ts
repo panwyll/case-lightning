@@ -69,6 +69,8 @@ export interface ScenarioCast {
     searches?: Partial<Record<F.SearchTypeLike, SearchFacts>>;
     /** What pays into the donor's account (a pension, not the client's salary): the library's salary otherwise. */
     donorIncome?: F.StatementIncome[];
+    /** The ID check's facts as the demo's own report reads (its referral's points for a person to weigh); the library's otherwise. */
+    idFacts?: unknown;
     /** The official copies' facts as the demo's own register reads (its points for a person to catch); the library's otherwise. */
     titleFacts?: unknown;
     /** The draft contract's facts as the demo's own contract reads; the library's otherwise. */
@@ -113,7 +115,7 @@ const step = (id: string, label: string, run: ScenarioStep['run'], opts: Partial
 const idCheck = (): ScenarioStep[] => [
   step('id_request', 'ID / AML check requested', async (c) => { await c.svc.requestIdCheck(c.tenantId, c.matterId, c.userId); }),
   step('id_result', 'ID / AML result received', async (c) => {
-    const doc = await c.doc({ docType: 'ID_CHECK', fileName: 'id-check-result.txt', facts: storyOf(c).idRefer ? F.idRefer(c.cast.idProvider) : F.idClear(c.cast.idProvider), body: F.body('ID / AML check result', storyOf(c).idRefer ? ['Outcome: REFER', 'Possible PEP match on one applicant'] : ['Outcome: CLEAR', 'Identity verified electronically; no PEP or sanctions match']) });
+    const doc = await c.doc({ docType: 'ID_CHECK', fileName: 'id-check-result.txt', facts: (c.cast.story?.idFacts as ReturnType<typeof F.idRefer> | undefined) ?? (storyOf(c).idRefer ? F.idRefer(c.cast.idProvider) : F.idClear(c.cast.idProvider)), body: F.body('ID / AML check result', storyOf(c).idRefer ? ['Outcome: REFER', 'Possible PEP match on one applicant'] : ['Outcome: CLEAR', 'Identity verified electronically; no PEP or sanctions match']) });
     await c.svc.idCheckResultReceived(c.tenantId, c.matterId, doc);
   }),
   step('id_decision', 'The referred ID check is decided by a person', async (c) => { if (!storyOf(c).idRefer) return; await c.resolve('id_check', 'approve', 'PEP match reviewed: different date of birth; enhanced due diligence recorded.');
