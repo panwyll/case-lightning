@@ -15,6 +15,7 @@
  * The persistence and mail/whatsapp sending are behind small interfaces so the whole
  * layer is unit-tested with fakes.
  */
+import { chatVersion } from './chat-version';
 import { messageProblem } from './templates';
 import { linkify, signedHtml, signedText, type Signature } from '../signature';
 import { z } from 'zod/v4';
@@ -242,13 +243,19 @@ export class ProductionClientComms implements ClientComms {
     const wa = outlook ? null : this.deps.whatsapp;
     const phone = info.clientPhone;
     let nudged: { messageId: string | null } | null = null;
+    // WhatsApp carries a short version (chat-version.ts) and the email the whole message; with no email address for the
+    // client, WhatsApp carries the whole message.
+    const hasEmail = clientRecipients(info).length > 0;
+    const chat = hasEmail ? chatVersion({ subject, body, signer: info.feeEarnerName, firm: info.firmName }) : body;
+    let onWhatsApp: { messageId: string | null } | null = null;
     if (wa && phone && (!wa.available || (await wa.available(tenantId).catch(() => false)))) {
       const open = wa.windowOpen ? await wa.windowOpen(tenantId, phone).catch(() => false) : info.clientWhatsAppOptIn;
       if (open) {
         try {
-          const r = await wa.sendText(phone, body, tenantId);
-          await this.deps.log({ tenantId, matterId, direction: 'OUT', channel: 'whatsapp', address: phone, template, subject, body, providerRef: r.messageId, status: 'SENT' });
-          return { channel: 'whatsapp', messageId: r.messageId, address: phone };
+          const r = await wa.sendText(phone, chat, tenantId);
+          await this.deps.log({ tenantId, matterId, direction: 'OUT', channel: 'whatsapp', address: phone, template, subject, body: chat, providerRef: r.messageId, status: 'SENT' });
+          if (!hasEmail) return { channel: 'whatsapp', messageId: r.messageId, address: phone };
+          onWhatsApp = r;
         } catch (err) {
           await this.deps.log({ tenantId, matterId, direction: 'OUT', channel: 'whatsapp', address: phone, template, subject, body, providerRef: null, status: `FAILED: ${(err as Error).message}` });
         }
@@ -257,7 +264,7 @@ export class ProductionClientComms implements ClientComms {
           const about = `${info.transaction ?? 'purchase'} of ${(info.propertyAddress ?? '').split(',')[0] || 'your property'}`;
           nudged = await wa.nudge(tenantId, phone, [info.clientFirstName || 'there', about]);
           if (nudged) {
-            await wa.hold(tenantId, matterId, phone, body, template);
+            await wa.hold(tenantId, matterId, phone, chat, template);
             await this.deps.log({ tenantId, matterId, direction: 'OUT', channel: 'whatsapp', address: phone, template: 'conveyi_case_update', subject, body: `Told them there is an update (the message goes when they reply): ${subject}`, providerRef: nudged.messageId, status: 'SENT' });
           }
         } catch (err) {
@@ -275,6 +282,8 @@ export class ProductionClientComms implements ClientComms {
         try {
           const r = await this.deps.mailbox.send(info.feeEarnerUserId, to, subject, emailHtml(body, info), attachments);
           await this.deps.log({ tenantId, matterId, direction: 'OUT', channel: 'email', address, template, subject, body, providerRef: r.messageId, status: outlook ? 'DRAFTED' : 'SENT' });
+          // They heard on WhatsApp (the short version) and have the whole message by email: WhatsApp is where they heard.
+          if (onWhatsApp && phone) return { channel: 'whatsapp', messageId: onWhatsApp.messageId, address: phone };
           return { channel: 'email', messageId: r.messageId, address };
         } catch (err) {
           if (!this.deps.email || outlook) throw err;
@@ -285,11 +294,13 @@ export class ProductionClientComms implements ClientComms {
       if (this.deps.email) {
         const r = await this.deps.email.send({ to, subject, text: emailText(body, info), fromUserId: info.feeEarnerUserId });
         await this.deps.log({ tenantId, matterId, direction: 'OUT', channel: 'email', address, template, subject, body, providerRef: r.messageId, status: 'SENT' });
+        if (onWhatsApp && phone) return { channel: 'whatsapp', messageId: onWhatsApp.messageId, address: phone };
         return { channel: 'email', messageId: r.messageId, address };
       }
     }
     // No email for them: the update template went, and the message waits for their reply on WhatsApp.
     if (nudged && phone) return { channel: 'whatsapp', messageId: nudged.messageId, address: phone };
+    if (onWhatsApp && phone) return { channel: 'whatsapp', messageId: onWhatsApp.messageId, address: phone };
     throw new Error('No client channel available (no opted-in WhatsApp number, no email address, or no sender configured).');
   }
 

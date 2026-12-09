@@ -52,6 +52,10 @@ Valid OAuth redirect URIs; the app subscribed to the `account_update` webhook. E
 
 ## Sending, within Meta's rules (`client-comms.ts deliver`)
 
+WhatsApp carries a short version of each message (`chat-version.ts`): the subject in bold, the opening point, every
+link (a form, the portal), any warning about bank details, and "The full details are in your email". No greeting or
+signature. The email always goes too; a client with no email address gets the whole message on WhatsApp.
+
 Meta lets a business write freely only within 24 hours of the person's last message to it.
 
 | Situation | What goes |

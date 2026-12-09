@@ -31,18 +31,25 @@ function deps(info: Partial<MatterContactInfo>, wa: { open: boolean; template: b
 }
 const update = (c: ProductionClientComms) => c.sendStatusUpdate({ tenantId: 't1', matterId: 'm1', template: 'exchanged', context: { payload: { completionDate: '2026-11-27' } } });
 
-test('inside the 24 hours, the update goes on WhatsApp as written', async () => {
+test('inside the 24 hours: a short version on WhatsApp, and the whole message by email', async () => {
   const { comms, sent } = deps({}, { open: true, template: true });
-  const r = await update(comms);
-  assert.equal(r.channel, 'whatsapp');
+  await update(comms);
   assert.equal(sent.text.length, 1);
-  assert.equal(sent.email.length, 0);
+  assert.match(sent.text[0], /The full details are in your email\./);
+  assert.doesNotMatch(sent.text[0], /^Hello/m, 'no greeting on WhatsApp');
+  assert.equal(sent.email.length, 1, 'the email carries the whole message');
 });
 
 test('a client who wrote on WhatsApp is answered there, opted in or not', async () => {
   const { comms, sent } = deps({ clientWhatsAppOptIn: false }, { open: true, template: false });
-  assert.equal((await update(comms)).channel, 'whatsapp');
+  await update(comms);
   assert.equal(sent.text.length, 1);
+});
+
+test('with no email address, WhatsApp carries the whole message', async () => {
+  const { comms, sent } = deps({}, { open: true, template: true }, false);
+  assert.equal((await update(comms)).channel, 'whatsapp');
+  assert.doesNotMatch(sent.text[0], /full details are in your email/);
 });
 
 test('outside the 24 hours: the template tells them, the message waits for their reply, and email carries it', async () => {
@@ -125,4 +132,15 @@ test('a voice note is read as a file to transcribe, with the number it came to',
   assert.equal(messages.length, 1);
   assert.deepEqual(messages[0].media, { id: 'm-voice', mimeType: 'audio/ogg; codecs=opus', fileName: null });
   assert.equal(messages[0].text, '');
+});
+
+test('the WhatsApp version: subject, the opening point, the links and any bank warning; no greeting or signature', async () => {
+  const { chatVersion } = await import('../../../lib/server/comms/chat-version');
+  const body = 'Hello Olivia,\n\nBefore we can exchange contracts on 21 Ashgrove Road we must verify where the money for the purchase is coming from. This is a legal requirement for every purchase, not a reflection on you. It applies to everyone we act for.\n\nPlease complete our secure proof-of-funds form: https://example.test/pof/abc\n\nIt asks where each part of the money comes from and lets you attach statements.\n\nNever send money to bank details you receive by email, even if the email appears to come from us.\n\nPeter Anwyll\nAnwyll & Co';
+  const t = chatVersion({ subject: 'Your purchase of 21 Ashgrove Road — proof of funds', body, signer: 'Peter Anwyll', firm: 'Anwyll & Co' });
+  assert.match(t, /^\*Your purchase of 21 Ashgrove Road — proof of funds\*/);
+  assert.match(t, /https:\/\/example\.test\/pof\/abc/);
+  assert.match(t, /Never send money to bank details/);
+  assert.doesNotMatch(t, /Hello Olivia|Peter Anwyll|lets you attach/);
+  assert.ok(t.length < body.length);
 });

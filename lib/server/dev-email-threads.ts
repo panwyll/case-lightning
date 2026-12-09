@@ -10,6 +10,7 @@
  * localOnly().
  */
 import { query } from './db';
+import { chatVersion } from './comms/chat-version';
 
 export type MailWho = 'firm' | 'other';
 export interface ThreadMessage {
@@ -255,6 +256,8 @@ export async function clientEmailsAsChat(tenantId: string, matterId: string): Pr
     const at = iso(r.at);
     // The same email kept twice (the sandbox copy and the client log): one is enough.
     if (out.some((m) => m.direction === r.direction && m.subject === r.subject && Math.abs(Date.parse(m.at) - Date.parse(at)) < 10 * 60_000)) continue;
+    // What the firm sent goes to WhatsApp as its short version (chat-version.ts), as a live send would; the client's own emails as written.
+    if (r.direction === 'OUT') { out.push({ id: `e:${r.id}`, direction: r.direction, subject: null, body: chatVersion({ subject: r.subject, body: r.body ?? '', firm }), at }); continue; }
     out.push({ id: `e:${r.id}`, direction: r.direction, subject: r.subject, body: asChat(r.body ?? '', firm), at });
   }
   return out;
