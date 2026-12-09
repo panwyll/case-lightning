@@ -760,10 +760,10 @@ export function DecisionPanel({ eventId, inline = false, onResolved }: { eventId
                       {c.link ? evLink(c.link, 'show') ?? <span /> : <span />}
                       {renderEv(c)}
                       {pending && c.action && <WarningAction action={c.action} onDone={() => { void load().catch(() => {}); window.dispatchEvent(new Event('conveyi:counts')); }} />}
-                      {pending && choice === 'approve' && warnings.includes(c) && (
+                      {pending && warnings.includes(c) && d.options.includes('approve') && (
                         <span className="ans-w">
-                          <input className="ans" value={answers[c.text] ?? ''} minLength={MIN_ANSWER} onChange={(e) => { setCountdown(null); setAnswers((a) => ({ ...a, [c.text]: e.target.value })); }} placeholder={`Why this is fine (at least ${MIN_ANSWER} characters)`} aria-label={`Why this is fine: ${c.text}`} />
-                          {(answers[c.text] ?? '').trim().length > 0 && (answers[c.text] ?? '').trim().length < MIN_ANSWER && <span className="ans-n" aria-live="polite">{(answers[c.text] ?? '').trim().length}/{MIN_ANSWER}</span>}
+                          <input className="ans" value={answers[c.text] ?? ''} minLength={MIN_ANSWER} onChange={(e) => { setCountdown(null); setAnswers((a) => ({ ...a, [c.text]: e.target.value })); }} placeholder="Why it's fine" aria-label={`Why this is fine: ${c.text}`} />
+                          {(answers[c.text] ?? '').trim().length < MIN_ANSWER && <span className="ans-n" aria-live="polite">{(answers[c.text] ?? '').trim().length}/{MIN_ANSWER}</span>}
                         </span>
                       )}
                     </li>
@@ -947,7 +947,7 @@ export function DecisionPanel({ eventId, inline = false, onResolved }: { eventId
                     </button>
                   );
                 })}
-                {unansweredCount > 0 && <span className="dp-gate" style={{ marginLeft: 'auto' }}>{choice === 'approve' ? `Say why ${unansweredCount === 1 ? 'the warning is' : `${unansweredCount} warnings are`} fine, then Approve` : `${unansweredCount} ${unansweredCount === 1 ? 'warning' : 'warnings'}`}</span>}
+                {unansweredCount > 0 && <span className="dp-gate" style={{ marginLeft: 'auto' }}>{unansweredCount} to answer before Approve</span>}
               </div>
               {!engaged && <div className="dp-gate">Unlocks once the source has been read.</div>}
             </>
