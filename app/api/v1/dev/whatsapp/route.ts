@@ -193,6 +193,8 @@ export async function POST(req: NextRequest) {
       from: phone, messageId: `dev-in-${crypto.randomUUID()}`, text: b.text, timestamp: String(Math.floor(Date.now() / 1000)),
       profileName: b.name ?? null, toPhoneNumberId: wa.connection?.phoneNumberId ?? null, media: null,
     }, wa.client);
+    // The firm's own people's messages are never filed as correspondence; the demo phone still shows what they typed.
+    if (outcome === 'staff') await query(`insert into client_message (tenant_id, matter_id, direction, channel, address, template, subject, body, provider_ref, status, created_at) values ($1,null,'IN','whatsapp',$2,null,null,$3,null,'RECEIVED',$4)`, [user.tenantId, phone, b.text, since]).catch(() => {});
     return ok({ outcome, note: await what(user.tenantId, phone, outcome, since) });
   } catch (error) {
     return fail(error);
