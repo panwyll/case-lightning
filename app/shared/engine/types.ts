@@ -407,7 +407,7 @@ export const OPTION_LABEL_BY_KIND: Record<string, Record<string, string>> = {
   management_pack: { request_further: 'Ask The Managing Agent For More' },
   contract: { approve: 'Approve The Contract', request_further: 'Send Points To The Other Side' },
   // What "ask for more" means on each kind of review.
-  id_check: { request_further: 'Ask The Client For More ID' },
+  id_check: { request_further: 'Ask The Client For More Information' },
   search: { request_further: 'Raise An Enquiry Or Further Search' },
   mortgage: { request_further: 'Ask The Lender' },
   title: { request_further: 'Raise An Enquiry On The Title' },

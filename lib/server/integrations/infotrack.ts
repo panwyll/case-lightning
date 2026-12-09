@@ -20,6 +20,7 @@
  * they can be aligned with InfoTrack's API specification on partner onboarding
  * without touching the engine.
  */
+import { localOnly as demoServer } from '../local-demo';
 import crypto from 'node:crypto';
 import type { IdCheckProvider, SearchProvider } from '../engine/ports';
 import type { SearchType } from '../engine/types';
@@ -413,6 +414,9 @@ export class FirmInfoTrackRouter implements SearchProvider, IdCheckProvider {
   /** Only an order the stand-in took comes straight back as a placeholder; a real order waits for InfoTrack. */
   placeholderResult(input: { searchType: SearchType; reference: string; orderedAt: Date }) {
     if (!input.reference.startsWith(STAND_IN)) return null;
+    // A demo server: the search waits like a real one, and comes back on the demo's next case (scripts/dev-demo-ladder.ts),
+    // as its own result papers; a placeholder there would finish the searches a step early.
+    if (demoServer()) return null;
     return this.standIn.search.placeholderResult?.({ ...input, reference: input.reference.slice(STAND_IN.length) }) ?? null;
   }
 

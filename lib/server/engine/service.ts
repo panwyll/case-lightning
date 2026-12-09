@@ -1285,6 +1285,22 @@ export class EngineService {
     return this.run(tenantId, matterId, { type: 'update_issue', actor: input.actor, issueId, status: issue.status === 'negotiating' ? 'negotiating' : 'open', note: `Emailed ${PARTY_LABEL[input.to].toLowerCase()}: ${input.subject}` });
   }
 
+  /**
+   * "Ask The Client For More Information" on a review: the email to the client as the person wrote it, then the review
+   * resolved as asking for more (its reason: what was asked). The answer comes back as a new result.
+   */
+  async askClientOnDecision(tenantId: string, matterId: string, decisionEventId: string, input: { actor: string; subject: string; body: string; engagement?: Engagement | null }): Promise<RunResult> {
+    const state = await this.getState(tenantId, matterId);
+    const d = state.decisions[decisionEventId];
+    if (!d || d.status !== 'pending') throw Object.assign(new Error('This task has been dealt with already.'), { status: 409 });
+    if (!d.options.includes('request_further')) throw Object.assign(new Error('This task does not ask the client for more.'), { status: 400 });
+    if (!input.body.trim()) throw Object.assign(new Error('The email is empty.'), { status: 400 });
+    // Resolved first: a refusal (the source not opened) stops it before anything is sent.
+    const result = await this.resolveDecision(tenantId, matterId, decisionEventId, input.actor, 'request_further', `Asked the client: ${input.subject.trim() || 'more information'}`, null, input.engagement ?? null);
+    await this.perform(tenantId, matterId, 'client_update', { template: 'email_reply', context: { subject: input.subject }, triggeredByEventId: `ask_client:${decisionEventId}`, edited: { subject: input.subject, body: input.body } });
+    return result;
+  }
+
   // ───────────── decisions (dashboard #6) ─────────────
 
   /** The handler opened the source. Logged, and a precondition of resolving. Returns the document so the UI can show it. */

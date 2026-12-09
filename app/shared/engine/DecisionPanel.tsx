@@ -32,7 +32,9 @@ import { X, Check, ChevronRight, Paperclip, Lock } from '@/app/shared/icons';
 
 /** A line's kind, as a tag on it (an email often makes several points). */
 /** How long a chosen option counts down on its button before it is recorded (clicking again cancels). */
-const COUNTDOWN_MS = 2000;
+const COUNTDOWN_MS = 1000;
+/** Reviews whose "ask for more" is an email to the client, written in place. */
+const asksClient = (kind: string | null | undefined): boolean => kind === 'id_check';
 /** The option, as it is happening. */
 const DOING: Record<string, string> = { approve: 'Approving', reject: 'Declining', escalate: 'Escalating', verify: 'Recording', refer_to_client: 'Referring', request_further: 'Requesting', indemnity: 'Recording' };
 /** Who a message goes to, as a heading. */
@@ -71,6 +73,11 @@ const CSS = `
 .dp-check .t{font-size:14px;font-weight:700;line-height:1.4;color:#0f172a}
 .dp-check.answered{border-color:#bbf7d0;background:#f7fef9}
 .dp-check.answered .g{background:#dcfce7;color:#15803d}
+.dp-check.missing{outline:2px solid #dc2626;outline-offset:2px;border-radius:8px}
+.dp-check.missing .g{background:#dc2626;color:#fff}
+.dp-check.missing .ans{border-color:#dc2626;background:#fef2f2}
+.dp-ask{display:flex;flex-direction:column;gap:6px;border:1px solid #e2e8f0;border-radius:10px;padding:10px}
+.dp-ask .h{font-size:12.5px;font-weight:700}
 .dp-check .ans{grid-column:2 / span 2;margin-top:6px;width:100%;box-sizing:border-box;border:1px solid #e2e8f0;border-radius:8px;padding:7px 10px;font:inherit;font-size:13px;background:#fff}
 .dp-check .ans:focus{outline:2px solid #c4b5fd;border-color:#a78bfa}
 .dp-check .said{grid-column:2 / span 2;font-size:12.5px;color:#15803d;margin-top:4px}
@@ -310,6 +317,10 @@ export function DecisionPanel({ eventId, inline = false, onResolved }: { eventId
   // Choosing an option counts down on the button itself, then records it; clicking it again cancels.
   const [countdown, setCountdown] = useState<string | null>(null);
   const [note, setNote] = useState('');
+  // "Ask The Client For More Information": the email to the client, drafted for the person to finish (ask-client route).
+  const [ask, setAsk] = useState<{ to: string; subject: string; body: string } | null>(null);
+  // An Approve tried with warnings unanswered: those warnings are outlined in red.
+  const [triedApprove, setTriedApprove] = useState(false);
   const [method, setMethod] = useState('');
   const [reference, setReference] = useState('');
   const [cop, setCop] = useState('');
@@ -389,7 +400,7 @@ export function DecisionPanel({ eventId, inline = false, onResolved }: { eventId
   useAttention(!inline && d && pending ? { item: `task:${d.matterId}:${eventId}`, matterId: d.matterId, ...fromTask({ kind: d.taskKind ?? (d.kind === 'proposal' ? `proposal:${d.subject ?? ''}` : d.kind), chip: d.chip }) } : null);
   const noteLines = detail?.noteActions ?? null;
   const openQueries = detail?.openQueries ?? 0;
-  const needsReason = (o: string) => (o !== 'approve' && o !== 'verify') || (o === 'approve' && openQueries > 0);
+  const needsReason = (o: string) => (o !== 'approve' && o !== 'verify' && !(o === 'request_further' && asksClient(d?.kind))) || (o === 'approve' && openQueries > 0);
   const msg = detail?.message ?? null;
   // A proposed message can be reworded before it goes: a wrong phrase or a missing line is a quick fix, not an engineering one.
   const editableMsg = !!msg && (msg.kind === 'message' || (msg.kind === 'action' && /enquiry/i.test(msg.title)));
@@ -568,6 +579,14 @@ export function DecisionPanel({ eventId, inline = false, onResolved }: { eventId
     setErr(null);
     try {
       const engagement: Engagement = { scrolledSource: scrolled, dwellMs: dwell };
+      // Asking the client for more: the email they get, as written here, and the review resolved as asking.
+      if (option === 'request_further' && asksClient(d.kind)) {
+        await api(`/decisions/${eventId}/ask-client`, { method: 'POST', body: JSON.stringify({ subject: ask?.subject ?? '', body: ask?.body ?? '', engagement }) });
+        window.dispatchEvent(new Event('conveyi:counts'));
+        onResolved?.();
+        void load().catch(() => {});
+        return true;
+      }
       const selection = detail?.noteActions && option === 'approve' ? [...(picked ?? [])] : null;
       await api(`/decisions/${eventId}/resolve`, { method: 'POST', body: JSON.stringify({ option, note: note.trim() || null, verification: isBank && option === 'verify' ? { method, reference: reference || null, cop: cop || null } : null, engagement, selection, warnings: option === 'approve' && warnings.length ? warnings.map((c) => ({ text: c.text, answer: (answers[c.text] ?? '').trim() })) : null, edited: option === 'approve' ? (detail?.noteActions?.messages?.length ? { messages: detail.noteActions.messages.filter((m) => (drafts[m.id] && (drafts[m.id].subject.trim() !== m.subject || drafts[m.id].body.trim() !== m.body.trim())) || (fileHow[m.id] && (fileHow[m.id].asAttachments !== !!m.asAttachments || fileHow[m.id].alwaysAttach)) || Object.keys(howFor(m.id, outlook)).length > 0).map((m) => ({ id: m.id, subject: drafts[m.id]?.subject.trim() || null, body: drafts[m.id]?.body.trim() || null, ...(fileHow[m.id] ? { asAttachments: fileHow[m.id].asAttachments, alwaysAttach: fileHow[m.id].asAttachments && fileHow[m.id].alwaysAttach } : {}), ...howFor(m.id, outlook) })) } : (() => { const c = editedCopy(); const h = howFor('msg', outlook); return c || Object.keys(h).length ? { ...(c ?? {}), ...h } : null; })()) : null, escalateTo: option === 'escalate' ? escalateTo || null : null }) });
       setEditing(false);
@@ -730,7 +749,7 @@ export function DecisionPanel({ eventId, inline = false, onResolved }: { eventId
               {live.length > 0 && (
                 <ul className="dp-checks" aria-label="Checks">
                   {live.map(({ c, i }) => (
-                    <li key={i} className={`dp-check ${c.status}${pending && (answers[c.text] ?? '').trim().length >= 5 ? ' answered' : ''}`}>
+                    <li key={i} className={`dp-check ${c.status}${pending && (answers[c.text] ?? '').trim().length >= 5 ? ' answered' : ''}${pending && triedApprove && (answers[c.text] ?? '').trim().length < 5 && c.status !== 'ok' ? ' missing' : ''}`}>
                       <span className="g" aria-label={c.status}>{pending && (answers[c.text] ?? '').trim().length >= 5 ? '✓' : '!'}</span>
                       <span className="t">{c.text}</span>
                       {c.link ? evLink(c.link, 'show') ?? <span /> : <span />}
@@ -876,6 +895,15 @@ export function DecisionPanel({ eventId, inline = false, onResolved }: { eventId
                   <textarea className="eg-ta" rows={2} autoFocus value={note} onChange={(e) => setNote(e.target.value)} placeholder="What you checked, and why this is the right call…" />
                 </div>
               )}
+              {choice === 'request_further' && asksClient(d.kind) && (
+                <div className="dp-ask">
+                  <div className="h">Email to {ask?.to ?? 'the client'}</div>
+                  {!ask ? <div className="dp-gate">Writing the email…</div> : <>
+                    <input className="dp-ed s" value={ask.subject} onChange={(e) => { setCountdown(null); setAsk({ ...ask, subject: e.target.value }); }} aria-label="Subject" />
+                    <textarea className="dp-ed" rows={8} autoFocus value={ask.body} onChange={(e) => { setCountdown(null); setAsk({ ...ask, body: e.target.value }); }} aria-label="Email to the client" />
+                  </>}
+                </div>
+              )}
               {choice === 'escalate' && (
                 <div>
                   <label style={{ fontSize: 12.5, fontWeight: 700 }}>Escalate To</label>
@@ -889,7 +917,7 @@ export function DecisionPanel({ eventId, inline = false, onResolved }: { eventId
               <div className="dp-opts">
                 {d.options.map((o) => {
                   const blocked = busy || !engaged || (isBank && o === 'verify' && !method) || (!!noteLines && o === 'approve' && !picked?.size && noteLines.actions.some((a) => a.effect)) || (!!noteLines?.messages?.length && o === 'approve' && noteLines.messages.some((m) => picked?.has(m.id) && !(drafts[m.id]?.body ?? m.body).trim()));
-                  const ready = !(needsReason(o) && !note.trim()) && !(o === 'escalate' && !escalateTo) && !(o === 'approve' && unansweredCount > 0);
+                  const ready = !(needsReason(o) && !note.trim()) && !(o === 'escalate' && !escalateTo) && !(o === 'approve' && unansweredCount > 0) && !(o === 'request_further' && asksClient(d.kind) && !(ask?.body.trim() && !/•\s*$/m.test(ask.body)));
                   const counting = countdown === o;
                   return (
                     <button
@@ -900,6 +928,8 @@ export function DecisionPanel({ eventId, inline = false, onResolved }: { eventId
                       onClick={() => {
                         if (counting) { setCountdown(null); return; }
                         setChoice(o);
+                        if (o === 'approve' && unansweredCount > 0) setTriedApprove(true);
+                        if (o === 'request_further' && asksClient(d.kind) && !ask) void api<{ to: string; subject: string; body: string }>(`/decisions/${eventId}/ask-client`).then(setAsk).catch(() => setAsk({ to: 'the client', subject: '', body: '' }));
                         // A reason or a person is needed first: the first click opens that, the next one counts down.
                         if (ready) setCountdown(o);
                       }}

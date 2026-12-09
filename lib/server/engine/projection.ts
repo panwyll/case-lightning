@@ -207,7 +207,9 @@ function applyInPlace(s: MatterState, e: EngineEvent): MatterState {
     case 'id_check_reviewed': {
       const p = e.payload as Payloads['id_check_reviewed'];
       const target = p.party ? s.partyChecks[p.party] : s.idCheck;
-      if (target && p.option !== 'escalate') target.status = 'reviewed';
+      // Asking the client for more: the check waits on them again (their answer, or a fresh check, comes back as a new result).
+      if (target && p.option === 'request_further') { target.status = 'requested'; target.requestedAt = e.createdAt; openWait(s, 'id_check', p.party ?? '', e); }
+      else if (target && p.option !== 'escalate') target.status = 'reviewed';
       resolveDecision(s, p.decisionEventId, p.option, p.note, e);
       if (!(e.payload as Payloads['id_check_reviewed']).party) s.idCheck.resolvedAt = e.createdAt;
       break;
