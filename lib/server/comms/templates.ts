@@ -135,7 +135,7 @@ export const PARTY_NOTICES: Record<string, Template> = {
 /** Acknowledgements: it arrived, it is with us, no need to chase. */
 export const ACKS: Record<string, Template> = {
   ack_counterparty: T('ack_counterparty', 'chase', '{{address}} — received, thank you (our ref {{matterRef}})', 'Dear {{recipientName}},\n\nThank you — we have received {{what}} in respect of {{address}}. I will review what you sent and come back to you if anything further is needed.\n\nKind regards,\n{{feeEarner}}\n{{firmName}}', ['matterRef', 'address', 'what']),
-  ack_client: T('ack_client', 'client', '{{property}} — received, thank you', 'Hello {{firstName}},\n\nThank you — we have received {{what}} for {{property}}. I will look through what you sent and be in touch if anything is needed. Nothing more is needed from you right now.\n\n{{feeEarner}}\n{{firmName}}', ['property', 'what']),
+  ack_client: T('ack_client', 'client', '{{property}} — received, thank you', 'Hello {{firstName}},\n\nThank you — we have received {{what}} for {{property}}. Nothing more is needed from you right now.\n\n{{feeEarner}}\n{{firmName}}', ['property', 'what']),
 };
 
 export const SEARCH_NAMES: Record<string, string> = {

@@ -55,7 +55,14 @@ import type { DocumentRef, EnginePorts } from './ports';
 const REJECTED_QUIET_MS = 5 * 86_400_000;
 
 /** What gets acknowledged, to whom, in their words. Anything not here is not a delivery from a party. */
-export const ACKNOWLEDGE: Partial<Record<EventType, { recipient: 'seller_solicitor' | 'client'; what: string }>> = {
+export const ACKNOWLEDGE: Partial<Record<EventType, { recipient: 'seller_solicitor' | 'client'; what: string; /** Only when this holds (money from the client, not the lender; a purchase, not a sale). */ when?: (e: EngineEvent, s: MatterState) => boolean }>> = {
+  // The contract pack from the seller's solicitor: one note for the delivery (ACK_WINDOW_MS), whichever part is read first.
+  contract_filed: { recipient: 'seller_solicitor', what: 'the draft contract', when: (_e, s) => profileOf(s.transactionType).side === 'buyer' },
+  seller_forms_received: { recipient: 'seller_solicitor', what: "the seller's property forms" },
+  // What the client sends back: their signed documents, their money.
+  signed_document_received: { recipient: 'client', what: 'your signed documents' },
+  deposit_received: { recipient: 'client', what: 'your deposit', when: (_e, s) => profileOf(s.transactionType).side === 'buyer' },
+  funds_received: { recipient: 'client', what: 'your money for completion', when: (e) => (e.payload as { fromRole?: string }).fromRole === 'client' },
   enquiry_reply_received: { recipient: 'seller_solicitor', what: 'your replies to our enquiries' },
   buyer_enquiries_received: { recipient: 'seller_solicitor', what: 'your enquiries' },
   survey_received: { recipient: 'client', what: 'the survey report' },
@@ -162,7 +169,7 @@ export const CLIENT_UPDATE_TEMPLATES: Partial<Record<EventType, string>> = {
   search_ordered: 'searches_ordered',
   enquiry_raised: 'enquiries_raised',
   mortgage_offer_cleared: 'mortgage_offer_checked',
-  report_on_title_sent: 'report_on_title_sent',
+  // Not report_on_title_sent: the report goes in its own email; a second one saying it has gone is noise.
   contracts_exchanged: 'exchanged',
   completion_confirmed: 'completed',
   // Once the new register is read (not when the Land Registry says done): the client gets it with the news (theme H).
@@ -287,6 +294,7 @@ export class EngineService {
     for (const e of events) {
       const rule = ACKNOWLEDGE[e.type];
       if (!rule) continue;
+      if (rule.when && !rule.when(e, state)) continue;
       if ((e.payload as { reread?: boolean }).reread) continue; // the same report read again is not a new arrival
       // No other side on a remortgage or a transfer of equity: nobody to thank for replies to enquiries.
       if (rule.recipient === 'seller_solicitor' && profileOf(state.transactionType).side === 'owner') continue;
