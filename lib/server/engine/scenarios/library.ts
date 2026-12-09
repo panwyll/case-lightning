@@ -314,6 +314,15 @@ const contractBuyer = (): ScenarioStep[] => [
     const doc = await c.doc({ docType: 'SIGNED_CONTRACT', fileName: 'signed-contract.txt', facts: { content: 'signed contract' }, body: F.body('Contract', ['Signed by the buyer, undated']) });
     await c.run({ type: 'signed_contract_held', documentId: doc });
   }),
+  // The rest of the signing pack comes back with it: filed, each waiting for a person to check and record it.
+  step('deeds_back', "The client's signed mortgage deed and transfer come back", async (c) => {
+    const s = await c.svc.getState(c.tenantId, c.matterId);
+    for (const deed of s.signing.documents.filter((d) => d === 'mortgage_deed' || d === 'transfer')) {
+      if (s.signing.received?.[deed]) continue;
+      const doc = await c.doc({ docType: deed === 'mortgage_deed' ? 'MORTGAGE_DEED' : 'TRANSFER_DEED', fileName: deed === 'mortgage_deed' ? 'signed-mortgage-deed.txt' : 'signed-transfer-tr1.txt', facts: { content: deed === 'mortgage_deed' ? 'signed mortgage deed' : 'signed transfer' }, body: F.body(deed === 'mortgage_deed' ? 'Mortgage deed' : 'Transfer of whole of registered title(s) (TR1)', [`Signed by ${c.cast.buyer}`, 'Witnessed', 'Undated']) });
+      await c.run({ type: 'record_signed_document', document: deed, documentId: doc });
+    }
+  }),
 ];
 const contractSeller = (): ScenarioStep[] => [
   step('contract_approved', "The buyer's solicitor approves the contract", async (c) => { await c.run({ type: 'contract_approved' }); }),
@@ -348,6 +357,8 @@ const exchangeBuyer = (price: number, deposit: number, advance: number | null): 
     await c.run({ type: 'priority_search_made', expiresAt: F.completionDate(3), documentId: os1 });
     if (advance != null) await c.run({ type: 'buildings_insurance_confirmed', insurer: c.cast.insurer, fromDate: F.exchangeDate() });
   }),
+  // The signed deeds, checked and recorded as they come back (the TR1 for every purchase, the mortgage deed with a lender).
+  step('transfer_deed', 'Transfer deed (TR1) executed', async (c) => { await c.run({ type: 'transfer_deed_executed', parties: [c.cast.buyer] }); }),
   ...(advance != null ? [
     step('mortgage_deed', 'Mortgage deed executed and witnessed', async (c) => { await c.run({ type: 'mortgage_deed_executed', witnessed: true }); }),
     step('certificate', 'Certificate of title sent to the lender', async (c) => { await c.run({ type: 'certificate_of_title_sent', completionDate: F.completionDate() }); }),
@@ -358,7 +369,6 @@ const exchangeBuyer = (price: number, deposit: number, advance: number | null): 
       await c.run({ type: 'funds_received', fromRole: 'lender', amountPennies: advance });
     }),
   ] : []),
-  step('transfer_deed', 'Transfer deed (TR1) executed', async (c) => { await c.run({ type: 'transfer_deed_executed', parties: [c.cast.buyer] }); }),
   step('pay_seller', 'Completion monies authorised against verified seller\'s-solicitor details', async (c) => {
     const theirs = await c.verifiedDetails('seller_solicitor', '11112222', 'Seller Solicitors LLP client account');
     await c.run({ type: 'payment_authorised', payeeKind: 'seller_solicitor', bankDetailsId: theirs, amountPennies: price - deposit, purpose: 'completion_monies' });
@@ -646,8 +656,8 @@ SCENARIOS.push({
     ...from(buyerExchange, 'exchange').filter((x) => ['exchange'].includes(x.id)),
     // The purchase gets ready first (statement, checks, deed, certificate, the advance in), so the client is never left without a home;
     // then the sale completes, its money funding the purchase, which completes the same day.
-    ...upTo(from(buyerExchange, 'statement'), 'transfer_deed'),
+    ...upTo(from(buyerExchange, 'statement'), 'pay_seller'),
     ...from(saleSteps, 'statement').map(onSale),
-    ...from(buyerExchange, 'transfer_deed'),
+    ...from(buyerExchange, 'pay_seller'),
   ],
 });

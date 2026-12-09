@@ -173,6 +173,7 @@ type CommandBody =
   /** The firm's case system (InTouch, LEAP) shows the matter cancelled: it is the record, so the case here is abandoned too. */
   | { type: 'record_cancelled_elsewhere'; actor: Actor; source: string; detail?: string | null }
   | { type: 'record_contract_filed'; documentId: string; points: number }
+  | { type: 'record_signed_document'; actor?: Actor; document: SignedDocument; documentId: string }
   | { type: 'raise_contract_review'; documentId: string; summary: string; citations?: Citation[]; /** What the contract read says, for the rules (findings.ts). */ terms?: (Pick<ContractFacts, 'pricePennies' | 'depositPennies' | 'depositHolder' | 'noticeToCompleteDays' | 'specialConditions'> & Partial<Omit<ContractFacts, 'pricePennies' | 'depositPennies' | 'depositHolder' | 'noticeToCompleteDays' | 'specialConditions' | 'completionDate' | 'chattelsPricePennies' | 'fixturesListPresent'>> & { completionDate?: string | null; chattelsPricePennies?: number | null; fixturesListPresent?: boolean | null }) | null }
   | { type: 'set_clients'; actor: Actor; names: string[]; reason?: string | null }
   | { type: 'set_target_dates'; actor: Actor; targetExchangeDate?: string | null; targetCompletionDate?: string | null; reason?: string | null }
@@ -1820,6 +1821,10 @@ function decideCore(s: MatterState, cmd: Command, ctx: DecideContext): NewEvent[
       const source = cmd.source.trim() || 'the case system';
       const held = heldOnAbandon(s).map((h, n): NewEvent => ({ type: 'refund_due', actor: SYSTEM, payload: { refundId: `RF-${moneyOf(s).refunds.length + n + 1}`, toRole: h.toRole, to: null, amountPennies: h.amountPennies, reason: h.reason } }));
       return [{ type: 'matter_abandoned', actor: EXTERNAL, payload: { reason: 'other', detail: `Cancelled in ${source}${cmd.detail?.trim() ? `: ${cmd.detail.trim()}` : ''}`, stage: s.stage } }, ...held];
+    }
+    case 'record_signed_document': {
+      requireEnrolled(s);
+      return [{ type: 'signed_document_received', actor: EXTERNAL, payload: { document: cmd.document, documentId: cmd.documentId }, sourceDocumentId: cmd.documentId }];
     }
     case 'record_contract_filed': {
       requireEnrolled(s);

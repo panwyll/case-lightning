@@ -51,7 +51,7 @@ export const STEP_ACTION_LABEL: Record<string, string> = {
   completion_payment: 'Authorise', redemption_payment: 'Authorise', completion: 'Confirm Completion', balance_to_client: 'Authorise', death_close: 'Close The Case', agent_commission: 'Authorise', sdlt_payment: 'Authorise',
   refund: 'Record Sent', shortfall_request: 'Ask The Client', funds_cleared: 'Record Cleared',
   deposit_in: 'Record Received', final_bill: 'Record Sent', completion_payment_sent: 'Record Sent', contributions: 'Record Contributions', register_check: 'Record Checked', requisition_extend: 'Record More Time', sdlt_facts: 'Record Answers', cgt_facts: 'Record Answers', longstop_date: 'Record Date', charge_statement: 'Record Figure', charge_redeemed: 'Record Paid Off', undertaking: 'Give Undertaking', completion_information: 'Record Replies', undertaking_discharge: 'Record Sent',
-  mortgage_redeemed: 'Record Redeemed', sdlt: 'Record Filed', ap1: 'Record Lodged', notice_of_assignment: 'Record Served', close_file: 'Close File',
+  signed_deed: 'Check And Record',   mortgage_redeemed: 'Record Redeemed', sdlt: 'Record Filed', ap1: 'Record Lodged', notice_of_assignment: 'Record Served', close_file: 'Close File',
 };
 
 /**

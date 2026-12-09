@@ -137,6 +137,13 @@ export function dueSteps(s: MatterState, now: Date = new Date()): DueStep[] {
   if (seller && p.hasExchange && s.stage === 'pre_exchange' && s.exchange.conditionsMet && !exchanged)
     add({ key: 'exchange', lane: 'exchange', title: 'Exchange contracts' });
 
+  // A deed back signed: a person checks it (every signatory, witnessed, the original with us) and records it.
+  const DEED_TITLE: Record<string, string> = { mortgage_deed: 'Check the signed mortgage deed and record it', transfer: 'Check the signed transfer (TR1) and record it', contract: "Check the client's signed contract and record it", deed_of_trust: 'Check the signed declaration of trust and record it' };
+  for (const [deed, r] of Object.entries(s.signing.received ?? {})) {
+    if (!r || completed) continue;
+    const done = deed === 'contract' ? !!s.readiness.signedContractHeldAt : deed === 'transfer' ? !!s.deeds.transferDeedAt : deed === 'mortgage_deed' ? !!s.deeds.mortgageDeedAt : !!s.deeds.deedOfTrustAt;
+    if (!done) add({ key: `signed_deed:${deed}`, lane: deed === 'contract' ? 'exchange' : 'pre_completion_checks', title: DEED_TITLE[deed] ?? 'Check the signed deed and record it' });
+  }
   // ── Exchange to completion ──
   if ((exchanged || ((remo || toe) && s.stage === 'pre_completion')) && !s.completion.statementGeneratedAt && !completed)
     add({ key: 'completion_statement', lane: 'exchange', title: 'Check the completion statement and send it to the client' });

@@ -159,6 +159,7 @@ export const EVENT_TYPES = [
   'target_dates_changed',
   'clients_updated',
   'contract_filed',
+  'signed_document_received',
   'contract_review_raised',
   'contract_reviewed',
   'completion_date_changed',
@@ -1150,6 +1151,8 @@ export interface Payloads {
   matter_abandoned: { reason: AbandonReason; detail?: string | null; stage: Stage };
   /** Target exchange / completion dates re-planned (offers expire, chains move). */
   contract_filed: { documentId: string; points: number };
+  /** A deed from the signing pack came back signed (filed): checked and recorded by a person (the deed's own command). */
+  signed_document_received: { document: SignedDocument; documentId: string };
   contract_review_raised: { documentId: string; decision: DecisionSpec; /** The deposit the contract states, when read. */ depositPennies?: number | null; /** What the contract read says, for the review (missing on reviews raised before it was kept). */ terms?: Partial<ContractFacts> | null };
   contract_reviewed: { decisionEventId: string; option: DecisionOption; note: string | null };
   clients_updated: { partyNames: string[]; previous: string[]; role: IdPartyCheck['role']; reason?: string | null };
@@ -1947,7 +1950,9 @@ export interface MatterState {
   /** Who is away when (docs: context awareness). */
   availability: AvailabilityWindow[];
   /** What the client signs and how: the pack sent, wet ink or electronic per deed, envelopes out. */
-  signing: { packSentAt: string | null; documents: SignedDocument[]; methods: Partial<Record<SignedDocument, SigningMethod>>; envelopes: Partial<Record<SignedDocument, { provider: string; envelopeId: string; sentAt: string }>> };
+  signing: { packSentAt: string | null; documents: SignedDocument[]; methods: Partial<Record<SignedDocument, SigningMethod>>; envelopes: Partial<Record<SignedDocument, { provider: string; envelopeId: string; sentAt: string }>>;
+    /** Deeds back signed and filed, waiting for a person to check and record them (due.ts signed_deed:<deed>). */
+    received?: Partial<Record<SignedDocument, { documentId: string; at: string }>> };
   chasesSent: number;
   /** What we have told the sender we received, so nothing is acknowledged twice. */
   acknowledgements: Array<{ forEventId: string; recipientRole: string; at: string }>;

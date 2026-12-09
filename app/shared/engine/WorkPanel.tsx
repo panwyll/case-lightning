@@ -860,6 +860,14 @@ function WorkPanelBody({ matterId, api, view, busy, err, cmd, onChanged, notice,
     if (key === 'longstop_date') return act('exchange', 'longstop_date_recorded', 'Record Date', {}, { primary: true });
     if (key === 'undertaking') return act('redemption', 'undertaking_given', 'Give Undertaking', { to: "The buyer's solicitor", terms: 'To redeem every charge on the title from the completion money and send the discharges (DS1 / e-DS1) on receipt.' }, { primary: true });
     if (key === 'completion_information') return act('completion', 'completion_information_received', 'Record Replies', {}, { primary: true });
+    // A deed back signed: its own record form (every signatory, witnessed, the original held; the scan attached).
+    if (key.startsWith('signed_deed:')) {
+      const deed = key.slice('signed_deed:'.length);
+      const CMD: Record<string, string> = { contract: 'signed_contract_held', transfer: 'transfer_deed_executed', mortgage_deed: 'mortgage_deed_executed', deed_of_trust: 'deed_of_trust_executed' };
+      const LABEL: Record<string, string> = { contract: 'Record Signed Contract', transfer: 'Record Signed TR1', mortgage_deed: 'Record Signed Mortgage Deed', deed_of_trust: 'Record Signed Declaration' };
+      const extra: Record<string, unknown> = deed === 'transfer' ? { witnessed: true, parties: s.partyNames?.length ? s.partyNames : undefined } : deed === 'mortgage_deed' ? { witnessed: true } : deed === 'deed_of_trust' ? { parties: s.partyNames, shares: deedShares } : {};
+      return CMD[deed] ? act('signing', CMD[deed], LABEL[deed], extra, { primary: true }) : null;
+    }
     if (key === 'undertaking_discharge') return <BusyButton className="ep-btn primary" busyLabel="Recording…" doneLabel="Recorded" disabled={busy} onClick={() => cmd({ type: 'undertaking_discharged' })}>Record Sent</BusyButton>;
     if (key.startsWith('refund:')) return act('completion', 'refund_paid', 'Record Sent', { refundId: key.slice('refund:'.length) }, { primary: true });
     switch (key) {

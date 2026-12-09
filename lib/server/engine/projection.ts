@@ -1092,6 +1092,11 @@ function applyInPlace(s: MatterState, e: EngineEvent): MatterState {
       for (const d of Object.values(s.decisions)) if (d.kind === 'contract' && d.status === 'pending') resolveDecision(s, d.eventId, 'approve', (e.payload as { note?: string | null }).note ?? null, e);
       break;
     }
+    case 'signed_document_received': {
+      const p = e.payload as Payloads['signed_document_received'];
+      s.signing.received = { ...(s.signing.received ?? {}), [p.document]: { documentId: p.documentId, at: e.createdAt } };
+      break;
+    }
     case 'contract_filed': {
       s.readiness.contractDocumentId = (e.payload as Payloads['contract_filed']).documentId;
       closePackIfIn(s, e);
