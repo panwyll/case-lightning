@@ -13,8 +13,8 @@ import { mailboxRoot } from './dev-mailbox';
 const KEEP = ['schema_migrations', 'analytics_param', 'model_price', 'plan_price'];
 
 /**
- * scripts/dev-<step>.ts, in the order scripts/dev-db.sh runs them: the firm and its people, the ladder of ten cases (one
- * purchase at ten points, with the read documents), and WhatsApp. The demo-* files are local (gitignored) files.
+ * scripts/dev-<step>.ts, in the order scripts/dev-db.sh runs them: the firm and its people, the ladder of thirteen cases (one
+ * purchase as a chain, each case picking up where the last one's fee-earner work left off), and WhatsApp. The demo-* files are local (gitignored) files.
  */
 const STEPS: Array<{ file: string; opts?: unknown }> = [{ file: 'seed', opts: { lean: true, history: true } }, { file: 'demo-ladder' }, { file: 'demo-ladder-mail' }, { file: 'demo-whatsapp' }, { file: 'demo-analytics' }];
 
