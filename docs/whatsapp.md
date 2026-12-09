@@ -124,6 +124,10 @@ whose access is removed gets nothing; the summary goes only to admins (checked w
 - **Urgent alerts** on their own cases, once each: a case turning Critical (which takes in a payment hold on changed
   bank details), an issue raised as critical (a possible fraud escalated from the Email page), and an issue holding
   exchange or completion raised within five working days of that date. Sent from the engine's follow-on work.
+- **Choosing what to hear** (migration 152): urgent alerts are Critical Only (Critical cases, serious issues, dates at
+  risk) or Critical, Blocked And Delayed (each reason a case turns Blocked or Delayed, once); for My Cases, My Cases
+  And People I Choose (a manager picks the people whose cases they hear about), or Every Case In The Firm (admins).
+  Never about a case the person cannot open.
 - **The firm summary** (admins): live cases by band, the most at risk, completions and new instructions, at 8am on
   working days or on Mondays (cron `whatsapp-summaries`).
 

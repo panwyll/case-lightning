@@ -129,7 +129,7 @@ export function PortalDomainCard({ canEdit }: { canEdit: boolean }) {
   );
 }
 
-type MyWa = { phone: string | null; alerts: boolean; summary: 'off' | 'daily' | 'weekly'; drafts: boolean; confirmed: boolean; confirmCode: string | null; available: boolean; canSummary: boolean; firmNumber: string | null; ready: boolean };
+type MyWa = { phone: string | null; alerts: boolean; summary: 'off' | 'daily' | 'weekly'; drafts: boolean; alertLevel: 'critical' | 'delayed'; alertScope: 'mine' | 'people' | 'all'; alertPeople: string[]; team: Array<{ id: string; name: string }>; confirmed: boolean; confirmCode: string | null; available: boolean; canSummary: boolean; firmNumber: string | null; ready: boolean };
 
 /** Your own WhatsApp (staff-whatsapp.ts): urgent alerts on your cases and, for admins, the firm's summary. */
 export function MyWhatsApp() {
@@ -140,7 +140,7 @@ export function MyWhatsApp() {
   if (!w) return null;
   const save = async () => {
     try {
-      const r = await api<Pick<MyWa, 'phone' | 'alerts' | 'summary' | 'drafts' | 'confirmed' | 'confirmCode'>>('/me/whatsapp', { method: 'PATCH', body: JSON.stringify({ phone: phone.trim() || null, alerts: w.alerts, summary: w.summary, drafts: w.drafts }) });
+      const r = await api<Pick<MyWa, 'phone' | 'alerts' | 'summary' | 'drafts' | 'alertLevel' | 'alertScope' | 'alertPeople' | 'confirmed' | 'confirmCode'>>('/me/whatsapp', { method: 'PATCH', body: JSON.stringify({ phone: phone.trim() || null, alerts: w.alerts, summary: w.summary, drafts: w.drafts, alertLevel: w.alertLevel, alertScope: w.alertScope, alertPeople: w.alertPeople }) });
       setW({ ...w, ...r }); setPhone(r.phone ? `+${r.phone}` : ''); setErr(null);
       return true;
     } catch (e: unknown) { setErr(e instanceof Error ? e.message : 'Could not save.'); return false; }
@@ -158,11 +158,32 @@ export function MyWhatsApp() {
           </span>
         </label>
         <label className="fd-row"><span>Urgent Alerts</span>
-          <select className="fd-in" value={w.alerts ? 'on' : 'off'} onChange={(e) => setW({ ...w, alerts: e.target.value === 'on' })} style={{ maxWidth: 380 }}>
+          <select className="fd-in" value={!w.alerts ? 'off' : w.alertLevel} onChange={(e) => setW({ ...w, alerts: e.target.value !== 'off', alertLevel: e.target.value === 'delayed' ? 'delayed' : 'critical' })} style={{ maxWidth: 380 }}>
             <option value="off">Off</option>
-            <option value="on">On: Critical Cases, Payment Holds, Dates At Risk</option>
+            <option value="critical">Critical Only: Critical Cases, Payment Holds, Dates At Risk</option>
+            <option value="delayed">Critical, Blocked And Delayed</option>
           </select>
         </label>
+        {w.alerts && (
+          <label className="fd-row"><span>Alerts For</span>
+            <select className="fd-in" value={w.alertScope} onChange={(e) => setW({ ...w, alertScope: e.target.value as MyWa['alertScope'] })} style={{ maxWidth: 380 }}>
+              <option value="mine">My Cases</option>
+              <option value="people">My Cases And People I Choose</option>
+              {w.canSummary && <option value="all">Every Case In The Firm</option>}
+            </select>
+          </label>
+        )}
+        {w.alerts && w.alertScope === 'people' && (
+          <div className="fd-row"><span>People</span>
+            <span style={{ display: 'flex', flexWrap: 'wrap', gap: '6px 16px', maxWidth: 520 }}>
+              {w.team.map((p) => (
+                <label key={p.id} style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 13 }}>
+                  <input type="checkbox" checked={w.alertPeople.includes(p.id)} onChange={(e) => setW({ ...w, alertPeople: e.target.checked ? [...w.alertPeople, p.id] : w.alertPeople.filter((x) => x !== p.id) })} />{p.name}
+                </label>
+              ))}
+            </span>
+          </div>
+        )}
         <label className="fd-row"><span>Drafts To Approve</span>
           <select className="fd-in" value={w.drafts ? 'on' : 'off'} onChange={(e) => setW({ ...w, drafts: e.target.value === 'on' })} style={{ maxWidth: 380 }}>
             <option value="off">Off</option>

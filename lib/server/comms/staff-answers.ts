@@ -44,6 +44,25 @@ const live = (rows: Row[]) => rows.filter((r) => !r.completedAt && !r.endedAt);
 const first = (name: string) => name.trim().split(/\s+/)[0];
 const SQUARE: Record<HealthBand, string> = { critical: '🟥', blocked: '🟧', delayed: '🟧', attention: '🟨', normal: '🟩' };
 const KEY = '🟥 Critical  🟧 Blocked or Delayed  🟨 Needs Attention  🟩 On Track';
+type Colour = '🟥' | '🟧' | '🟨' | '🟩';
+const COLOURS: Colour[] = ['🟥', '🟧', '🟨', '🟩'];
+
+/** Ten squares in proportion (largest remainder; every band present keeps a square), then each colour's count. */
+export function barOf(bands: HealthBand[], width = 10): string {
+  if (!bands.length) return '';
+  const n = new Map<Colour, number>(COLOURS.map((c) => [c, 0]));
+  for (const b of bands) n.set(SQUARE[b] as Colour, n.get(SQUARE[b] as Colour)! + 1);
+  const total = bands.length;
+  const present = COLOURS.filter((c) => n.get(c)! > 0);
+  const share = new Map<Colour, number>(present.map((c) => [c, Math.max(1, Math.floor((n.get(c)! / total) * width))]));
+  let used = [...share.values()].reduce((a, b) => a + b, 0);
+  // Fill to the width by the largest remainders; trim the biggest share if the minimums overshot.
+  const rem = present.map((c) => [c, (n.get(c)! / total) * width - Math.floor((n.get(c)! / total) * width)] as const).sort((a, b) => b[1] - a[1]);
+  for (let i = 0; used < width; i = (i + 1) % rem.length) { share.set(rem[i][0], share.get(rem[i][0])! + 1); used++; }
+  while (used > width) { const big = [...share.entries()].sort((a, b) => b[1] - a[1])[0][0]; share.set(big, share.get(big)! - 1); used--; }
+  const squares = present.map((c) => c.repeat(share.get(c)!)).join('');
+  return `${squares}\n${present.map((c) => `${c} ${n.get(c)}`).join(' · ')}`;
+}
 
 /** What the line can be asked, for whoever is asking. */
 export function staffHelp(admin: boolean): string {
@@ -59,11 +78,9 @@ export function staffAnswer(input: { intent: StaffIntent; person?: string; admin
   const open = live(scope);
   const link = `${config.appUrl}/conveyi/matters`;
   const risky = (rs: Row[]) => rs.filter((r) => RISKY.includes(r.health.band)).sort((a, b) => ORDER.indexOf(a.health.band) - ORDER.indexOf(b.health.band));
-  // One square per live case, coloured by its band: the worst first, so the colour reads at a glance.
-  const bar = (rs: Row[]) => {
-    const sq = [...rs].sort((x, y) => ORDER.indexOf(x.health.band) - ORDER.indexOf(y.health.band)).map((r) => SQUARE[r.health.band]);
-    return sq.length > 15 ? `${sq.slice(0, 15).join('')} +${sq.length - 15}` : sq.join('');
-  };
+  // Ten squares, each a tenth of the cases, coloured by band (worst first), then the counts: reads the same at 5 cases
+  // or 500. A band with any case gets at least one square, so a single Critical never rounds away.
+  const bar = (rs: Row[]) => barOf(rs.map((r) => r.health.band));
   const caseLines = (rs: Row[], n = 6) => rs.slice(0, n).map((r) => `${SQUARE[r.health.band]} ${label(r)}${r.health.headline ? ` — ${r.health.headline.replace(/\.$/, '')}` : ''}`).join('\n');
   const tasksOf = (rs: Row[]) => rs.reduce((n, r) => n + (r.pendingCount ?? 0), 0);
   const personBlock = (p: Person) => {

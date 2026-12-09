@@ -63,7 +63,10 @@ async function logStaff(tenantId: string, phone: string, template: string | null
   )).catch(() => {});
 }
 
-export interface StaffAlert { key: string; caseLabel: string; headline: string; matterId: string | null }
+/** level: critical (Critical cases, serious issues, dates at risk) or delayed (a case turning Blocked or Delayed). */
+export interface StaffAlert { key: string; caseLabel: string; headline: string; matterId: string | null; level?: AlertLevel }
+export type AlertLevel = 'critical' | 'delayed';
+export type AlertScope = 'mine' | 'people' | 'all';
 
 /** One alert to one person, once, if they have alerts on. What happened: sent, skipped (and why), or failed. */
 export async function sendStaffAlert(tenantId: string, userId: string, alert: StaffAlert): Promise<'sent' | 'off' | 'duplicate' | 'no_whatsapp' | 'failed'> {
@@ -117,8 +120,10 @@ export function urgentAlerts(input: { matterId: string; matterRef: string | null
   const out: StaffAlert[] = [];
   const health = caseHealth(state, now);
   for (const r of health.reasons) {
-    if (r.band !== 'critical') continue;
-    out.push({ key: `critical:${matterId}:${r.code}:${r.ref ? `${r.ref.type}:${r.ref.id}` : '-'}`, caseLabel, headline: `the case is Critical: ${r.headline.replace(/\.$/, '')}`, matterId });
+    const ref = r.ref ? `${r.ref.type}:${r.ref.id}` : '-';
+    if (r.band === 'critical') out.push({ key: `critical:${matterId}:${r.code}:${ref}`, caseLabel, headline: `the case is Critical: ${r.headline.replace(/\.$/, '')}`, matterId, level: 'critical' });
+    // For those who asked to hear about delays too: each reason a case is Blocked or Delayed, once.
+    else if (r.band === 'blocked' || r.band === 'delayed') out.push({ key: `${r.band}:${matterId}:${r.code}:${ref}`, caseLabel, headline: `the case is ${r.band === 'blocked' ? 'Blocked' : 'Delayed'}: ${r.headline.replace(/\.$/, '')}`, matterId, level: 'delayed' });
   }
   const exchanged = !!state.exchange?.exchangedAt;
   const dates: Array<[string, string | null]> = exchanged
@@ -128,27 +133,45 @@ export function urgentAlerts(input: { matterId: string; matterRef: string | null
     if (e.type !== 'issue_raised') continue;
     const p = e.payload as { issueId?: string; title?: string; gate?: string; severity?: string };
     // Raised as critical (a possible fraud escalated from the Email page, among others): told at once, whatever it holds.
-    if (p.severity === 'critical') out.push({ key: `serious:${matterId}:${p.issueId ?? e.id}`, caseLabel, headline: (p.title ?? 'a critical issue was raised').replace(/\.$/, ''), matterId });
+    if (p.severity === 'critical') out.push({ key: `serious:${matterId}:${p.issueId ?? e.id}`, caseLabel, headline: (p.title ?? 'a critical issue was raised').replace(/\.$/, ''), matterId, level: 'critical' });
     if (!p.gate || p.gate === 'none') continue;
     const near = dates.find(([, d]) => d && (() => { const n = workingDaysUntil(d, now); return n >= 0 && n <= 5; })());
     if (!near) continue;
-    out.push({ key: `at_risk:${matterId}:${p.issueId ?? e.id}`, caseLabel, headline: `${near[0]} is at risk: ${(p.title ?? 'an issue holding it was raised').replace(/\.$/, '')}`, matterId });
+    out.push({ key: `at_risk:${matterId}:${p.issueId ?? e.id}`, caseLabel, headline: `${near[0]} is at risk: ${(p.title ?? 'an issue holding it was raised').replace(/\.$/, '')}`, matterId, level: 'critical' });
   }
   return out;
 }
 
-/** After a case changes (the engine's follow-on work): tell its fee earner anything urgent. Never throws. */
+/** Everyone with alerts on who wants to hear about a case handled by this person, and at what level. */
+async function alertRecipients(tenantId: string, handler: string): Promise<Array<{ id: string; role: string; email: string; level: AlertLevel }>> {
+  const base = `tenant_id = $1 and whatsapp_alerts and whatsapp_phone is not null and whatsapp_confirmed_at is not null and access_removed_at is null`;
+  return runAsSystem(() => query<{ id: string; role: string; email: string; level: AlertLevel }>(
+    `select id, role, email, whatsapp_alert_level as level from app_user
+      where ${base} and ((whatsapp_alert_scope in ('mine', 'people') and id = $2) or (whatsapp_alert_scope = 'people' and $2 = any(whatsapp_alert_people)) or (whatsapp_alert_scope = 'all' and role = 'ADMIN'))`,
+    [tenantId, handler]
+  )).catch(() => runAsSystem(() => query<{ id: string; role: string; email: string; level: AlertLevel }>(
+    `select id, role, email, 'critical' as level from app_user where ${base} and id = $2`, [tenantId, handler]
+  )).catch(() => []));
+}
+
+/** After a case changes (the engine's follow-on work): tell whoever asked to hear anything urgent. Never throws. */
 export async function alertOnCaseChange(input: { tenantId: string; matterId: string; events: EngineEvent[]; state: MatterState }): Promise<void> {
   try {
     const m = await runAsSystem(() => queryOne<{ matter_ref: string | null; property_address: string | null; handler: string | null; sandbox: boolean | null }>(
       `select matter_ref, property_address, coalesce(assigned_to, created_by) as handler, sandbox from matter where id = $1 and tenant_id = $2`, [input.matterId, input.tenantId]
     ));
     if (!m?.handler || m.sandbox) return;
-    // Only someone who has alerts on is worth working out health for.
-    const u = await staff(input.tenantId, m.handler);
-    if (!reachable(u) || !u.whatsapp_alerts) return;
-    for (const a of urgentAlerts({ matterId: input.matterId, matterRef: m.matter_ref, address: m.property_address, events: input.events, state: input.state, now: new Date() })) {
-      await sendStaffAlert(input.tenantId, m.handler, a);
+    // Who hears about this case (migration 152): the handler if they want their own cases, anyone who chose the handler,
+    // and admins who want every case. Before 152: the handler alone, Critical only.
+    const who = await alertRecipients(input.tenantId, m.handler);
+    if (!who.length) return;
+    const alerts = urgentAlerts({ matterId: input.matterId, matterRef: m.matter_ref, address: m.property_address, events: input.events, state: input.state, now: new Date() });
+    if (!alerts.length) return;
+    const { canAccessMatter } = await import('../access');
+    for (const r of who) {
+      // Never about a case they cannot open (a colleague chosen whose case is outside their access).
+      if (r.id !== m.handler && r.role !== 'ADMIN' && !(await runAsSystem(() => canAccessMatter({ userId: r.id, tenantId: input.tenantId, role: r.role as never, email: r.email, displayName: null }, input.matterId)).catch(() => false))) continue;
+      for (const a of alerts) if ((a.level ?? 'critical') === 'critical' || r.level === 'delayed') await sendStaffAlert(input.tenantId, r.id, a);
     }
   } catch (err) {
     console.warn('[staff-whatsapp] alert check failed', (err as Error).message);
@@ -286,7 +309,7 @@ async function numberTaken(tenantId: string, userId: string, digits: string): Pr
  * Save a person's own WhatsApp settings (Firm → My WhatsApp). A new number has to be proved before anything is sent to
  * it; the heads-up is for admins.
  */
-export async function saveStaffWhatsApp(user: { tenantId: string; userId: string; role: string }, input: { phone: string | null; alerts: boolean; summary: SummaryCadence; drafts?: boolean }): Promise<void> {
+export async function saveStaffWhatsApp(user: { tenantId: string; userId: string; role: string }, input: { phone: string | null; alerts: boolean; summary: SummaryCadence; drafts?: boolean; alertLevel?: AlertLevel; alertScope?: AlertScope; alertPeople?: string[] }): Promise<void> {
   let phone: string | null = null;
   if (input.phone?.trim()) {
     const digits = normaliseE164(input.phone);
@@ -308,6 +331,16 @@ export async function saveStaffWhatsApp(user: { tenantId: string; userId: string
   } else {
     await query(`update app_user set whatsapp_alerts = $3, whatsapp_summary = $4 where id = $1 and tenant_id = $2`, [user.userId, user.tenantId, input.alerts, summary]);
   }
+  // Which alerts, and whose cases (migration 152). Every case is for admins; the people chosen must be the firm's.
+  if (input.alertLevel || input.alertScope || input.alertPeople) {
+    const scope: AlertScope = input.alertScope === 'all' && user.role !== 'ADMIN' ? 'mine' : (input.alertScope ?? 'mine');
+    const people = scope === 'people' && input.alertPeople?.length
+      ? (await query<{ id: string }>(`select id from app_user where tenant_id = $1 and id = any($2::uuid[]) and id <> $3`, [user.tenantId, input.alertPeople, user.userId])).map((r) => r.id)
+      : [];
+    await query(`update app_user set whatsapp_alert_level = $3, whatsapp_alert_scope = $4, whatsapp_alert_people = $5::uuid[] where id = $1 and tenant_id = $2`, [user.userId, user.tenantId, input.alertLevel ?? 'critical', scope, people]).catch((e: Error) => {
+      if ((input.alertLevel ?? 'critical') !== 'critical' || scope !== 'mine') throw Object.assign(new Error(`Alert choices are not ready yet (migration 152): ${e.message}`), { status: 500 });
+    });
+  }
   // Drafts To Approve (staff-approvals.ts, migration 151): its own statement, so the rest saves before 151 is run.
   if (input.drafts !== undefined) {
     await query(`update app_user set whatsapp_drafts = $3 where id = $1 and tenant_id = $2`, [user.userId, user.tenantId, input.drafts]).catch((e: Error) => {
@@ -316,12 +349,13 @@ export async function saveStaffWhatsApp(user: { tenantId: string; userId: string
   }
 }
 
-export interface MyStaffWhatsApp { phone: string | null; alerts: boolean; summary: SummaryCadence; drafts: boolean; confirmed: boolean; confirmCode: string | null }
+export interface MyStaffWhatsApp { phone: string | null; alerts: boolean; summary: SummaryCadence; drafts: boolean; alertLevel: AlertLevel; alertScope: AlertScope; alertPeople: string[]; confirmed: boolean; confirmCode: string | null }
 
 export async function staffWhatsApp(user: { tenantId: string; userId: string }): Promise<MyStaffWhatsApp | null> {
   const r = await queryOne<{ whatsapp_phone: string | null; whatsapp_alerts: boolean; whatsapp_summary: SummaryCadence; whatsapp_confirmed_at: Date | null; whatsapp_confirm_code: string | null }>(
     `select whatsapp_phone, whatsapp_alerts, whatsapp_summary, whatsapp_confirmed_at, whatsapp_confirm_code from app_user where id = $1 and tenant_id = $2`, [user.userId, user.tenantId]
   ).catch(() => null);
   const drafts = r ? !!(await queryOne<{ on: boolean }>(`select whatsapp_drafts as on from app_user where id = $1 and tenant_id = $2`, [user.userId, user.tenantId]).catch(() => null))?.on : false;
-  return r ? { phone: r.whatsapp_phone, alerts: r.whatsapp_alerts, summary: r.whatsapp_summary, drafts, confirmed: !!r.whatsapp_confirmed_at, confirmCode: r.whatsapp_confirmed_at ? null : r.whatsapp_confirm_code } : null;
+  const prefs = r ? await queryOne<{ level: AlertLevel; scope: AlertScope; people: string[] }>(`select whatsapp_alert_level as level, whatsapp_alert_scope as scope, whatsapp_alert_people as people from app_user where id = $1 and tenant_id = $2`, [user.userId, user.tenantId]).catch(() => null) : null;
+  return r ? { phone: r.whatsapp_phone, alerts: r.whatsapp_alerts, summary: r.whatsapp_summary, drafts, alertLevel: prefs?.level ?? 'critical', alertScope: prefs?.scope ?? 'mine', alertPeople: prefs?.people ?? [], confirmed: !!r.whatsapp_confirmed_at, confirmCode: r.whatsapp_confirmed_at ? null : r.whatsapp_confirm_code } : null;
 }
