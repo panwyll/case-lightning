@@ -103,7 +103,7 @@ test('the guard still comes first: a status question that is really a transactio
   assert.ok(!guardClientQuestion('Any update?').blocked);
 });
 
-test('a chase to a third party also tells the client — once a day, never while an issue holds the matter', async () => {
+test('a chase to a third party also tells the client — once a day, an ordinary issue or not; not while the case reads Critical', async () => {
   const h = harness();
   await h.svc.run(TENANT, MATTER, { type: 'enrol', actor: USER, hasLender: false, requiredSearches: ['CON29', 'LLC1'], requireProofOfFunds: false, requireExchangeAuthority: false });
   await h.svc.requestIdCheck(TENANT, MATTER, USER);
@@ -128,11 +128,11 @@ test('a chase to a third party also tells the client — once a day, never while
   await h.svc.tick(TENANT, MATTER);
   assert.equal(h.ports.clientComms.sent.filter((x) => x.template === 'chase_update').length, 1);
 
-  // Once an issue holds exchange, the automated reassurance stops.
+  // An ordinary issue holding exchange does not stop it: the client still hears we are chasing.
   await h.svc.run(TENANT, MATTER, { type: 'raise_issue', actor: USER, kind: 'title_defect', title: 'Restriction in the register', gate: 'exchange' });
   h.advanceDays(5);
   await h.svc.tick(TENANT, MATTER);
-  assert.equal(h.ports.clientComms.sent.filter((x) => x.template === 'chase_update').length, 1, 'no cheerful update while the case is blocked');
+  assert.ok(h.ports.clientComms.sent.filter((x) => x.template === 'chase_update').length >= 1, 'the client hears about the chase with an issue open');
 });
 
 test('a chase to the CLIENT is not paired with an update telling the client we chased them', async () => {

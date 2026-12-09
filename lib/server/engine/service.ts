@@ -2392,15 +2392,16 @@ export class EngineService {
         }
         // A chase to a third party is also news for the client (docs/architecture-review.md
         // §9): they hear that we are on it without having to ask. Once per day per matter,
-        // never when the person being chased IS the client, and never while an issue is
-        // holding the matter — that is a conversation, not a status line.
+        // never when the person being chased IS the client, and not while the case reads
+        // Critical (a status line would be wrong then; a person writes). An ordinary open
+        // issue does not stop it: the client still hears we are chasing.
         if (e.type === 'chase_sent') {
           const chase = e.payload as { recipientRole: string; waitKey: string; subject?: string };
           const fresh = await this.getState(tenantId, matterId);
           const brief = caseBrief(fresh, this.ports.now());
           const already = fresh.clientUpdateLastSentAt['chase_update'];
           const sameDay = already ? already.slice(0, 10) === this.ports.now().toISOString().slice(0, 10) : false;
-          const holding = brief.issues.some((i) => i.gate !== 'none') || brief.health.band === 'critical' || brief.health.band === 'blocked';
+          const holding = brief.health.band === 'critical';
           const w = brief.waiting.find((x) => x.key === chase.waitKey && x.subject === (chase.subject ?? ''));
           if (chase.recipientRole !== 'client' && !sameDay && !holding && w) {
             // When we will chase again, so the update says so and nobody asks.
