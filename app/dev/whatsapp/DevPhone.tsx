@@ -12,11 +12,6 @@ const AS: Array<[As, string, string]> = [
   ['fee_earner', 'Fee Earner', 'The case\'s fee earner. They hear on their mobile the moment one of their cases turns urgent: a payment hold, an issue near exchange, a possible fraud.'],
   ['management', 'Management', 'The firm\'s management. A heads-up each working morning on where the firm stands, and urgent alerts too.'],
 ];
-const SUGGEST: Record<As, string[]> = {
-  client: ['Where are we up to?', 'Is there anything you need from me?', 'How long does exchange usually take?', 'Should I be worried about the survey?'],
-  fee_earner: [],
-  management: [],
-};
 
 /** A long message folds to its first lines, with Show More. */
 function Body({ text }: { text: string }) {
@@ -117,7 +112,7 @@ export function DevPhone({ embedded = false, caseId, onCase, holderAs }: { embed
         <div className="dp-chat" ref={chat}>
           <div className="dp-sys">Messages to this business are kept by the firm on your case.</div>
           {!h && <p className="dp-empty">{err ?? 'Loading…'}</p>}
-          {h && v?.thread?.length === 0 && <p className="dp-empty">No messages yet. Type one below, or pick a suggestion.</p>}
+          {h && v?.thread?.length === 0 && <p className="dp-empty">No messages yet. Type one below.</p>}
           {v?.thread?.map((m) => {
             const d = day(m.at);
             const showDay = d !== lastDay;
@@ -138,9 +133,6 @@ export function DevPhone({ embedded = false, caseId, onCase, holderAs }: { embed
             );
           })}
         </div>
-        {h && SUGGEST[as].length > 0 && (
-          <div className="dp-chips">{SUGGEST[as].map((s) => <button key={s} type="button" disabled={!!busy} onClick={() => void send(s)}>{s}</button>)}</div>
-        )}
         <form className="dp-in" onSubmit={(e) => { e.preventDefault(); void send(text); }}>
           <input id="dp-text" aria-label="Message" value={text} onChange={(e) => setText(e.target.value)} placeholder="Message" disabled={!h || !!busy} />
           <button type="submit" aria-label="Send" disabled={!h || !!busy || !text.trim()}>{busy === 'send' ? '…' : '➤'}</button>
@@ -268,9 +260,6 @@ const CSS = `
 .dp-more{border:0;background:none;color:#027eb5;font:700 12.5px var(--font-manrope),system-ui,sans-serif;padding:2px 0;cursor:pointer}
 .dp-msg em{display:block;font-style:normal;font-size:10.5px;font-weight:700;color:#5a27e0;margin-bottom:2px}
 .dp-msg.mine{margin-left:auto;background:#d9fdd3;border-top-right-radius:3px}.dp-msg.theirs{background:#fff;border-top-left-radius:3px}
-.dp-chips{display:flex;gap:6px;overflow-x:auto;padding:6px 10px 0;background:#efeae2}
-.dp-chips button{flex:none;border:1px solid #c9e9df;background:#fff;color:#075e54;border-radius:16px;padding:6px 11px;font:600 12.5px var(--font-manrope),system-ui,sans-serif;cursor:pointer}
-.dp-chips button:disabled{opacity:.5}
 .dp-in{display:flex;gap:8px;padding:8px 10px 10px;background:#efeae2}
 .dp-in input{flex:1;min-width:0;border:0;border-radius:22px;padding:11px 15px;font:inherit;font-size:14px;outline:none;background:#fff}
 .dp-in button{border:0;border-radius:50%;width:42px;height:42px;flex:none;background:#00a884;color:#fff;font-size:16px;cursor:pointer}
