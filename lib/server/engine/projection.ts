@@ -1513,6 +1513,8 @@ function applyInPlace(s: MatterState, e: EngineEvent): MatterState {
     case 'action_proposed': {
       const p = e.payload as Payloads['action_proposed'];
       s.proposals[e.id] = { eventId: e.id, action: p.action, subject: p.subject ?? null, detail: p.detail, dedupKey: p.dedupKey, status: 'pending', proposedAt: e.createdAt, resolvedAt: null, resolvedBy: null, failure: null };
+      // Enquiries drafted: a report waiting for approval no longer covers everything, and is written again once they are answered.
+      if (p.action === 'enquiry_draft') reportOutOfDate(s, 'enquiries were drafted');
       break;
     }
     case 'action_approved':
