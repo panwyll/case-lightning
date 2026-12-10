@@ -88,7 +88,7 @@ const separation: Array<[string, string]> = [
 const standards: Array<[string, string]> = [
   ['OWASP ASVS Level 1', 'OWASP is the leading open standard for web application security. Level 1 is the baseline for any service holding personal data. We last checked CONVEYi against it in December 2026. Every finding is either fixed or recorded with a plan. We will send you the review on request.'],
   ['NCSC Cloud Security Principles', 'The UK National Cyber Security Centre’s fourteen principles for judging a cloud service. We have a written statement against each one, which we will send on request.'],
-  ['Cyber Essentials', `Certified since ${CYBER_ESSENTIALS.certifiedOn}, certificate ${CYBER_ESSENTIALS.certificate}, assessed by ${CYBER_ESSENTIALS.body} under the IASME scheme and renewed every year (next by ${CYBER_ESSENTIALS.renewalDue}). Cyber Essentials is the government-backed scheme that checks the five controls that stop most common cyber attacks: firewalls, secure configuration, user access, malware protection and keeping software up to date.`],
+  ['Cyber Essentials', `Certified, certificate ${CYBER_ESSENTIALS.certificate}, assessed by ${CYBER_ESSENTIALS.body} under the IASME scheme and renewed every year (next by ${CYBER_ESSENTIALS.renewalDue}). Cyber Essentials is the government-backed scheme that checks the five controls that stop most common cyber attacks: firewalls, secure configuration, user access, malware protection and keeping software up to date.`],
   ['Penetration test', 'An outside firm will test CONVEYi by trying to break in.'],
 ];
 

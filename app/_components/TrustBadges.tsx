@@ -26,15 +26,15 @@ export function TrustBadges({ dark = false, className = '' }: { dark?: boolean; 
   const ce = CYBER_ESSENTIALS;
   return (
     <div className={`grid gap-3 sm:grid-cols-2 lg:grid-cols-4 ${className}`}>
-      <div className={box}>
+      <a href={ce.certificateSrc ?? ce.lookupUrl} target="_blank" rel="noopener noreferrer" className={`${box} transition hover:border-violet/50`}>
         {ce.badgeSrc
           ? <img src={ce.badgeSrc} alt="Cyber Essentials Certified" width={40} height={40} className="h-10 w-10 shrink-0 object-contain" />
           : <Shield size={22} className="shrink-0 text-violet" aria-hidden="true" />}
         <span className="min-w-0">
           <span className={title}>Cyber Essentials Certified</span>
-          <span className={sub}>Since {ce.certifiedOn}</span>
+          <span className={`${sub} ${link}`}>{ce.certificateSrc ? 'View Certificate' : 'Verify With IASME'}</span>
         </span>
-      </div>
+      </a>
       <a href={APPSOURCE_URL} target="_blank" rel="noopener noreferrer" className={`${box} transition hover:border-violet/50`}>
         <MicrosoftMark />
         <span className="min-w-0">
