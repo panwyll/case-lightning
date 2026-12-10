@@ -35,8 +35,7 @@ const questions: Array<{ q: string; a: string }> = [
   { q: 'Will it send something wrong?', a: 'Nothing goes on its own until you switch that kind of message on. Exchange, completion and money always need a person.' },
   { q: 'Do we have to change our case management system?', a: 'No. CONVEYi works on top of InTouch, LEAP and Outlook. Nothing to migrate.' },
   { q: 'How long does it take to set up?', a: 'One onboarding call. We connect it to Outlook and your case management system, and measure your capacity on the same call.' },
-  { q: 'Where does our data go?', a: 'Your mailbox stays in your own Microsoft 365. We keep the case record and copies of the documents filed on each case, encrypted in London, UK. The full detail is on our security page.' },
-  { q: 'Are you certified?', a: 'Yes. We are Cyber Essentials certified, our Outlook add-in is approved on Microsoft AppSource, our WhatsApp runs on Meta’s approved Business Platform, and we are on the ICO register.' },
+  { q: 'Is our data safe? Are you GDPR compliant?', a: 'Yes. Your firm stays the controller and we process under a data processing agreement. Your mailbox stays in your own Microsoft 365; the case record and copies of filed documents are encrypted in London. We are Cyber Essentials certified and on the ICO register. The full detail is on our security page.' },
   { q: 'What about payment fraud?', a: 'A person signs off every payment. Bank details are verified by phone, spoofed senders are caught, and every step is recorded.' },
   { q: 'What if we don’t double our capacity?', a: 'Then you don’t pay. We measure your firm’s capacity before you start, and it’s free until that has doubled.' },
 ];
