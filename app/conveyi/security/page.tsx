@@ -86,6 +86,7 @@ const separation: Array<[string, string]> = [
 ];
 
 const standards: Array<[string, string]> = [
+  ['UK GDPR', 'Compliant. Your firm is the controller of its case data and we process it on your instructions, under a data processing agreement. We have carried out a data protection impact assessment of CONVEYi, which you can use for your own; we will send it on request. Every sub-processor is listed above, and transfers outside the UK are covered by the UK International Data Transfer Addendum or the UK–US data bridge.'],
   ['OWASP ASVS Level 1', 'OWASP is the leading open standard for web application security. Level 1 is the baseline for any service holding personal data. We last checked CONVEYi against it in December 2026. Every finding is either fixed or recorded with a plan. We will send you the review on request.'],
   ['NCSC Cloud Security Principles', 'The UK National Cyber Security Centre’s fourteen principles for judging a cloud service. We have a written statement against each one, which we will send on request.'],
   ['Cyber Essentials', `Certified, certificate ${CYBER_ESSENTIALS.certificate}, assessed by ${CYBER_ESSENTIALS.body} under the IASME scheme and renewed every year (next by ${CYBER_ESSENTIALS.renewalDue}). Cyber Essentials is the government-backed scheme that checks the five controls that stop most common cyber attacks: firewalls, secure configuration, user access, malware protection and keeping software up to date.`],
@@ -227,6 +228,7 @@ export default function SecurityPage() {
           <Facts
             rows={[
               ['Data processing agreement', 'We will sign yours, or provide ours.'],
+              ['Data protection impact assessment', 'Ours for CONVEYi, to support your own. We will send it on request.'],
               ['Security questionnaires', 'Send yours and we will complete it.'],
               ['Microsoft', 'Verified publisher in Microsoft Entra. The Outlook add-in is listed on Microsoft AppSource.'],
               ['Cyber Essentials', `Certified, certificate ${CYBER_ESSENTIALS.certificate}, valid to ${CYBER_ESSENTIALS.renewalDue}. We will send you the certificate on request.`],
