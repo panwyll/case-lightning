@@ -2,6 +2,7 @@ import { REFERRALS_ENABLED } from '@/lib/flags';
 import type { Metadata } from 'next';
 import { ctaHref, ROUTES, Cta, NavHeader, SiteFooter } from '../_components/shared';
 import { Vsl } from './Vsl';
+import { TrustBadges } from '../_components/TrustBadges';
 import { MINUTE_PER_CASE_VALUE, VALUE_BASIS } from '@/lib/value';
 
 export const metadata: Metadata = {
@@ -35,6 +36,7 @@ const questions: Array<{ q: string; a: string }> = [
   { q: 'Do we have to change our case management system?', a: 'No. CONVEYi works on top of InTouch, LEAP and Outlook. Nothing to migrate.' },
   { q: 'How long does it take to set up?', a: 'One onboarding call. We connect it to Outlook and your case management system, and measure your capacity on the same call.' },
   { q: 'Where does our data go?', a: 'Your mailbox stays in your own Microsoft 365. We keep the case record and copies of the documents filed on each case, encrypted in London, UK. The full detail is on our security page.' },
+  { q: 'Are you certified?', a: 'Yes. We are Cyber Essentials certified, our Outlook add-in is approved on Microsoft AppSource, our WhatsApp runs on Meta’s approved Business Platform, and we are on the ICO register.' },
   { q: 'What about payment fraud?', a: 'A person signs off every payment. Bank details are verified by phone, spoofed senders are caught, and every step is recorded.' },
   { q: 'What if we don’t double our capacity?', a: 'Then you don’t pay. We measure your firm’s capacity before you start, and it’s free until that has doubled.' },
 ];
@@ -240,6 +242,7 @@ export default function Page() {
               </div>
             ))}
           </dl>
+          <TrustBadges dark className="mx-auto mt-16 max-w-5xl" />
         </div>
       </section>
 

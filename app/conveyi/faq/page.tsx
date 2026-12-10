@@ -1,5 +1,7 @@
 import type { Metadata } from 'next';
 import { ctaHref, ROUTES, Cta, NavHeader, SiteFooter } from '../../_components/shared';
+import { TrustBadges } from '../../_components/TrustBadges';
+import { CYBER_ESSENTIALS, ICO_REG, LEGAL_ENTITY } from '@/lib/company';
 
 export const metadata: Metadata = {
   title: 'FAQ — CONVEYi',
@@ -13,6 +15,10 @@ const faqs = [
   {
     q: 'Is our data safe? Is it GDPR-compliant?',
     a: 'Yes. CONVEYi is GDPR-compliant by design. Your emails and case files stay inside your own Microsoft 365 tenant — we don’t copy them to a separate portal or store your documents on our servers. Every action is logged so you have a full audit trail.',
+  },
+  {
+    q: 'Are you certified?',
+    a: `Yes. ${LEGAL_ENTITY}, the company behind CONVEYi, is Cyber Essentials certified, the government-backed security scheme (certificate ${CYBER_ESSENTIALS.certificate}, since ${CYBER_ESSENTIALS.certifiedOn}). Our Outlook add-in is approved on Microsoft AppSource from a Microsoft Verified Publisher, our WhatsApp messaging runs on Meta’s approved WhatsApp Business Platform, and we are on the ICO’s data protection register (${ICO_REG}). The detail is on our security page.`,
   },
   {
     q: 'Do we have to move our files or learn a new system?',
@@ -60,6 +66,7 @@ export default function FaqPage() {
 
       <section className="px-6 py-10 md:py-14">
         <div className="mx-auto max-w-3xl divide-y divide-line border-y border-line">
+          <TrustBadges className="my-6" />
           {faqs.map((item) => (
             <details key={item.q} className="group py-2">
               <summary className="flex cursor-pointer items-center justify-between gap-4 py-5">

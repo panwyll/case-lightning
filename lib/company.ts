@@ -15,3 +15,19 @@ export const ICO_REG = 'ZC321194';
 export const ICO_REGISTER_URL = `https://ico.org.uk/ESDWebPages/Entry/${ICO_REG}`;
 /** Whether the ICO has published the entry yet. Until it has, the security page shows the badge without the number or the link. */
 export const ICO_ON_REGISTER = true;
+
+/**
+ * Cyber Essentials (the government-backed scheme, assessed by an IASME certification body), shown on the security page,
+ * the landing page and the Book A Demo page (app/_components/TrustBadges.tsx). Renewed every year: update when the new
+ * certificate is issued. Cyber Essentials, not Plus: never describe it as Plus.
+ */
+export const CYBER_ESSENTIALS = {
+  certificate: '6ce424cc-b0c3-4454-80e9-b25421102002',
+  certifiedOn: '10 December 2026',
+  renewalDue: 'December 2027',
+  body: 'Support Stack',
+  /** The official certified badge IASME issues, once saved under public/ (e.g. '/badges/cyber-essentials-certified.png'); our own mark until then. */
+  badgeSrc: null as string | null,
+};
+/** The Outlook add-in's AppSource listing. */
+export const APPSOURCE_URL = 'https://appsource.microsoft.com/en-gb/product/office/WA200011627';

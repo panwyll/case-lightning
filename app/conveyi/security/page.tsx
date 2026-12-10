@@ -1,7 +1,7 @@
 import type { Metadata } from 'next';
-import { Shield, CheckCircle, Lock } from '@/app/shared/icons';
 import { ctaHref, ROUTES, Cta, NavHeader, SiteFooter } from '../../_components/shared';
-import { LEGAL_ENTITY, COMPANY_NO, REGISTERED_OFFICE, CONTACT_EMAIL, ICO_REG, ICO_REGISTER_URL, ICO_ON_REGISTER } from '@/lib/company';
+import { LEGAL_ENTITY, COMPANY_NO, REGISTERED_OFFICE, CONTACT_EMAIL, ICO_REG, ICO_ON_REGISTER, CYBER_ESSENTIALS } from '@/lib/company';
+import { TrustBadges } from '../../_components/TrustBadges';
 
 export const metadata: Metadata = {
   title: 'Security & data protection: CONVEYi',
@@ -12,10 +12,7 @@ const PAGE_SOURCE = 'security';
 
 // NOTE TO OPERATOR: values in [square brackets] are facts only you can supply. Each is hidden from the page until it
 // is filled in, so a reviewer never sees a placeholder. Same convention as /conveyi/privacy.
-const CYBER_ESSENTIALS = '[Cyber Essentials Plus certificate number]';
 const DB_REGION = 'UK (London)';
-const APPSOURCE_URL = 'https://appsource.microsoft.com/en-gb/product/office/WA200011627';
-const certified = !CYBER_ESSENTIALS.startsWith('[');
 
 /**
  * Every third party that touches customer data, taken from the code (ai.ts, embeddings.ts, graph.ts, blob-store.ts,
@@ -91,8 +88,8 @@ const separation: Array<[string, string]> = [
 const standards: Array<[string, string]> = [
   ['OWASP ASVS Level 1', 'OWASP is the leading open standard for web application security. Level 1 is the baseline for any service holding personal data. We last checked CONVEYi against it in December 2026. Every finding is either fixed or recorded with a plan. We will send you the review on request.'],
   ['NCSC Cloud Security Principles', 'The UK National Cyber Security Centre’s fourteen principles for judging a cloud service. We have a written statement against each one, which we will send on request.'],
-  ['Cyber Essentials Plus', certified ? `Certified, certificate ${CYBER_ESSENTIALS}. Cyber Essentials Plus is the government-backed scheme in which an independent assessor tests our systems.` : 'In progress. Cyber Essentials Plus is the government-backed scheme in which an independent assessor tests our systems, going beyond the self-assessed Cyber Essentials.'],
-  ['Penetration test', 'An outside firm will test CONVEYi by trying to break in, alongside the Cyber Essentials Plus assessment.'],
+  ['Cyber Essentials', `Certified since ${CYBER_ESSENTIALS.certifiedOn}, certificate ${CYBER_ESSENTIALS.certificate}, assessed by ${CYBER_ESSENTIALS.body} under the IASME scheme and renewed every year (next by ${CYBER_ESSENTIALS.renewalDue}). Cyber Essentials is the government-backed scheme that checks the five controls that stop most common cyber attacks: firewalls, secure configuration, user access, malware protection and keeping software up to date.`],
+  ['Penetration test', 'An outside firm will test CONVEYi by trying to break in.'],
 ];
 
 const leaving: Array<[string, string]> = [
@@ -123,60 +120,6 @@ function Section({ id, title, children }: { id: string; title: string; children:
   );
 }
 
-/** Microsoft's four squares, for the verified publisher badge. */
-function MicrosoftMark() {
-  return (
-    <svg viewBox="0 0 21 21" width="22" height="22" aria-hidden="true" className="shrink-0">
-      <rect x="0" y="0" width="10" height="10" fill="#F25022" />
-      <rect x="11" y="0" width="10" height="10" fill="#7FBA00" />
-      <rect x="0" y="11" width="10" height="10" fill="#00A4EF" />
-      <rect x="11" y="11" width="10" height="10" fill="#FFB900" />
-    </svg>
-  );
-}
-
-function Badges() {
-  const box = 'flex min-w-0 items-center gap-3 rounded-xl border border-line bg-white/70 px-4 py-3';
-  return (
-    <div className="mt-8 grid gap-3 sm:grid-cols-3">
-      <a href={APPSOURCE_URL} target="_blank" rel="noopener noreferrer" className={`${box} transition hover:border-violet/50`}>
-        <MicrosoftMark />
-        <span className="min-w-0">
-          <span className="block text-sm font-semibold text-ink">
-            Microsoft Verified Publisher <CheckCircle size={14} className="inline-block align-[-2px] text-violet" aria-hidden="true" />
-          </span>
-          <span className="block text-sm text-ink-soft underline decoration-violet/40 underline-offset-4">Outlook add-in on AppSource</span>
-        </span>
-      </a>
-      <div className={box}>
-        <Shield size={22} className={`shrink-0 ${certified ? 'text-violet' : 'text-ink-soft'}`} aria-hidden="true" />
-        <span className="min-w-0">
-          <span className="block text-sm font-semibold text-ink">Cyber Essentials Plus</span>
-          <span className="block text-sm text-ink-soft">{certified ? `Certified, ${CYBER_ESSENTIALS}` : 'Certification in progress'}</span>
-        </span>
-      </div>
-      {ICO_ON_REGISTER ? (
-        <a href={ICO_REGISTER_URL} target="_blank" rel="noopener noreferrer" className={`${box} transition hover:border-violet/50`}>
-          <Lock size={22} className="shrink-0 text-violet" aria-hidden="true" />
-          <span className="min-w-0">
-            <span className="block text-sm font-semibold text-ink">ICO Registered</span>
-            <span className="block text-sm text-ink-soft underline decoration-violet/40 underline-offset-4">{ICO_REG} on the register</span>
-          </span>
-        </a>
-      ) : (
-        <div className={box}>
-          <Lock size={22} className="shrink-0 text-violet" aria-hidden="true" />
-          <span className="min-w-0">
-            <span className="block text-sm font-semibold text-ink">ICO Registered</span>
-            <span className="block text-sm text-ink-soft">Information Commissioner’s Office</span>
-          </span>
-        </div>
-      )}
-    </div>
-  );
-}
-
-/** Label and value pairs: side by side on a wide screen, the label above its value on a phone. */
 function Facts({ rows }: { rows: string[][] }) {
   return (
     <dl className="mt-2 text-base">
@@ -224,7 +167,7 @@ export default function SecurityPage() {
             Security and data protection
           </h1>
           <p className="mt-5 text-lg text-ink-soft">How CONVEYi protects your firm’s and your clients’ data, written for partners, compliance officers and IT. Updated December 2026.</p>
-          <Badges />
+          <TrustBadges className="mt-8" />
           <nav className="mt-7 flex flex-wrap gap-x-5 gap-y-2 text-sm font-medium text-ink-soft">
             {jumpLinks.map(([href, label]) => (
               <a key={href} href={href} className="underline decoration-violet/40 underline-offset-4 hover:text-ink">
@@ -273,7 +216,7 @@ export default function SecurityPage() {
 
         <Section id="standards" title="Security standards">
           <Facts rows={standards} />
-          <p className="text-base">The OWASP and NCSC reviews are our own assessments. Cyber Essentials Plus is the independent check.</p>
+          <p className="text-base">The OWASP and NCSC reviews are our own assessments. Cyber Essentials is independently assessed.</p>
         </Section>
 
         <Section id="exit" title="Exit">
@@ -286,7 +229,7 @@ export default function SecurityPage() {
               ['Data processing agreement', 'We will sign yours, or provide ours.'],
               ['Security questionnaires', 'Send yours and we will complete it.'],
               ['Microsoft', 'Verified publisher in Microsoft Entra. The Outlook add-in is listed on Microsoft AppSource.'],
-              ['Cyber Essentials Plus', certified ? `Certificate ${CYBER_ESSENTIALS}.` : 'Certification in progress.'],
+              ['Cyber Essentials', `Certified, certificate ${CYBER_ESSENTIALS.certificate}, valid to ${CYBER_ESSENTIALS.renewalDue}. We will send you the certificate on request.`],
               ['ICO registration', ICO_ON_REGISTER ? `${ICO_REG}, on the Information Commissioner’s data protection register.` : 'Registered with the Information Commissioner’s Office as a data controller.'],
               ['If something goes wrong', 'If there is a data breach affecting your firm, we tell you without undue delay, with what happened and what we are doing about it, so you can meet your own reporting duties.'],
               ['Company', `${LEGAL_ENTITY}, registered in England and Wales, company no. ${COMPANY_NO}. Registered office: ${REGISTERED_OFFICE}.`],
