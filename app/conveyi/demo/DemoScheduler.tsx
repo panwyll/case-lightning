@@ -90,6 +90,7 @@ export function DemoScheduler({ initial, phoneCall, host }: { initial: SlotDay[]
         <h2 className="mt-3 font-serif text-3xl font-semibold tracking-tight">You’re Booked In</h2>
         <p className="mt-3 text-lg">{longDay(booked)}, {clock(booked)}</p>
         <p className="mt-2 text-ink-soft">The invite is on its way to {f.email}{phoneCall ? `. ${host.split(' ')[0]} will call you on ${f.phone}.` : '.'}</p>
+        <p className="mt-2 text-ink-soft">Can’t see it? Check your junk folder. Please accept the invite to confirm you’re coming.</p>
         <a href={ROUTES.conveyi} className="mt-6 inline-block font-semibold text-violet underline underline-offset-4">Back To CONVEYi</a>
       </div>
     );
