@@ -17,11 +17,11 @@ const longDay = (iso: string) => fmt(iso, { weekday: 'long', day: 'numeric', mon
 const day = (date: string) => new Date(`${date}T12:00:00Z`);
 const addDays = (date: string, n: number) => { const d = day(date); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
 
-/** Every day from the first free one to the last (a few days at most), so a day with nothing free still shows, greyed. */
+/** Every weekday from the first free one to the last, so a weekday with nothing free (or a bank holiday) still shows, greyed. */
 function span(days: SlotDay[]): string[] {
   if (!days.length) return [];
   const out: string[] = [];
-  for (let d = days[0].date; d <= days[days.length - 1].date; d = addDays(d, 1)) out.push(d);
+  for (let d = days[0].date; d <= days[days.length - 1].date; d = addDays(d, 1)) if (day(d).getUTCDay() % 6 !== 0) out.push(d);
   return out;
 }
 
@@ -141,10 +141,10 @@ export function DemoScheduler({ initial, phoneCall, host }: { initial: SlotDay[]
           </div>
           {err && <p className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{err}</p>}
           {grid.length === 0 ? (
-            <p className="text-ink-soft">No times are free in the next three days. Email <a className="font-semibold text-violet underline underline-offset-4" href={`mailto:${CONTACT_EMAIL}?subject=CONVEYi%20demo`}>{CONTACT_EMAIL}</a> and we will find one.</p>
+            <p className="text-ink-soft">No times are free in the next five working days. Email <a className="font-semibold text-violet underline underline-offset-4" href={`mailto:${CONTACT_EMAIL}?subject=CONVEYi%20demo`}>{CONTACT_EMAIL}</a> and we will find one.</p>
           ) : (
             <>
-              <div className="grid grid-cols-4 gap-2" role="group" aria-label="Day">
+              <div className="grid grid-cols-5 gap-2" role="group" aria-label="Day">
                 {grid.map((d) => {
                   const open = free.has(d);
                   const on = d === date;
