@@ -16,9 +16,10 @@ export default async function DemoPage() {
           <div>
             <h1 className="font-serif text-4xl font-bold uppercase leading-tight tracking-tight md:text-5xl">Book A Demo</h1>
             <p className="mt-4 text-lg text-ink-soft">With {DEMO_HOST.name}, Case Lightning</p>
-            <TrustBadges className="mt-8 !grid-cols-1" />
+            <div className="hidden md:block"><TrustBadges className="mt-8 !grid-cols-1" /></div>
           </div>
           <DemoScheduler initial={days} phoneCall={!DEMO_MEETING_URL} host={DEMO_HOST.name} />
+          <TrustBadges className="md:hidden" />
         </div>
       </section>
       <SiteFooter />
