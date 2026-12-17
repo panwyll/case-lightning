@@ -108,6 +108,7 @@ export default function Page() {
           <div className="mt-12 flex w-full justify-center">
             <BookDemo where="hero" size="xl" className="w-2/3 sm:w-auto" />
           </div>
+          <TrustBadges hero className="mt-12 w-full max-w-6xl" />
         </div>
         <div className="flex flex-col items-center gap-4 pb-10 text-center">
           <p className="font-serif text-xl font-bold uppercase tracking-tight md:text-2xl">Sound too good to be true?</p>
@@ -241,7 +242,6 @@ export default function Page() {
               </div>
             ))}
           </dl>
-          <TrustBadges dark className="mx-auto mt-16 max-w-5xl" />
         </div>
       </section>
 

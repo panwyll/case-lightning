@@ -105,7 +105,7 @@ export function SiteFooter() {
           title="Cyber Essentials Certified"
           loading="lazy"
           referrerPolicy="no-referrer"
-          className="h-[132px] w-[132px] shrink-0 border-0"
+          className="h-[104px] w-[104px] shrink-0 border-0"
         />
       </div>
       <p className="mx-auto mt-8 max-w-6xl text-xs text-ink-soft/70">
