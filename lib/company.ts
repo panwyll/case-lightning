@@ -25,12 +25,14 @@ export const CYBER_ESSENTIALS = {
   certificate: '6ce424cc-b0c3-4454-80e9-b25421102002',
   renewalDue: 'December 2027',
   body: 'Support Stack',
-  /** The official certification mark from the IASME portal, once saved under public/ (e.g. '/badges/cyber-essentials.png'); our own shield until then. */
-  badgeSrc: null as string | null,
-  /** The certificate PDF, once saved under public/ (e.g. '/security/cyber-essentials-certificate.pdf'). Until then the badge links to IASME's search. */
-  certificateSrc: null as string | null,
-  /** IASME's public certificate search (search by company name or certificate number; no deep link). */
-  lookupUrl: 'https://iasme.co.uk/cyber-essentials/ncsc-certificate-search/',
+  /**
+   * The official mark, served live by BlockMark (IASME's registry), which checks the certificate is still valid. In the
+   * site footer (app/_components/shared.tsx). IASME's rules: at least 60px wide, never altered or recoloured, so the
+   * small icon row (TrustBadges) keeps our own shield.
+   */
+  badgeEmbed: 'https://registry.blockmarktech.com/certificates/6ce424cc-b0c3-4454-80e9-b25421102002/widget/?tooltip_position=bottom&theme=transparent',
+  /** The certificate PDF, under public/. */
+  certificateSrc: '/security/cyber-essentials-certificate.pdf',
 };
 /** The Outlook add-in's AppSource listing. */
 export const APPSOURCE_URL = 'https://appsource.microsoft.com/en-gb/product/office/WA200011627';

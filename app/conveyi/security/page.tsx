@@ -231,7 +231,7 @@ export default function SecurityPage() {
               ['Data protection impact assessment', 'Ours for CONVEYi, to support your own. We will send it on request.'],
               ['Security questionnaires', 'Send yours and we will complete it.'],
               ['Microsoft', 'Verified publisher in Microsoft Entra. The Outlook add-in is listed on Microsoft AppSource.'],
-              ['Cyber Essentials', `Certified, certificate ${CYBER_ESSENTIALS.certificate}, valid to ${CYBER_ESSENTIALS.renewalDue}. We will send you the certificate on request.`],
+              ['Cyber Essentials', `Certified, certificate ${CYBER_ESSENTIALS.certificate}, valid to ${CYBER_ESSENTIALS.renewalDue}. The badge at the top of this page opens the certificate.`],
               ['ICO registration', ICO_ON_REGISTER ? `${ICO_REG}, on the Information Commissioner’s data protection register.` : 'Registered with the Information Commissioner’s Office as a data controller.'],
               ['If something goes wrong', 'If there is a data breach affecting your firm, we tell you without undue delay, with what happened and what we are doing about it, so you can meet your own reporting duties.'],
               ['Company', `${LEGAL_ENTITY}, registered in England and Wales, company no. ${COMPANY_NO}. Registered office: ${REGISTERED_OFFICE}.`],
