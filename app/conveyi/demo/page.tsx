@@ -1,7 +1,7 @@
 import { NavHeader, SiteFooter, ROUTES } from '../../_components/shared';
 import { availableSlots, DEMO_HOST, DEMO_MEETING_URL } from '@/lib/server/demo/bookings';
 import { DemoScheduler } from './DemoScheduler';
-import { TrustBadges } from '../../_components/TrustBadges';
+import { TrustCluster } from '../../_components/TrustBadges';
 
 export const dynamic = 'force-dynamic';
 
@@ -16,13 +16,13 @@ export default async function DemoPage() {
           <div>
             <h1 className="font-serif text-4xl font-bold uppercase leading-tight tracking-tight md:text-5xl">Book A Demo</h1>
             <p className="mt-4 text-lg text-ink-soft">With {DEMO_HOST.name}, Case Lightning</p>
-            <div className="hidden md:block"><TrustBadges className="mt-8 !grid-cols-1" /></div>
+            <div className="hidden md:block"><TrustCluster className="mt-8" /></div>
           </div>
           <DemoScheduler initial={days} phoneCall={!DEMO_MEETING_URL} host={DEMO_HOST.name} />
-          <TrustBadges className="md:hidden" />
+          <TrustCluster className="justify-center md:hidden" />
         </div>
       </section>
-      <SiteFooter />
+      <SiteFooter badge={false} />
     </main>
   );
 }

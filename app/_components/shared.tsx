@@ -76,7 +76,8 @@ export type { CtaProps } from './Cta';
 export { Cta } from './Cta';
 
 // ── CONVEYi product footer ──────────────────────────────────────────────────
-export function SiteFooter() {
+/** `badge={false}` where the page already shows the Cyber Essentials mark on the same screen. */
+export function SiteFooter({ badge = true }: { badge?: boolean }) {
   return (
     <footer className="border-t border-line bg-paper px-6 py-12">
       <div className="mx-auto flex max-w-6xl flex-col items-start justify-between gap-6 md:flex-row md:items-center">
@@ -100,13 +101,15 @@ export function SiteFooter() {
           <a href={ROUTES.signup} className="hover:text-ink">Get Started</a>
           <a href={ROUTES.home} className="hover:text-ink">{PARENT_BRAND}</a>
         </nav>
-        <iframe
-          src={CYBER_ESSENTIALS.badgeEmbed}
-          title="Cyber Essentials Certified"
-          loading="lazy"
-          referrerPolicy="no-referrer"
-          className="h-[104px] w-[104px] shrink-0 border-0"
-        />
+        {badge && (
+          <iframe
+            src={CYBER_ESSENTIALS.badgeEmbed}
+            title="Cyber Essentials Certified"
+            loading="lazy"
+            referrerPolicy="no-referrer"
+            className="h-[104px] w-[104px] shrink-0 border-0"
+          />
+        )}
       </div>
       <p className="mx-auto mt-8 max-w-6xl text-xs text-ink-soft/70">
         © {new Date().getFullYear()} {BRAND}, a {PARENT_BRAND} product. GDPR-compliant. Your mailbox stays in your own Microsoft 365.
