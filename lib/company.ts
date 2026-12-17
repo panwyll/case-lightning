@@ -27,7 +27,7 @@ export const CYBER_ESSENTIALS = {
   body: 'Support Stack',
   /**
    * The official mark, served live by BlockMark (IASME's registry), which checks the certificate is still valid. In the
-   * site footer (app/_components/shared.tsx) and the landing page's first screen (TrustBadges hero). IASME's rules: at least 60px wide, never altered or recoloured, so the
+   * site footer (app/_components/shared.tsx) and the landing page's first screen (TrustCluster). IASME's rules: at least 60px wide, never altered or recoloured, so the
    * small icon row keeps our own shield.
    */
   badgeEmbed: 'https://registry.blockmarktech.com/certificates/6ce424cc-b0c3-4454-80e9-b25421102002/widget/?tooltip_position=bottom&theme=transparent&hover=true',

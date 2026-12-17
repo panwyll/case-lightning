@@ -2,7 +2,7 @@ import { REFERRALS_ENABLED } from '@/lib/flags';
 import type { Metadata } from 'next';
 import { ctaHref, ROUTES, Cta, NavHeader, SiteFooter } from '../_components/shared';
 import { Vsl } from './Vsl';
-import { TrustBadges } from '../_components/TrustBadges';
+import { TrustCluster } from '../_components/TrustBadges';
 import { MINUTE_PER_CASE_VALUE, VALUE_BASIS } from '@/lib/value';
 
 export const metadata: Metadata = {
@@ -108,8 +108,8 @@ export default function Page() {
           <div className="mt-12 flex w-full justify-center">
             <BookDemo where="hero" size="xl" className="w-2/3 sm:w-auto" />
           </div>
-          <TrustBadges hero className="mt-12 w-full max-w-6xl" />
         </div>
+        <TrustCluster className="mx-auto mb-10 lg:absolute lg:bottom-10 lg:left-8 lg:mx-0 lg:mb-0" />
         <div className="flex flex-col items-center gap-4 pb-10 text-center">
           <p className="font-serif text-xl font-bold uppercase tracking-tight md:text-2xl">Sound too good to be true?</p>
           <a href="#explain" className="group inline-flex flex-col items-center gap-2 text-base font-semibold text-violet underline decoration-violet/40 underline-offset-[6px] transition hover:decoration-violet md:text-lg" data-cta="hero_explain">
