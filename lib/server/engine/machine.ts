@@ -245,8 +245,8 @@ type CommandBody =
   | { type: 'final_bill_delivered'; actor: Actor; amountPennies: number; documentId?: string | null; balanceLeftPennies?: number | null }
   | { type: 'formula_c_release_given'; actor: Actor; until: string; givenTo: string }
   | { type: 'formula_c_release_lapsed'; actor: Actor; reason: string }
-  | { type: 'record_deal_event'; actor: Actor; event: 'contract_race' | 'lockout' | 'reservation' | 'renegotiated' | 'sitting_tenant' | 'nominee' | 'buy_out' | 'incentive' | 'deposit_direct'; detail: string; until?: string | null; amountPennies?: number | null }
-  | { type: 'record_property_event'; actor: Actor; event: 'damaged' | 'not_vacant' | 'early_access' | 'seller_stays' | 'boundary_mismatch' | 'adverse_possession' | 'deeds_lost' | 'land_charge_entry' | 'searches_declined'; detail: string }
+  | { type: 'record_deal_event'; actor: Actor; event: 'contract_race' | 'lockout' | 'reservation' | 'renegotiated' | 'sitting_tenant' | 'nominee' | 'buy_out' | 'incentive' | 'deposit_direct' | 'separate_lender_solicitor'; detail: string; until?: string | null; amountPennies?: number | null }
+  | { type: 'record_property_event'; actor: Actor; event: 'damaged' | 'not_vacant' | 'early_access' | 'seller_stays' | 'boundary_mismatch' | 'adverse_possession' | 'deeds_lost' | 'land_charge_entry' | 'searches_declined' | 'landlord_missing' | 'spray_foam' | 'non_standard_construction'; detail: string }
   | { type: 'retention_released'; actor: Actor; amountPennies?: number | null }
   | { type: 'record_contributions'; actor: Actor; model: 'FIXED' | 'RING_FENCE' | 'CONTRIBUTION' | 'FLOATING'; contributions: Array<{ party: string; pennies: number }>; ratioPercent?: Record<string, number> | null }
   | { type: 'ap1_cancelled'; actor: Actor; reason: string }
@@ -1032,7 +1032,7 @@ function decideCore(s: MatterState, cmd: Command, ctx: DecideContext): NewEvent[
       const shapes = [...new Set(cmd.shapes ?? [])].filter((sh) => SHAPE_SPEC[sh]);
       for (const sh of shapes) if (!SHAPE_SPEC[sh].sides.includes(side)) reject(`${SHAPE_SPEC[sh].label} does not apply to a ${profileOf(cmd.transactionType).label.toLowerCase()}.`, 400);
       // A shape's checklist is an issue from day one, holding the gate it threatens until a person resolves it.
-      const shapeIssues: NewEvent[] = shapes.map((sh, i) => ({ type: 'issue_raised', actor: cmd.actor, payload: { issueId: `I${i + 1}`, kind: SHAPE_SPEC[sh].issue.kind, title: SHAPE_SPEC[sh].issue.title, detail: SHAPE_SPEC[sh].issue.detail, gate: SHAPE_SPEC[sh].issue.gate, stage: 'instruction', sourceDocumentId: null, origin: null, party: null, severity: ISSUE_KIND_SPEC[SHAPE_SPEC[sh].issue.kind].severity, causedBy: null } }));
+      const shapeIssues: NewEvent[] = shapes.map((sh, i) => ({ type: 'issue_raised', actor: cmd.actor, payload: { issueId: `I${i + 1}`, kind: SHAPE_SPEC[sh].issue.kind, title: SHAPE_SPEC[sh].issue.title, detail: SHAPE_SPEC[sh].issue.detail, gate: SHAPE_SPEC[sh].issue.gate, stage: 'instruction', sourceDocumentId: null, origin: null, party: null, severity: ISSUE_KIND_SPEC[SHAPE_SPEC[sh].issue.kind].severity, causedBy: null, ...(EVENTS_WITH_STEPS.includes(`shape:${sh}`) ? { event: `shape:${sh}` } : {}) } }));
       // Every client beyond the first, by name, is a person to identify in their own right.
       const roleOf: IdPartyCheck['role'] = side === 'seller' ? 'seller' : side === 'owner' ? 'owner' : 'buyer';
       const names = [...new Set((cmd.partyNames ?? []).map((n) => n.trim()).filter(Boolean))];
@@ -2838,13 +2838,15 @@ function decideCore(s: MatterState, cmd: Command, ctx: DecideContext): NewEvent[
       if (!isUserActor(cmd.actor)) reject('A person records this.', 403);
       if (!cmd.detail?.trim()) reject('Say what happened.', 400);
       if (cmd.until && !ISO_DAY.test(cmd.until)) reject('The date must be a date (YYYY-MM-DD).', 400);
-      if (!['sitting_tenant', 'nominee'].includes(cmd.event) && s.exchange.exchangedAt) reject('Contracts are exchanged: the deal is fixed.');
+      if (!['sitting_tenant', 'nominee', 'separate_lender_solicitor'].includes(cmd.event) && s.exchange.exchangedAt) reject('Contracts are exchanged: the deal is fixed.');
+      if (cmd.event === 'separate_lender_solicitor' && (profile(s).side !== 'buyer' || !s.hasLender)) reject('Only a purchase with a lender has a lender to represent.');
       if (s.completion.confirmedAt) reject('The matter has completed.');
       const side = profile(s).side;
       const d = cmd.detail.trim();
       const out: NewEvent[] = [{ type: 'deal_event_recorded', actor: cmd.actor, payload: { event: cmd.event, detail: d, until: cmd.until ?? null, amountPennies: cmd.amountPennies ?? null } }];
       const nextId = issueIds(s);
-      const raise = (kind: IssueKind, title: string, detail: string, gate: IssueGate, severity: IssueSeverity, resolveBy?: string | null) => { const r = issue(s, nextId(), kind, title, detail, gate); out.push({ ...r, payload: { ...(r.payload as object), severity, ...(resolveBy ? { resolveBy } : {}) } } as NewEvent); };
+      const tag = (side === 'seller' && EVENTS_WITH_STEPS.includes(`${cmd.event}_sale`) ? `${cmd.event}_sale` : cmd.event) as string;
+      const raise = (kind: IssueKind, title: string, detail: string, gate: IssueGate, severity: IssueSeverity, resolveBy?: string | null) => { const r = issue(s, nextId(), kind, title, detail, gate); out.push({ ...r, payload: { ...(r.payload as object), severity, ...(resolveBy ? { resolveBy } : {}), ...(EVENTS_WITH_STEPS.includes(tag) ? { event: tag } : {}) } } as NewEvent); };
       switch (cmd.event) {
         case 'contract_race':
           if (side === 'seller') raise('transaction_at_risk', 'Contract race: the client wants contracts sent to more than one buyer', `${d}. Only with the client's consent to tell every buyer's solicitor the terms of the race (first to deliver a signed contract and the deposit wins); if they will not consent, we cannot act in the race. Record the consent, then send the same terms to each.`, 'exchange', 'warning');
@@ -2878,6 +2880,9 @@ function decideCore(s: MatterState, cmd: Command, ctx: DecideContext): NewEvent[
           // A deposit (or a reservation fee) paid to the seller or the agent, not through us (money.md 8.6).
           raise('deposit_issue', `Deposit paid directly, not through us: ${d.slice(0, 70)}`, `${d}. Get the receipt or the statement showing it, and who holds it (as stakeholder or agent for the seller); the contract must credit it. ${s.hasLender ? 'Tell the lender: a deposit not through our client account is one it may need to approve.' : 'It is money we have not seen: its source still needs evidencing.'}`, 'exchange', 'warning');
           break;
+        case 'separate_lender_solicitor':
+          raise('lender_approval', 'The lender has its own solicitor: we are not on its panel', `${d}. Its solicitor must be sent the title and our undertakings and be satisfied before the lender releases the money; the client pays its fee. Allow for it in the completion date.`, 'completion', 'warning');
+          break;
         case 'sitting_tenant':
           raise('third_party_encumbrance', `Tenant in occupation: ${d.slice(0, 70)}`, side === 'buyer'
             ? `${d}. Sold with vacant possession: the tenant's notice, the tenant gone and the property checked on the day (completion is held until then). Sold subject to the tenancy: the tenancy agreement, the rent, the deposit protection certificate and its transfer, the gas, EPC and electrical certificates, and the lender's consent to let; rent and deposit on the completion statement.`
@@ -2900,12 +2905,15 @@ function decideCore(s: MatterState, cmd: Command, ctx: DecideContext): NewEvent[
         adverse_possession: ['title_defect', 'Part of the property is held without title', 'The seller claims a strip (a garden, a parking space) by possession. A statutory declaration of at least 10 years\' (registered) or 12 years\' (unregistered) adverse possession, a possessory application at HM Land Registry, and an indemnity policy; many lenders will not lend on the strip. Advise the client in writing.', 'warning'],
         deeds_lost: ['title_defect', 'The title deeds are lost or incomplete', 'Unregistered land without a full chain of deeds: a statutory declaration of ownership and of the loss, a possessory application (possessory title, upgradable later), and an indemnity policy. Tell the lender before exchange.', 'critical'],
         land_charge_entry: ['third_party_encumbrance', 'The land charges search shows an entry', 'Read the entry by its class: C(iv) an estate contract (an option or pre-emption: release it), D(ii) a restrictive covenant (as on a registered title), F home rights (the spouse releases them before exchange), or a bankruptcy entry (a bankruptcy issue: the same person?). Clear or explain it before exchange.', 'warning'],
+        landlord_missing: ['lease_defect', 'The landlord cannot be found', 'Consents, repairs and a lease extension all need a landlord: trace them (the register, Companies House, the last address), then either a missing-landlord indemnity policy or a vesting order (LRHUDA 1993 s.50) to extend the lease or buy the freehold. Most lenders want the policy.', 'warning'],
+        spray_foam: ['survey_defect', 'Spray foam insulation in the roof', 'Many lenders will not lend on a roof with spray foam (it hides the timbers and can cause condensation and rot): the type and installer, a specialist inspection, removal before exchange or a price reduction, and the lender told.', 'warning'],
+        non_standard_construction: ['survey_defect', 'Non-standard construction', 'Concrete (PRC), steel or timber frame, or RAAC: many lenders will not lend without a repair certificate or a structural engineer\'s report. Get them, tell the lender, and advise the client on resale.', 'warning'],
         searches_declined: ['search_adverse_entry', 'The client does not want searches', 'Advise the client in writing of the risks (roads, planning, drainage, contamination) and get their written decision. With a lender, its search-indemnity policy is the usual answer (the lender must accept it); put its premium on the statement.', 'warning'],
       };
       if (PROP[cmd.event]) {
         if (s.exchange.exchangedAt && cmd.event !== 'boundary_mismatch') reject('Contracts are exchanged.');
         const [kind, title, detail, severity] = PROP[cmd.event];
-        return [{ type: 'property_event_recorded', actor: cmd.actor, payload: { event: cmd.event, detail: cmd.detail.trim() } }, issueWith(s, issueIds(s)(), kind, `${title}: ${cmd.detail.trim().slice(0, 60)}`, `${cmd.detail.trim()}. ${detail}`, gate, severity)];
+        return [{ type: 'property_event_recorded', actor: cmd.actor, payload: { event: cmd.event, detail: cmd.detail.trim() } }, issueWith(s, issueIds(s)(), kind, `${title}: ${cmd.detail.trim().slice(0, 60)}`, `${cmd.detail.trim()}. ${detail}`, gate, severity, null, EVENTS_WITH_STEPS.includes(cmd.event) ? cmd.event : null)];
       }
       // Agreements outside the contract (exchange.md 6.3-6.5): each needs its own terms, the lender and the insurance.
       if (cmd.event === 'early_access' || cmd.event === 'seller_stays') {
@@ -2960,7 +2968,7 @@ function decideCore(s: MatterState, cmd: Command, ctx: DecideContext): NewEvent[
       const nextId = issueIds(s);
       const critical = (e: NewEvent): NewEvent => ({ ...e, payload: { ...(e.payload as object), severity: 'critical' } }) as NewEvent;
       const out: NewEvent[] = [{ type: 'ap1_cancelled', actor: cmd.actor, payload: { reason: cmd.reason.trim() } }];
-      out.push(critical(issue(s, nextId(), 'title_defect', 'HM Land Registry cancelled the application: priority is lost', `"${cmd.reason.trim()}". Make a fresh priority search (from the date of a new official copy) at once, put right what caused the cancellation, and lodge the application again. Check the register for anything entered since.`, 'none')));
+      out.push(critical(issueWith(s, nextId(), 'title_defect', 'HM Land Registry cancelled the application: priority is lost', `"${cmd.reason.trim()}". Make a fresh priority search (from the date of a new official copy) at once, put right what caused the cancellation, and lodge the application again. Check the register for anything entered since.`, 'none', 'critical', null, 'ap1_cancelled')));
       if (s.hasLender) out.push(critical(issue(s, nextId(), 'lender_approval', 'Tell the lender: the application was cancelled', "Its charge is not registered and may not rank first if anything was lodged in between. Report it, and consider whether the firm's insurer must be told.", 'none')));
       return out;
     }
@@ -3056,7 +3064,7 @@ function decideCore(s: MatterState, cmd: Command, ctx: DecideContext): NewEvent[
       if (s.completion.confirmedAt) reject('The matter has completed.');
       if (spec.skipExchangeAuthority && s.exchange.exchangedAt) reject('Contracts are already exchanged.');
       const gate: IssueGate = spec.issue.gate === 'exchange' && s.exchange.exchangedAt ? 'completion' : spec.issue.gate;
-      const out: NewEvent[] = [{ type: 'shape_added', actor: cmd.actor, payload: { shape: sh } }, issue(s, issueIds(s)(), spec.issue.kind, spec.issue.title, spec.issue.detail, gate)];
+      const out: NewEvent[] = [{ type: 'shape_added', actor: cmd.actor, payload: { shape: sh } }, issueWith(s, issueIds(s)(), spec.issue.kind, spec.issue.title, spec.issue.detail, gate, ISSUE_KIND_SPEC[spec.issue.kind].severity, null, EVENTS_WITH_STEPS.includes(`shape:${sh}`) ? `shape:${sh}` : null)];
       if (spec.charge && side !== 'buyer' && !(s.otherCharges ?? []).some((c) => c.chargee === spec.charge)) out.push({ type: 'charge_found', actor: cmd.actor, payload: { chargeId: `CH-${(s.otherCharges ?? []).length + 1}`, chargee: spec.charge, text: null } });
       return out;
     }
@@ -3558,10 +3566,12 @@ const sellerTitleCharged = (s: MatterState): boolean => ((s.title.facts as Title
 function findingContext(s: MatterState): FindingContext {
   return { side: profile(s).side, hasLender: s.hasLender, sharedAccess: !!s.sellerForms?.facts?.answers?.sharedAccessOrServices, alterations: s.sellerForms?.facts?.answers?.alterations ?? null, pricePennies: s.purchasePricePennies ?? null, clients: Math.max(s.parties ?? 1, s.partyNames?.length ?? 0), offerExpiry: s.hasLender ? ((s.mortgage.facts as { expiryDate?: string | null } | null)?.expiryDate ?? null) : null };
 }
+/** Findings whose next steps are their own, not their kind's (acting for the buyer: a listed building is not an indemnity point). */
+const FINDING_EVENT: Record<string, string> = { LISTED_BUILDING: 'listed_building', DRAINAGE_NOT_CONNECTED: 'private_drainage', RENTCHARGE: 'rentcharge', ESTATE_CHARGE: 'estate_charge', TITLE_CLASS: 'possessory_title' };
 /** Each finding once per case: a later reading of the same thing (a new edition, the lease after the register) never raises it again. */
 function findingEvents(s: MatterState, found: Finding[], documentId: string | null, nextId: () => string = issueIds(s)): NewEvent[] {
   const seen = new Set(Object.values(s.issues).filter((i) => i.status !== 'withdrawn').map((i) => i.finding).filter(Boolean));
-  return found.filter((f, n) => !seen.has(f.code) && found.findIndex((x) => x.code === f.code) === n).map((f) => ({ type: 'issue_raised', actor: SYSTEM, payload: { issueId: nextId(), kind: f.kind, title: f.title, detail: f.page != null ? `${f.detail} (p.${f.page})` : f.detail, gate: s.exchange.exchangedAt && f.gate === 'exchange' ? 'completion' : f.gate, stage: s.stage, sourceDocumentId: documentId, origin: null, party: null, severity: f.severity, causedBy: null, finding: f.code }, sourceDocumentId: documentId ?? undefined }) as NewEvent);
+  return found.filter((f, n) => !seen.has(f.code) && found.findIndex((x) => x.code === f.code) === n).map((f) => ({ type: 'issue_raised', actor: SYSTEM, payload: { issueId: nextId(), kind: f.kind, title: f.title, detail: f.page != null ? `${f.detail} (p.${f.page})` : f.detail, gate: s.exchange.exchangedAt && f.gate === 'exchange' ? 'completion' : f.gate, stage: s.stage, sourceDocumentId: documentId, origin: null, party: null, severity: f.severity, causedBy: null, finding: f.code, ...(profile(s).side === 'buyer' && FINDING_EVENT[f.code.split(':')[0]] ? { event: FINDING_EVENT[f.code.split(':')[0]] } : {}) }, sourceDocumentId: documentId ?? undefined }) as NewEvent);
 }
 
 /** A title inside a sentence: its capital goes, an acronym's stays ("Planning enforcement (CON29)" → "planning enforcement (CON29)"). */

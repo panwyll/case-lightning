@@ -34,7 +34,7 @@ practice guide.
 | Client is a company | Companies House, directors, PSCs, authority, company funds | **gated** | shape `company_buyer` + `enrol.officers`: every director / PSC named is a party with their own check holding Instruction and exchange; the PSC-register discrepancy duty in the checklist (LSAG 6.14.11, 6.16) |
 | Client is a trust, charity, estate (executors) | executors / trustees identified (at least two), grant or trust deed seen | **gated** | `enrol.executors`: each a party holding Instruction and exchange; a `probate_issue` checklist holds exchange (LSAG 6.14.16) |
 | ID result is refer / PEP / sanctions | decision: approve / further / escalate / reject → manual | **gated** | provider flags feed the `id_check` decision |
-| Client outside the UK / non-UK documents | enhanced verification (certified copies, video) | **flagged** (donors only) | `POF_GIFT_DONOR_ABROAD`; nothing for a client abroad |
+| Client outside the UK / non-UK documents | enhanced verification (certified copies, video), signing abroad, residence for tax | **flagged** | shape `client_abroad`: its issue holds exchange with its own steps (signing abroad, certified ID, ID check, residence for SDLT / CGT); donors abroad `POF_GIFT_DONOR_ABROAD` |
 | ID older than the firm's refresh period (long matter) | refresh EID&V, address, PEP / sanctions | **flagged** | the timer raises `cdd_refresh` a year after the first client's check resolved (LSAG 6.21); holds nothing |
 | Name differs across documents (marriage, deed poll) | evidence of the change | **gated** | `name_change_evidenced` (a person, from the certificate): the alias is one person to the cross-checks; an undocumented difference stays a `document_mismatch` |
 | Gift donor | own check, requested through the client (who is asked to pass on the link or send their details); holds exchange, not the client's source-of-funds sign-off | **gated** | LSAG §6.17.2.1 |
@@ -74,7 +74,7 @@ practice guide.
 | Offer with special conditions / retention | decision; retention raises a `lender_approval` issue | **gated** | |
 | Offer expiry near exchange | flagged at extraction; deadline timer | **flagged** | |
 | Offer withdrawn / lender changed | sub-flow reopens; exchange blocked | **gated** | |
-| Cash ↔ mortgage after enrolment | — | **gap** | design: `lender_status_changed` |
+| Cash ↔ mortgage after enrolment | the mortgage step appears or goes; funds re-evidenced; the lender and the other side told | **gated** | `set_funding` (Raise Issue → Mortgage): issue with `funding_to_mortgage` / `funding_to_cash` steps |
 | Names on the offer differ from the buyers | cross-check | **flagged** | `crosscheck.ts` where names are extracted |
 | Buy-to-let product | rental cover, tenancy, licensing | **flagged** | shape checklist issue |
 | Second charge / Help to Buy equity loan / shared equity | a second lender with its own consent and deed | **gated** | shape `second_charge` → `second_charge_consent` issue holding completion |
@@ -92,14 +92,14 @@ practice guide.
 | Extra search types | mining, flood, highways, planning history | **gated** | `SEARCH_TYPES` now carries MINING, FLOOD, HIGHWAYS, PLANNING with their checks; any of them can be a required search |
 | Search unreadable | flagged, never guessed | **gated** | |
 | Restriction / charge / covenant on the register | decision; issues `covenant_consent`, `title_defect` | **gated** | |
-| Unregistered land | first registration; epitome of title | **manual** | `title_extracted` with `unregistered` → `manual_handling_required(unregistered_land)` |
-| Leasehold: short term, ground rent, doubling, service charge, major works, s.20 | flagged on the title decision; pack gates pre-contract | **flagged** | lender minimum unexpired term (Part 2) not compared |
+| Unregistered land | first registration; epitome of title | **gated** | `title_extracted` with `unregistered` → `title_defect` issue with its own steps: epitome, SIM, K15 searches, statutory declaration, indemnity (selling: the client's deeds, the epitome sent) |
+| Leasehold: short term, ground rent, doubling, service charge, major works, s.20 | flagged on the title decision; pack gates pre-contract | **flagged** | lender minimum unexpired term compared: `LEASE_BELOW_LENDER_MINIMUM` raises `short_lease` holding exchange |
 | Shared ownership | model lease, provider approval, rent, staircasing, nomination | **gated** | shape `shared_ownership` → `shared_ownership_terms` issue holding exchange |
 | Right to Buy / commonhold / flying freehold | discount repayment and pre-emption; the community statement; the lender's limit and rights of support | **gated** | shapes `right_to_buy`, `commonhold`, `flying_freehold`, each a checklist issue holding exchange |
 | Building Safety Act (relevant building, leaseholder deed of certificate, landlord's certificate) | lender needs it on a flat in a building over 11 m / 5 storeys | **gated** | the pack is read for the three answers; a relevant building missing a certificate raises `building_safety` holding exchange |
 | Deed of covenant / licence to assign / restriction consent certificate needed on registration | | **flagged** | on completion of a leasehold purchase the pack's `consentsRequired` becomes a `missing_consent` issue ("After completion: …") that must be resolved before close |
 | Notice of assignment / charge after completion | | **gated** | leasehold purchase |
-| New information after the report on title went out | supplemental report | **manual** | refused; a person's job |
+| New information after the report on title went out | supplemental report | **gated** | before exchange the report is due again (supplementary); after exchange a `late_title_information` issue holds completion; after completion it is filed as a document |
 
 ## 5 · Exchange and completion
 

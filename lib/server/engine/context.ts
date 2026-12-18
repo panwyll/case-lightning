@@ -212,6 +212,7 @@ export function taskContext(input: { state: MatterState; matter: MatterFacts; ev
         ...orig,
         headline: `${notes.length ? notes[notes.length - 1] : 'Escalated'}. Decide on ${what} in their place. ${orig.headline}`,
         task: [...(notes.length > 1 ? notes.slice(0, -1).map((n) => ({ k: 'Before', v: n })) : []), ...orig.task],
+        narrative: [...notes.map((n) => ({ text: n, warn: true })), ...(orig.narrative ?? [])],
       };
     }
     // A timer's escalation (a wait gone quiet, a deadline near): what it is about, in words.
@@ -232,7 +233,13 @@ export function taskContext(input: { state: MatterState; matter: MatterFacts; ev
         ...(iss.party ? [{ k: 'Concerns', v: iss.party }] : []),
         ...(iss.enquiryIds?.length ? [{ k: 'Enquiries', v: `${iss.enquiryIds.length} raised on it` }] : []),
       ];
-      return { ...base, task: [...rows, ...base.task.filter((t) => !rows.some((r) => r.k === t.k))] };
+      // Shown as the account of the issue (the senior decides from it without opening the case), with the checks a stale issue needs.
+      const narrative = rows.map((r) => ({ text: `${r.k}: ${iso(r.v).replace(/\s*\(escalates after \d+\)/i, '').replace(/severity → /i, 'marked ')}`, warn: r.k === 'Resolve By' && !!iss.resolveBy && iss.resolveBy < (input.now ?? new Date()).toISOString().slice(0, 10) }));
+      const checklist = [
+        { text: 'Who owns the next step, and are they moving it?', status: 'open' as const, evidence: [] },
+        { text: iss.gate === 'none' ? 'Whether it still matters at all, or can be closed' : `Whether ${iss.gate} can still happen on time with it open`, status: 'open' as const, evidence: [] },
+      ];
+      return { ...base, narrative, checklist, task: [...rows, ...base.task.filter((t) => !rows.some((r) => r.k === t.k))] };
     }
     return base;
   }
@@ -396,7 +403,7 @@ function taskContextOf(input: { state: MatterState; matter: MatterFacts; events:
       const f = s.proofOfFunds.facts;
       headline = f ? `Declared ${gbp(f.totalDeclaredPennies)}${f.requiredPennies != null ? ` against ${gbp(f.requiredPennies)} needed` : ''}${f.shortfallPennies ? `; shortfall ${gbp(f.shortfallPennies)}` : ''}${f.giftedPennies ? `; ${gbp(f.giftedPennies)} gifted` : ''}.` : 'Proof of funds submitted.';
       addT('Declared by', f?.declarantName ?? null);
-      addT('Needed', f?.requiredPennies != null ? `${gbp(f.requiredPennies)} (price ${gbp(f.purchasePricePennies)} less mortgage ${gbp(f.mortgageAdvancePennies ?? 0)})` : null);
+      addT('Needed', f?.requiredPennies != null ? `${gbp(f.requiredPennies)} (price ${gbp(f.purchasePricePennies)} less mortgage ${gbp(f.mortgageAdvancePennies ?? 0)}${f.sdltEstimatePennies ? ` plus Stamp Duty ${gbp(f.sdltEstimatePennies)}` : ''})` : null);
       addT('Declared', gbp(f?.totalDeclaredPennies));
       addT('Shortfall', f?.shortfallPennies ? gbp(f.shortfallPennies) : null, !!f?.shortfallPennies);
       addT('Sources', f?.sources?.length ? f.sources.map((x) => `${pretty(x.kind)} ${gbp(x.amountPennies)}${x.gift ? ' (gift)' : ''}${x.overseas ? ' (overseas)' : ''}${x.evidenceCount ? '' : ' — no evidence'}`).join(' · ') : null);
@@ -677,7 +684,7 @@ function sourceFile(s: MatterState, d: DecisionState, raised: EngineEvent | null
     const b = Object.values(s.bankDetails).find((r) => r.sourceDocumentId === docId) ?? null;
     return [{ documentId: docId, title, summary: b ? `Bank details for ${pretty(b.payeeKind)}${b.payeeRef ? ` (${b.payeeRef})` : ''}, arrived by ${pretty(b.sourceChannel)}` : 'Bank details', lines: [], warn: true }];
   }
-  return [{ documentId: docId, title, summary: [pretty(d.kind), read].filter(Boolean).join(', '), lines: [], warn: false }];
+  return [{ documentId: docId, title, summary: [cap(DECISION_WORDS[d.kind] ?? pretty(d.kind)), read].filter(Boolean).join(', '), lines: [], warn: false }];
 }
 
 function buildChecklistItems(s: MatterState, d: DecisionState, checks: string[], raised: EngineEvent | null, x: BuildExtras): ChecklistItem[] | Built {
@@ -759,18 +766,24 @@ function buildChecklistItems(s: MatterState, d: DecisionState, checks: string[],
   if (d.kind === 'title') {
     const f = s.title.facts;
     const sellers = mismatch('seller_names');
+    const titleOff = !!f && ((profileOf(s.transactionType).tenure !== 'any' && f.tenure !== 'unknown' && f.tenure !== profileOf(s.transactionType).tenure) || (!!f.titleClass && f.titleClass !== 'absolute' && f.titleClass !== 'unknown'));
     const entries = (label: string, arr: { code: string; text: string; locator?: { page?: number; quote?: string; section?: string } }[]): Ev[] => arr.map((e) => ({ text: cap(e.text.replace(/^RESTRICTION:\s*/i, '')), documentId: docId, page: e.locator?.page ?? null, quote: e.locator?.quote ?? e.text.slice(0, 80), warn: true }));
     const out: ChecklistItem[] = [
-      item('The registered proprietor is the seller named in the contract', sellers ? 'flag' : x.crosschecks.some((c) => c.check === 'seller_names' && c.status === 'match') ? 'ok' : 'open', [
+      item(sellers || !titleOff ? 'The registered proprietor is the seller named in the contract' : 'The registered proprietor, the tenure and the class of title', sellers || (f && ((profileOf(s.transactionType).tenure !== 'any' && f.tenure !== 'unknown' && f.tenure !== profileOf(s.transactionType).tenure) || (f.titleClass && f.titleClass !== 'absolute' && f.titleClass !== 'unknown'))) ? 'flag' : x.crosschecks.some((c) => c.check === 'seller_names' && c.status === 'match') ? 'ok' : 'open', [
         { text: `${f?.titleNumber ?? 'Title'} · ${f?.tenure ?? 'tenure unknown'}${f?.unregistered ? ' · UNREGISTERED' : ''}`, documentId: docId },
+        // The register against what we were instructed on, and how good the title is: both decide the rest of the file.
+        ...(f && profileOf(s.transactionType).tenure !== 'any' && f.tenure !== 'unknown' && f.tenure !== profileOf(s.transactionType).tenure ? [{ text: `The instruction is ${profileOf(s.transactionType).tenure}; the register says ${f.tenure}`, warn: true }] : []),
+        ...(f?.titleClass && f.titleClass !== 'absolute' && f.titleClass !== 'unknown' ? [{ text: `Class of title: ${f.titleClass.replace(/_/g, ' ')}, not absolute`, warn: true }] : []),
         // The two names side by side, so the check is made by reading, not by opening the file.
         ...(f?.proprietors?.length ? [{ text: `Registered proprietor${f.proprietors.length === 1 ? '' : 's'}: ${f.proprietors.join(' & ')}`, documentId: docId }] : []),
         ...(x.matter.sellerNames?.filter(Boolean).length ? [{ text: `Selling, on this case: ${x.matter.sellerNames.filter(Boolean).join(' & ')}` }] : []),
         ...(sellers ? [{ text: sellers.message, warn: true }] : []),
       ]),
+      ...(f?.byHand ? [item('Restrictions, charges and covenants: read by hand, not here', 'open', [{ text: 'The title was marked complete by hand with its number only; what the registers hold is in the completion note, not on the file' }])] : [
       item(f?.restrictions.length ? (f.restrictions.length === 1 ? 'Restriction on the title' : `${f.restrictions.length} restrictions on the title`) : 'Restrictions: whose consent or certificate is needed before registration', f?.restrictions.length ? 'flag' : 'ok', f?.restrictions.length ? entries('restriction', f.restrictions) : [{ text: 'No restriction on the proprietorship register' }]),
       item(f?.charges.length ? `${f.charges.length === 1 ? 'Charge' : `${f.charges.length} charges`} to clear on completion` : 'Charges to clear on completion', f?.charges.length ? 'flag' : 'ok', f?.charges.length ? entries('charge', f.charges) : [{ text: 'No registered charge' }]),
       item(f?.covenants.length ? `${n(f.covenants.length, 'covenant')} on the title` : 'Covenants and easements', f?.covenants.length ? 'flag' : 'ok', f?.covenants.length ? entries('covenant', f.covenants) : [{ text: 'No covenant or easement noted' }]),
+      ]),
     ];
     // The title plans: the map beside the register. Each is checked against the register's title number and for what it marks beyond the red edging.
     for (const pl of s.title.plans ?? []) {
@@ -790,7 +803,7 @@ function buildChecklistItems(s: MatterState, d: DecisionState, checks: string[],
       const elsewhere = !!addr && !!d.property && !d.property.toLowerCase().includes(addr.split(' ').slice(-2).join(' '));
       const policyGap = d.kind === 'indemnity_policy' && (d.benefitPasses !== true || d.limitPennies == null);
       const ev: Array<{ text: string; documentId?: string | null; warn?: boolean }> = [
-        { text: [d.covers || 'what it covers is not stated', d.issuedBy, d.reference, d.date ? `dated ${d.date}` : '', d.expires ? `expires ${d.expires}` : ''].filter(Boolean).join(' · '), documentId: sd.documentId },
+        { text: [d.covers || 'what it covers is not stated', d.issuedBy, d.reference, d.date ? `dated ${day(d.date) ?? d.date}` : '', d.expires ? `expires ${day(d.expires) ?? d.expires}` : ''].filter(Boolean).join(' · '), documentId: sd.documentId },
       ];
       if (d.kind === 'indemnity_policy') ev.push({ text: `Limit: ${d.limitPennies != null ? gbp(d.limitPennies) : 'not stated'} · cover passes to the buyer and lender: ${d.benefitPasses === true ? 'yes' : d.benefitPasses === false ? 'no' : 'not stated'}`, warn: policyGap });
       if (elsewhere) ev.push({ text: `Names ${d.property}, not ${x.matter.propertyAddress}`, warn: true });
@@ -904,7 +917,7 @@ function buildChecklistItems(s: MatterState, d: DecisionState, checks: string[],
   // A proposal is decided on the message itself (rendered by the API): no checks to tick.
   if (d.kind === 'proposal') return [];
   if (d.kind === 'auto_clear') {
-    const ac = raised?.type === 'auto_clear_review_raised' ? (rp as { subFlow?: string; subject?: string; reasons?: string[] }) : null;
+    const ac = raised?.type === 'auto_clear_review_raised' || raised?.type === 'auto_clear_proposed' ? (rp as { subFlow?: string; subject?: string; reasons?: string[] }) : null;
     return [
       item('The document says what the rules found', 'open', plainReasons(ac?.reasons).map((r) => ({ text: r, documentId: docId }))),
     ];
@@ -1053,7 +1066,7 @@ function pofChecklist(s: MatterState, docId: string | null, x: BuildExtras): Bui
 
   // Only what needs a decision, each named for what it is.
   if (f.requiredPennies == null) items.push(item('The price is not on the file, so the total was not checked against the balance', 'open', [{ text: `Declared ${gbp(total)}` }]));
-  else if ((f.shortfallPennies ?? 0) > 0) items.push(item(`Short by ${gbp(f.shortfallPennies)}: ${gbp(total)} declared against ${gbp(f.requiredPennies)} to find`, 'flag', [{ text: `Price ${gbp(f.purchasePricePennies)}${f.mortgageAdvancePennies ? ` less mortgage ${gbp(f.mortgageAdvancePennies)}` : ''}`, warn: true, documentId: docId }]));
+  else if ((f.shortfallPennies ?? 0) > 0) items.push(item(`Short by ${gbp(f.shortfallPennies)}: ${gbp(total)} declared against ${gbp(f.requiredPennies)} to find`, 'flag', [{ text: `Price ${gbp(f.purchasePricePennies)}${f.mortgageAdvancePennies ? ` less mortgage ${gbp(f.mortgageAdvancePennies)}` : ''}${f.sdltEstimatePennies ? ` plus Stamp Duty ${gbp(f.sdltEstimatePennies)}` : ''}`, warn: true, documentId: docId }]));
   for (const fl of srcFlags) items.push(item(seeTail(fl.description), 'flag', []));
   if (txFlags.length) {
     for (const fl of txFlags) {

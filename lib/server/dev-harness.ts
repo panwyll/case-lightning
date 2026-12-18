@@ -184,8 +184,12 @@ export async function devDecision(eventId: string) {
   const events = await svc.listEvents(DEV_TENANT, DEV_MATTER);
   const applied = events.find((e) => e.type === 'note_actions_applied' && (e.payload as { decisionEventId?: string }).decisionEventId === eventId);
   const ap = applied?.payload as { applied: string[]; skipped: string[]; messages?: Array<{ id: string; to: string; subject: string; body: string }> } | undefined;
+  // The same review context the real route builds, so a legal review can be checked here as it shows in the app.
+  const { taskContext } = await import('./engine/context');
+  const buying = profileOf(state.transactionType).side !== 'seller';
+  const context = d.kind === 'note_actions' ? null : taskContext({ state, events, target: { kind: 'decision', decision: d }, matter: { matterRef: 'DEV-001', propertyAddress: '14 Oak Street, Leeds LS1 2AB', buyerNames: buying ? (state.partyNames ?? []) : ['Sam Buyer'], sellerNames: buying ? ['John Smith'] : (state.partyNames ?? []), counterpartySolicitor: 'Smith & Co Solicitors' } });
   return {
-    context: null,
+    context,
     noteActions: note ? { title: note.messages?.length || note.reply ? replyTitle(note.from, note.actions) : noteTaskTitle(note.actions), noteId: note.id, noteKind: note.kind, actions: note.actions.map((a) => ({ id: a.id, kind: a.kind, summary: a.summary, quote: a.quote, confidence: a.confidence, command: a.command?.type ?? null, effect: a.command ? effectText(a.command, { withMessages: !!note.messages?.length }) : null, changes: a.command ? effectChanges(a.command, { jeopardy: isJeopardy }) : [] })), applied: ap?.applied ?? null, skipped: ap?.skipped ?? null, refused: note.refusedActions ?? [], messages: note.messages ?? [], messagesSent: ap?.messages ?? null } : null,
     message: null, openQueries: 0,
     decision: { ...d, tenantId: DEV_TENANT, matterId: DEV_MATTER, options: offeredOptions(d.kind, d.options), sourceOpenedByMe: d.openedBy.includes(DEV_USER) },

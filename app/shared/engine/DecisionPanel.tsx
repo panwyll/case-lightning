@@ -45,7 +45,12 @@ const PARTY_TITLE: Record<string, string> = { client: 'The Client', seller_solic
 /** Files that go with a message, each opening the file. */
 const attachments = (files?: Array<{ id: string; fileName: string }> | null) => files?.length ? <div className="dp-att">{files.map((f) => <a key={f.id} href={`/api/v1/documents/${f.id}/raw`} target="_blank" rel="noreferrer"><Paperclip size={16} />{f.fileName}</a>)}</div> : null;
 const LINE_TAG: Record<string, string> = { question: 'Question', progress: 'Done Or On Its Way', resend: 'Send Again', issue: 'Problem', client_decision: 'Decision', confirm_with_client: 'Check With Client', expectation: 'Expected', information: 'Noted' };
+/** "A; B; C +4" → "7": the issues are on the Tasks list, the count is what a review needs. */
+const openCount = (v: string): string => String(v.split('; ').length + Number(/ \+(\d+)$/.exec(v)?.[1] ?? 0));
+
 const CSS = `
+.dp-facts { display: flex; flex-wrap: wrap; gap: 2px 14px; margin: 0 0 10px; font-size: 12.5px; color:#64748b; line-height: 1.5; }
+.dp-facts b { font-weight: 600; color:#334155; }
 .dp{display:grid;grid-template-columns:minmax(0,1.9fr) minmax(320px,1fr);height:calc(100vh - 56px);margin:-18px -24px -14px;background:#fff;min-height:0}
 .dp.solo{grid-template-columns:minmax(0,1fr)}
 .dp.inline{height:min(72vh,760px);margin:0;border-top:1px solid #e6e8ee;border-radius:0 0 12px 12px;overflow:hidden}
@@ -735,6 +740,9 @@ export function DecisionPanel({ eventId, inline = false, onResolved }: { eventId
                 <ul className="gaps">{[...new Set(gaps.map((g) => g.line))].slice(0, 8).map((l, i) => <li key={i}>{l}</li>)}</ul>
               </>}
             </div>
+          )}
+          {!isProposal && (ctx?.facts?.length ?? 0) > 0 && (
+            <p className="dp-facts" aria-label="The case">{ctx!.facts.filter((f) => f.k !== 'Transaction').map((f, i) => <span key={i}><b>{f.k.split(' ').map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join(' ')}</b> {f.k === 'Open issues' ? openCount(f.v) : f.v}</span>)}</p>
           )}
           {narrative.length > 0 && renderLines(narrative)}
           {files.length > 0 && (

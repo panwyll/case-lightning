@@ -423,6 +423,8 @@ export const partyId = (role: IdPartyCheck['role'], name: string): string => `${
 
 export interface TitleFacts {
   titleNumber: string;
+  /** Completed by hand with only the number: the registers were not read here, so their entries are unknown, not empty. */
+  byHand?: boolean;
   tenure: 'freehold' | 'leasehold' | 'unknown';
   restrictions: TitleEntry[];
   charges: TitleEntry[];
@@ -1241,8 +1243,8 @@ export interface Payloads {
   final_bill_delivered: { amountPennies: number; documentId: string | null };
   formula_c_release_given: { until: string; givenTo: string };
   formula_c_release_lapsed: { reason: string };
-  deal_event_recorded: { event: 'contract_race' | 'lockout' | 'reservation' | 'renegotiated' | 'sitting_tenant' | 'nominee' | 'buy_out' | 'incentive' | 'deposit_direct'; detail: string; until: string | null; amountPennies: number | null };
-  property_event_recorded: { event: 'damaged' | 'not_vacant' | 'early_access' | 'seller_stays' | 'boundary_mismatch' | 'adverse_possession' | 'deeds_lost' | 'land_charge_entry' | 'searches_declined'; detail: string };
+  deal_event_recorded: { event: 'contract_race' | 'lockout' | 'reservation' | 'renegotiated' | 'sitting_tenant' | 'nominee' | 'buy_out' | 'incentive' | 'deposit_direct' | 'separate_lender_solicitor'; detail: string; until: string | null; amountPennies: number | null };
+  property_event_recorded: { event: 'damaged' | 'not_vacant' | 'early_access' | 'seller_stays' | 'boundary_mismatch' | 'adverse_possession' | 'deeds_lost' | 'land_charge_entry' | 'searches_declined' | 'landlord_missing' | 'spray_foam' | 'non_standard_construction'; detail: string };
   retention_released: { amountPennies: number | null };
   redemption_figure_adjusted: { redemptionPennies: number; days: number; reason: string };
   contributions_recorded: { model: 'FIXED' | 'RING_FENCE' | 'CONTRIBUTION' | 'FLOATING'; contributions: Array<{ party: string; pennies: number }>; ratioPercent: Record<string, number> | null; shares: Array<{ party: string; shareBp: number }> };
@@ -1591,6 +1593,12 @@ export interface ManualStepFacts {
   acceptsLoanDeposit?: boolean | null;
   acceptsDonorAbroad?: boolean | null;
   requiresEws1?: boolean | null;
+  /** The date it happened: a search's result, the deposit received. */
+  onDate?: string | null;
+  /** The offer's special conditions, one per line. */
+  conditions?: string | null;
+  /** The tenure on the register, when the title was read by hand. */
+  tenure?: 'freehold' | 'leasehold' | null;
 }
 /** The facts a step cannot sensibly be completed without (a person may still skip them, with a reason). */
 export const MANUAL_STEP_REQUIRED: Record<string, Array<{ key: keyof ManualStepFacts; label: string }>> = {

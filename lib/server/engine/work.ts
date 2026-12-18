@@ -382,6 +382,9 @@ export function decisionSentence(s: MatterState, d: DecisionState): string {
         const what = orig[1] === 'search' && orig[2] ? `the ${SEARCH_NAME[orig[2]] ?? orig[2].toLowerCase()} search result` : orig[1] === 'auto_clear' && orig[2] ? `whether ${clearedThing(orig[2].replace(/^[a-z_]+:/, ''), s)} ${/^Title /.test(orig[2].replace(/^[a-z_]+:/, '')) ? 'are' : 'is'} clear` : orig[1] === 'enquiry' && orig[2] ? `the reply to ${enquiryName(orig[2], s)}` : DECISION_LABEL[orig[1]] ?? orig[1].replace(/_/g, ' ');
         return `Decide ${what.startsWith('whether ') ? '' : 'on '}${what} (escalated${mine[1] === 'again' ? ' again' : ''}${mine[2] ? `: ${mine[2].replace(/\.$/, '')}` : ''})`;
       }
+      // An issue nobody has moved, escalated again: name the issue, not the act.
+      const stale = /^issue:([^:]+):stale:/.exec(d.subject ?? '')?.[1];
+      if (mine && stale && s.issues[stale]) return `Decide on a stuck issue${mine[1] === 'again' ? ' (escalated again)' : ''}: ${s.issues[stale].title.replace(/\s*\[[a-z-]+:[^\]]*\]/g, '').trim()}`;
       // What was escalated is not on record: the note says it, once.
       if (mine) return `Decide on a review escalated to you${mine[1] === 'again' ? ' again' : ''}${mine[2] ? `: ${mine[2].replace(/\.$/, '')}` : ''}`;
       return escalationLine(firstLine || 'Deal with an escalation', s);

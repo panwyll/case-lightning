@@ -32,9 +32,9 @@ have since been closed by the **issues layer** — see `docs/engine-issues.md`. 
 | Help to Buy ISA / Lifetime ISA | Bonus claim after exchange, before completion; funds arrive from the ISA provider | **built** | Shapes `lifetime_isa` / `help_to_buy_isa`: `isa_bonus` issue holds completion; `funds_requested` / `funds_received` from `isa_provider`. |
 | New build | Reservation, developer's pack, long-stop dates, incentives disclosed to lender, retention for snagging, first registration | **built (checklist)** | Shape `new_build`: the `new_build_pack` issue (warranty, planning, roads, CIL, completion on notice, the developer's deadline) holds exchange. |
 | Auction purchase | Legal pack pre-auction, exchange at the fall of the hammer, 28-day completion | **built (checklist)** | Shape `auction`: `auction_conditions` issue; the client's exchange authority is not a step. |
-| Shared ownership / Right to Buy | Leasehold with a housing association landlord | **manual** | Leasehold itself is built (`leasehold_purchase`: management pack, lease facts on the title decision, notice of assignment); shared ownership is not. |
+| Shared ownership / Right to Buy | Leasehold with a housing association landlord | **built** | Shapes `shared_ownership`, `shared_ownership_sale` and `right_to_buy`: each raises its own checklist issue with steps (the landlord's consent and nomination, the lease terms, the discount repayment). |
 | Probate seller | Grant of probate must be seen before exchange; delays | **built (as enquiry)** | Raised as an enquiry to the seller's solicitor; the chase/escalate timers do the rest. |
-| Unrepresented seller | Extra care, ID of the seller, no undertakings possible | **manual** | Handler flags it; the machine's chase templates assume a solicitor on the other side. |
+| Unrepresented seller | Extra care, ID of the seller, no undertakings possible | **built** | Shape `unrepresented_counterparty` → an issue holding exchange: their ID against the title, no undertakings, the lender told. |
 | Internal counterparty (both sides in the firm) | Ethical wall; same event pair as an external exchange | **built** | Addendum 1. |
 | Related-party / transfer of equity | Not a purchase | **built** | Transaction type `transfer_of_equity` (see `docs/transaction-types.md`). |
 
@@ -57,7 +57,7 @@ have since been closed by the **issues layer** — see `docs/engine-issues.md`. 
 | Search result unreadable (bad scan, wrong document) | Read it yourself | **built** | Extraction confidence < 0.85 → flagged with a "check the source" summary; never guessed. |
 | Search result re-issued, or the lender requires searches under 6 months old at exchange | Re-order; a fresh result is a fresh review | **built** | `record_search_ordered` on a resolved search starts cycle 2; the re-ordered search gates `contract_review` and `pre_exchange` again and blocks exchange. |
 | Search never comes back / provider down | Chase the provider; order elsewhere; record the order by hand | **built** | `search` wait (chase at 10 wd, escalate at 18); manual `record_search_ordered` fallback; InfoTrack outage does not stall the matter. |
-| Extra searches needed (chancel, mining, highways, flood) | Order them | **built (partial)** | Only the types in `SEARCH_TYPES` are modelled; others are filed as documents and noted. Design: make `requiredSearches` extensible per tenant. |
+| Extra searches needed (chancel, mining, highways, flood) | Order them | **built** | `SEARCH_TYPES` covers local, drainage, environmental, chancel, mining, flood and more, chosen per case; each is read for its own findings. |
 | Personal vs official local search | Lender may insist on official | **outside** | Provider choice; same sub-flow. |
 | Seller's replies partial / evasive | Raise further enquiries; go round again | **built** | `enquiry_reply_flagged` → request further raises `SEARCH-F1`-style follow-ups with origin; each is its own wait. |
 | Seller refuses to answer | Advise the client; indemnity; walk away | **built** | `withdraw_enquiry(reason)` closes the wait (status `withdrawn` counts as resolved); or `abandon_matter`. |
@@ -66,8 +66,8 @@ have since been closed by the **issues layer** — see `docs/engine-issues.md`. 
 | Offer expiry near the target exchange date | Ask the lender to extend / re-issue | **built** | Flagged at extraction if near; the deadline timer raises it once, 15 working days out, whatever the target date. |
 | Offer withdrawn / lapsed (down-valuation, change of circumstances) | Get a new offer before exchange | **built** | `mortgage_offer_withdrawn` → status `awaiting`; exchange blocked; the next offer is judged afresh. |
 | Lender changes | New offer from the new lender | **built** | Same as re-issue; the lender name is on the new offer's facts. |
-| Cash purchase becomes a mortgage purchase (or vice versa) | Re-plan | **gap** | `hasLender` is fixed at enrolment. Design: `lender_status_changed` event that flips it and reopens/closes the mortgage sub-flow. |
-| Price renegotiated (survey, down-valuation) | New memorandum of sale; SDLT recalculated; offer may change | **gap** | Price is not a machine fact (it lives in the practice system). Design: `price_changed` event feeding the report on title and the SDLT calculation. |
+| Cash purchase becomes a mortgage purchase (or vice versa) | Re-plan | **built** | `set_funding` (Raise Issue → Mortgage): the mortgage step appears or goes, funds re-evidenced, an issue with steps to the lender and the other side. |
+| Price renegotiated (survey, down-valuation) | New memorandum of sale; SDLT recalculated; offer may change | **built** | `record_price_change` → `price_changed`: SDLT recalculated, the lender told on a lender-funded purchase, authority to exchange lapses. |
 | Survey reveals defects | Renegotiate, further enquiries, or withdraw | **built (as enquiry)** | Survey is not a sub-flow (it is the client's); its consequences are enquiries or abandonment. |
 
 ## 4 · Contract review: title and the report on title
@@ -77,7 +77,7 @@ have since been closed by the **issues layer** — see `docs/engine-issues.md`. 
 | Restriction, charge, covenant on the register | Consent, discharge undertaking, indemnity, or advise | **built** | `title_flagged` with the register entry cited; options include **indemnity**; request further raises an enquiry. |
 | Title turns out leasehold / unknown tenure | Manual | **built** | Automatic `manual_handling_required`. |
 | Boundary / plan discrepancies | Enquiry; possibly a statutory declaration | **built (as enquiry)** | |
-| New information after the report was sent | Supplemental report | **manual** | `title_extracted` after `report_on_title_sent` is refused ("needs manual handling"): a re-review after the client has been advised is a person's job. |
+| New information after the report was sent | Supplemental report | **built** | Before exchange the report is due again (supplementary); after exchange a `late_title_information` issue holds completion. |
 | Report on title draft rejected by the handler | Re-draft | **built** | `report_on_title_rejected` → a new draft can be requested; the log keeps every draft. |
 | Client questions after the report | Answer them | **built** | Guarded Q&A (#5): FAQ-only auto-answers; anything else to the handler. |
 
@@ -110,7 +110,7 @@ have since been closed by the **issues layer** — see `docs/engine-issues.md`. 
 | SDLT return and payment within 14 days | File and pay | **built** | Deadline timer raises it 5 working days before the 14-day limit. |
 | AP1 lodged; HMLR raises a requisition | Answer by the deadline or lose priority | **built** | `hmlr_requisition_received` → `requisition` decision citing the letter; blocks `ap1_confirmed`; deadline timer 5 wd out. |
 | Registration slow (months) | Chase HMLR; expedite if there is a reason | **built** | `registration` wait (chase at 30 wd, escalate at 60). |
-| OS1 priority period expiring before completion/registration | Re-search | **gap** | The OS1 date is not modelled. Design: `priority_search_made(expiresAt)` → deadline. |
+| OS1 priority period expiring before completion/registration | Re-search | **built** | `priority_search_made` records the priority expiry; a deadline before it runs out. |
 | Lender / client notified of registration; file closed | Admin | **outside** | `ap1_confirmed` ends the matter. |
 
 ## 8 · Cross-cutting

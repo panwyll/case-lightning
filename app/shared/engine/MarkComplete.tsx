@@ -11,7 +11,7 @@ import { AlertTriangle, Paperclip, X } from '@/app/shared/icons';
 import type { Api } from './types';
 import { uploadCaseFile } from './uploadCaseFile';
 
-type Kind = 'text' | 'money' | 'date' | 'years' | 'months' | 'yesno';
+type Kind = 'text' | 'money' | 'date' | 'years' | 'months' | 'yesno' | 'tenure';
 interface Field { key: string; label: string; kind: Kind; required?: boolean; without?: string; lender?: boolean }
 interface Lender { lenderName: string; minUnexpiredYears: number | null; maxSearchAgeMonths: number | null; acceptsNonFamilyGift: boolean | null; requiresEws1: boolean | null }
 
@@ -22,6 +22,7 @@ const FIELDS: Record<string, { details: Field[]; requirements?: Field[] }> = {
       { key: 'lender', label: 'Lender', kind: 'text', required: true, lender: true, without: 'No lender for the certificate of title or the signing method' },
       { key: 'amountPennies', label: 'Advance', kind: 'money', required: true, without: 'No advance figure for the completion statement' },
       { key: 'expiryDate', label: 'Offer Expires', kind: 'date', required: true, without: 'No offer-expiry deadline is tracked' },
+      { key: 'conditions', label: 'Special Conditions (Separate With ;)', kind: 'text' },
     ],
     requirements: [
       { key: 'minUnexpiredYears', label: 'Minimum Lease Term', kind: 'years' },
@@ -40,8 +41,10 @@ const FIELDS: Record<string, { details: Field[]; requirements?: Field[] }> = {
     ],
   },
   title: {
-    details: [{ key: 'titleNumber', label: 'Title Number', kind: 'text', required: true, without: 'No title number for the report on title or registration' }],
+    details: [{ key: 'titleNumber', label: 'Title Number', kind: 'text', required: true, without: 'No title number for the report on title or registration' }, { key: 'tenure', label: 'Tenure', kind: 'tenure' }],
   },
+  search: { details: [{ key: 'onDate', label: 'Date Of The Result', kind: 'date' }] },
+  deposit: { details: [{ key: 'amountPennies', label: 'Deposit Held', kind: 'money' }, { key: 'onDate', label: 'Received On', kind: 'date' }] },
 };
 
 const CSS = `
@@ -90,7 +93,7 @@ const CSS = `
 const toPennies = (v: string): number | null => { const n = Number(v.replace(/[£,\s]/g, '')); return v.trim() && Number.isFinite(n) ? Math.round(n * 100) : null; };
 
 export function MarkComplete({ matterId, api, step, label, busy, cmd, lender: knownLender }: { matterId: string; api: Api; step: string; label: string; busy: boolean; cmd: (body: Record<string, unknown>) => Promise<unknown>; lender?: string | null }) {
-  const spec = FIELDS[step];
+  const spec = FIELDS[step.startsWith('search:') ? 'search' : step];
   const [open, setOpen] = useState(false);
   const [note, setNote] = useState('');
   const [files, setFiles] = useState<File[]>([]);
@@ -161,6 +164,11 @@ export function MarkComplete({ matterId, api, step, label, busy, cmd, lender: kn
     if (f.kind === 'yesno') return (
       <div className="mc-seg" role="group" aria-label={f.label}>
         {(['yes', 'no', ''] as const).map((o) => <button key={o || 'unknown'} type="button" className={v === o ? 'on' : ''} onClick={() => set(o)}>{o === 'yes' ? 'Yes' : o === 'no' ? 'No' : 'Not Stated'}</button>)}
+      </div>
+    );
+    if (f.kind === 'tenure') return (
+      <div className="mc-seg" role="group" aria-label={f.label}>
+        {(['freehold', 'leasehold', ''] as const).map((o) => <button key={o || 'unknown'} type="button" className={v === o ? 'on' : ''} onClick={() => set(o)}>{o === 'freehold' ? 'Freehold' : o === 'leasehold' ? 'Leasehold' : 'Not Stated'}</button>)}
       </div>
     );
     if (f.kind === 'money') return <div className="mc-pre"><b>£</b><input className={`mc-in${miss}`} inputMode="decimal" value={v} onChange={(e) => set(e.target.value)} /></div>;

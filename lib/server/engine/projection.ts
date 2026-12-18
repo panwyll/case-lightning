@@ -1370,13 +1370,15 @@ function applyInPlace(s: MatterState, e: EngineEvent): MatterState {
         case 'id_check': s.idCheck.status = 'reviewed'; close('id_check'); break;
         case 'proof_of_funds': s.proofOfFunds.status = 'reviewed'; close('proof_of_funds'); break;
         case 'title': s.title.status = 'reviewed'; closePackIfIn(s, e);
-          if (p.facts?.titleNumber) s.title.facts = s.title.facts ? { ...s.title.facts, titleNumber: p.facts.titleNumber } : { titleNumber: p.facts.titleNumber, tenure: s.transactionType?.startsWith('leasehold') ? 'leasehold' : 'freehold', restrictions: [], charges: [], covenants: [], confidence: 1 };
+          // Read by hand: what the register holds was not read here, so nothing may say it is clear (byHand).
+          if (p.facts?.titleNumber) s.title.facts = s.title.facts ? { ...s.title.facts, titleNumber: p.facts.titleNumber, ...(p.facts.tenure ? { tenure: p.facts.tenure } : {}) } : { titleNumber: p.facts.titleNumber, tenure: p.facts.tenure ?? (s.transactionType?.startsWith('leasehold') ? 'leasehold' : 'freehold'), restrictions: [], charges: [], covenants: [], confidence: 1, byHand: true };
           break;
         case 'report_on_title': s.reportOnTitle = { ...s.reportOnTitle, status: 'sent', sentAt: e.createdAt, interim: false }; break;
         case 'mortgage': s.mortgage.status = 'reviewed'; close('mortgage_offer');
           if (p.facts && (p.facts.lender || p.facts.amountPennies != null || p.facts.expiryDate)) {
             const was = s.mortgage.facts;
-            s.mortgage.facts = { lender: p.facts.lender || was?.lender || 'unknown', amountPennies: p.facts.amountPennies ?? was?.amountPennies, expiryDate: p.facts.expiryDate ?? was?.expiryDate, conditions: was?.conditions ?? [], confidence: was?.confidence ?? 1 };
+            const typed = (p.facts.conditions ?? '').split(/\n|;/).map((t) => t.trim()).filter(Boolean).map((text, i) => ({ code: `MANUAL_${i + 1}`, text, standard: false }));
+            s.mortgage.facts = { lender: p.facts.lender || was?.lender || 'unknown', amountPennies: p.facts.amountPennies ?? was?.amountPennies, expiryDate: p.facts.expiryDate ?? was?.expiryDate, conditions: typed.length ? typed : was?.conditions ?? [], confidence: was?.confidence ?? 1 };
           }
           break;
         case 'management_pack': s.managementPack.status = 'reviewed'; close('management_pack'); break;
@@ -1385,7 +1387,7 @@ function applyInPlace(s: MatterState, e: EngineEvent): MatterState {
         case 'contract_approved': s.readiness.contractApprovedAt = s.readiness.contractApprovedAt ?? e.createdAt;
           for (const d of Object.values(s.decisions)) if (d.kind === 'contract' && d.status === 'pending') resolveDecision(s, d.eventId, 'approve', `Completed by hand: ${p.note}`, e);
           break;
-        case 'deposit': s.deposit = { received: true, at: e.createdAt }; break;
+        case 'deposit': s.deposit = { ...s.deposit, received: true, at: p.facts?.onDate ?? e.createdAt, ...(p.facts?.amountPennies != null ? { amountPennies: p.facts.amountPennies } : {}) }; break;
         case 'redemption': if (s.redemption.status === 'not_started' || s.redemption.status === 'requested') s.redemption.status = 'received'; close('redemption');
           if (p.facts) s.redemption = { ...s.redemption, redemptionPennies: p.facts.amountPennies ?? s.redemption.redemptionPennies, validUntil: p.facts.validUntil ?? s.redemption.validUntil, lender: p.facts.lender || s.redemption.lender };
           break;
@@ -1394,7 +1396,9 @@ function applyInPlace(s: MatterState, e: EngineEvent): MatterState {
         case 'search': if (sub) {
           const t = sub as SearchType;
           const was = s.searches[t];
-          s.searches[t] = was ? { ...was, status: 'reviewed', resolution: 'approve' } : { searchType: t, cycle: 1, status: 'reviewed', orderedAt: null, returnedAt: e.createdAt, documentId: p.documentIds[0] ?? null, facts: null, flags: [], decisionEventId: null, resolution: 'approve' };
+          // The result's own date, so its age at completion is right; failing that, today.
+          const on = p.facts?.onDate ?? null;
+          s.searches[t] = was ? { ...was, status: 'reviewed', resolution: 'approve', returnedAt: on ?? was.returnedAt ?? e.createdAt } : { searchType: t, cycle: 1, status: 'reviewed', orderedAt: null, returnedAt: on ?? e.createdAt, documentId: p.documentIds[0] ?? null, facts: null, flags: [], decisionEventId: null, resolution: 'approve' };
           close('search', sub);
         } break;
       }
