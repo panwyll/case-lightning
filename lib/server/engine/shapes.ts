@@ -115,7 +115,7 @@ export const SHAPE_SPEC: Record<CaseShape, ShapeSpec> = {
   undervalue: {
     id: 'undervalue', label: 'Sale At An Undervalue', sides: ['buyer', 'seller'],
     summary: 'The price is below value: gifted equity, the lender told, the insolvency risk insured.',
-    issue: { kind: 'related_party', title: 'Sale at an undervalue: gifted equity, lender, insolvency risk', detail: 'The discount is gifted equity: the lender is told and may treat it as the deposit (a letter from the seller confirming the gift). If the seller is made bankrupt within five years (two for a company) the transaction can be set aside (Insolvency Act 1986 ss.238, 339): advise the buyer and take title insurance. SDLT on the actual price, and the seller\'s CGT at market value if connected.', gate: 'exchange' },
+    issue: { kind: 'undervalue_transfer', title: 'Sale at an undervalue: gifted equity, lender, insolvency risk', detail: 'The discount is gifted equity: the lender is told and may treat it as the deposit (a letter from the seller confirming the gift). If the seller is made bankrupt within five years (two for a company) the transaction can be set aside (Insolvency Act 1986 ss.238, 339): advise the buyer and take title insurance. SDLT on the actual price, and the seller\'s CGT at market value if connected.', gate: 'exchange' },
   },
   separating_owners: {
     id: 'separating_owners', label: 'Separating Owners', sides: ['seller', 'owner'],
@@ -130,18 +130,18 @@ export const SHAPE_SPEC: Record<CaseShape, ShapeSpec> = {
   share_of_freehold: {
     id: 'share_of_freehold', label: 'Share Of Freehold', sides: ['buyer', 'seller'],
     summary: 'A lease plus a share in the company (or the owners) holding the freehold: both titles, the share transfer, the directorship.',
-    issue: { kind: 'lease_defect', title: 'Share of freehold: both titles, the company and the share', detail: 'Read the leasehold title and the freehold title (who holds it: a company, or the owners as trustees). The company: its articles, its accounts, the share certificate and a stock transfer form, the seller resigning as a director and the buyer appointed. The lender\'s share-of-freehold requirements (often a long lease regardless). Check any lease extension the owners granted themselves is registered.', gate: 'exchange' },
+    issue: { kind: 'share_of_freehold', title: 'Share of freehold: both titles, the company and the share', detail: 'Read the leasehold title and the freehold title (who holds it: a company, or the owners as trustees). The company: its articles, its accounts, the share certificate and a stock transfer form, the seller resigning as a director and the buyer appointed. The lender\'s share-of-freehold requirements (often a long lease regardless). Check any lease extension the owners granted themselves is registered.', gate: 'exchange' },
   },
   repossession: {
     id: 'repossession', label: 'Repossession Or Probate Sale', sides: ['buyer'],
     summary: 'A lender or personal representatives selling: no TA6 to rely on, a limited title guarantee, sold as seen.',
-    issue: { kind: 'disclosure_concern', title: 'Repossession or probate sale: no seller knowledge to rely on', detail: "The seller (a lender selling under its power of sale, LPA 1925 ss.101 and 103, or personal representatives) did not live there: expect no TA6 or a limited one and no title guarantee. Check the power of sale (the charge and the default) or the grant; the mortgagee's transfer overreaches the borrower. Order more searches, take indemnities where needed, and press for a full survey. Advise the client in writing that they have little remedy for anything not disclosed, and check for occupiers.", gate: 'exchange' },
+    issue: { kind: 'mortgagee_sale', title: 'Repossession or probate sale: no seller knowledge to rely on', detail: "The seller (a lender selling under its power of sale, LPA 1925 ss.101 and 103, or personal representatives) did not live there: expect no TA6 or a limited one and no title guarantee. Check the power of sale (the charge and the default) or the grant; the mortgagee's transfer overreaches the borrower. Order more searches, take indemnities where needed, and press for a full survey. Advise the client in writing that they have little remedy for anything not disclosed, and check for occupiers.", gate: 'exchange' },
   },
   equity_loan_redemption: {
     id: 'equity_loan_redemption', label: 'Help To Buy Loan To Repay', sides: ['seller', 'owner'],
     summary: 'A Help to Buy equity loan to repay on a sale or remortgage: the RICS valuation, the redemption figure, Homes England\'s consent.',
     charge: 'Homes England (Help to Buy equity loan)',
-    issue: { kind: 'third_party_consent', title: 'Help to Buy equity loan: valuation, redemption figure and consent', detail: 'The loan is repaid as a share of the value, not the sum borrowed: the client instructs a RICS valuation (valid three months, and it must still be valid when the redemption is paid), sends it to the scheme administrator, and asks for the redemption figure. Put the figure on the statement before exchange, pay it on completion, and get Homes England\'s release. On a remortgage that keeps the loan, a deed of postponement instead.', gate: 'exchange' },
+    issue: { kind: 'equity_loan_redemption', title: 'Help to Buy equity loan: valuation, redemption figure and consent', detail: 'The loan is repaid as a share of the value, not the sum borrowed: the client instructs a RICS valuation (valid three months, and it must still be valid when the redemption is paid), sends it to the scheme administrator, and asks for the redemption figure. Put the figure on the statement before exchange, pay it on completion, and get Homes England\'s release. On a remortgage that keeps the loan, a deed of postponement instead.', gate: 'exchange' },
   },
   second_charge: {
     id: 'second_charge', label: 'Second Charge / Equity Loan', sides: ['buyer'],

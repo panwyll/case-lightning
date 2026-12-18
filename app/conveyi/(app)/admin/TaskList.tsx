@@ -493,7 +493,9 @@ function usePending(onTask: () => void) {
     let live = true;
     let timer: ReturnType<typeof setTimeout> | null = null;
     const tick = async () => {
-      const r = await api<{ items: PendingItem[] }>('/mail/pending').catch(() => ({ items: [] as PendingItem[] }));
+      const got = await api<{ items?: PendingItem[] }>('/mail/pending').catch(() => null);
+      // Anything but a list (the harness has no mailbox) is nothing pending, never a thrown error every few seconds.
+      const r = { items: Array.isArray(got?.items) ? got.items : [] };
       if (!live) return;
       let reload = false;
       for (const i of r.items) {

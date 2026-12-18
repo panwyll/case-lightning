@@ -894,6 +894,8 @@ export class EngineService {
     }
     // Joint buyers: how they will own it, asked at the start (or when a second buyer joins).
     if ((e.type === 'matter_created' || e.type === 'clients_updated') && (side === 'buyer' || tt === 'transfer_of_equity') && s.parties > 1 && !s.clientDecisions.ownership_basis && !asked('ownership_basis_request')) await askClient('ownership_basis_request');
+    // Selling a flat: the leaseholder deed of certificate is the seller's to give (Building Safety Act 2022, Sch 8).
+    if (to === 'pre_contract' && tt === 'leasehold_sale' && !Object.values(s.issues).some((i) => i.event === 'deed_of_certificate')) await safe('deed of certificate', () => this.run(tenantId, matterId, { type: 'raise_issue', actor: SYSTEM, kind: 'building_safety', title: 'Leaseholder deed of certificate from our client', detail: "Under the Building Safety Act 2022 the seller gives a leaseholder deed of certificate: whether the building is a relevant building (11 m or 5 storeys or more), whether the flat was their main home on 14 February 2022 and how many properties they owned then. The landlord needs it to apply the leaseholder protections; the buyer and the buyer's lender will ask for it. Under 11 m and 5 storeys, none is needed: record that instead.", gate: 'exchange', severity: 'warning', event: 'deed_of_certificate' } as never));
     if (to === 'pre_contract' && tt === 'leasehold_purchase' && s.managementPack.status === 'not_started') await safe('management pack request', () => this.run(tenantId, matterId, { type: 'management_pack_requested', actor: SYSTEM, from: "the seller's solicitor" }));
     if (to === 'pre_exchange' && s.requireExchangeAuthority && s.clientDecisions.exchange_authority?.decision !== 'authorised' && !asked('exchange_authority_request')) {
       await askClient('exchange_authority_request', { completionLine: s.targetCompletionDate ? `, with completion on ${prettyDate(s.targetCompletionDate)} or the date we agree with you` : '' });
@@ -2355,7 +2357,7 @@ export class EngineService {
                 // The client cannot find a document: it goes back to them, attached, if it is on the file.
                 const found = await this.requestedFiles(tenantId, matterId, await this.getState(tenantId, matterId), c.what);
                 if (!found.length) {
-                  await this.run(tenantId, matterId, { type: 'raise_issue', actor: SYSTEM, kind: 'other', title: `The client asked for a copy of ${c.what.trim().slice(0, 60)}: not found on the file`, detail: `Find it and send it to them, or tell them when it will be available. They wrote: "${action.quote ?? c.what}"`, gate: 'none', severity: 'warning' } as never);
+                  await this.run(tenantId, matterId, { type: 'raise_issue', actor: SYSTEM, kind: 'other', title: `The client asked for a copy of ${c.what.trim().slice(0, 60)}: not found on the file`, detail: `Find it and send it to them, or tell them when it will be available. They wrote: "${action.quote ?? c.what}"`, gate: 'none', severity: 'warning', event: 'copy_not_found' } as never);
                 } else {
                   const detail = { template: 'file_copy', context: { fileList: found.map((f) => f.fileName).join(', '), what: c.what.trim() }, triggeredByEventId: e.id, attachFileIds: found.map((f) => f.id) };
                   if (!(await this.proposeUnless(tenantId, matterId, subflows, 'client_update', 'file_copy', `file_copy:${p.noteId}:${id}`, detail, `CLIENT UPDATE\n\nTo: the client\nWhat: a copy of ${c.what.trim()}\nAttached: ${found.map((f) => f.fileName).join(', ')}`))) {
@@ -2616,7 +2618,7 @@ export class EngineService {
       await outside(async () => {
         const state = await this.getState(tenantId, matterId);
         if (!state.enrolled || state.completion.confirmedAt || Object.values(state.issues).some((i) => i.status === 'open' && i.title === title)) return;
-        await this.run(tenantId, matterId, { type: 'raise_issue', actor: SYSTEM, kind: 'other', title, detail: `${reason.replace(/[.!]*$/, '.')} What it would have done (a proposal, an update, an order) has not happened: do it by hand, and report this.`, gate: 'none', severity: 'warning' });
+        await this.run(tenantId, matterId, { type: 'raise_issue', actor: SYSTEM, kind: 'other', title, detail: `${reason.replace(/[.!]*$/, '.')} What it would have done (a proposal, an update, an order) has not happened: do it by hand, and report this.`, gate: 'none', severity: 'warning', event: 'automation_blocked' });
       });
     } catch (inner) {
       this.ports.log('could not record the effect failure on the case', inner);

@@ -24,7 +24,7 @@ import { assertCompletion, CompletionError, type Completion } from './completion
 import type { DeadlineKind } from './sla';
 import { dayDate, prettyDate, validateNoteActions, summariseNoteActions, nothingToActSummary, acknowledgementSummary, replyOnlySummary, type NoteActionDraft } from './notes';
 import { investigationGroups, investigationTitle } from './survey-review';
-import { duplicateIssue, ISSUE_SEVERITIES, type IssueSeverity, FATAL_ABANDON_REASON_BY_GROUP, ISSUE_KIND_SPEC, LENDER_NOTIFY_RESOLUTIONS, PRICE_RESOLUTIONS, REOPENS_OFFER, RESOLUTION_LABEL, RESOLUTION_FIELDS, RESOLUTION_TITLE, FORMLESS_KINDS, type IssueGate, type IssueKind, type IssueResolution, type ReferTo } from './issues';
+import { duplicateIssue, ISSUE_SEVERITIES, type IssueSeverity, FATAL_ABANDON_REASON_BY_GROUP, ISSUE_KIND_SPEC, LENDER_NOTIFY_RESOLUTIONS, PRICE_RESOLUTIONS, REOPENS_OFFER, RESOLUTION_LABEL, RESOLUTION_FIELDS, RESOLUTION_TITLE, FORMLESS_KINDS, type IssueGate, type IssueKind, type IssueResolution, type ReferTo, EVENTS_WITH_STEPS } from './issues';
 const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/;
 import { SHAPE_SPEC, fundsFromFor, type CaseShape } from './shapes';
 import { buildDecision, leaseFlags, offeredOptions, evaluateEnquiryReply, evaluateIdCheck, evaluateLease, evaluateMortgageOffer, evaluateSearch, evaluateTitle, OPTIONS_FOR, optionLabel, type Verdict } from './rules';
@@ -198,7 +198,7 @@ type CommandBody =
   | { type: 'record_handler_change'; actor: Actor; fromUserId: string | null; toUserId: string; reason?: string | null }
   | { type: 'raise_deadline_escalation'; kind: DeadlineKind; dueDate: string; subject: string; summary: string; sourceDocumentId: string }
   // ── issues (docs/engine-issues.md) ──
-  | { type: 'raise_issue'; actor: Actor; issueId?: string | null; kind: IssueKind; title: string; detail?: string | null; gate?: IssueGate | null; documentId?: string | null; party?: string | null; severity?: IssueSeverity | null; causedBy?: string | null; resolveBy?: string | null }
+  | { type: 'raise_issue'; actor: Actor; issueId?: string | null; kind: IssueKind; title: string; detail?: string | null; gate?: IssueGate | null; documentId?: string | null; party?: string | null; severity?: IssueSeverity | null; causedBy?: string | null; resolveBy?: string | null; /** What raised it, where that has its own next steps (issues.ts STEPS_BY_EVENT). */ event?: string | null }
   | { type: 'set_issue_severity'; actor: Actor; issueId: string; severity: IssueSeverity; reason: string }
   // ── case model: survey workstream, client decisions, closure ──
   | { type: 'survey_received'; actor: Actor; documentId: string; surveyType: SurveyType; facts: SurveyFacts; extractor: string }
@@ -1371,7 +1371,8 @@ function decideCore(s: MatterState, cmd: Command, ctx: DecideContext): NewEvent[
       }
       if (s.title.status === 'flagged') reject('A title decision is pending; resolve it before re-extracting.');
       // After the report went (property.md 9.3): the title is read again and a supplementary report follows, before exchange.
-      if (s.reportOnTitle.status === 'sent' && s.exchange.exchangedAt) reject('Contracts are exchanged: new title information now needs manual handling.');
+      // After exchange the contract binds: the new copy is not re-run through the report; what it shows is an issue for a person.
+      if (s.exchange.exchangedAt) return lateTitleInformation(s, cmd.documentId, `Title ${cmd.facts.titleNumber}`, cmd.facts.restrictions.length + cmd.facts.charges.length + cmd.facts.covenants.length);
       const extracted: NewEvent = { type: 'title_extracted', actor: SYSTEM, payload: { facts: cmd.facts, extractor: cmd.extractor }, sourceDocumentId: cmd.documentId, confidenceScore: cmd.facts.confidence };
       const txType = s.transactionType ?? 'freehold_purchase';
       const expectedTenure = profile(s).tenure;
@@ -1388,7 +1389,7 @@ function decideCore(s: MatterState, cmd: Command, ctx: DecideContext): NewEvent[
       // Unregistered land: an epitome of title, not a register; first registration on completion. Outside what the engine reads (PG 1).
       // Its own checklist, not a halt (property.md 2.1); the two-month first-registration clock runs from completion (dates.ts).
       if (cmd.facts.unregistered && !openOf(s, 'title_defect', 'Unregistered title')) {
-        out.push(issueWith(s, issueIds(s, out)(), 'title_defect', 'Unregistered title: the epitome to examine', `The title is an epitome / deeds bundle, not official copies. Before exchange: an index map search (SIM) to confirm it is not registered and nothing is pending; a land charges search (K15) against every estate owner since the root (each name, the years they owned it); a good root of title at least 15 years old, every link in the chain dated, stamped and executed; ${profile(s).side === 'buyer' || profile(s).type === 'remortgage' ? 'a K16 against the buyers; ' : ''}any deeds missing explained by statutory declaration. After completion, first registration (FR1) within two months or the transfer is void (LRA 2002 ss.6-7).`, 'exchange', 'warning'));
+        out.push(issueWith(s, issueIds(s, out)(), 'title_defect', 'Unregistered title: the epitome to examine', `The title is an epitome / deeds bundle, not official copies. Before exchange: an index map search (SIM) to confirm it is not registered and nothing is pending; a land charges search (K15) against every estate owner since the root (each name, the years they owned it); a good root of title at least 15 years old, every link in the chain dated, stamped and executed; ${profile(s).side === 'buyer' || profile(s).type === 'remortgage' ? 'a K16 against the buyers; ' : ''}any deeds missing explained by statutory declaration. After completion, first registration (FR1) within two months or the transfer is void (LRA 2002 ss.6-7).`, 'exchange', 'warning', null, profile(s).side === 'seller' ? 'unregistered_land_sale' : 'unregistered_land'));
       }
       // A tenure the matter was not enrolled for (read clearly as the other one): flag it AND halt automation until a person resolves it.
       // A tenure that could not be read is only a flag on the title for a person; it does not stop the case.
@@ -1403,7 +1404,8 @@ function decideCore(s: MatterState, cmd: Command, ctx: DecideContext): NewEvent[
       // A document is read when it arrives: the contract pack often comes before the case leaves Instruction.
       if (!isLeasehold(s)) reject('A lease is read on a leasehold matter; this matter is freehold.');
       if (s.title.status === 'flagged') reject('A title decision is pending; resolve it before reading the lease.');
-      if (s.reportOnTitle.status === 'sent') reject('The report on title has already been sent; re-reviewing the lease now needs manual handling.');
+      // Read after the report went: before exchange a supplementary report follows (projection); after exchange it is an issue for a person.
+      if (s.exchange.exchangedAt) return lateTitleInformation(s, cmd.documentId, `Lease${cmd.facts.demise ? ` of ${cmd.facts.demise}` : ''}`, (cmd.facts.flags ?? []).length);
       const extracted: NewEvent = { type: 'lease_extracted', actor: SYSTEM, payload: { facts: cmd.facts, extractor: cmd.extractor }, sourceDocumentId: cmd.documentId, confidenceScore: cmd.facts.confidence ?? null };
       // The lease's flags are title flags: one decision, one sub-flow, the official copy and the lease side by side.
       const verdict = evaluateLease(cmd.facts, s.lenderRequirements?.minUnexpiredYears ?? null);
@@ -2130,7 +2132,7 @@ function decideCore(s: MatterState, cmd: Command, ctx: DecideContext): NewEvent[
         const stronger = rank[gate] > rank[dup.gate] ? gate : null;
         return [{ type: 'issue_updated', actor: cmd.actor, payload: { issueId: dup.id, status: dup.status === 'negotiating' ? 'negotiating' : 'open', note: `Reported again: ${cmd.title.trim()}${cmd.detail?.trim() ? ` (${cmd.detail.trim().slice(0, 200)})` : ''}`, gate: stronger } }];
       }
-      return [{ type: 'issue_raised', actor: cmd.actor, payload: { issueId, kind: cmd.kind, title: cmd.title.trim(), detail: cmd.detail?.trim() || null, gate, stage: s.stage, sourceDocumentId: cmd.documentId ?? null, origin: null, party: cmd.party?.trim() || null, severity: cmd.severity ?? spec.severity, causedBy: cmd.causedBy ?? null, ...(cmd.resolveBy ? { resolveBy: cmd.resolveBy } : {}) }, sourceDocumentId: cmd.documentId ?? null }];
+      return [{ type: 'issue_raised', actor: cmd.actor, payload: { issueId, kind: cmd.kind, title: cmd.title.trim(), detail: cmd.detail?.trim() || null, gate, stage: s.stage, sourceDocumentId: cmd.documentId ?? null, origin: null, party: cmd.party?.trim() || null, severity: cmd.severity ?? spec.severity, causedBy: cmd.causedBy ?? null, ...(cmd.resolveBy ? { resolveBy: cmd.resolveBy } : {}), ...(cmd.event ? { event: cmd.event } : {}) }, sourceDocumentId: cmd.documentId ?? null }];
     }
     case 'set_issue_severity': {
       requireEnrolled(s);
@@ -2998,7 +3000,7 @@ function decideCore(s: MatterState, cmd: Command, ctx: DecideContext): NewEvent[
       const nextId = issueIds(s);
       const note = cmd.note?.trim();
       const found = partyEventConsequences(s, { event: cmd.event, party: cmd.party.trim(), hasAttorney: cmd.hasAttorney ?? null }, profile(s).side);
-      return [ev, ...found.map((c) => { const e = issue(s, nextId(), c.kind, c.title, note ? `${c.detail} (${note})` : c.detail, c.gate); return { ...e, payload: { ...(e.payload as object), severity: c.severity } } as NewEvent; })];
+      return [ev, ...found.map((c) => { const e = issue(s, nextId(), c.kind, c.title, note ? `${c.detail} (${note})` : c.detail, c.gate); return { ...e, payload: { ...(e.payload as object), severity: c.severity, ...(EVENTS_WITH_STEPS.includes(cmd.event) ? { event: cmd.event } : {}) } } as NewEvent; })];
     }
     case 'record_completion_event': {
       requireEnrolled(s);
@@ -3468,6 +3470,14 @@ const issue = (s: MatterState, id: string, kind: IssueKind, title: string, detai
 const openOf = (s: MatterState, kind: IssueKind, prefix: string) => Object.values(s.issues).some((i) => i.kind === kind && i.title.startsWith(prefix) && (i.status === 'open' || i.status === 'negotiating'));
 /** An issue with its own severity and resolve-by date. */
 const issueWith = (s: MatterState, id: string, kind: IssueKind, title: string, detail: string, gate: IssueGate, severity: IssueSeverity, resolveBy?: string | null, event?: string | null): NewEvent => { const r = issue(s, id, kind, title, detail, gate); return { ...r, payload: { ...(r.payload as object), severity, ...(resolveBy ? { resolveBy } : {}), ...(event ? { event } : {}) } } as NewEvent; };
+/** A title or lease read after exchange: the contract binds, so it is not re-run through the report; a person looks at what is new. */
+function lateTitleInformation(s: MatterState, documentId: string, what: string, entries: number): NewEvent[] {
+  if (s.completion.confirmedAt) reject('The purchase has completed: file the new copy as a document; it is not read as the title of the case.');
+  const title = `New title information after exchange: ${what}`;
+  if (openOf(s, 'title_defect', title)) reject(`${what} has already been raised as new information after exchange.`, 409);
+  const ev = issueWith(s, issueIds(s)(), 'title_defect', title, `${what} was read after contracts were exchanged${entries ? ` and shows ${entries} ${entries === 1 ? 'entry' : 'entries'} to check against what was reported` : ''}. Compare it with the copy reported on: anything new (a restriction, a charge, a notice) must be dealt with by completion; ask the other side, tell the client${s.hasLender ? ' and the lender' : ''}, and insure or refer it where it cannot be removed.`, 'completion', 'warning', null, 'late_title_information');
+  return [{ ...ev, payload: { ...(ev.payload as object), sourceDocumentId: documentId } } as NewEvent];
+}
 const openList = (s: MatterState, kind: IssueKind, prefix: string) => Object.values(s.issues).filter((i) => i.kind === kind && i.title.startsWith(prefix) && (i.status === 'open' || i.status === 'negotiating'));
 const resolvedBy = (id: string, note: string): NewEvent => ({ type: 'issue_resolved', actor: SYSTEM, payload: { issueId: id, resolution: 'funds_in_place', note, costPennies: null, paidBy: null } });
 
@@ -3590,6 +3600,8 @@ function fundingEvents(s: MatterState, actor: Actor, hasLender: boolean, reason:
   // The funds were evidenced for the old plan: a mortgage dropped means the whole price from the clients' own money; one added means the lender must know where the deposit comes from.
   if (s.proofOfFunds.status !== 'not_started' && !openOf(s, 'source_of_funds', 'Funds: re-evidence')) funded.push(issue(s, nextIssueId(s), 'source_of_funds', `Funds: re-evidence for ${hasLender ? 'a mortgage purchase' : 'a cash purchase'}`, hasLender ? 'The purchase now has a mortgage: the deposit and costs are still the clients\' own money to evidence, and the lender will ask where the deposit comes from.' : 'The purchase is now cash: the whole price, SDLT and costs come from the clients\' own money. Evidence the new total with a further proof-of-funds round.', 'exchange'));
   funded.push(...lapseExchangeAuthority(s, hasLender ? 'the purchase is now funded by a mortgage' : 'the purchase is now a cash purchase'));
+  // Who must hear of it: the lender (stood down, or its details to get) and the other side, whose timing may move.
+  if (!openOf(s, 'other', hasLender ? 'Now with a mortgage' : 'Now a cash purchase')) funded.push(issueWith(s, issueIds(s, funded)(), 'other', hasLender ? 'Now with a mortgage: the lender and the other side' : 'Now a cash purchase: the lender and the other side', hasLender ? `The client now buys with a mortgage (${reason}). Get the lender and broker, tell the other side, and expect the offer before exchange: the mortgage step is back on the case and is chased.` : `The client now buys without the mortgage (${reason}). Tell the lender to close its instructions and tell the other side; the whole price is now the clients' own money.`, 'none', 'info', null, hasLender ? 'funding_to_mortgage' : 'funding_to_cash'));
   return funded;
 }
 

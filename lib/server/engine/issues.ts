@@ -111,6 +111,10 @@ export const ISSUE_KINDS = [
   'third_party_encumbrance',
   'document_missing',
   'disclosure_concern',
+  'share_of_freehold',
+  'mortgagee_sale',
+  'equity_loan_redemption',
+  'undervalue_transfer',
   // completion
   'completion_failure',
   // survey / physical condition
@@ -303,6 +307,10 @@ const KIND_SPECS_BASE: Array<Omit<IssueKindSpec, 'severity' | 'workstreams' | 't
   { kind: 'third_party_encumbrance', group: 'property', label: 'Third-party arrangement', arisesFrom: 'a solar-panel roof lease, a septic tank (general binding rules), overage, a s.106, a rentcharge, a guarantee that must be assigned', gate: 'exchange', stages: PRE, resolutions: ['evidence_provided', 'lender_confirmed', 'works_before_exchange', 'indemnity_policy', 'accepted_as_is', 'other'], note: 'A solar lease must be assignable and lender-acceptable; a non-compliant septic tank must be replaced or the price reflect it.' },
   { kind: 'document_missing', group: 'property', label: 'Document missing', arisesFrom: 'FENSA / gas / electrical certificates, guarantees, the EPC, planning decision notices the seller cannot find', gate: 'exchange', stages: PRE, resolutions: ['received', 'evidence_provided', 'indemnity_policy', 'accepted_as_is', 'other'], note: 'Often ends in a cheap indemnity or acceptance; sometimes the first sign of a bigger regs problem.' },
   { kind: 'disclosure_concern', group: 'property', label: 'Disclosure concern', arisesFrom: 'TA6 answers that contradict the survey or searches, an undisclosed neighbour dispute, a complaint history, a death at the property', gate: 'exchange', stages: PRE, resolutions: ['evidence_provided', 'price_reduced', 'accepted_as_is', 'other'], note: 'Misrepresentation exposure after completion; further enquiries first, then advice.' },
+  { kind: 'share_of_freehold', group: 'leasehold', label: 'Share of freehold', arisesFrom: 'an enrolment shape: a flat sold with a share in the company that owns the freehold (or the freehold held by the leaseholders jointly)', gate: 'exchange', stages: ['instruction', ...PRE], resolutions: ['evidence_provided', 'lender_confirmed', 'accepted_as_is', 'other'], note: 'Two titles and a company: the leasehold title, the freehold title in the company or the leaseholders\' names, the share certificate, a signed stock transfer form, the articles and register of members, the company\'s filings up to date. The lender usually needs both titles and the share.' },
+  { kind: 'mortgagee_sale', group: 'title', label: 'Sale by a lender or personal representative', arisesFrom: 'an enrolment shape: buying from a lender in possession, a receiver or executors who never lived there', gate: 'exchange', stages: ['instruction', ...PRE], resolutions: ['evidence_provided', 'indemnity_policy', 'accepted_as_is', 'other'], note: 'No property forms worth relying on and a limited (or no) title guarantee: the power of sale must have arisen and be exercisable, vacant possession must be given, and missing building regulations or planning evidence is usually covered by indemnity.' },
+  { kind: 'equity_loan_redemption', group: 'money', label: 'Help to Buy equity loan to repay', arisesFrom: 'an enrolment shape: a Help to Buy equity loan (Homes England / Target) secured as a second charge, repaid on sale or remortgage', gate: 'exchange', stages: ['instruction', ...PRE, ...POST_EX], resolutions: ['received', 'evidence_provided', 'accepted_as_is', 'other'], note: 'The repayment is the loan\'s share of the market value on an independent RICS valuation (valid three months), applied for through the redemption portal; the redemption statement comes from Homes England\'s administrator and the charge is discharged after completion.' },
+  { kind: 'undervalue_transfer', group: 'title', label: 'Transfer at an undervalue', arisesFrom: 'an enrolment shape: a sale or gift of equity below market value', gate: 'exchange', stages: ['instruction', ...PRE], resolutions: ['indemnity_policy', 'lender_confirmed', 'evidence_provided', 'accepted_as_is', 'other'], note: 'If the seller becomes insolvent within five years the transaction can be set aside (Insolvency Act 1986 s.339 / s.238): the usual protection is an insolvency-act indemnity policy, the seller\'s solvency declaration, and the lender told of the true price.' },
   // ── completion ──
   { kind: 'completion_failure', group: 'completion', label: 'Completion failure', arisesFrom: 'lender funds late, the CHAPS cut-off missed, chain money not through, keys not released, a removal van on the drive and no money', gate: 'completion', stages: ['pre_completion'], resolutions: ['completed_late', 'funds_in_place', 'other'], note: 'Late-completion interest under the standard conditions; a notice to complete if it slips further.' },
   { kind: 'survey_report_outstanding', group: 'property', label: 'Survey done, report not on file', arisesFrom: 'the client or the agent says the survey has been carried out, but no report has been filed', gate: 'none', stages: PRE, resolutions: ['received', 'accepted_as_is', 'other'], note: 'Raised from an email or a note. The surveyor reports to the client, not to us: ask the client for it. Nothing about the physical condition is recorded until the report itself is on file and read.' },
@@ -338,7 +346,7 @@ const KIND_SPECS_BASE: Array<Omit<IssueKindSpec, 'severity' | 'workstreams' | 't
   { kind: 'building_safety', group: 'leasehold', label: 'Building Safety Act', arisesFrom: 'the management pack: a relevant building (11 m / 5 storeys) without a leaseholder deed of certificate or landlord\'s certificate, or with remediation outstanding', gate: 'exchange', stages: ['pre_contract', 'contract_review', 'pre_exchange'], resolutions: ['evidence_provided', 'lender_confirmed', 'accepted_as_is', 'other'], note: 'The lender will need the certificates (and possibly an EWS1) before it lends; the buyer inherits the leaseholder protections only if the certificate chain is intact.' },
   { kind: 'file_locked', group: 'other', label: 'Password-protected file', arisesFrom: 'a PDF that arrived password-protected (bank statements, ID scans, reports); the password usually comes separately, by email, text or phone', gate: 'none', stages: ['instruction', ...PRE, ...POST_EX], resolutions: ['evidence_provided', 'other'], note: 'Nothing can be read from it until it is unlocked; the unlocked copy is kept, the password is not.' },
   { kind: 'send_failed', group: 'other', label: 'Message could not be sent', arisesFrom: 'an email, WhatsApp message, form or order the engine or a person tried to send and the mailbox or provider refused (an expired Microsoft 365 connection, no address on the case, a provider outage)', gate: 'none', stages: ['instruction', ...PRE, ...POST_EX], resolutions: ['sent_another_way', 'evidence_provided', 'accepted_as_is', 'other'], note: 'Never silent: the failure is a task with the fix and the message to send by hand.' },
-  { kind: 'other', group: 'other', label: 'Other', arisesFrom: 'anything else the handler needs the matter to wait for', gate: 'exchange', stages: ['instruction', ...PRE, ...POST_EX], resolutions: [...ISSUE_RESOLUTIONS], note: '' },
+  { kind: 'other', group: 'other', label: 'Other', arisesFrom: 'anything else the handler needs the matter to wait for', gate: 'exchange', stages: ['instruction', ...PRE, ...POST_EX], resolutions: ['evidence_provided', 'received', 'consent_obtained', 'dates_replanned', 'accepted_as_is', 'other'], note: '' },
 ];
 
 /** Behaviour per kind (docs/case-model.md §5). Severity / escalation / owner / actions are the MLRO's and the head of conveyancing's to tune. */
@@ -428,6 +436,10 @@ const BEHAVIOUR: Record<IssueKind, { severity: IssueSeverity; workstreams: Works
   file_locked: { severity: 'warning', workstreams: [], threatens: [], actions: [], responsible: 'conveyancer', escalateAfterWorkingDays: 2 },
   send_failed: { severity: 'warning', workstreams: [], threatens: [], actions: [], responsible: 'conveyancer', escalateAfterWorkingDays: 2 },
   other: { severity: 'warning', workstreams: [], threatens: ['exchange'], actions: [], responsible: 'conveyancer', escalateAfterWorkingDays: null },
+  share_of_freehold: { severity: 'warning', workstreams: ['leasehold', 'title'], threatens: ['exchange'], actions: ['Read both titles', 'Get the share certificate, the stock transfer form, the articles and the register of members', 'Report both titles and the share to the lender'], responsible: 'conveyancer', escalateAfterWorkingDays: 10 },
+  mortgagee_sale: { severity: 'warning', workstreams: ['title', 'contract'], threatens: ['exchange'], actions: ['Confirm the power of sale has arisen and is exercisable', 'Advise the client on buying without the seller\'s knowledge', 'Quote indemnities for what cannot be answered'], responsible: 'conveyancer', escalateAfterWorkingDays: 10 },
+  equity_loan_redemption: { severity: 'warning', workstreams: ['completion'], threatens: ['exchange', 'completion'], actions: ['Client books the RICS valuation and applies to redeem', 'Get the redemption statement before exchange', 'Repay on completion and get the discharge'], responsible: 'client', escalateAfterWorkingDays: 10 },
+  undervalue_transfer: { severity: 'warning', workstreams: ['title', 'mortgage'], threatens: ['exchange'], actions: ['Quote an insolvency-act indemnity', 'Get the seller\'s solvency declaration', 'Tell the lender the true price'], responsible: 'conveyancer', escalateAfterWorkingDays: 10 },
 };
 
 /** Kinds that are context: they never hold a gate or make a task. */
@@ -620,6 +632,7 @@ export const ISSUE_CHIP: Record<IssueKind, string> = {
   disclosure_concern: 'Disclosure', completion_failure: 'Completion', survey_further_investigation: 'Further Investigation', survey_report_outstanding: 'Survey Report',
   transaction_at_risk: 'At Risk', mortgage_at_risk: 'Mortgage At Risk', unknown_correspondent: 'Unknown Sender', document_revised: 'Revised Document',
   document_mismatch: 'Mismatch', file_locked: 'Locked File', send_failed: 'Unsuccessful', other: 'Issue',
+  share_of_freehold: 'Share Of Freehold', mortgagee_sale: 'Lender Or Executor Sale', equity_loan_redemption: 'Equity Loan', undervalue_transfer: 'Undervalue',
 };
 
 /**
@@ -735,6 +748,24 @@ const STEPS_BY_KIND: Partial<Record<IssueKind, IssueStep[]>> = {
   building_safety: [ENQUIRY, EVIDENCE('Upload The EWS1 Or Landlord Certificate'), TELL_LENDER, LENDER_OK, ACCEPTS('Client Advised In Writing')],
   boundary_discrepancy: [ENQUIRY, outcome('Record A Boundary Agreement', 'deed_or_declaration'), INDEMNITY, REDUCE, ACCEPTS('Client Advised In Writing')],
   missing_consent: [ENQUIRY, outcome('Upload The Consent', 'consent_obtained'), outcome('Record Retrospective Consent', 'retrospective_consent'), INDEMNITY, ACCEPTS('Client Advised In Writing')],
+  share_of_freehold: [
+    msg('seller_solicitor', 'Ask For The Share Documents', "Ask the seller's solicitor for the freehold title, the share certificate, a signed stock transfer form, the company's articles and register of members, confirmation its filings and accounts are up to date, and whether the lease is to be extended or varied on the sale", "Please let us have the freehold title, the share certificate, a signed stock transfer form, the company's articles and register of members, and confirmation that the company's filings are up to date."),
+    EVIDENCE('Upload The Share Certificate And Transfer Form'), TELL_LENDER, LENDER_OK, ACCEPTS('Client Advised In Writing'),
+  ],
+  mortgagee_sale: [
+    ENQUIRY,
+    msg('client', 'Explain Buying From A Lender Or Executors', "Tell the client plainly what buying from a lender in possession or from executors means: the seller knows little about the property, the forms and replies may be thin, the title guarantee is limited, it is sold as seen, so the survey and searches matter more and some gaps are covered by indemnity", 'The seller is selling as a lender or personal representative and knows little about the property, so we rely more on the searches, your survey and indemnity cover for any gaps. We will tell you what is not covered.'),
+    EVIDENCE("Upload The Evidence Of The Power Of Sale"), INDEMNITY, ACCEPTS('Client Advised In Writing'),
+  ],
+  equity_loan_redemption: [
+    msg('client', 'Ask The Client To Start The Redemption', 'Ask the client to book an independent RICS valuation and apply to redeem the equity loan through the redemption portal now, since the statement is needed before exchange and the valuation lasts three months', 'Your Help to Buy equity loan is repaid from the sale. Please book an independent RICS valuation and apply to redeem through the redemption portal now, and let us know when you have done so.'),
+    outcome('Upload The Redemption Statement', 'received', 'money'), deadline('Valuation Expires', 60), ACCEPTS('Client Advised In Writing'),
+  ],
+  undervalue_transfer: [
+    INDEMNITY, EVIDENCE("Upload The Seller's Solvency Declaration"),
+    msg('lender', 'Tell The Lender The True Price', 'Tell the lender the transaction is at an undervalue (with the market value and the price) as the Lenders\' Handbook requires, and ask whether they are content to lend', 'We report that this transaction is at an undervalue. Please confirm you are content to proceed.'),
+    LENDER_OK, refer('partner'), ACCEPTS('Client Advised In Writing'),
+  ],
   lease_defect: [ENQUIRY, outcome('Record A Deed Of Variation', 'deed_of_variation'), INDEMNITY, TELL_LENDER, LENDER_OK],
   short_lease: [
     msg('client', 'Advise On The Short Lease', 'Advise the client plainly on the short lease: its effect on value and on mortgaging and selling later; that they can extend after two years\' ownership, or the seller can serve the statutory notice now and assign its benefit; the likely premium', 'The lease has {issue}. This affects the value and future mortgages. It can be extended: either the seller serves the notice now and passes it to you, or you can after two years.'),
@@ -894,6 +925,79 @@ const STEPS_BY_KIND: Partial<Record<IssueKind, IssueStep[]>> = {
  * handled like a missed completion, though both are completion failures). Keyed by the event (issue.event).
  */
 const STEPS_BY_EVENT: Record<string, IssueStep[]> = {
+  // Selling a leasehold flat: the seller gives the leaseholder deed of certificate (Building Safety Act 2022, Sch 8) for the buyer, the lender and the landlord.
+  deed_of_certificate: [
+    msg('client', 'Ask The Client For The Deed Of Certificate', "Ask the client to complete and sign, as a deed in front of a witness, the leaseholder deed of certificate (whether the building is 11 m or 5 storeys or more, whether the flat was their main home on 14 February 2022, and how many properties they owned then), with evidence of their address on that date; or tell us if the building is under 11 m and 5 storeys", 'The buyer and their lender will ask for the leaseholder deed of certificate under the Building Safety Act. Please complete and sign the enclosed deed in front of a witness and send it back with proof of your address on 14 February 2022, or let us know if the building is under 11 metres and under five storeys.'),
+    EVIDENCE('Upload The Signed Deed Of Certificate'),
+    msg('seller_solicitor', "Tell The Buyer's Solicitor", "Tell the buyer's solicitor the leaseholder deed of certificate is with us (or being signed) and will go to the landlord and to them", 'Our client has given the leaseholder deed of certificate. We are sending it to the landlord and enclose a copy for you.'),
+    outcome('Not A Relevant Building (Under 11 m And 5 Storeys)', 'other', 'check', true),
+  ],
+  // Unregistered land, buying: the epitome examined, the two searches unregistered land needs, first registration after.
+  unregistered_land: [
+    msg('seller_solicitor', 'Ask For The Epitome And Deeds', "Ask the seller's solicitor for a full epitome: a good root of title at least 15 years old, every conveyance and mortgage since, each dated, stamped and executed, any receipted mortgages, and confirm the original deeds will be handed over on completion", 'The title is unregistered. Please let us have a full epitome from a good root at least 15 years old, with every conveyance and receipted mortgage since, and confirm the original deeds will be handed over on completion.'),
+    done('Index Map Search (SIM) Ordered', 'Reference', 'search'),
+    done('Land Charges Searches (K15) Ordered', 'Names Searched And The Years Each Owned It', 'search'),
+    EVIDENCE('Upload The Clear Search Results'),
+    outcome('Record A Statutory Declaration For Missing Deeds', 'deed_or_declaration', 'doc', true),
+    INDEMNITY,
+  ],
+  // Unregistered land, selling: the epitome is ours to give from the client's deeds.
+  unregistered_land_sale: [
+    msg('client', 'Ask For The Original Deeds', 'Ask the client for every original deed they hold (conveyances, mortgages, receipts, statutory declarations), or where they are (a bank, a previous solicitor), and whether any are missing', 'Your property is not registered at HM Land Registry, so the buyer needs the original title deeds. Please send us every deed you hold, or tell us where they are kept.'),
+    done('Epitome Sent To The Buyer\'s Solicitor', 'What Was Sent And When', 'doc'),
+    EVIDENCE('Upload The Epitome'),
+    outcome('Record A Statutory Declaration For Missing Deeds', 'deed_or_declaration', 'doc', true),
+  ],
+  // The title or lease read again after contracts were exchanged: the contract binds; what changed is put to the people who must know.
+  late_title_information: [
+    msg('seller_solicitor', 'Ask The Other Side To Explain', "Ask the other side's solicitor to explain the new entry and confirm it will be removed or dealt with by completion", 'A fresh copy of the title shows something we had not seen before exchange. Please explain it and confirm how it will be dealt with by completion.'),
+    msg('client', 'Tell The Client', 'Tell the client plainly that a document read after exchange shows something new, what it means for them, and what we are doing about it', 'Something new has come up on the title since contracts were exchanged. We are looking into it with the other side and will advise you shortly.'),
+    TELL_LENDER, INDEMNITY, refer('partner'),
+    outcome('Checked: Nothing Changes', 'other', 'check', true),
+  ],
+  // The purchase is now funded by a mortgage: the lender's details, and the other side told the timing may move.
+  funding_to_mortgage: [
+    msg('client', 'Ask For The Lender And Broker', "Ask the client which lender and broker, when the application went in, and when the valuation is booked; tell them the lender's offer is now needed before exchange", 'You will now buy with a mortgage. Please let us know the lender, your broker and when your application went in; we need the mortgage offer before we can exchange.'),
+    msg('seller_solicitor', 'Tell The Other Side', "Tell the seller's solicitor our client now buys with a mortgage and give a realistic view of the timing", 'Please note our client will now be buying with the help of a mortgage. We will keep you updated on the offer.'),
+    outcome("Lender's Instructions Received", 'received', 'doc', true),
+  ],
+  // The purchase is now cash: the lender stood down, the other side told, the money evidenced again.
+  funding_to_cash: [
+    msg('lender', 'Tell The Lender We Do Not Need The Loan', 'Tell the lender (or the broker) the client is now buying without the mortgage and ask them to close our instructions', 'Our client will now complete this purchase without a mortgage. Please close your instructions to us on this matter.'),
+    msg('seller_solicitor', 'Tell The Other Side', "Tell the seller's solicitor our client now buys without a mortgage", 'Please note our client will now be buying without a mortgage.'),
+    outcome('Everyone Told', 'other', 'check', true),
+  ],
+  // The client takes the file to another firm: their authority, the bill, the file and the case closed here.
+  moving_firm: [
+    msg('client', 'Ask For Their Written Authority', "Ask the client to confirm in writing that they are moving the file, with the new firm's name and contact, and tell them what is owed on the bill", 'Please confirm in writing that you would like us to transfer your file, and let us have the details of your new solicitors. We will send our bill to date.'),
+    EVIDENCE('Upload Their Authority'),
+    msg('seller_solicitor', 'Tell The Other Side', "Tell the other side's solicitor our client is instructing another firm and give the new firm's details once known", 'Please note that our client is instructing new solicitors. We will let you have their details shortly.'),
+    done('File Sent To The New Firm', 'How And When It Went'),
+    closeCase('client_withdrew', 'Close The Case'),
+  ],
+  // We stop acting: notice to the client, the other side told, the file closed; an AML reason is never given.
+  ceasing_to_act: [
+    msg('client', 'Give The Client Notice', 'Give the client reasonable notice in writing that we will stop acting, with the date and what they must do next (never the reason where it is an AML matter)', 'We write to let you know that we will no longer be able to act for you on this matter. Please make arrangements for new representation.'),
+    msg('seller_solicitor', 'Tell The Other Side', "Tell the other side's solicitor we are no longer acting, without giving a reason", 'Please note that we are no longer acting for our client in this matter.'),
+    refer('colp', 'Refer To The COLP'),
+    closeCase('other', 'Close The Case'),
+  ],
+  // A copy the client asked for that is not on the file: find it, or tell them where it is.
+  copy_not_found: [
+    outcome('Upload It', 'received'),
+    msg('seller_solicitor', 'Ask The Other Side For A Copy', "Ask the other side's solicitor for a copy of the document the client asked for", 'Please could you let us have a further copy of the document?'),
+    msg('client', 'Tell The Client', 'Tell the client we are getting the copy and when they will have it', 'We are obtaining a copy of the document you asked for and will send it to you shortly.'),
+  ],
+  // CONVEYi held back something it would have done: a person does it, or takes the case over.
+  automation_blocked: [TAKE_OVER, refer('partner'), outcome('Done By Hand', 'evidence_provided', 'check', true)],
+  // A client's proof-of-funds answers could not be saved: they are safe on the case; a person files them.
+  pof_save_failed: [outcome('Filed By Hand', 'evidence_provided', 'check', true), TAKE_OVER],
+  // InTouch says cancelled, but contracts are exchanged here: the contract binds; a partner decides.
+  cancelled_after_exchange: [
+    msg('seller_solicitor', 'Ask The Other Side', "Ask the other side's solicitor to confirm the position: contracts are exchanged, so ask whether completion is still intended or a notice to complete or rescission is in play", 'Our records show contracts were exchanged on this matter. Please confirm whether your client still intends to complete.'),
+    msg('client', 'Tell The Client', 'Tell the client the case system shows the matter cancelled but contracts are exchanged and binding, and that we are confirming the position', 'We are confirming the position on your transaction with the other side. Contracts were exchanged, so they remain binding, and we will update you shortly.'),
+    refer('partner'), DATES, FATAL,
+  ],
   payment_misdirected: [
     done('Recall Requested From Our Bank', 'Who You Spoke To And The Reference', 'money'),
     done('Receiving Bank Asked To Freeze It', 'Bank And Reference', 'shield'),
@@ -939,7 +1043,7 @@ const STEPS_BY_EVENT: Record<string, IssueStep[]> = {
 };
 
 /** Kinds whose own steps are the buyer's (an enquiry of the other side): acting for the seller, they are put to our client. */
-const ENQUIRED_OF_SELLER: ReadonlySet<IssueKind> = new Set<IssueKind>(['new_build_pack', 'shared_ownership_terms', 'right_to_buy_terms', 'flying_freehold', 'commonhold_terms', 'building_safety', 'boundary_discrepancy', 'missing_consent', 'lease_defect', 'short_lease', 'service_charge_issue', 'ground_rent_issue', 'search_adverse_entry', 'environmental_risk', 'third_party_encumbrance', 'disclosure_concern', 'contract_term', 'title_defect', 'missing_easement', 'restrictive_covenant', 'planning_permission_missing', 'building_regs_missing', 'title_restriction', 'enquiry_unanswered', 'enquiry_unsatisfactory', 'survey_defect', 'document_missing', 'third_party_consent', 'occupier_consent']);
+const ENQUIRED_OF_SELLER: ReadonlySet<IssueKind> = new Set<IssueKind>(['share_of_freehold', 'new_build_pack', 'shared_ownership_terms', 'right_to_buy_terms', 'flying_freehold', 'commonhold_terms', 'building_safety', 'boundary_discrepancy', 'missing_consent', 'lease_defect', 'short_lease', 'service_charge_issue', 'ground_rent_issue', 'search_adverse_entry', 'environmental_risk', 'third_party_encumbrance', 'disclosure_concern', 'contract_term', 'title_defect', 'missing_easement', 'restrictive_covenant', 'planning_permission_missing', 'building_regs_missing', 'title_restriction', 'enquiry_unanswered', 'enquiry_unsatisfactory', 'survey_defect', 'document_missing', 'third_party_consent', 'occupier_consent']);
 const CLIENT_ONLY: ReadonlySet<IssueGroup> = new Set(['funds_aml']);
 const NO_STEPS: ReadonlySet<IssueKind> = new Set(['file_locked', 'unknown_correspondent', 'send_failed', 'document_revised']);
 

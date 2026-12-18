@@ -100,7 +100,7 @@ export async function readSubmission(requestId: string): Promise<{ read: boolean
         const s = await svc.getState(req.tenant_id, req.matter_id);
         const title = "The client's proof-of-funds form is in but could not be read";
         if (s.enrolled && !Object.values(s.issues).some((i) => i.status === 'open' && i.title === title)) {
-          await svc.run(req.tenant_id, req.matter_id, { type: 'raise_issue', actor: SYSTEM, kind: 'other', title, detail: `${reason}. The answers and files are safe on the case; the system tries again on its next sweep. If it keeps failing, open the files under Documents and review by hand.`, gate: 'none', severity: 'warning' });
+          await svc.run(req.tenant_id, req.matter_id, { type: 'raise_issue', actor: SYSTEM, kind: 'other', title, detail: `${reason}. The answers and files are safe on the case; the system tries again on its next sweep. If it keeps failing, open the files under Documents and review by hand.`, gate: 'none', severity: 'warning', event: 'pof_save_failed' });
         }
       } catch { /* logged below */ }
       console.error('[pof] submission could not be read', requestId, reason);

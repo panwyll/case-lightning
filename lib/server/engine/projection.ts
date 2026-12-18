@@ -388,6 +388,9 @@ function applyInPlace(s: MatterState, e: EngineEvent): MatterState {
     }
     case 'lease_extracted': {
       const p = e.payload as Payloads['lease_extracted'];
+      reportOutOfDate(s, 'the lease was read again');
+      // Read after the report went: a supplementary report is due (property.md 9.3).
+      if (s.reportOnTitle.status === 'sent' && !s.exchange.exchangedAt) s.reportOnTitle = { ...s.reportOnTitle, status: 'not_started', interim: false, interimSentAt: s.reportOnTitle.sentAt, sentAt: null };
       s.title.lease = p.facts;
       s.title.leaseDocumentId = e.sourceDocumentId ?? s.title.leaseDocumentId;
       if (s.title.facts) s.title.facts = { ...s.title.facts, lease: p.facts };

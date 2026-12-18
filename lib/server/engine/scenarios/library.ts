@@ -526,6 +526,13 @@ export const SCENARIOS: Scenario[] = [
         await c.svc.titleReceived(c.tenantId, c.matterId, doc);
       }),
       step('title_decision', 'The registered charge is decided by a person', async (c) => { await c.resolve('title', 'approve', 'Registered charge: to be redeemed on completion.'); }, { decision: 'title' }),
+      step('deed_of_certificate', 'The client signs the leaseholder deed of certificate (Building Safety Act)', async (c) => {
+        const s = await c.svc.getState(c.tenantId, c.matterId);
+        for (const i of Object.values(s.issues).filter((x) => x.event === 'deed_of_certificate' && (x.status === 'open' || x.status === 'negotiating'))) {
+          const evidence = await c.doc({ docType: 'SUPPORTING_DOCUMENT', fileName: 'leaseholder-deed-of-certificate.txt', facts: { content: 'Leaseholder deed of certificate, signed and witnessed' }, body: 'Leaseholder deed of certificate: signed by the seller as a deed, witnessed, with proof of address on 14 February 2022.' });
+          await c.run({ type: 'resolve_issue', issueId: i.id, resolution: 'evidence_provided', note: 'Signed deed of certificate received and sent to the landlord.', documentId: evidence });
+        }
+      }),
       step('pack_sent', 'Contract pack sent to the buyer\'s solicitor', async (c) => { await c.run({ type: 'contract_pack_sent' }); }),
       step('redemption_request', 'Redemption statement requested', async (c) => { const st = await c.svc.getState(c.tenantId, c.matterId); if (st.redemption.status === 'not_started') await c.run({ type: 'request_redemption_statement', lender: c.cast.sellerLender }); }),
       step('redemption', 'Redemption statement received', async (c) => { await c.run({ type: 'redemption_statement_received', redemptionPennies: 9_000_000, validUntil: F.completionDate(3) }); }),

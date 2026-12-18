@@ -132,7 +132,7 @@ export async function applyCaseEnded(deps: InTouchSyncDeps, tenantId: string, c:
     } else {
       // Exchanged: a contract that ends needs a person (rescission, a notice to complete). Automation stops meanwhile.
       if (!s.manualHandling.required) await deps.engine.run(tenantId, ref.matterId, { type: 'mark_manual_handling', actor: SYSTEM, reason: 'InTouch shows this matter cancelled after exchange', detail: 'Check the position with the other side. Abandon the case here only once the contract has ended.' });
-      await deps.engine.run(tenantId, ref.matterId, { type: 'raise_issue', actor: SYSTEM, kind: 'other', title: 'Cancelled in InTouch after exchange', detail: `InTouch shows matter ${c.reference || c.id} cancelled, but contracts are exchanged here. Confirm the position with the other side's solicitor.`, gate: 'completion' }).catch((err) => deps.log('cancelled-after-exchange issue not raised', err));
+      await deps.engine.run(tenantId, ref.matterId, { type: 'raise_issue', actor: SYSTEM, kind: 'other', title: 'Cancelled in InTouch after exchange', detail: `InTouch shows matter ${c.reference || c.id} cancelled, but contracts are exchanged here. Confirm the position with the other side's solicitor.`, gate: 'completion', event: 'cancelled_after_exchange' }).catch((err) => deps.log('cancelled-after-exchange issue not raised', err));
     }
   } else {
     if (!deps.systemUserId) return; // the line needs someone to file it under: tried again next sync
