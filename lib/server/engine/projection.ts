@@ -641,6 +641,11 @@ function applyInPlace(s: MatterState, e: EngineEvent): MatterState {
       s.undertaking = { givenAt: e.createdAt, to: p.to, terms: p.terms, dischargedAt: null };
       break;
     }
+    case 'completion_information_replied': {
+      const p = e.payload as Payloads['completion_information_replied'];
+      s.completionInfoReplied = { at: e.createdAt, documentId: p.documentId };
+      break;
+    }
     case 'undertaking_discharged':
       if (s.undertaking) s.undertaking = { ...s.undertaking, dischargedAt: e.createdAt };
       break;

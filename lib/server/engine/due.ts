@@ -205,6 +205,7 @@ export function dueSteps(s: MatterState, now: Date = new Date()): DueStep[] {
   // ── Charges and undertakings (charges.ts) ──
   if ((seller || remo) && !exchanged && !completed) for (const c of (s.otherCharges ?? []).filter((x) => x.status === 'to_redeem')) add({ key: `charge_statement:${c.id}`, lane: 'redemption', title: `Get a redemption figure from ${c.chargee}` });
   if (seller && exchanged && !completed && anythingCharged(s) && !s.undertaking) add({ key: 'undertaking', lane: 'redemption', title: "Give the buyer's solicitor our undertaking to redeem (reply to their completion information)", dueDate: completionDate });
+  if (seller && exchanged && !completed && !anythingCharged(s) && !s.completionInfoReplied) add({ key: 'completion_information_reply', lane: 'completion', title: "Reply to the buyer's completion information (TA13)", dueDate: completionDate });
   if (buyer && exchanged && !completed && !s.completionInformation) add({ key: 'completion_information', lane: 'completion', title: "Record the seller's replies to completion information (TA13)", dueDate: completionDate });
   if (completed) for (const c of (s.otherCharges ?? []).filter((x) => x.status === 'received')) add({ key: `charge_redeemed:${c.id}`, lane: 'redemption', title: `Pay off ${c.chargee} and record it` });
   if (completed && s.undertaking && !s.undertaking.dischargedAt && allDischarged(s)) add({ key: 'undertaking_discharge', lane: 'registration', title: "Send the discharges to the buyer's solicitor: our undertaking is then done" });

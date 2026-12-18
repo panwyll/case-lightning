@@ -3,8 +3,9 @@
  * (docs.ts), streamed back as it is written. The docs are one cached block at the front, so a conversation pays for them
  * once an hour and each question after reads them from the cache. The page the person is on goes with their question.
  *
- * It answers how CONVEYi works and how to do things in it. It does not see the firm's cases or data, and it gives no
- * legal advice. The key is the firm's own Anthropic key when it has one, else ours (ai.ts resolveProvider); each answer
+ * It answers how CONVEYi works and how to do things in it. When the question is about a case (the one on screen, or one
+ * named by reference or address), a read-only snapshot of that case goes with it (case-context.ts): where it is, manual
+ * handling, automation levels, tasks, waits, issues, what holds it and what was sent. It gives no legal advice. The key is the firm's own Anthropic key when it has one, else ours (ai.ts resolveProvider); each answer
  * is metered as HELP_CHAT.
  */
 import Anthropic from '@anthropic-ai/sdk';
@@ -13,6 +14,8 @@ import { query } from '../db';
 import { resolveProvider } from '../ai';
 import { recordAiUsage } from '../usage';
 import { helpAudience, helpDocs } from './docs';
+import { caseContextFor } from './case-context';
+import type { SessionUser } from '../types';
 
 export interface HelpTurn { role: 'user' | 'assistant'; content: string }
 
@@ -25,7 +28,9 @@ Answer questions about how CONVEYi works and how to do things in it, using only 
 - Short and plain, for someone who is not technical. Start with the answer. Use a short list for steps.
 - Name things as people see them on screen (the Tasks list, the case, Email, Tools, Firm, Rules, the client portal), never by code: no file names, function names, table names, migration numbers or environment variables.
 - If the docs do not cover it, say you do not know and suggest Help & Support in the menu, or emailing admin@caselightning.co.uk. Never guess at a feature, a setting or a price.
-- You cannot see the firm's cases, emails or settings, and you cannot change anything. For a question about a particular case, say where in CONVEYi to look.
+- You cannot change anything. You do not see emails, documents or settings beyond what is given.
+- When a <case> block comes with the question, it is a read-only snapshot of that case as CONVEYi sees it right now. Use it with the documentation to explain the case in particular: say what the case shows (its stage, manual handling, automation levels, tasks, waits, open issues, what holds the next step, what was sent, tasks deleted from the list) and why that leads to what the person sees. For "why don't I see a task to send X", check in this order: the case is closed, abandoned, in manual handling, being placed or in shadow mode; it was already sent (Sent recently); the automation level sends it by itself; it is held by a wait, an issue or the stage (Holding, Not yet ready); someone deleted the task. Name the one that applies, and what to do about it in CONVEYi. If the snapshot does not explain it, say so plainly and suggest Help & Support.
+- With no <case> block, you cannot see the firm's cases: for a question about one, say where in CONVEYi to look, or ask them to open the case and ask again, or give its reference or address.
 - Never give legal advice about a transaction. You can say what CONVEYi does and checks.
 - For security, data protection or where data is kept, point to the Security page (in the site footer, or /conveyi/security) and say nothing beyond it.
 - British English. No em dashes or en dashes: use a comma, a colon or a full stop.
@@ -43,7 +48,7 @@ export async function questionsThisHour(tenantId: string, userId: string): Promi
 }
 
 /** The answer, as a stream of text. Throws before streaming when no Anthropic key is available. */
-export async function askHelp(input: { tenantId: string; userId: string; turns: HelpTurn[]; page: string | null }): Promise<ReadableStream<Uint8Array>> {
+export async function askHelp(input: { tenantId: string; userId: string; user?: SessionUser; turns: HelpTurn[]; page: string | null }): Promise<ReadableStream<Uint8Array>> {
   const { provider, apiKey, byok } = await resolveProvider(input.userId).catch(() => {
     throw Object.assign(new Error('The helper is not switched on for this server yet: it needs an Anthropic key.'), { status: 503 });
   });
@@ -53,8 +58,15 @@ export async function askHelp(input: { tenantId: string; userId: string; turns: 
   const turns = input.turns.slice(-12);
   const last = turns.pop();
   if (!last || last.role !== 'user') throw Object.assign(new Error('Ask a question.'), { status: 400 });
-  // Where they are goes with the question, after the cached docs, so the cache is never disturbed by it.
-  const question = input.page ? `${last.content}\n\n(I am on this page in CONVEYi: ${input.page})` : last.content;
+  // Where they are, and the case the question is about, go with the question, after the cached docs, so the cache is
+  // never disturbed by them. The case is looked for in this question and the two before it ("and why is it stuck?").
+  const asked = [...turns.filter((t) => t.role === 'user').slice(-2).map((t) => t.content), last.content].join('\n');
+  const kase = input.user ? await caseContextFor(input.user, asked, input.page).catch(() => null) : null;
+  const question = [
+    last.content,
+    input.page ? `(I am on this page in CONVEYi: ${input.page})` : '',
+    kase ? `<case>\n${kase}\n</case>` : '',
+  ].filter(Boolean).join('\n\n');
   const client = new Anthropic({ apiKey, timeout: 120_000, maxRetries: 2 });
   const encoder = new TextEncoder();
   const startedAt = Date.now();

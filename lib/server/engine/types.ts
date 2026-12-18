@@ -210,6 +210,7 @@ export const EVENT_TYPES = [
   'undertaking_given',
   'undertaking_discharged',
   'completion_information_received',
+  'completion_information_replied',
   'longstop_date_recorded',
   'sdlt_facts_recorded',
   'party_event_recorded',
@@ -1233,6 +1234,8 @@ export interface Payloads {
   undertaking_discharged: { note: string | null };
   /** The seller's solicitor's replies to completion information (TA13): the undertaking to redeem the seller's charges. */
   completion_information_received: { undertakingToRedeem: boolean; documentId: string | null };
+  /** On a sale with nothing charged: our replies to the buyer's completion information (TA13) sent. */
+  completion_information_replied: { documentId: string | null };
   longstop_date_recorded: { date: string };
   completion_payment_sent: { reference: string; sentAt: string };
   final_bill_delivered: { amountPennies: number; documentId: string | null };
@@ -1820,6 +1823,8 @@ export interface MatterState {
   undertaking: { givenAt: string; to: string; terms: string; dischargedAt: string | null } | null;
   /** On a purchase: the seller's solicitor's completion information (TA13), with their undertaking to redeem. */
   completionInformation: { receivedAt: string; undertakingToRedeem: boolean; documentId: string | null } | null;
+  /** On a sale with nothing charged: when our replies to the buyer's completion information (TA13) went. */
+  completionInfoReplied?: { at: string; documentId: string | null } | null;
   /** The client's money on this file, reconciled (engine/money.ts): asked for, received and cleared by payer; what is owed back. */
   money: ClientMoney;
   exchange: { conditionsMet: boolean; exchangedAt: string | null; completionDate: string | null; /** Formula C: our release given until a time today; while it is live we are bound to exchange if called (exchange.md 5.2). */ release?: { until: string; givenTo: string; at: string } | null; formula?: 'A' | 'B' | 'C' | null; spokeWith?: string | null; depositRoute?: 'held_by_us' | 'sent_to_seller_solicitor' | 'up_the_chain' | null };

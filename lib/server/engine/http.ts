@@ -109,6 +109,7 @@ export const userCommandSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('charge_statement_received'), chargeId: z.string().min(1).max(20), redemptionPennies: z.number().int().nonnegative(), validUntil: z.string().max(10).nullish(), documentId: z.string().uuid().nullish() }),
   z.object({ type: z.literal('charge_redeemed'), chargeId: z.string().min(1).max(20), amountPennies: z.number().int().nonnegative().nullish() }),
   z.object({ type: z.literal('charge_discharged'), chargeId: z.string().min(1).max(20), reference: z.string().max(120).nullish(), documentId: z.string().uuid().nullish() }),
+  z.object({ type: z.literal('completion_information_replied'), documentId: z.string().uuid().nullish() }),
   z.object({ type: z.literal('undertaking_given'), to: z.string().min(1).max(200), terms: z.string().min(1).max(1000) }),
   z.object({ type: z.literal('undertaking_discharged'), note: z.string().max(500).nullish() }),
   z.object({ type: z.literal('completion_information_received'), undertakingToRedeem: z.boolean().nullish(), documentId: z.string().uuid().nullish(), chargesCovered: z.array(z.string().max(160)).max(10).nullish() }),

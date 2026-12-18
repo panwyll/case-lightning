@@ -97,7 +97,7 @@ function lintTasks(s: MatterState, now: Date, c: Case, events: EngineEvent[] = [
     if (/\b0 working days\b/.test(i.what)) out.push(`"${i.what}" counts nothing (${i.id})`);
     if (/: [^:]+: [A-Z][^:]+: /.test(i.what)) out.push(`"${i.what}" nests one title in another (${i.id})`);
   }
-  if (process.env.TITLE_OUT) (require('node:fs') as typeof import('node:fs')).appendFileSync(process.env.TITLE_OUT, items.map((i) => `${c.tt}\t${i.bucket}\t${i.chip ?? ''}\t${i.what}\n`).join(''));
+  if (process.env.TITLE_OUT) (require('node:fs') as typeof import('node:fs')).appendFileSync(process.env.TITLE_OUT, items.map((i) => `${c.tt}\t${i.bucket}\t${i.chip ?? ''}\t${i.what}\t${s.stage}\t${c.id}\n`).join(''));
   if (process.env.CONTEXT_OUT) for (const d of pendingDecisions(s).filter((x) => x.kind !== 'proposal')) {
     const ctx = taskContext({ state: s, matter: { matterRef: 'TEST-001', propertyAddress: '1 Test Street, Testtown TE1 1ST' }, events, target: { kind: 'decision', decision: d } });
     const w = items.find((i) => i.ref?.id === d.eventId);
@@ -211,6 +211,7 @@ async function drive(c: Case, policy: Policy = 'approve') {
         cgt_facts: () => run({ type: 'record_cgt_facts', mainResidenceThroughout: true, ukResident: true }),
         longstop_date: () => run({ type: 'longstop_date_recorded', date: F.completionDate(26) }),
         undertaking: () => run({ type: 'undertaking_given', to: "The buyer's solicitor", terms: 'To redeem every charge and send the discharges' }),
+        completion_information_reply: () => run({ type: 'completion_information_replied', documentId: doc({ content: 'TA13 replies sent' }) }),
         completion_information: () => run({ type: 'completion_information_received', undertakingToRedeem: true, documentId: doc({ content: 'TA13 replies' }) }),
         undertaking_discharge: () => run({ type: 'undertaking_discharged' }),
         close_file: () => run({ type: 'close_matter' }),
@@ -247,7 +248,13 @@ async function drive(c: Case, policy: Policy = 'approve') {
       await run(cmd);
       return `issue ${i.kind} resolved (${resolution})`;
     }
-    // 4. Someone we are waiting on answers.
+    // 4. On a sale, the buyer's solicitor raises enquiries on the pack once it is out (unasked, as they do), so the walk
+    //    answers them from the Tasks list before exchange.
+    if (!buyer && side === 'seller' && s.contractPack.sentAt && !s.exchange.exchangedAt && !Object.keys(s.inboundEnquiries ?? {}).length) {
+      await run({ type: 'buyer_enquiries_received', enquiries: [{ question: 'Please confirm the boundary responsibilities shown in the TA6.' }, { question: 'Have any works been carried out needing building regulation approval?' }], documentId: doc({ content: "Buyer's enquiries" }) });
+      return "buyer's solicitor raised enquiries";
+    }
+    // 5. Someone we are waiting on answers.
     for (const w of m.waits) {
       const answer: Record<string, () => Promise<unknown>> = {
         id_check: () => svc.idCheckResultReceived(TENANT, MATTER, doc(c.flagged ? F.idRefer() : F.idClear()), w.subject || null),

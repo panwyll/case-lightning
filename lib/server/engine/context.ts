@@ -216,7 +216,25 @@ export function taskContext(input: { state: MatterState; matter: MatterFacts; ev
     }
     // A timer's escalation (a wait gone quiet, a deadline near): what it is about, in words.
     const ctx = taskContextOf(input);
-    return { ...ctx, headline: iso(target.decision.summary.split('\n')[0]), task: ctx.task.map((t) => ({ ...t, v: iso(t.v) })).filter((t) => t.k !== 'Why'), checklist: [], checks: [] };
+    const base = { ...ctx, headline: iso(target.decision.summary.split('\n')[0]), task: ctx.task.map((t) => ({ ...t, v: iso(t.v) })).filter((t) => t.k !== 'Why'), checklist: [], checks: [] };
+    // An issue nobody has moved: the least a senior needs to decide on it without opening the case.
+    const issueId = /^issue:([^:]+):stale:/.exec(target.decision.subject ?? '')?.[1];
+    const iss = issueId ? s.issues[issueId] : null;
+    if (iss) {
+      const last = iss.history?.length ? iss.history[iss.history.length - 1] : null;
+      const rows = [
+        { k: 'Issue', v: iss.title.replace(/\s*\[[a-z-]+:[^\]]*\]/g, '') },
+        ...(iss.detail ? [{ k: 'Detail', v: iss.detail.slice(0, 400) }] : []),
+        { k: 'Raised', v: day(iss.raisedAt) ?? iss.raisedAt.slice(0, 10) },
+        { k: 'Last Moved', v: `${day(iss.updatedAt) ?? iss.updatedAt.slice(0, 10)}${last?.what ? `: ${last.what}` : ''}` },
+        { k: 'Holding', v: iss.gate === 'none' ? 'Nothing' : cap(String(iss.gate).replace(/_/g, ' ')) },
+        ...(iss.resolveBy ? [{ k: 'Resolve By', v: day(iss.resolveBy) ?? iss.resolveBy }] : []),
+        ...(iss.party ? [{ k: 'Concerns', v: iss.party }] : []),
+        ...(iss.enquiryIds?.length ? [{ k: 'Enquiries', v: `${iss.enquiryIds.length} raised on it` }] : []),
+      ];
+      return { ...base, task: [...rows, ...base.task.filter((t) => !rows.some((r) => r.k === t.k))] };
+    }
+    return base;
   }
   return taskContextOf(input);
 }
@@ -745,6 +763,9 @@ function buildChecklistItems(s: MatterState, d: DecisionState, checks: string[],
     const out: ChecklistItem[] = [
       item('The registered proprietor is the seller named in the contract', sellers ? 'flag' : x.crosschecks.some((c) => c.check === 'seller_names' && c.status === 'match') ? 'ok' : 'open', [
         { text: `${f?.titleNumber ?? 'Title'} · ${f?.tenure ?? 'tenure unknown'}${f?.unregistered ? ' · UNREGISTERED' : ''}`, documentId: docId },
+        // The two names side by side, so the check is made by reading, not by opening the file.
+        ...(f?.proprietors?.length ? [{ text: `Registered proprietor${f.proprietors.length === 1 ? '' : 's'}: ${f.proprietors.join(' & ')}`, documentId: docId }] : []),
+        ...(x.matter.sellerNames?.filter(Boolean).length ? [{ text: `Selling, on this case: ${x.matter.sellerNames.filter(Boolean).join(' & ')}` }] : []),
         ...(sellers ? [{ text: sellers.message, warn: true }] : []),
       ]),
       item(f?.restrictions.length ? (f.restrictions.length === 1 ? 'Restriction on the title' : `${f.restrictions.length} restrictions on the title`) : 'Restrictions: whose consent or certificate is needed before registration', f?.restrictions.length ? 'flag' : 'ok', f?.restrictions.length ? entries('restriction', f.restrictions) : [{ text: 'No restriction on the proprietorship register' }]),
@@ -805,6 +826,7 @@ function buildChecklistItems(s: MatterState, d: DecisionState, checks: string[],
     const party = d.subject && s.partyChecks[d.subject] ? s.partyChecks[d.subject].label : x.matter.buyerNames?.[0] ?? x.matter.sellerNames?.[0] ?? 'the client';
     const names = mismatch('buyer_names') ?? mismatch('seller_names');
     const nameFlags = (f?.flags ?? []).filter((fl) => /NAME/i.test(fl.code));
+    const ours = ((profileOf(s.transactionType).side === 'seller' ? x.matter.sellerNames : x.matter.buyerNames) ?? []).filter((n): n is string => !!n);
     const addressFlags = (f?.flags ?? []).filter((fl) => /ADDRESS/i.test(fl.code));
     return [
       item(`The check on ${party} ${f?.outcome === 'clear' ? 'came back clear' : f?.outcome === 'fail' ? 'failed' : 'was referred'}`, f?.outcome === 'clear' ? 'ok' : 'flag', [
@@ -813,7 +835,11 @@ function buildChecklistItems(s: MatterState, d: DecisionState, checks: string[],
         ...(f?.flags ?? []).filter((fl) => !/NAME|ADDRESS|PEP|SANCTION/i.test(fl.code)).map((fl) => flagEv(fl)),
       ]),
       // The provider's own reading of the name or the address outweighs a loose match between the documents ("Jon" and "Jonathan" read alike).
-      item('Names on the ID match the instruction, the contract and the title exactly', names || nameFlags.length ? 'flag' : x.crosschecks.some((c) => /names/.test(c.check) && c.status === 'match') ? 'ok' : 'open', [...(names ? [{ text: names.message, warn: true }] : []), ...nameFlags.map((fl) => flagEv(fl))]),
+      item('Names on the ID match the instruction, the contract and the title exactly', names || nameFlags.length ? 'flag' : x.crosschecks.some((c) => /names/.test(c.check) && c.status === 'match') ? 'ok' : 'open', [
+        ...(f?.nameCheck?.client ? [{ text: `Named on the check: ${f.nameCheck.client}` }] : []),
+        ...(ours.length ? [{ text: `Our client${ours.length === 1 ? '' : 's'} on the instruction: ${ours.join(' & ')}` }] : []),
+        ...(names ? [{ text: names.message, warn: true }] : []), ...nameFlags.map((fl) => flagEv(fl)),
+      ]),
       item('Address on the proof of address matches the correspondence address', addressFlags.length ? 'flag' : 'open', addressFlags.map((fl) => flagEv(fl))),
       item('Document in date and not flagged as tampered', 'open'),
       ...(f?.flags.some((fl) => /PEP|SANCTION/i.test(fl.code)) ? [item('PEP or sanctions hit: escalate, never approve alone', 'flag', f.flags.filter((fl) => /PEP|SANCTION/i.test(fl.code)).map((fl) => flagEv(fl)))] : []),
@@ -855,7 +881,10 @@ function buildChecklistItems(s: MatterState, d: DecisionState, checks: string[],
         ...rv.unverified.slice(0, 6).map((u) => ({ text: `Not found in the documents: ${u.value}`, warn: true })),
       ] : [{ text: 'Not yet checked against the documents on file' }]),
       item(pendingBits.length ? 'Report must list what is outstanding' : 'Everything the report covers has come in', pendingBits.length ? 'flag' : 'ok', pendingBits.length ? pendingBits.map((b) => ({ text: cap(b), warn: true })) : [{ text: 'Every search, enquiry and issue holding exchange is resolved' }]),
-      item('Mortgage conditions the client must meet are in it', s.hasLender ? 'open' : 'ok', s.hasLender && s.mortgage.facts ? s.mortgage.facts.conditions.filter((c) => !c.standard).map((c) => ({ text: c.text })) : []),
+      item('Mortgage conditions the client must meet are in it', s.hasLender ? 'open' : 'ok', !s.hasLender ? [{ text: 'No mortgage on this purchase' }]
+        : !s.mortgage.facts ? [{ text: 'The mortgage offer is not on the file yet', warn: true }]
+        : s.mortgage.facts.conditions.some((c) => !c.standard) ? s.mortgage.facts.conditions.filter((c) => !c.standard).map((c) => ({ text: c.text }))
+        : [{ text: 'No special conditions in the offer: only the standard ones' }]),
       item('Reads plainly, and agrees with what the client has already been told', 'open'),
     ];
   }

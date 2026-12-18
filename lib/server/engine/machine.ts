@@ -262,6 +262,7 @@ type CommandBody =
   | { type: 'undertaking_given'; actor: Actor; to: string; terms: string }
   | { type: 'undertaking_discharged'; actor: Actor; note?: string | null }
   | { type: 'completion_information_received'; actor: Actor; undertakingToRedeem?: boolean | null; documentId?: string | null; chargesCovered?: string[] | null }
+  | { type: 'completion_information_replied'; actor: Actor; documentId?: string | null }
   | { type: 'refund_paid'; actor: Actor; refundId: string; reference: string }
   // ── transaction types (docs/transaction-types.md) ──
   | { type: 'request_property_forms'; actor: Actor; forms?: string[] | null }
@@ -364,6 +365,7 @@ export const USER_COMMANDS: ReadonlyArray<CommandType> = [
   'undertaking_given',
   'undertaking_discharged',
   'completion_information_received',
+  'completion_information_replied',
   'completion_confirmed',
   'sdlt_submitted',
   'ap1_submitted',
@@ -3126,6 +3128,16 @@ function decideCore(s: MatterState, cmd: Command, ctx: DecideContext): NewEvent[
       if (s.undertaking!.dischargedAt) reject('The undertaking is already discharged.');
       if (!allDischarged(s)) reject('Every charge must be discharged before the undertaking is.');
       return [{ type: 'undertaking_discharged', actor: cmd.actor, payload: { note: cmd.note?.trim() || null } }];
+    }
+    case 'completion_information_replied': {
+      // A sale with nothing charged: our replies to the buyer's completion information (TA13) — how completion money is
+      // sent to us, keys and vacant possession. A charged sale replies with our undertaking instead (undertaking_given).
+      requireEnrolled(s);
+      requireSide(s, ['seller'], "Our replies to the buyer's completion information");
+      if (!s.exchange.exchangedAt) reject("The buyer's completion information is answered after exchange.");
+      if (s.completionInfoReplied) reject("The buyer's completion information is already answered.");
+      if (!isUserActor(cmd.actor)) reject('Only a person sends the replies to completion information.', 403);
+      return [{ type: 'completion_information_replied', actor: cmd.actor, payload: { documentId: cmd.documentId ?? null }, sourceDocumentId: cmd.documentId ?? null }];
     }
     case 'completion_information_received': {
       requireEnrolled(s);

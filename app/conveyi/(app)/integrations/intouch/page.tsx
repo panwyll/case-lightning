@@ -143,11 +143,12 @@ function SetUpList({ c, s, reading }: { c: NonNullable<Status['connection']>; s:
   const synced = !!c.lastSyncAt;
   const approved = !!c.taskMap?.__approvedAt;
   const hooked = !!c.lastWebhookAt;
+  const n = s.counts.cases || c.lastSyncDetail?.cases || 0;
   const steps: Array<{ state: 'done' | 'todo' | 'busy'; title: string; body?: React.ReactNode }> = [
     { state: 'done', title: 'Connect InTouch' },
     {
       state: synced ? 'done' : reading ? 'busy' : 'todo',
-      title: synced ? `${s.counts.cases} Case${s.counts.cases === 1 ? '' : 's'} Brought Across` : 'Bringing Your Cases Across',
+      title: synced ? `${n} Case${n === 1 ? '' : 's'} Brought Across` : 'Bringing Your Cases Across',
       body: synced ? <a className="it-link" href="#it-read">Check How They Were Read</a> : <span className="eg-sub">{reading ? 'Reading your matters from InTouch. This usually takes a minute or two.' : 'Click Sync Now to read your matters.'}</span>,
     },
     {

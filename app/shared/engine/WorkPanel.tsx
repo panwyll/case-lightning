@@ -859,6 +859,7 @@ function WorkPanelBody({ matterId, api, view, busy, err, cmd, onChanged, notice,
     if (key === 'cgt_facts') return act('exchange', 'record_cgt_facts', 'Record Answers', {}, { primary: true });
     if (key === 'longstop_date') return act('exchange', 'longstop_date_recorded', 'Record Date', {}, { primary: true });
     if (key === 'undertaking') return act('redemption', 'undertaking_given', 'Give Undertaking', { to: "The buyer's solicitor", terms: 'To redeem every charge on the title from the completion money and send the discharges (DS1 / e-DS1) on receipt.' }, { primary: true });
+    if (key === 'completion_information_reply') return act('completion', 'completion_information_replied', 'Record Replies Sent', {}, { primary: true });
     if (key === 'completion_information') return act('completion', 'completion_information_received', 'Record Replies', {}, { primary: true });
     // A deed back signed: its own record form (every signatory, witnessed, the original held; the scan attached).
     if (key.startsWith('signed_deed:')) {
