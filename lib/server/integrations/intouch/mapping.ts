@@ -107,8 +107,13 @@ export function caseStatus(v: unknown): InTouchCaseStatus {
   if (!s) return 'unknown';
   if (CASE_STATUS[s]) return CASE_STATUS[s];
   if (/quote|lead|enquir|prospect|estimate/.test(s)) return 'quote';
+  // A stage on the way to completion ("Awaiting Completion", "Pre-Completion", "Ready For Completion", "Completion")
+  // is a live case: read as ended, it would be skipped, or a mirrored one offered Record Completion. Only a word that
+  // says it is over ends it: completed / complete / post-completion, closed, archived, finished, registered.
+  // (Words arrive lower-cased with spaces as underscores, so "word boundaries" are written as [^a-z].)
+  if (/(^|[^a-z])(await|pend|ready|due|book|set|prior|until|before|toward|for|to)[a-z]*[^a-z]+complet|(^|[^a-z])pre[^a-z]*complet|complet[a-z]*[^a-z]+(pend|due|book|set|date|arrang|schedul|await|ready)/.test(s)) return 'active';
   if (/cancel|abort|withdr|lost|declin|abandon|fall/.test(s)) return 'cancelled';
-  if (/complet|archiv|closed|finish|registered/.test(s)) return 'completed';
+  if (/(^|[^a-z])complete(d)?([^a-z]|$)|post[^a-z]*complet|archiv|closed|finish|registered/.test(s)) return 'completed';
   if (/instruct|onboard|new|welcome/.test(s)) return 'instructed';
   return 'active';
 }
@@ -141,6 +146,8 @@ export function toCase(raw: unknown): InTouchCase {
     id: str(pick(raw, ['guid', 'matterGuid', 'id', 'caseId'])) ?? '',
     reference: str(pick(raw, ['reference', 'ref', 'caseReference', 'itrCode'])) ?? '',
     status: caseStatus(pick(raw, ['state', 'status', 'caseStatus'])),
+    stateText: str(pick(raw, ['state', 'status', 'caseStatus'])),
+    templateText: str(template),
     side: sideFrom(template),
     tenure: /leasehold/.test(tenure) ? 'leasehold' : /freehold/.test(tenure) ? 'freehold' : 'unknown',
     saleAndPurchase: /sale.*purchas|purchas.*sale/.test(norm(template)),

@@ -212,8 +212,16 @@ API Key       generated in InTouch under API Management > Keys
 They are stored encrypted against the firm (`intouch_connection.credentials_enc`,
 migration 078), with the webhook key we generate. A key left blank on a later edit keeps
 the one already saved. **Connect** reads the account back to prove the key; only that
-marks the firm connected (it reads one matter: InTouch has no "who am I"). If InTouch refuses, the page says so in plain terms and keeps
-what was typed. A row saved in the old OAuth shape (no API key) reads as not connected.
+marks the firm connected (it reads one matter: InTouch has no "who am I"). If InTouch refuses, the page says so beside the button and keeps
+what was typed. A row saved in the old OAuth shape (no API key) reads as not connected. The page asks for the key only; the address is behind **Use A Different InTouch Address**.
+
+**Straight after Connect** the matter list is read across (`syncInTouch` with `casesOnly`, run after the reply), so the firm sees its cases in a minute or two rather than at the next 06:45 sync; their files follow on the 15-minute folder poll and the daily sync. The page then shows a **set-up list that ticks itself off**: cases brought across (the first sync landed), the webhook added (InTouch has called it: `last_webhook_at`, migration 153), and the task mapping approved.
+
+**How Your InTouch Was Read.** Every sync records, in the firm's own words, each matter state and template it listed with what it was read as, and the fee earners of live cases matched to nobody (`InTouchSyncSummary.review`). The page shows the three tables so an admin can check them on day one. A fee earner whose InTouch name differs from their name here is paired with a person from that table (`fee_earner_map`, migration 153; `api/v1/integrations/intouch/fee-earners`), and their cases are assigned on a re-read run straight after.
+
+**State words.** A stage on the way to completion ("Awaiting Completion", "Pre-Completion", "Ready For Completion", "Completion", "Completion Date Set") is a live case. Only completed / complete / post-completion, closed, archived, finished or registered ends one (`mapping.ts caseStatus`).
+
+**Create Cases In InTouch** has **Check Against A Case**: the markers typed are read on the firm's most recent InTouch case (`GET /matters/{guid}?fields=…`, `create-markers/check`), and each shows the value it holds there or *Not found in InTouch*.
 
 `INTOUCH_API_BASE_URL` and `INTOUCH_API_TOKEN` are only a fallback for a deployment that
 serves one firm; the webhook URL still needs the firm to press Connect once so a key is

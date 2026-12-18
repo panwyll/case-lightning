@@ -158,6 +158,11 @@ test('mapping: state and template words, firm-configured, are read by what they 
   assert.equal(caseStatus('Archived'), 'completed');
   assert.equal(caseStatus('Cancelled'), 'cancelled');
   assert.equal(caseStatus(''), 'unknown');
+  // A stage on the way to completion is a live case, never an ended one.
+  for (const live of ['Awaiting Completion', 'Pre-Completion', 'Precompletion', 'Ready For Completion', 'Completion', 'Completion Pending', 'Completion Date Set', 'Exchanged - Awaiting Completion', 'Completion Booked', 'Due To Complete'])
+    assert.equal(caseStatus(live), 'active', live);
+  for (const ended of ['Completed', 'Complete', 'Matter Completed', 'Post Completion', 'Post-Completion', 'Closed', 'Archived', 'Registered'])
+    assert.equal(caseStatus(ended), 'completed', ended);
   assert.equal(sideFrom('Freehold Purchase'), 'purchase');
   assert.equal(sideFrom('Leasehold Sale'), 'sale');
   assert.equal(sideFrom('Sale & Purchase'), 'purchase', 'one InTouch matter, mirrored as the purchase; the sale is linked by hand');
@@ -615,4 +620,38 @@ test('a sale and purchase in InTouch asks for the client\'s sale to be linked', 
   const sale = Object.values(s.issues).find((i) => i.kind === 'chain_dependency');
   assert.ok(sale, 'a task to link the sale');
   assert.equal(sale!.gate, 'exchange');
+});
+
+test('a sync says how it read the firm\'s own words: each state and template, and fee earners matched to nobody', async () => {
+  const h = harness();
+  h.itouch.seed({ state: 'Awaiting Completion', templateName: 'Freehold Purchase', feeEarnerFullName: 'Alice Okafor' });
+  h.itouch.seed({ state: 'Awaiting Completion', templateName: 'Leasehold Sale', feeEarnerFullName: 'Bob Unknown' });
+  h.itouch.seed({ state: 'Quote Sent', templateName: 'Sale & Purchase' });
+  const out = await syncInTouch(h.deps, TENANT);
+  assert.equal(out.cases, 2, 'awaiting completion is a live case');
+  const r = out.review!;
+  assert.deepEqual(r.states.map((x) => [x.text, x.readAs, x.count]), [['Awaiting Completion', 'active', 2], ['Quote Sent', 'quote', 1]]);
+  assert.deepEqual(r.templates.map((x) => [x.text, x.readAs]).sort(), [['Freehold Purchase', 'freehold_purchase'], ['Leasehold Sale', 'leasehold_sale'], ['Sale & Purchase', 'sale_and_purchase']]);
+  assert.deepEqual(r.unassigned, [{ name: 'Bob Unknown', count: 1 }], 'only live cases count, and only names matched to nobody');
+});
+
+test('the first sync after Connect reads the matter list and stops there', async () => {
+  const h = harness();
+  const guid = h.itouch.seed({});
+  h.itouch.cases.get(guid)!.folder.push({ guid: 'f1', type: 'File', description: 'TA6.pdf', fields: { fileName: 'TA6.pdf' }, createdOn: '2026-09-20T11:00:00Z' });
+  const out = await syncInTouch(h.deps, TENANT, { casesOnly: true });
+  assert.equal(out.created, 1);
+  assert.equal(out.documents, 0, 'files follow on the poll and the daily sync');
+  assert.equal(h.itouch.calls.filter((c) => /folder/.test(c.path)).length, 0, 'no folder read');
+});
+
+test('a data marker is checked against a real matter: what it holds, or that InTouch has no such marker', async () => {
+  const h = harness();
+  const guid = h.itouch.seed({ dataMarkers: { 'matter.reference': 'CL-2601', 'client.email': '' } });
+  const got = await h.client.matterFields(guid, ['matter.reference', 'client.email', 'matter.nope']);
+  assert.deepEqual(got['matter.reference'], { name: 'matter.reference', value: 'CL-2601' });
+  assert.equal(got['client.email'].value, null, 'there, but empty');
+  assert.equal('matter.nope' in got, false);
+  const call = h.itouch.calls.find((c) => c.path === `/api/v2/public/matters/${guid}`)!;
+  assert.deepEqual(call.query.fields, ['matter.reference', 'client.email', 'matter.nope']);
 });

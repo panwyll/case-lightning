@@ -26,7 +26,7 @@ Tick each item as it is done; add what the pilot teaches us.
 
 ## Kickoff day
 - [ ] Measurement: the conveyancer runs the scan (Tools → Measurement). It becomes the dated comparison bar on Analytics → Cases.
-- [ ] First InTouch sync with them watching: compare the cases that came across with the cases they have live (InTouch's status words are unconfirmed; a mismatch skips live cases). Read the sync's error list.
+- [ ] First InTouch sync with them watching (it starts on Connect): read **How Your InTouch Was Read** with them. Every state they use for a live case must read as Live Case; every template must run as the right transaction. Pair any fee earner not matched. Then compare the cases that came across with the cases they have live, and read the sync's error list.
 - [ ] Placing: confirm each case taken on part-way through (one Confirm Where This Case Is task per case, about 20 seconds each).
 - [ ] Check a new instruction comes across within minutes (webhook), not at the 06:45 daily sync.
 

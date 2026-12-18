@@ -1,4 +1,4 @@
-import { NextRequest } from 'next/server';
+import { NextRequest, after } from 'next/server';
 import { z } from 'zod';
 import { assertFeature } from '@/lib/server/config';
 import { requireUser } from '@/lib/server/session';
@@ -8,9 +8,13 @@ import { inTouchClientConfig, inTouchCredentials, inTouchWebhookUrl, markInTouch
 import { InTouchError } from '@/lib/server/integrations/intouch/types';
 import { INTOUCH_DEFAULT_BASE_URL } from '@/lib/server/integrations/intouch/endpoints';
 import { writeAudit } from '@/lib/server/audit';
+import { query, runAsAutomation, runAsSystem } from '@/lib/server/db';
+import { syncInTouch } from '@/lib/server/integrations/intouch/sync';
+import { inTouchSyncDeps } from '@/lib/server/integrations/intouch/adapters';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
+export const maxDuration = 300;
 
 const blank = (v: string | null | undefined) => (v && v.trim() ? v.trim() : null);
 const Body = z.object({
@@ -27,6 +31,9 @@ const Body = z.object({
  * the account is read back to prove the key works — only that marks the firm CONNECTED.
  * InTouch has no API to register webhooks, so the reply carries the firm's webhook URL
  * for the admin to paste into InTouch.
+ *
+ * Straight after, the firm's matters are read across (the list only: casesOnly), after the reply, so the page can show
+ * them arriving within a minute or so rather than at the next morning's sync. Their files follow on the folder poll.
  *
  * Admin only: this attaches the whole firm's client data to an external system.
  */
@@ -56,6 +63,17 @@ export async function POST(req: NextRequest) {
     const account = await client.account();
     await markInTouchConnected(user.tenantId, { accountId: account.id || null, accountName: account.name, connectedBy: user.userId });
     await writeAudit({ tenantId: user.tenantId, actorUserId: user.userId, actionType: 'INTOUCH_CONNECTED', actionStatus: 'SUCCESS', payload: { accountId: account.id, accountName: account.name } }).catch(() => {});
+    const tenant = user.tenantId;
+    after(async () => {
+      try {
+        const deps = await inTouchSyncDeps(tenant);
+        await runAsAutomation(() => syncInTouch(deps, tenant, { casesOnly: true }));
+      } catch (err) {
+        console.warn('[intouch] first sync after connect failed', err instanceof Error ? err.message : err);
+        // Still connected (the key worked); say what to do rather than marking the connection broken.
+        await runAsSystem(() => query(`update intouch_connection set status_detail = $2, updated_at = now() where tenant_id = $1`, [tenant, 'Connected, but the first read of your matters did not finish. Click Sync Now to try again.'])).catch(() => {});
+      }
+    });
     return ok({ connected: true, account, webhookUrl: inTouchWebhookUrl(user.tenantId, creds.webhookKey) });
   } catch (error) {
     // InTouch's own refusal is not ours: a 401 from InTouch passed through would read as

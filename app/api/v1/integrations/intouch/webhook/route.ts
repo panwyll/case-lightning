@@ -2,7 +2,7 @@ import crypto from 'node:crypto';
 import { NextRequest } from 'next/server';
 import { assertFeature } from '@/lib/server/config';
 import { ok, fail } from '@/lib/server/http';
-import { queryOne, runAsAutomation, runAsSystem } from '@/lib/server/db';
+import { query, queryOne, runAsAutomation, runAsSystem } from '@/lib/server/db';
 import { toWebhookEvent } from '@/lib/server/integrations/intouch/mapping';
 import { applyWebhook } from '@/lib/server/integrations/intouch/sync';
 import { inTouchClient, inTouchSyncDeps, inTouchWebhookKey } from '@/lib/server/integrations/intouch/adapters';
@@ -38,6 +38,8 @@ export async function POST(req: NextRequest) {
     if (!UUID.test(tenantId) || !key) return unauthorised();
     const expected = await inTouchWebhookKey(tenantId);
     if (!expected || !sameKey(key, expected)) return unauthorised();
+    // InTouch reached us with the right key: the page ticks off the webhook step (migration 153; best effort).
+    await runAsSystem(() => query(`update intouch_connection set last_webhook_at = now() where tenant_id = $1`, [tenantId])).catch(() => {});
 
     const raw = await req.text();
     let parsed: unknown;

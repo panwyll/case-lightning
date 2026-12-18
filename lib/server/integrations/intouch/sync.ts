@@ -27,7 +27,7 @@ import type { EngineService } from '../../engine/service';
 import { routeClassification, runAction } from '../../engine/ingest';
 import type { InTouchApi } from './client';
 import type { DocumentClassification } from '../../engine/ports';
-import type { InTouchCase, InTouchDocument, InTouchParty, InTouchSyncSummary, InTouchWebhookEvent } from './types';
+import type { InTouchCase, InTouchDocument, InTouchParty, InTouchSyncReview, InTouchSyncSummary, InTouchWebhookEvent } from './types';
 import { milestoneFor } from './mapping';
 import { approvedStepForTask, lineForTick, mappingApproved, placementStepsFor } from './task-steps';
 import { SYSTEM, type TransactionType } from '../../engine/types';
@@ -155,9 +155,34 @@ async function askForTheSale(deps: InTouchSyncDeps, tenantId: string, matterId: 
   }).catch((err) => deps.log('sale and purchase task not raised', err));
 }
 
-/** One full sync pass for a firm. Safe to run on a schedule and after a webhook. */
-export async function syncInTouch(deps: InTouchSyncDeps, tenantId: string, opts: { full?: boolean } = {}): Promise<InTouchSyncSummary> {
+/** What each listed matter was read as, tallied in the firm's own words for the InTouch page (InTouchSyncReview). */
+function reviewer() {
+  const states = new Map<string, { readAs: InTouchCase['status']; count: number }>();
+  const templates = new Map<string, { readAs: string; count: number }>();
+  const unassigned = new Map<string, number>();
+  const bump = <T extends { count: number }>(m: Map<string, T>, k: string, init: Omit<T, 'count'>) => { const x = m.get(k); if (x) x.count += 1; else m.set(k, { ...init, count: 1 } as T); };
+  return {
+    matter(c: InTouchCase) {
+      bump(states, c.stateText?.trim() || '(No State)', { readAs: c.status });
+      const t = transactionTypeFor(c);
+      bump(templates, c.templateText?.trim() || '(No Template)', { readAs: c.saleAndPurchase ? 'sale_and_purchase' : t ?? 'unknown' });
+    },
+    unassigned(name: string | null | undefined) { const n = name?.trim(); if (n) unassigned.set(n, (unassigned.get(n) ?? 0) + 1); },
+    done(): InTouchSyncReview {
+      const list = <T extends { count: number }>(m: Map<string, T>) => [...m].map(([text, v]) => ({ text, ...v })).sort((a, b) => b.count - a.count).slice(0, 40);
+      return { states: list(states), templates: list(templates), unassigned: [...unassigned].map(([name, count]) => ({ name, count })).sort((a, b) => b.count - a.count).slice(0, 40) };
+    },
+  };
+}
+
+/**
+ * One full sync pass for a firm. Safe to run on a schedule and after a webhook. `casesOnly` reads the matter list and
+ * stops there: the first sync straight after Connect, so the firm sees its cases in a minute, with their files following
+ * on the folder poll and the daily sync.
+ */
+export async function syncInTouch(deps: InTouchSyncDeps, tenantId: string, opts: { full?: boolean; casesOnly?: boolean } = {}): Promise<InTouchSyncSummary> {
   const out = empty();
+  const seen = reviewer();
   const now = deps.now ?? (() => new Date());
   const since = opts.full ? null : await deps.store.casesWatermark(tenantId);
   const started = now().toISOString();
@@ -168,6 +193,7 @@ export async function syncInTouch(deps: InTouchSyncDeps, tenantId: string, opts:
     const page = await deps.api.listCases({ cursor, updatedSince: since, limit: 100 });
     cursor = page.next;
     for (const c of page.items) {
+      seen.matter(c);
       try {
         if (!isEnrollableCase(c)) {
           // Ended in InTouch: a case mirrored here follows it (applyCaseEnded); one never mirrored is left alone.
@@ -177,6 +203,7 @@ export async function syncInTouch(deps: InTouchSyncDeps, tenantId: string, opts:
         }
         out.cases += 1;
         const assignedTo = await deps.store.feeEarnerToUser(tenantId, c.feeEarner);
+        if (!assignedTo) seen.unassigned(c.feeEarner?.name ?? c.feeEarner?.email);
         // The parties first: the clients' names tell a case already found in the mailbox from a neighbour's.
         const parties = await deps.api.caseParties(c.id);
         const clientNames = parties.filter((p) => p.role === 'client' || p.role === 'joint_client').map((p) => p.name).filter(Boolean);
@@ -192,9 +219,11 @@ export async function syncInTouch(deps: InTouchSyncDeps, tenantId: string, opts:
     }
   } while (cursor);
 
+  out.review = seen.done();
+
   // 2. Everything the client produced, on every mirrored case — not only the changed ones.
   //    A form completed at 2am on a case whose header never changed still has to land.
-  for (const ref of await deps.store.mirrors(tenantId)) {
+  for (const ref of opts.casesOnly ? [] : await deps.store.mirrors(tenantId)) {
     try {
       await applyCaseFacts(deps, tenantId, ref, out);
       await applyCaseTasks(deps, tenantId, ref, out);

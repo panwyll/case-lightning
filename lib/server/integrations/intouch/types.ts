@@ -34,6 +34,9 @@ export interface InTouchCase {
   /** InTouch's own case reference, shown to the client. */
   reference: string;
   status: InTouchCaseStatus;
+  /** InTouch's own words for the state and the template, as the firm named them (shown back on the InTouch page). */
+  stateText?: string | null;
+  templateText?: string | null;
   side: InTouchTransactionSide;
   tenure: 'freehold' | 'leasehold' | 'unknown';
   /** The template is a sale and purchase: one InTouch matter for what are two cases here (the purchase mirrors; the sale is linked). */
@@ -149,6 +152,8 @@ export interface InTouchConnectionRow {
   taskMap?: Record<string, string>;
   /** Which of the firm's data markers takes each field of a case created in InTouch (intouch/case-system.ts). */
   createMarkers?: Record<string, unknown>;
+  /** When InTouch last reached the firm's webhook URL (migration 153); null until it has. */
+  lastWebhookAt?: string | null;
 }
 
 export interface InTouchSyncSummary {
@@ -164,6 +169,15 @@ export interface InTouchSyncSummary {
   tasksIn?: number;
   skipped: number;
   errors: string[];
+  /** How this sync read the matters it listed, for the admin to check (the InTouch page): each state and template in the
+   *  firm's own words with what it was taken as, and the fee earners matched to nobody here. */
+  review?: InTouchSyncReview;
+}
+
+export interface InTouchSyncReview {
+  states: Array<{ text: string; readAs: InTouchCaseStatus; count: number }>;
+  templates: Array<{ text: string; readAs: string; count: number }>;
+  unassigned: Array<{ name: string; count: number }>;
 }
 
 export class InTouchError extends Error {

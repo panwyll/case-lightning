@@ -143,6 +143,8 @@ export async function inTouchConnection(tenantId: string): Promise<InTouchConnec
     .catch((err: { code?: string }) => (err?.code === '42703' ? queryOne<Row>(`select ${cols} from intouch_connection where tenant_id = $1`, [tenantId]) : Promise.reject(err)));
   if (!r) return null;
   const creds = await inTouchCredentials(tenantId);
+  // Migration 153: absent before it runs, so read apart and never fail the page for it.
+  const hook = await queryOne<{ last_webhook_at: Date | null }>(`select last_webhook_at from intouch_connection where tenant_id = $1`, [tenantId]).catch(() => null);
   const key = creds?.webhookKey ?? null;
   return {
     tenantId: r.tenant_id,
@@ -162,6 +164,7 @@ export async function inTouchConnection(tenantId: string): Promise<InTouchConnec
     tasksWriteback: !!r.tasks_writeback,
     taskMap: r.task_map ?? {},
     createMarkers: r.create_markers ?? {},
+    lastWebhookAt: hook?.last_webhook_at?.toISOString() ?? null,
   };
 }
 
@@ -375,6 +378,11 @@ export class PgInTouchMirrorStore implements InTouchMirrorStore {
     }
     const name = fe?.name?.trim().replace(/\s+/g, ' ');
     if (!name) return null;
+    // Who the admin said this InTouch name is (migration 153), before any match by name.
+    const mapped = await runAsSystem(() => queryOne<{ id: string }>(
+      `select u.id from intouch_connection c join app_user u on u.tenant_id = c.tenant_id and u.id::text = c.fee_earner_map ->> lower($2)
+        where c.tenant_id = $1 and u.access_removed_at is null`, [tenantId, name])).catch(() => null);
+    if (mapped) return mapped.id;
     const rows = await runAsSystem(() => query<{ id: string }>(`select id from app_user where tenant_id = $1 and lower(regexp_replace(trim(display_name), '\\s+', ' ', 'g')) = lower($2) limit 2`, [tenantId, name]));
     return rows.length === 1 ? rows[0].id : null;
   }
@@ -414,7 +422,8 @@ export class PgInTouchMirrorStore implements InTouchMirrorStore {
   }
 
   async recordSync(tenantId: string, detail: InTouchSyncSummary): Promise<void> {
-    await runAsSystem(() => query(`update intouch_connection set last_sync_at = now(), last_sync_detail = $2::jsonb, updated_at = now() where tenant_id = $1`, [tenantId, JSON.stringify(detail)]));
+    // A sync that ran clears a note left by one that did not (connect's first read), never an ERROR's reason.
+    await runAsSystem(() => query(`update intouch_connection set last_sync_at = now(), last_sync_detail = $2::jsonb, status_detail = case when status = 'CONNECTED' then null else status_detail end, updated_at = now() where tenant_id = $1`, [tenantId, JSON.stringify(detail)]));
   }
 
   async milestonesEnabled(tenantId: string): Promise<boolean> {

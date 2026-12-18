@@ -28,6 +28,7 @@ export function TaskMapping({ canManage }: { canManage: boolean }) {
   }), [r, edits]);
   if (err && !r) return <div className="eg-err">{err}</div>;
   if (!r) return <div className="eg-sub">Reading your InTouch tasks and suggesting a match for each step…</div>;
+  if (!r.names.length) return <div className="eg-sub" style={{ marginTop: 8 }}>Your InTouch task names show here once your cases have come across. Click Sync Now if they have not.</div>;
   const changed = Object.keys(edits).length > 0;
   const approve = async () => {
     try {

@@ -27,10 +27,13 @@ export interface MockCaseSeed {
   feeEarnerTeamName?: string;
   lastUpdated?: string;
   tasks?: string[];
+  /** The matter's data markers and their values, for GET /matters/{guid}?fields=… */
+  dataMarkers?: Record<string, string>;
 }
 
 interface Stored {
   raw: Record<string, unknown>;
+  dataMarkers?: Record<string, string>;
   tasks: Array<{ guid: string; name: string; state: string; isCompleted: boolean; completedOn: string | null }>;
   folder: Array<Record<string, unknown>>;
   notes: Array<{ htmlContent: string; label1?: string }>;
@@ -93,7 +96,7 @@ export class MockInTouch {
       lastUpdated: seed.lastUpdated ?? '2026-09-20T09:00:00Z',
     };
     const tasks = (seed.tasks ?? ['Client onboarding', 'Searches ordered', 'Enquiries raised', 'Report on title sent', 'Ready to exchange', 'Exchange of contracts', 'Completion']).map((name) => ({ guid: this.id('cccccccc'), name, state: 'Open', isCompleted: false, completedOn: null }));
-    this.cases.set(guid, { raw, tasks, folder: [], notes: [], emails: [] });
+    this.cases.set(guid, { raw, tasks, folder: [], notes: [], emails: [], dataMarkers: seed.dataMarkers });
     return guid;
   }
 
@@ -155,6 +158,16 @@ export class MockInTouch {
       let all = [...this.cases.values()].map((c) => c.raw);
       if (query.orderBy?.[0] === 'lastUpdated') all = all.sort((a, b) => String(b.lastUpdated).localeCompare(String(a.lastUpdated)) * (query.orderByDirection?.[0] === 'asc' ? -1 : 1));
       return envelope(200, { matters: all.slice((page - 1) * size, page * size) });
+    }
+
+    // One matter's fields by data marker: only the markers it has come back.
+    const mf = /^\/api\/v2\/public\/matters\/([^/]+)$/.exec(path);
+    if (mf && init.method === 'GET') {
+      const c = this.cases.get(decodeURIComponent(mf[1]));
+      if (!c) return envelope(404, undefined, 'no such matter');
+      const out: Record<string, { name: string; typeName: string; value: string }> = {};
+      for (const f of query.fields ?? []) if (c.dataMarkers && f in c.dataMarkers) out[f] = { name: f, typeName: 'Text', value: c.dataMarkers[f] };
+      return envelope(200, out);
     }
 
     // Create or update a matter by data markers: a new matter for a body without one, its guid and link back.

@@ -320,6 +320,23 @@ export class InTouchHttpClient implements InTouchApi {
     await this.request<unknown>('POST', INTOUCH_ENDPOINTS.fileNote(caseId), { htmlContent: toHtml(text).slice(0, 100_000), label1: 'CONVEYi' });
   }
 
+  /**
+   * Some of one matter's fields by data marker (GET /matters/{guid}?fields=…): what each marker holds on that matter, or
+   * nothing where InTouch has no such marker. Lets an admin check the markers for Create Cases In InTouch against a real case.
+   */
+  async matterFields(guid: string, markers: string[]): Promise<Record<string, { name: string | null; value: string | null }>> {
+    if (!markers.length) return {};
+    const data = await this.request<unknown>('GET', INTOUCH_ENDPOINTS.matterFields(guid), undefined, { query: { fields: markers } });
+    const out: Record<string, { name: string | null; value: string | null }> = {};
+    if (!data || typeof data !== 'object') return out;
+    for (const [k, v] of Object.entries(data as Record<string, unknown>)) {
+      const name = pick(v, ['name']);
+      const value = pick(v, ['value']);
+      out[k] = { name: typeof name === 'string' ? name : null, value: value === null || value === undefined || value === '' ? null : String(value) };
+    }
+    return out;
+  }
+
   async saveMatter(data: Record<string, string>): Promise<{ matterGuid: string | null; matterLink: string | null }> {
     const r = await this.request<unknown>('POST', INTOUCH_ENDPOINTS.saveMatter, { data });
     const g = pick(r, ['matterGuid']);
