@@ -1021,6 +1021,35 @@ const STEPS_BY_EVENT: Record<string, IssueStep[]> = {
     EVIDENCE('Upload The Completed Registration'),
   ],
   // ── Readings (findings.ts), acting for the buyer ──
+  occupancy_tie: [
+    msg('client', 'Ask Whether The Client Qualifies', 'Tell the client the planning permission limits who may live there, and ask them to confirm in writing how they meet it (work in agriculture or forestry, or the local connection)', 'The planning permission for the property limits who may live there: {issue}. Please tell us how you meet the condition (your work, or your connection to the area), as you must meet it to live there and most lenders will ask.'),
+    ENQUIRY,
+    EVIDENCE('Upload The Condition And The Evidence The Client Qualifies'),
+    TELL_LENDER, outcome("The Lender's Answer", 'lender_confirmed', 'check', true), REDUCE, ACCEPTS(),
+  ],
+  planning_designation: [
+    msg('client', 'Tell The Client What It Limits', 'Tell the client which works need consent because of the designation, before they plan any', 'The search shows {issue}. Works that are usually allowed may need consent here, so please speak to us or the council before planning any changes to the property.'),
+    ENQUIRY,
+    ACCEPTS('Client Told In Writing'),
+  ],
+  ground_rent_2022: [
+    ENQUIRY,
+    msg('client', 'Advise The Client', 'Tell the client the rent cannot lawfully be charged on a lease granted after 30 June 2022, unless an exception applies, and what we are asking for', 'The lease charges a ground rent although it was granted after 30 June 2022, when new long leases were limited to a peppercorn: {issue}. Unless an exception applies, the rent cannot be charged. We are asking the seller\'s solicitor to put it right.'),
+    outcome('Deed Of Variation To A Peppercorn', 'deed_of_variation', 'doc', true),
+    outcome('An Exception Applies: Recorded', 'other', 'check', true),
+    TELL_LENDER,
+  ],
+  first_refusal: [
+    msg('seller_solicitor', 'Ask For The Section 5 Notices', "Ask the seller's solicitor for the s.5 offer notices, proof they were served on every qualifying tenant, and confirmation the periods ran out with no acceptance", 'The freehold includes flats let on long leases. Please send copies of the notices served under section 5 of the Landlord and Tenant Act 1987, evidence of service on every qualifying tenant, and confirm the acceptance periods have expired without acceptance.'),
+    EVIDENCE('Upload The Notices And Proof Of Service'),
+    refer('partner'),
+    ACCEPTS(),
+  ],
+  rights_of_light: [
+    ENQUIRY,
+    msg('client', 'Advise The Client', 'Tell the client a neighbour may have a right of light that limits building on the property, or that their own light may be blocked, and the routes (a deed of release, insurance, or specialist advice)', 'There is a question about rights of light: {issue}. It can limit what may be built, and claims are expensive. We will advise you on the routes, including insurance.'),
+    EVIDENCE('Upload The Rights Of Light Report'), INDEMNITY, ACCEPTS(),
+  ],
   listed_building: [
     ENQUIRY,
     EVIDENCE('Upload The Listed Building Consents'),
@@ -1048,7 +1077,342 @@ const STEPS_BY_EVENT: Record<string, IssueStep[]> = {
     msg('seller_solicitor', 'Ask Why The Title Is Not Absolute', "Ask the seller's solicitor why the title is not absolute, for any evidence that would support an upgrade, and whether the seller will pay for an indemnity", 'The title is not absolute. Please let us know why, whether an application to upgrade it can be made, and whether your client will provide a defective title indemnity policy.'),
     INDEMNITY, done('Upgrade Application Lodged', 'Reference'), TELL_LENDER, ACCEPTS(),
   ],
-  // ── Case shapes (shapes.ts) ──
+  // ── The register (findings.ts titleFindings): buying, and the same entry selling (`_sale`) ──
+  caution: [
+    msg('seller_solicitor', 'Ask For The Caution To Be Withdrawn', "Ask the seller's solicitor who lodged the caution or inhibition, what it protects, and for its withdrawal (form WCT) or a court order before exchange", 'The register shows a caution or inhibition: {issue}. Please tell us who lodged it and why, and let us have its withdrawal (form WCT), or the court order removing an inhibition, before exchange.'),
+    done('Cancellation Applied For (CCT / CCD)', 'Reference And The Date The Objection Period Ends', 'doc'),
+    outcome('Withdrawn Or Cancelled', 'restriction_complied', 'check', true),
+    refer('partner'), FATAL,
+  ],
+  caution_sale: [
+    msg('client', 'Ask The Client About The Entry', 'Ask the client who lodged the caution or inhibition and why', 'The register of your property shows a caution or inhibition: {issue}. Please tell us anything you know about who lodged it and why; it must be removed before the sale.'),
+    done('Withdrawal Asked For From The Cautioner', 'Who And When'),
+    done('Cancellation Applied For (CCT / CCD)', 'Reference And The Date The Objection Period Ends', 'doc'),
+    outcome('Withdrawn Or Cancelled', 'restriction_complied', 'check', true),
+  ],
+  charging_order: [
+    msg('seller_solicitor', 'Ask For The Creditor\'s Figure And Undertaking', "Ask the seller's solicitor for the charging order creditor's redemption figure and their undertaking to pay it from the proceeds on completion", 'The register shows a charging order restriction: {issue}. Please let us have the creditor\'s redemption figure and your undertaking to pay it on completion and to apply to remove the restriction.'),
+    outcome('Undertaking To Pay It Received', 'restriction_complied', 'check', true),
+    TELL_LENDER, FATAL,
+  ],
+  charging_order_sale: [
+    msg('client', 'Tell The Client It Is Paid From The Sale', 'Tell the client the charging order is paid from the proceeds and ask for the creditor\'s details', 'There is a charging order on your property: {issue}. It will be paid from the sale money on completion. Please send us the creditor\'s details and any correspondence.'),
+    done('Redemption Figure Asked For', 'Creditor And Reference', 'money'),
+    outcome('Figure Received And Undertaking Given', 'restriction_complied', 'check', true),
+  ],
+  form_ll: [
+    msg('seller_solicitor', 'Ask Them To Confirm The Certificate', "Ask the seller's solicitor to confirm they will give the conveyancer's certificate the restriction needs, on completion", 'The register has a restriction requiring a conveyancer\'s certificate that the person signing the transfer is the owner. Please confirm you will provide it on completion.'),
+    outcome('They Confirm They Will Certify', 'restriction_complied', 'check', true),
+  ],
+  form_ll_sale: [
+    done('Owner Identified To The Restriction Standard', 'How (Seen In Person, Certified ID)', 'people'),
+    outcome('Certificate Ready For Completion', 'restriction_complied', 'check', true),
+  ],
+  form_a_sale: [
+    msg('client', 'Ask For A Second Trustee', 'Explain that the money must be paid to two trustees, and ask who will be appointed (a family member or the firm) and for the death certificate if the co-owner died', 'Because of the way the property is held, the sale money must be paid to two trustees. Please tell us who you would like to act as a second trustee alongside you (often a family member), and send the death certificate if your co-owner has died.'),
+    outcome('Record The Deed Appointing The Second Trustee', 'deed_or_declaration', 'doc', true),
+    msg('seller_solicitor', "Tell The Buyer's Solicitor", "Tell the buyer's solicitor a second trustee is being appointed and will sign the transfer", 'A second trustee is being appointed and will sign the transfer with our client.'),
+  ],
+  home_rights: [
+    msg('seller_solicitor', 'Ask For The Release', "Ask the seller's solicitor for the spouse's signed release of home rights (with form HR4) before exchange, or the decree absolute or death certificate that ends them", 'The register shows a home rights notice: {issue}. Please let us have the signed release with form HR4 before exchange, or evidence the rights have ended.'),
+    EVIDENCE('Upload The Release And HR4'),
+    done('Occupier Waiver Signed', 'Who Signed'),
+  ],
+  home_rights_sale: [
+    msg('client', 'Ask For The Spouse\'s Release', 'Explain the spouse or civil partner must release their home rights, and that they need separate advice', 'Your spouse or civil partner has registered home rights over the property. Before exchange they must sign a release; they should take their own legal advice first.'),
+    EVIDENCE('Upload The Signed Release And HR4'),
+  ],
+  unilateral_notice: [
+    msg('seller_solicitor', 'Ask What It Protects', "Ask the seller's solicitor what the unilateral notice protects and for its removal (UN2 by the beneficiary, or a UN4 application to cancel) before exchange", 'The register shows a unilateral notice: {issue}. Please tell us what it protects and let us have its removal before exchange.'),
+    outcome('Removed Or Shown Not To Bind', 'evidence_provided', 'check', true),
+    refer('partner'), INDEMNITY,
+  ],
+  court_order: [
+    msg('seller_solicitor', 'Ask For The Order And Its Terms', "Ask the seller's solicitor for a copy of the order or claim, and the written consent of whoever registered it, before anything else", 'The register shows a court order or pending action: {issue}. Please send a copy of the order or claim and the written consent of the party who registered it to this sale. We cannot exchange until it is dealt with.'),
+    refer('partner'),
+    outcome('Consent Given Or Order Discharged', 'consent_obtained', 'doc', true),
+    FATAL,
+  ],
+  restriction_consent: [
+    msg('seller_solicitor', 'Ask For The Certificate Or Consent', "Ask the seller's solicitor who gives the certificate or consent the restriction needs, its fee and any deed of covenant, and check the company named still exists", 'The register has a restriction needing a certificate or consent: {issue}. Please confirm who will provide it, its fee, and whether a deed of covenant or a membership transfer is needed, and let us have it for completion.'),
+    done('Company Checked At Companies House', 'Active, Or Dissolved (Then Restore Or Apply To Disapply On RX2)', 'search'),
+    outcome('Certificate Or Consent Received', 'consent_obtained', 'check', true),
+  ],
+  restriction_consent_sale: [
+    done('Certificate Or Consent Asked For', 'From Whom, The Fee', 'doc'),
+    msg('client', 'Tell The Client About The Fee', 'Tell the client a certificate or consent is needed for the sale and what it costs', 'Your title has a restriction that needs a certificate or consent for the sale: {issue}. We have asked for it; its fee is paid from the sale.'),
+    outcome('Certificate Or Consent Received', 'consent_obtained', 'check', true),
+  ],
+  option_preemption: [
+    msg('seller_solicitor', 'Ask For The Release Or The Notice', "Ask the seller's solicitor for the release of the option or pre-emption, or the notice served under it with proof the period ran out unaccepted; check an option from before 6 April 2010 has not lapsed after 21 years", 'The register protects an option or right of pre-emption: {issue}. Please let us have its release, or the notice served under it and evidence the period has expired without acceptance.'),
+    outcome('Released Or Expired', 'evidence_provided', 'check', true),
+    TELL_LENDER,
+  ],
+  s157_resale: [
+    msg('seller_solicitor', 'Ask For The Council\'s Consent Or Certificate', "Ask the seller's solicitor for the council's consent, or evidence the buyer has lived or worked in the area for three years: a sale in breach of a s.157 covenant is void", 'The title has a Housing Act 1985 s.157 resale covenant: {issue}. A sale in breach is void. Please let us have the council\'s consent, or confirm what the council requires to show our client qualifies.'),
+    msg('client', 'Ask The Client For Their Local Connection', 'Ask the client for proof they have lived or worked in the designated area for the last three years', 'The property can only be sold to someone who has lived or worked in the area for the last three years. Please send us evidence of this (council tax bills, payslips or an employer\'s letter).'),
+    EVIDENCE("Upload The Council's Consent"),
+    TELL_LENDER,
+  ],
+  overage: [
+    msg('seller_solicitor', 'Ask Whether This Sale Triggers It', "Ask the seller's solicitor to confirm whether this sale triggers the overage, what is payable, and whether a deed of covenant with the overage owner is needed", 'The title has an overage or clawback provision: {issue}. Please confirm whether this sale triggers any payment, and whether a deed of covenant with the overage owner is required.'),
+    EVIDENCE('Upload The Certificate Or Deed Of Covenant'),
+    msg('client', 'Tell The Client What It Means', 'Tell the client a future sale or planning permission may trigger a payment to someone else', 'The property is subject to overage: {issue}. A later planning permission or sale may mean a payment to the overage owner. We will explain what triggers it.'),
+    TELL_LENDER,
+  ],
+  chancel: [
+    msg('client', 'Advise On The Liability', 'Advise the client what chancel repair liability is, that a registered notice binds them, and the likely size; never contact the parish council ourselves first (it makes the risk known and uninsurable)', 'The property is recorded as liable to contribute to the repair of the parish church chancel: {issue}. We will advise you on what this may cost and the options.'),
+    INDEMNITY, TELL_LENDER, ACCEPTS(),
+  ],
+  mines_minerals: [
+    msg('client', 'Tell The Client', 'Tell the client someone else owns the mines and minerals (or has manorial rights) and whether they can work them from the surface', 'The title shows the mines and minerals under the property, or manorial rights, belong to someone else: {issue}. We will tell you whether they can be worked from the surface and whether insurance is worth having.'),
+    INDEMNITY, ACCEPTS('Client Told'),
+  ],
+  positive_covenant: [
+    msg('seller_solicitor', 'Ask About The Covenant Chain', "Ask the seller's solicitor whether the seller gave an indemnity covenant, whether a deed of covenant with the estate or management company is needed, its fee, and whether any charges are in arrears", 'The title has positive covenants: {issue}. Please confirm whether a deed of covenant is required, its fee, and that there are no arrears.'),
+    msg('client', 'Tell The Client What They Must Do', 'Tell the client the covenants they take on (to maintain, contribute) and what they cost', 'The property comes with obligations to maintain or contribute: {issue}. We will explain what they are and what they cost.'),
+    ACCEPTS(),
+  ],
+  common_land: [
+    ENQUIRY,
+    EVIDENCE('Upload The Commons Register Entry Against The Plan'),
+    msg('client', 'Advise The Client', 'Advise the client what is registered, that it cannot be built on or fenced, and the access position', 'The search shows common land or a village green near or on the property: {issue}. It cannot be built on or fenced, and driving over it may need a right. We will advise you before exchange.'),
+    refer('partner'), TELL_LENDER, FATAL,
+  ],
+  right_of_way: [
+    ENQUIRY,
+    msg('client', 'Tell The Client', 'Tell the client a public path crosses or adjoins the land, that it must be kept open, and that moving it needs a diversion order', 'A public right of way crosses or runs beside the property: {issue}. It must be kept open, and moving it needs a council order.'),
+    ACCEPTS(),
+  ],
+  coastal_erosion: [
+    ENQUIRY,
+    msg('client', 'Advise The Client', 'Advise the client on the erosion risk, the shoreline policy, the expected life of the property, and that insurance will not cover it', 'The property is at risk of coastal erosion: {issue}. Insurance does not cover erosion and lenders may not lend. Please read our advice before deciding to go ahead.'),
+    TELL_LENDER, outcome("The Lender's Answer", 'lender_confirmed', 'check', true), ACCEPTS(), FATAL,
+  ],
+  compulsory_purchase: [
+    ENQUIRY,
+    msg('client', 'Advise The Client', 'Advise the client on the scheme, the compensation they would get, and blight notices', 'The search shows a compulsory purchase or scheme affecting the property: {issue}. We will advise you on its extent, timing and compensation before you decide.'),
+    refer('partner'), TELL_LENDER, ACCEPTS(), FATAL,
+  ],
+  // ── Leases (findings.ts leaseFindings, record_property_event) ──
+  event_fee: [
+    msg('seller_solicitor', 'Ask What The Fee Would Be', "Ask the seller's solicitor how the fee is worked out, what it would be on this sale and on a resale, who pays it, and whether the landlord gave the CMA undertakings", 'The lease charges a fee on resale or subletting: {issue}. Please tell us how it is calculated, what is payable on this sale and who pays it, and whether the landlord has given the CMA undertakings.'),
+    msg('client', 'Advise The Client And Their Family', 'Advise the client in writing what the fee will cost them (or their estate) on a resale, with a worked figure', 'The lease charges a fee when the flat is sold or let: {issue}. We will set out what it is likely to cost on a resale so you (and your family) can decide.'),
+    ACCEPTS(),
+  ],
+  reversionary_lease: [
+    msg('seller_solicitor', 'Ask About The Term Dates', "Ask the seller's solicitor to confirm the grant date and the term start, and how a lease taking effect more than 21 years later can be valid", 'The lease appears to take effect more than 21 years after it was granted, which would make it void. Please confirm the dates and how the lease is valid.'),
+    refer('partner'), outcome('Deed Of Rectification Or New Lease', 'deed_of_variation', 'doc', true), FATAL,
+  ],
+  lease_extension_notice: [
+    msg('seller_solicitor', 'Ask For The Notice And Counter-Notice', "Ask the seller's solicitor for the s.42 notice, the landlord's counter-notice, the deposit paid, and the draft assignment of the benefit of the notice for the contract", 'Please send the section 42 notice, the counter-notice, confirmation of the deposit paid, and the draft deed assigning the benefit of the notice so it can be completed with the transfer.'),
+    deadline('Tribunal Application Due (6 Months From The Counter-Notice)', 20),
+    done('Assignment Of The Notice Completed With The Transfer', 'Date'),
+    outcome('Record The Lease Extended', 'lease_extended', 'doc', true),
+    TELL_LENDER,
+  ],
+  freeholder_dissolved: [
+    done('Checked At Companies House', 'Dissolved On, Company Number', 'search'),
+    msg('seller_solicitor', 'Ask How The Freehold Will Be Sorted', "Ask the seller's solicitor whether the company will be restored, the freehold bought from the Crown (form BVC4), or a vesting order sought; who gives consents and insures meanwhile", 'The freeholder (or management company) has been dissolved, so its property has passed to the Crown. Please tell us whether it will be restored, the freehold bought back from the Crown, or a court order sought, and who insures the building meanwhile.'),
+    refer('partner'), INDEMNITY, TELL_LENDER, LENDER_OK,
+  ],
+  lease_breach: [
+    msg('seller_solicitor', 'Ask For The Breach To Be Settled', "Ask the seller's solicitor for the landlord's notice, what the breach is, and the landlord's written confirmation it is remedied or waived before exchange", 'The landlord says there is a breach of the lease: {issue}. Please let us have the landlord\'s written confirmation that it is remedied, or a licence or waiver, before exchange.'),
+    outcome('Landlord Confirms It Is Settled', 'other', 'check', true), INDEMNITY, TELL_LENDER,
+  ],
+  enfranchisement_in_progress: [
+    msg('seller_solicitor', 'Ask Where The Claim Stands', "Ask the seller's solicitor for the initial notice, the participation agreement, what the client must contribute, and the election the buyer must make within 14 days of completion to take part", 'Please send the collective enfranchisement initial notice and participation agreement, the contributions due, and confirm how the buyer elects to participate (within 14 days of the assignment).'),
+    deadline('Buyer Elects To Participate By (14 Days From Completion)', 10),
+    msg('client', 'Advise The Client', 'Advise the client on joining the purchase of the freehold, its cost, and that buying the freehold collectively ends the building safety cost protections', 'The flat owners are buying the freehold together. We will advise you on whether to join, what it costs, and the effect on building safety cost protections.'),
+    ACCEPTS(),
+  ],
+  lease_plan_mismatch: [
+    msg('seller_solicitor', 'Ask For A Deed Of Rectification', "Ask the seller's solicitor for a deed of rectification with a corrected plan, signed by the landlord (and its lender), registered before or with our transfer", 'The lease plan does not match the flat as it is: {issue}. Please let us have a deed of rectification with a corrected plan, signed by the landlord, before exchange.'),
+    outcome('Deed Of Rectification Recorded', 'deed_of_variation', 'doc', true), INDEMNITY, TELL_LENDER,
+  ],
+  // ── Shapes from the leasehold research ──
+  'shape:park_home': [
+    msg('seller_solicitor', 'Ask For The Sale Forms', "Ask for the buyer's information form, the written statement (the pitch agreement), the pitch fee and the notice of proposed sale given to the site owner", 'Please send the buyer\'s information form, the written statement, the current pitch fee and a copy of the notice of proposed sale given to the site owner.'),
+    deadline('Site Owner Objection Period Ends (21 Days)', 15),
+    msg('client', 'Advise The Client', 'Advise the client a park home is a chattel on a pitch, not land: no mortgage in the usual way, 10% commission to the site owner on sale, pitch fees rise yearly', 'A park home is not bought like a house: you buy the home and the right to keep it on the pitch. The site owner takes a commission (up to 10%) when it is sold, and the pitch fee rises each year.'),
+    ACCEPTS(),
+  ],
+  'shape:discount_sale': [
+    msg('client', 'Ask For The Eligibility Certificate', 'Ask the client for the council\'s eligibility certificate (local connection, first-time buyer, income cap) and explain the discount stays with the home for ever', 'This is a discounted home (First Homes or discount market sale). Please send the council\'s eligibility certificate. The discount stays with the property, so you must sell at the same discount later.'),
+    EVIDENCE('Upload The Eligibility Certificate And s.106 Terms'),
+    TELL_LENDER,
+  ],
+  'shape:retirement': [
+    msg('seller_solicitor', 'Ask For The Age Rule And Fees', "Ask for the age and occupation rules, the event or exit fees, the service charge including the warden or care element, and any rules on who may buy", 'Please confirm the age and occupation restrictions, any event or exit fees payable on resale, and the service charge including any care or warden element.'),
+    msg('client', 'Advise The Client And Their Family', 'Advise the client and family in writing about the age rule, resale (slow and to a limited market), event fees and service charges', 'Retirement homes have rules on who may live there and buy them, and usually fees when they are sold. We will set these out in writing for you and your family.'),
+    ACCEPTS(),
+  ],
+  // ── Building safety (Building Safety Act 2022), each case its own steps ──
+  bsa_non_qualifying: [
+    msg('seller_solicitor', 'Ask For The Certificates And Remediation Position', "Ask for the leaseholder deed of certificate and the landlord's certificate, why the lease is not qualifying (granted after 14 February 2022 without replacing an older lease, or the owner then had more than three UK homes), the building's defects, the works planned and who is paying", 'We understand the lease may not be a qualifying lease under the Building Safety Act: {issue}. Please send the leaseholder deed of certificate, the landlord\'s certificate, the latest fire risk appraisal or EWS1, and details of any remediation works, their cost and how they are funded.'),
+    msg('client', 'Advise On Uncapped Costs', 'Advise the client in writing that the leaseholder protections do not apply, so remediation costs (including cladding, in some cases) may be charged to them without a cap, and the options: price, a retention, a seller covenant, or not proceeding', 'The flat does not have the Building Safety Act protections, so you could be asked to pay remediation costs without a cap: {issue}. Please read our advice before deciding whether to go ahead and on what terms.'),
+    TELL_LENDER, outcome("The Lender's Answer", 'lender_confirmed', 'check', true), ACCEPTS(), FATAL,
+  ],
+  bsa_landlord_certificate: [
+    msg('seller_solicitor', "Chase The Landlord's Certificate", "Ask the seller's solicitor to chase the landlord's certificate (due within 4 weeks of the deed of certificate) and to send it, with its supporting reports, before exchange", 'We still need the landlord\'s certificate under the Building Safety Act, which the landlord must give within four weeks of the leaseholder\'s deed of certificate. Please chase it and send it with the supporting reports.'),
+    deadline("Landlord's Certificate Due", 20),
+    EVIDENCE("Upload The Landlord's Certificate"),
+    TELL_LENDER,
+  ],
+  bsa_remediation: [
+    msg('seller_solicitor', 'Ask For The Remediation Picture', "Ask for the remediation order, contribution order or scheme (Building Safety Fund, Cladding Safety Scheme, developer contract), the stage reached, what is not covered, interim costs like a waking watch, and who keeps any refunds", 'Please tell us the remediation position for the building: any remediation or contribution order, the funding scheme and its stage, what is not covered, any interim measures and their cost, and who will receive any refunds.'),
+    msg('client', 'Advise The Client', 'Advise the client on the works, the disruption, what they may still pay (non-cladding defects within the cap, interim measures) and the timetable', 'The building is being remediated: {issue}. We will advise you on the works, the timetable and anything you may still be asked to pay.'),
+    EVIDENCE('Upload The Scheme Or Order And Its Stage'),
+    outcome('Record A Retention', 'evidence_provided', 'money', true),
+    TELL_LENDER, outcome("The Lender's Answer", 'lender_confirmed', 'check', true),
+  ],
+  bsa_higher_risk: [
+    done('Building Safety Regulator Register Checked', 'Registered? Accountable Person', 'search'),
+    msg('seller_solicitor', 'Ask For Registration And Certificates', "Ask for the building's registration with the Building Safety Regulator, the accountable person, any building assessment certificate, and (a new build) the completion certificate before anyone may move in", 'The building is 18 m or 7 storeys or more. Please confirm its registration with the Building Safety Regulator, the accountable person, and any building assessment certificate; for a new build, the completion certificate (occupation before it is an offence).'),
+    EVIDENCE('Upload The Registration Or Completion Certificate'),
+    TELL_LENDER, FATAL,
+  ],
+  ews1: [
+    msg('seller_solicitor', 'Ask For The EWS1 Or Fire Risk Appraisal', "Ask for a current EWS1 (5 years' validity) by a qualified signatory, or a PAS 9980 fire risk appraisal summary where the lender accepts one", 'The lender needs evidence about the external walls. Please send a current EWS1 form (signed by a qualified assessor, within 5 years), or a PAS 9980 fire risk appraisal summary.'),
+    EVIDENCE('Upload The EWS1 Or Appraisal'),
+    TELL_LENDER, outcome("The Lender's Answer", 'lender_confirmed', 'check', true),
+  ],
+  // ── Construction and the ground (record_property_event, findings.ts) ──
+  raac_hac: [
+    msg('seller_solicitor', 'Ask For The Structural Report', "Ask for any structural engineer's survey of the RAAC or high alumina cement, its condition category, and remediation done or planned", 'The property may contain RAAC or high alumina cement: {issue}. Please send any structural engineer\'s report and details of any remediation.'),
+    SPECIALIST, TELL_LENDER, REDUCE, ACCEPTS(), FATAL,
+  ],
+  mundic: [
+    done('Mundic Screening Ordered (RICS Stage 1)', 'Reference', 'search'),
+    SPECIALIST,
+    msg('client', 'Advise The Client', 'Advise the client on the mundic classification: Class A is lendable, Class B usually is not', 'The property is in an area where mundic (concrete made with mine waste) is found: {issue}. A test classifies it; most lenders lend only on Class A.'),
+    TELL_LENDER, REDUCE, ACCEPTS(), FATAL,
+  ],
+  knotweed: [
+    msg('seller_solicitor', 'Ask For The Management Plan', "Ask for the specialist's survey, the RICS category, the management plan and its insurance-backed guarantee, and whether it transfers", 'The property has (or had) Japanese knotweed: {issue}. Please send the specialist\'s survey and management plan, its insurance-backed guarantee, and confirm it transfers to the buyer.'),
+    SPECIALIST, TELL_LENDER, outcome('Record A Retention For Treatment', 'retention_agreed', 'money', true), REDUCE, ACCEPTS(),
+  ],
+  subsidence: [
+    msg('seller_solicitor', 'Ask For The Claim File', "Ask for the insurance claim history, the certificate of structural adequacy, monitoring results, and whether the insurer will continue cover", 'The property has a history of subsidence or heave: {issue}. Please send the claim file, the certificate of structural adequacy, and any monitoring results.'),
+    done('Buildings Insurance Quote Obtained', 'Insurer And Terms', 'shield'),
+    SPECIALIST, TELL_LENDER, REDUCE, ACCEPTS(),
+  ],
+  green_deal: [
+    msg('seller_solicitor', 'Ask For The Green Deal Plan', "Ask for the Green Deal plan, its balance and repayments; the buyer must acknowledge it in the contract (the debt stays with the meter)", 'The property has a Green Deal plan: {issue}. Please send the plan, its balance and repayments. The contract must contain the buyer\'s acknowledgement.'),
+    msg('client', 'Tell The Client', 'Tell the client the Green Deal charge is paid through the electricity bill and stays with the property', 'The property has a Green Deal plan, repaid through the electricity bill: {issue}. It stays with the property, so you take it on.'),
+    TELL_LENDER, outcome('Redeemed By The Seller', 'price_reduced', 'money', true), ACCEPTS(),
+  ],
+  failed_insulation: [
+    msg('seller_solicitor', 'Ask For The Guarantee', "Ask for the cavity or external wall insulation guarantee (CIGA or SWIGA), the installer, and any damp or claim history", 'The property has retrofitted cavity or external wall insulation: {issue}. Please send the guarantee, the installer\'s details and any history of damp or claims.'),
+    SPECIALIST, REDUCE, ACCEPTS(),
+  ],
+  oil_tank: [
+    msg('seller_solicitor', 'Ask For The Tank Details', "Ask for the oil tank's installation certificate (OFTEC), age, bunding and any leak history", 'The property is heated by oil. Please send the tank\'s installation certificate, its age, whether it is bunded, and any history of leaks.'),
+    EVIDENCE('Upload The Tank Certificate'), outcome('Record A Retention Or Price Change', 'price_reduced', 'money', true), ACCEPTS(),
+  ],
+  septic_discharge: [
+    msg('seller_solicitor', 'Ask Who Replaces It', "A septic tank discharging to a watercourse breaks the General Binding Rules and must be replaced or upgraded: ask who will do it before completion, or agree a price reduction or retention", 'The septic tank discharges to surface water, which is no longer allowed. Please confirm whether your client will replace or upgrade it before completion, or propose a price reduction.'),
+    SPECIALIST, outcome('Replaced Before Completion', 'evidence_provided', 'check', true), REDUCE, TELL_LENDER,
+  ],
+  mining: [
+    done('Mining Report Ordered (CON29M)', 'Reference', 'search'),
+    msg('client', 'Advise The Client', 'Advise the client on the mining report: mine entries within 20 m, past subsidence claims, and the right to claim for coal-mining subsidence damage', 'The property is in a mining area: {issue}. We will advise you on the report and any ground stability work recommended.'),
+    SPECIALIST, TELL_LENDER, outcome("The Lender's Answer", 'lender_confirmed', 'check', true), ACCEPTS(),
+  ],
+  contaminated_land: [
+    msg('client', 'Advise On Liability', 'Advise the client that an owner can become liable to clean up contaminated land, and on the consultant\'s report', 'The search shows possible contamination: {issue}. An owner can be made to pay for clean-up, so we recommend the environmental consultant\'s report before you exchange.'),
+    SPECIALIST, TELL_LENDER, outcome("The Lender's Answer", 'lender_confirmed', 'check', true), REDUCE, ACCEPTS(), FATAL,
+  ],
+  flood_risk: [
+    done('Buildings Insurance Quote Obtained', 'Insurer, Premium And Excess', 'shield'),
+    msg('client', 'Advise The Client', 'Advise the client on the flood risk, insurance (Flood Re does not cover homes built after 2009 or most blocks of 4+ flats or lets) and flood resilience', 'The property is at high risk of flooding: {issue}. Please get a buildings insurance quote before exchange; we will advise you on Flood Re and what it does not cover.'),
+    TELL_LENDER, outcome("The Lender's Answer", 'lender_confirmed', 'check', true), ACCEPTS(),
+  ],
+  planning_enforcement: [
+    msg('seller_solicitor', 'Ask For The Notice And Its Status', "Ask for the enforcement or breach notice, what it requires, by when, and the council's current position: an indemnity does not cover live enforcement", 'The search shows planning enforcement: {issue}. Please send the notice and the council\'s current position on it.'),
+    refer('partner'), outcome('Retrospective Permission Granted', 'retrospective_consent', 'doc', true), REDUCE, TELL_LENDER, FATAL,
+  ],
+  build_over: [
+    msg('seller_solicitor', 'Ask For The Build-Over Agreement', "Ask for the water company's build-over agreement or consent for any extension over a public sewer (many pre-2011 private drains became public in 2011); an indemnity is only possible before the water company is approached", 'The search shows the property may be built over a public sewer. Please send the water company\'s build-over agreement, or confirm one is not needed.'),
+    EVIDENCE('Upload The Build-Over Agreement'), INDEMNITY, TELL_LENDER,
+  ],
+  unadopted_road: [
+    msg('seller_solicitor', 'Ask For The Right And The Upkeep', "Ask for the right of way over the road to the adopted highway, who maintains it, any s.38 adoption agreement and bond, and the costs", 'The road is not adopted. Please confirm the right of way to the adopted highway, who maintains the road and at what cost, and whether a section 38 adoption agreement and bond is in place.'),
+    EVIDENCE('Upload The s.38 Agreement Or The Maintenance Terms'), INDEMNITY, TELL_LENDER,
+  ],
+  // ── Money and finance (shapes.ts, record_property_event) ──
+  'shape:islamic_finance': [
+    msg('lender', 'Ask For The Bank\'s Structure And Instructions', "Ask the bank whether it uses Ijara or diminishing musharaka, whether its own solicitors act, and for the lease or co-ownership agreement to complete with the purchase", 'Please confirm the structure of the home purchase plan (Ijara or diminishing musharaka), whether you are separately represented, and send the agreements that complete with the purchase.'),
+    done('SDLT Alternative-Finance Relief Planned', 'Who Files, Which Relief', 'money'),
+    msg('client', 'Explain The Structure', 'Explain that the bank (or its company) owns the property while the client pays rent and buys its share, and that insurance (Takaful) and SDLT follow that', 'With a home purchase plan the bank buys the property and you buy its share over time while paying rent. We will explain how this affects the paperwork, Stamp Duty and insurance.'),
+    outcome("The Bank's Instructions Received", 'lender_confirmed', 'check', true),
+  ],
+  'shape:guarantor': [
+    msg('client', 'Arrange Independent Advice For The Guarantor', 'Tell the client the guarantor (or a joint borrower who will not own the home) must have independent legal advice and their own ID check, and that they get no share in the property', 'Your guarantor (or the joint borrower who will not be an owner) must get independent legal advice before signing and have their identity checked. They will not own any share of the home unless you agree a separate declaration of trust.'),
+    ID_CHECK,
+    EVIDENCE('Upload The Independent Advice Certificate'),
+  ],
+  'shape:family_assist': [
+    msg('client', 'Explain The Family Help', 'Explain that the family member\'s savings or a charge on their home secures the loan, that they need independent advice, and when it is released', 'Your family member\'s savings (or a charge on their home) will help secure your mortgage. They need independent legal advice, and we will note when the security is released.'),
+    ID_CHECK,
+    EVIDENCE('Upload The Independent Advice Certificate'),
+    outcome('Security Registered And Release Diarised', 'lender_confirmed', 'check', true),
+  ],
+  'shape:bridging': [
+    msg('lender', "Ask The Bridging Lender's Requirements", "Ask the bridging lender whether the loan is regulated, who acts for it, the exit plan it needs, and consent for any other charge", 'Please confirm whether the loan is regulated, who acts for you, the exit route you need evidenced, and any consents required.'),
+    msg('client', 'Advise On The Exit And The Tax', 'Advise the client on the exit (the sale or refinance) and its deadline, and that buying before selling means the higher Stamp Duty rates now with a refund if the old home sells within 3 years', 'A bridging loan must be repaid by its end date, usually from your sale or a new mortgage. Buying before you sell means the higher Stamp Duty rates now; you can claim the extra back if you sell your old home within three years.'),
+    deadline('Bridging Loan Ends', 60),
+    outcome("The Lender's Instructions Received", 'lender_confirmed', 'check', true),
+  ],
+  'shape:hmo': [
+    msg('seller_solicitor', 'Ask For The Licence And Certificates', "Ask for the HMO or selective licence, the planning position (C4 or sui generis, any Article 4), fire safety, gas and electrical certificates, and any rent repayment orders", 'Please send the HMO licence (or selective licence), the planning permission or lawful use for the HMO, the fire risk assessment and the gas and electrical certificates, and confirm there are no rent repayment orders or council notices.'),
+    msg('client', 'Tell The Client The Licence Does Not Pass', 'Tell the client the licence is personal to the seller: they must apply (or get a temporary exemption notice) from completion', 'An HMO licence does not transfer with the property: you must apply for your own (or a temporary exemption) from completion.'),
+    EVIDENCE('Upload The Licence And Planning Evidence'),
+    TELL_LENDER,
+  ],
+  'shape:holiday_let': [
+    msg('client', 'Advise On Holiday Letting', 'Advise on the end of the furnished holiday let tax regime (April 2025), second-home council tax premiums (up to 100% in England, 300% in Wales), planning (Wales use classes C5 and C6), and any lease or covenant ban on short lets', 'Holiday letting has changed: the special tax treatment ended in April 2025, councils can charge second-home premiums, and planning rules in Wales are stricter. We will also check the title and any lease for bans on short lets.'),
+    ENQUIRY, TELL_LENDER, ACCEPTS(),
+  ],
+  care_charge: [
+    msg('client', 'Ask For The Council\'s Figure', 'Ask the client (or their attorney) for the council deferred payment agreement and ask the council for its redemption figure', 'The council has a charge on the property for care fees under a deferred payment agreement. Please send the agreement; we will ask the council for its redemption figure to pay it on completion.'),
+    done('Redemption Figure Asked For', 'Council And Reference', 'money'),
+    EVIDENCE('Upload The Redemption Figure'),
+  ],
+  short_sale: [
+    msg('client', 'Advise On The Shortfall', 'Advise the client the sale will not clear the mortgage: the lender must agree in writing to release its charge for less, the shortfall becomes an unsecured debt, and where to get debt advice', 'The sale price will not clear your mortgage. Your lender must agree in writing to release its charge, and the shortfall will remain a debt you owe. We recommend free debt advice.'),
+    msg('lender', 'Ask For Short-Sale Consent', 'Ask every lender with a charge for its written consent to the sale at this price and to release its charge on receipt of the proceeds', 'Our client is selling for less than the amount secured. Please confirm in writing that you consent to the sale at this price and will release your charge on receipt of the net proceeds.'),
+    EVIDENCE("Upload Every Lender's Written Consent"),
+    FATAL,
+  ],
+  // ── The property (record_property_event), from the title research ──
+  proprietor_dissolved: [
+    done('Checked At Companies House', 'Dissolved On, Company Number', 'search'),
+    msg('seller_solicitor', 'Ask How Title Will Be Made', "Ask the seller's solicitor whether the company will be restored to the register, or the property bought from the Crown (Treasury Solicitor or the Duchy)", 'The registered owner is a dissolved company, so the property has passed to the Crown. Please confirm whether the company will be restored before exchange or the property bought from the Crown.'),
+    refer('partner'), EVIDENCE('Upload The Restoration Or The Crown Transfer'), FATAL,
+  ],
+  separate_title: [
+    done('Official Copies Of The Other Title Obtained', 'Title Number And Owner', 'search'),
+    msg('seller_solicitor', 'Ask That It Is In The Contract', "Ask the seller's solicitor to confirm the seller owns the separate title, that it is in the contract and the transfer, or how it is held (lease, licence)", 'The garage or parking space is on a separate title. Please confirm your client owns it and that it is included in the contract and the transfer; if it is held on a lease or licence, send the document.'),
+    EVIDENCE('Upload The Other Title Or Its Lease'),
+    TELL_LENDER,
+  ],
+  party_wall: [
+    msg('seller_solicitor', 'Ask For The Notice Or Award', "Ask the seller's solicitor for the party wall notice and award, whether the works are finished and signed off, and whether the surveyor role passes to the buyer", 'Please send the party wall notice and award, confirm whether the works are complete and signed off, and whether any payment is outstanding.'),
+    EVIDENCE('Upload The Award'),
+    outcome('Record A Retention Or Indemnity', 'indemnity_policy', 'shield', true), ACCEPTS(),
+  ],
+  ransom_strip: [
+    done('Highway Extent Plan Checked Against The Title Plan', 'What Lies Between The Boundary And The Road', 'search'),
+    msg('seller_solicitor', 'Ask For The Strip Or A Right Over It', "Ask the seller's solicitor for the strip to be transferred into the sale, or an express right of way over it from its owner", 'There appears to be a strip of land between the property and the adopted road that the seller does not own. Please let us have a transfer of the strip, or a deed granting a right of way over it, before exchange.'),
+    outcome('Strip Or Right Granted', 'deed_or_declaration', 'doc', true), INDEMNITY, TELL_LENDER, FATAL,
+  ],
+  cross_border: [
+    done('Searches With Both Councils', 'Which Councils', 'search'),
+    done('Price Split Between England And Wales', 'The Split And How It Was Worked Out', 'money'),
+    msg('client', 'Tell The Client About The Two Taxes', 'Tell the client the property is partly in England and partly in Wales, so SDLT and Land Transaction Tax are each paid on their share', 'Your property crosses the England and Wales border, so Stamp Duty Land Tax is paid on the English part and Land Transaction Tax on the Welsh part. We will work out the split and file both returns.'),
+    outcome('Both Returns Planned', 'evidence_provided', 'check', true),
+  ],
   'shape:overseas_entity': [
     msg('client', 'Ask For The Overseas Entity ID', 'Ask for the overseas entity ID from the Register of Overseas Entities, the verified beneficial owners, the board resolution and who will sign', 'Please send the entity\'s overseas entity ID from Companies House, the list of its registered beneficial owners, the board resolution approving this transaction, and tell us who will sign for it.'),
     done('ID Checked On The Register', 'What The Register Shows'),

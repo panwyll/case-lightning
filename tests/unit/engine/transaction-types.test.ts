@@ -256,7 +256,7 @@ test('remortgage end to end: no exchange — title, offer and redemption figure 
   // The new lender's checks before the certificate can be given unqualified.
   await assert.rejects(h.svc.run(TENANT, MATTER, { type: 'certificate_of_title_sent', actor: USER, completionDate: '2026-11-27' }), /unqualified: a clear bankruptcy search/);
   await h.svc.run(TENANT, MATTER, { type: 'bankruptcy_search_clear', actor: USER });
-  await h.svc.run(TENANT, MATTER, { type: 'priority_search_made', actor: USER, expiresAt: '2026-12-20' });
+  await h.svc.run(TENANT, MATTER, { type: 'priority_search_made', actor: USER, expiresAt: new Date(Date.now() + 30 * 86_400_000).toISOString().slice(0, 10) });
   await h.svc.run(TENANT, MATTER, { type: 'buildings_insurance_confirmed', actor: USER });
   await h.svc.run(TENANT, MATTER, { type: 'certificate_of_title_sent', actor: USER, completionDate: '2026-11-27' });
   await assert.rejects(h.svc.run(TENANT, MATTER, { type: 'completion_confirmed', actor: USER }), /advance has not been received/);

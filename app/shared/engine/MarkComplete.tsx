@@ -11,7 +11,7 @@ import { AlertTriangle, Paperclip, X } from '@/app/shared/icons';
 import type { Api } from './types';
 import { uploadCaseFile } from './uploadCaseFile';
 
-type Kind = 'text' | 'money' | 'date' | 'years' | 'months' | 'yesno' | 'tenure';
+type Kind = 'text' | 'money' | 'date' | 'years' | 'months' | 'yesno' | 'tenure' | 'outcome';
 interface Field { key: string; label: string; kind: Kind; required?: boolean; without?: string; lender?: boolean }
 interface Lender { lenderName: string; minUnexpiredYears: number | null; maxSearchAgeMonths: number | null; acceptsNonFamilyGift: boolean | null; requiresEws1: boolean | null }
 
@@ -43,6 +43,7 @@ const FIELDS: Record<string, { details: Field[]; requirements?: Field[] }> = {
   title: {
     details: [{ key: 'titleNumber', label: 'Title Number', kind: 'text', required: true, without: 'No title number for the report on title or registration' }, { key: 'tenure', label: 'Tenure', kind: 'tenure' }],
   },
+  id_check: { details: [{ key: 'provider', label: 'Checked By (Provider Or In Person)', kind: 'text' }, { key: 'onDate', label: 'Checked On', kind: 'date' }, { key: 'outcome', label: 'Result', kind: 'outcome' }] },
   search: { details: [{ key: 'onDate', label: 'Date Of The Result', kind: 'date' }] },
   deposit: { details: [{ key: 'amountPennies', label: 'Deposit Held', kind: 'money' }, { key: 'onDate', label: 'Received On', kind: 'date' }] },
 };
@@ -164,6 +165,11 @@ export function MarkComplete({ matterId, api, step, label, busy, cmd, lender: kn
     if (f.kind === 'yesno') return (
       <div className="mc-seg" role="group" aria-label={f.label}>
         {(['yes', 'no', ''] as const).map((o) => <button key={o || 'unknown'} type="button" className={v === o ? 'on' : ''} onClick={() => set(o)}>{o === 'yes' ? 'Yes' : o === 'no' ? 'No' : 'Not Stated'}</button>)}
+      </div>
+    );
+    if (f.kind === 'outcome') return (
+      <div className="mc-seg" role="group" aria-label={f.label}>
+        {(['clear', 'refer', ''] as const).map((o) => <button key={o || 'unknown'} type="button" className={v === o ? 'on' : ''} onClick={() => set(o)}>{o === 'clear' ? 'Clear' : o === 'refer' ? 'Referred, Then Cleared' : 'Not Stated'}</button>)}
       </div>
     );
     if (f.kind === 'tenure') return (

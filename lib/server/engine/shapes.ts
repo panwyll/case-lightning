@@ -7,7 +7,7 @@
 import type { Side } from './transactions';
 import type { IssueGate, IssueKind } from './issues';
 
-export const CASE_SHAPES = ['company_buyer', 'buy_to_let', 'new_build', 'auction', 'lifetime_isa', 'help_to_buy_isa', 'second_charge', 'shared_ownership', 'unrepresented_counterparty', 'court_order_transfer', 'right_to_buy', 'flying_freehold', 'commonhold', 'equity_loan_redemption', 'overseas_entity', 'client_abroad', 'minor_party', 'attorney_benefits', 'deputy', 'trust_client', 'charity', 'vulnerable_client', 'introducer_fee', 'related_party', 'undervalue', 'separating_owners', 'shared_ownership_sale', 'share_of_freehold', 'repossession'] as const;
+export const CASE_SHAPES = ['company_buyer', 'buy_to_let', 'new_build', 'auction', 'lifetime_isa', 'help_to_buy_isa', 'second_charge', 'shared_ownership', 'unrepresented_counterparty', 'court_order_transfer', 'right_to_buy', 'flying_freehold', 'commonhold', 'equity_loan_redemption', 'overseas_entity', 'client_abroad', 'minor_party', 'attorney_benefits', 'deputy', 'trust_client', 'charity', 'vulnerable_client', 'introducer_fee', 'related_party', 'undervalue', 'separating_owners', 'shared_ownership_sale', 'share_of_freehold', 'repossession', 'park_home', 'discount_sale', 'retirement', 'islamic_finance', 'guarantor', 'family_assist', 'bridging', 'hmo', 'holiday_let'] as const;
 export type CaseShape = (typeof CASE_SHAPES)[number];
 
 export type FundsRole = 'lender' | 'client' | 'buyer_solicitor' | 'incoming_owner' | 'isa_provider';
@@ -131,6 +131,51 @@ export const SHAPE_SPEC: Record<CaseShape, ShapeSpec> = {
     id: 'share_of_freehold', label: 'Share Of Freehold', sides: ['buyer', 'seller'],
     summary: 'A lease plus a share in the company (or the owners) holding the freehold: both titles, the share transfer, the directorship.',
     issue: { kind: 'share_of_freehold', title: 'Share of freehold: both titles, the company and the share', detail: 'Read the leasehold title and the freehold title (who holds it: a company, or the owners as trustees). The company: its articles, its accounts, the share certificate and a stock transfer form, the seller resigning as a director and the buyer appointed. The lender\'s share-of-freehold requirements (often a long lease regardless). Check any lease extension the owners granted themselves is registered.', gate: 'exchange' },
+  },
+  park_home: {
+    id: 'park_home', label: 'Park Home', sides: ['buyer', 'seller'],
+    summary: 'A mobile home on a protected site: the home and the pitch agreement, not land; the site owner is told and takes up to 10% commission.',
+    issue: { kind: 'third_party_consent', title: 'Park home: the sale forms, the site owner and the commission', detail: "Mobile Homes Act 1983: the buyer's information form, the written statement (the pitch agreement), the notice of proposed sale to the site owner (21 days to object on limited grounds), the commission of up to 10% of the price, and the yearly pitch fee review. No legal title to register; few lenders.", gate: 'exchange' },
+  },
+  discount_sale: {
+    id: 'discount_sale', label: 'First Homes Or Discount Sale', sides: ['buyer', 'seller'],
+    summary: 'A home sold at a discount under a s.106 (First Homes, discount market sale): eligibility, the council certificate, the discount for ever.',
+    issue: { kind: 'shared_ownership_terms', title: 'Discounted sale: eligibility, the council certificate and the resale discount', detail: "The buyer must meet the council's criteria (first-time buyer, local connection, income cap) and get its eligibility or compliance certificate before exchange; the discount and the s.106 restriction stay on resale. The lender must accept the s.106, including its mortgagee-in-possession clause.", gate: 'exchange' },
+  },
+  retirement: {
+    id: 'retirement', label: 'Retirement Property', sides: ['buyer', 'seller'],
+    summary: 'An age-restricted flat: who may live there and buy it, event fees on resale, care or warden charges.',
+    issue: { kind: 'lease_defect', title: 'Retirement property: age rules, event fees and charges', detail: 'The lease limits who may live there and buy (an age minimum), often charges an event or exit fee on resale (a percentage of the price, check the CMA undertakings), and the service charge includes a warden or care element. Advise the client and their family in writing; resale can be slow.', gate: 'exchange' },
+  },
+  islamic_finance: {
+    id: 'islamic_finance', label: 'Islamic Home Purchase Plan', sides: ['buyer', 'owner'],
+    summary: 'Ijara or diminishing musharaka: the bank (or its company) buys and the client rents and buys its share; SDLT alternative-finance relief.',
+    issue: { kind: 'lender_approval', title: "Home purchase plan: the bank's structure, its documents and the SDLT relief", detail: "The bank or its SPV takes the transfer; the lease or co-ownership agreement completes at the same moment; the bank is often separately represented; SDLT alternative-finance relief (FA 2003 ss.71A-73) stops a second charge, with the client's own status deciding first-time buyer relief and the higher rates; Takaful insurance.", gate: 'exchange' },
+  },
+  guarantor: {
+    id: 'guarantor', label: 'Guarantor Or Joint Borrower Sole Proprietor', sides: ['buyer', 'owner'],
+    summary: 'Someone on the mortgage who will not own the home: independent advice to the Etridge standard, their own ID check, no share unless declared.',
+    issue: { kind: 'client_change', title: 'Guarantor or non-owning borrower: independent advice and their ID', detail: 'A guarantor, or a joint borrower who will not be a registered owner, is liable for the loan with no share in the home: independent legal advice (Royal Bank of Scotland v Etridge), their own CDD, and the lender confirming the structure. Consider a declaration of trust or a loan agreement; SDLT turns on the owners only.', gate: 'exchange' },
+  },
+  family_assist: {
+    id: 'family_assist', label: 'Family-Assisted Mortgage', sides: ['buyer'],
+    summary: "A family member's savings or a charge on their home secure the loan: independent advice, the charge registered, its release diarised.",
+    issue: { kind: 'second_charge_consent', title: "Family-assisted mortgage: the helper's advice and security", detail: "A springboard or family-assist mortgage: the helper's savings are held or a charge is taken over their home. They need independent advice; their title is investigated and their own lender consents if their home is charged; the release date is diarised. It is not a gifted deposit.", gate: 'completion' },
+  },
+  bridging: {
+    id: 'bridging', label: 'Bridging Loan', sides: ['buyer', 'owner'],
+    summary: "Short-term finance: regulated or not, the lender's own solicitors, the exit, and the higher SDLT rates when buying before selling.",
+    issue: { kind: 'second_charge_consent', title: 'Bridging loan: the lender, the exit and the timing', detail: "Whether the loan is regulated (secured on a home the client lives in), who acts for the lender, the exit route it needs evidenced and its end date, consent from any other chargee; buying before selling pays the higher SDLT rates now with a refund if the old home sells within 3 years.", gate: 'completion' },
+  },
+  hmo: {
+    id: 'hmo', label: 'HMO Or Licensed Let', sides: ['buyer', 'seller'],
+    summary: "A house in multiple occupation or a selectively licensed let: the licence does not pass, planning use, fire safety, rent repayment orders.",
+    issue: { kind: 'buy_to_let_conditions', title: 'HMO or licensed let: the licence, planning use and compliance', detail: 'The licence is personal: the buyer applies (or gets a temporary exemption notice) from completion. Check the planning use (C4 or sui generis, any Article 4 direction), the fire risk assessment, gas and electrical certificates, the tenancies under the Renters\' Rights Act, any rent repayment orders, and the lender\'s acceptance.', gate: 'exchange' },
+  },
+  holiday_let: {
+    id: 'holiday_let', label: 'Holiday Let', sides: ['buyer'],
+    summary: 'Bought to let as a holiday home: the tax regime ended, second-home premiums, Welsh planning classes, short-let bans.',
+    issue: { kind: 'buy_to_let_conditions', title: 'Holiday let: tax, council tax premiums, planning and short-let bans', detail: 'The furnished holiday let regime ended in April 2025; councils may charge second-home premiums (up to 100% in England, 300% in Wales); Wales has use classes C5 and C6 and Article 4 directions; leases and covenants may ban short lets. The lender must allow holiday letting.', gate: 'exchange' },
   },
   repossession: {
     id: 'repossession', label: 'Repossession Or Probate Sale', sides: ['buyer'],

@@ -22,6 +22,8 @@ A typed problem (`issues.ts ISSUE_KIND_SPEC`) with what it stops, who owns the n
 
 - **Money raises and clears its own issues** (engine/money.ts): a receipt short of what was asked for raises `completion_funds_shortfall` (critical, holds completion) and the money arriving resolves it; a deposit short of the contract's raises `deposit_issue` (holds exchange) and the top-up resolves it. No one resolves these by hand unless the figures were wrong.
 
+- **Unusual cases have their own steps** (`docs/edge-cases.md`): a reading's finding code, a Raise Issue entry or a shape names an `event` in `STEPS_BY_EVENT`, so a caution, a listed building or a non-qualifying lease each gets its own route rather than its kind's. Selling (or on a remortgage), `<event>_sale` steps are used where they exist, otherwise the kind's, put to our client. `tests/unit/engine/edge-cases.test.ts` checks every event's outcomes fit its kind and drives every Raise Issue entry and shape through the engine.
+
 - **Readings raise typed issues** (engine/findings.ts): the review decision says a title, lease, search or contract was read; each finding that changes what the file needs (a consent restriction, a creditor's charge, home rights, a covenant against works the seller did, a short lease, a doubling rent, an enforcement notice, a 5% deposit, compensation excluded) is an issue of its own kind with its gate, raised once per case (`issue.finding` holds the finding's code) however many times the document is read.
 
 ## Adding a kind

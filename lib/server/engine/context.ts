@@ -12,6 +12,7 @@
 import { passedChecks, type PassedCheck } from './passed-checks';
 import { samePerson } from './proof-of-funds';
 import { profileOf } from './transactions';
+import { searchAgeMonths } from './dates';
 import { describeIdDocument, idDay, ID_DOCUMENT_TYPE } from './id-document';
 import { whyNot, gate, type GateId } from './graph';
 import { ISSUE_KIND_SPEC } from './issues';
@@ -699,7 +700,13 @@ function buildChecklistItems(s: MatterState, d: DecisionState, checks: string[],
   if (d.kind === 'search') {
     const st = d.subject?.replace(/^search:/, '') ?? (rp.searchType as string | undefined) ?? '';
     const flags = s.searches[st]?.facts?.flags ?? (rp.facts as { flags?: Flag[] } | undefined)?.flags ?? flagsOf(raised);
-    return attachFlags(checks, flags, docId, flags.length ? [] : [{ text: 'The search came back with nothing the rules flag' }]);
+    // Its age against the lender's limit at the target completion date: a search too old on the day must be done again.
+    const max = s.lenderRequirements?.maxSearchAgeMonths ?? null;
+    const due = s.exchange.completionDate ?? s.targetCompletionDate ?? null;
+    const age = max != null && due ? searchAgeMonths(s, st, new Date(due)) : null;
+    const items = attachFlags(checks, flags, docId, flags.length ? [] : [{ text: 'The search came back with nothing the rules flag' }]);
+    if (age != null && max != null) items.push(item(age > max ? 'Too old for the lender on completion: order it again' : "Young enough for the lender on completion", age > max ? 'flag' : 'ok', [{ text: `${Math.round(age)} months old on completion (${day(due)}); the lender allows ${max}`, warn: age > max }]));
+    return items;
   }
   if (d.kind === 'enquiry') {
     const f = rp.facts as EnquiryReplyFacts | undefined;
