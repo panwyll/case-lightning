@@ -4,12 +4,13 @@
  * and the form or documents that go with it. The route turns this into the preview a person sees
  * before Send; nothing here reads a database or sends anything.
  */
+import { profileOf } from './transactions';
 import { SIGNED_DOCUMENT_LABEL, deedSigned, deedsToSign, type MatterState, type SignedDocument } from './types';
 
 /** What a send carries besides its covering message. Resolved to something viewable by the route. */
 export type SendItem =
   /** A form the client fills in on our site (rendered from the real form page, read-only). */
-  | { kind: 'form'; form: 'proof_of_funds'; label: string }
+  | { kind: 'form'; form: 'proof_of_funds' | 'tax_questions'; label: string }
   /** A file on the case, as it is. */
   | { kind: 'document'; label: string; documentId: string; fileName?: string | null }
   /** The client's copy of a document the engine drafted (the report on title, the completion statement): the words that go. */
@@ -37,6 +38,7 @@ function itemsFor(action: string, detail: Record<string, unknown>, s: MatterStat
   if (action !== 'client_update') return [];
   const kind = typeof detail.kind === 'string' ? detail.kind : null;
   if (kind === 'proof_of_funds_request') return [{ kind: 'form', form: 'proof_of_funds', label: 'Proof-Of-Funds Form' }];
+  if (kind === 'tax_questions') return [{ kind: 'form', form: 'tax_questions', label: 'Tax Questions' }];
   if (kind === 'id_check_request') return [{ kind: 'external', label: 'ID Check', provider: typeof detail.provider === 'string' ? detail.provider : 'the ID provider' }];
   if (kind === 'signing_pack') {
     const docs = (Array.isArray(detail.documents) ? detail.documents : []) as SignedDocument[];
@@ -67,6 +69,7 @@ export function sendPlan(s: MatterState, target: SendTarget): SendPlan | null {
     const pr = s.proposals[key.slice('resend:'.length)];
     return pr ? planOf(s, pr.action, (pr.detail ?? {}) as Record<string, unknown>) : null;
   }
+  if (key === 'tax_questions') return planOf(s, 'client_update', { kind: 'tax_questions', side: profileOf(s.transactionType ?? 'freehold_purchase').side === 'seller' ? 'cgt' : 'sdlt' });
   if (key === 'proof_of_funds_request') return planOf(s, 'client_update', { kind: 'proof_of_funds_request' });
   if (key === 'proof_of_funds_followup') return planOf(s, 'client_update', { kind: 'proof_of_funds_request', followUpOf: s.proofOfFunds.requestId ?? 'previous' });
   if (key === 'report_on_title_send') {

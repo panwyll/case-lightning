@@ -66,6 +66,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ mat
     // Answer once the command is recorded; what it sets off (drafting, sending, acknowledging) runs after the response.
     const result = await withDeferredEffects((work) => after(work), async () => {
       if (input.type === 'request_id_check') return await svc.requestIdCheck(user.tenantId, matterId, user.userId, input.party ?? null);
+      else if (input.type === 'request_tax_answers') return await svc.requestTaxAnswers(user.tenantId, matterId, user.userId);
       else if (input.type === 'request_proof_of_funds') return await svc.requestProofOfFunds(user.tenantId, matterId, user.userId, { noteToClient: input.noteToClient ?? null });
       else if (input.type === 'draft_report_on_title') return await svc.draftReportOnTitle(user.tenantId, matterId);
       else if (input.type === 'resend_proof_of_funds') return await svc.resendProofOfFunds(user.tenantId, matterId, user.userId);

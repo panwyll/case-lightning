@@ -100,6 +100,7 @@ export async function devRun(body: Record<string, unknown>) {
   // The commands the real route runs through the service rather than the machine.
   const r = body.type === 'retry_action' ? await svc.retryFailedAction(DEV_TENANT, DEV_MATTER, String(body.proposalEventId), DEV_USER)
     : body.type === 'request_proof_of_funds' ? await svc.requestProofOfFunds(DEV_TENANT, DEV_MATTER, DEV_USER)
+    : body.type === 'request_tax_answers' ? await svc.requestTaxAnswers(DEV_TENANT, DEV_MATTER, DEV_USER)
     : body.type === 'draft_report_on_title' ? await svc.draftReportOnTitle(DEV_TENANT, DEV_MATTER)
     : body.type === 'chase_now' ? await svc.chaseNow(DEV_TENANT, DEV_MATTER, body.waitKey as never, (body.subject as string) ?? null, DEV_USER, 'Dev User')
     : await svc.run(DEV_TENANT, DEV_MATTER, { ...body, actor: DEV_USER } as never);
@@ -234,12 +235,12 @@ export async function devSendPreview(target: { decision: string } | { step: stri
   const plan = sendPlan(s, target);
   if (!plan) return null;
   const d = plan.detail;
-  const tpl = d.kind === 'id_check_request' ? 'id_check_request' : d.kind === 'proof_of_funds_request' ? (d.followUpOf ? 'proof_of_funds_request_again' : 'proof_of_funds_request') : typeof d.template === 'string' ? d.template : null;
+  const tpl = d.kind === 'tax_questions' ? (d.side === 'cgt' ? 'tax_questions_request_cgt' : 'tax_questions_request') : d.kind === 'id_check_request' ? 'id_check_request' : d.kind === 'proof_of_funds_request' ? (d.followUpOf ? 'proof_of_funds_request_again' : 'proof_of_funds_request') : typeof d.template === 'string' ? d.template : null;
   const t = tpl ? forTransaction(CLIENT_UPDATES, tpl, 'sale') : null;
-  const r = t ? render(t, vars) : null;
+  const r = t ? render(t, { ...vars, portalUrl: 'http://localhost:3000/portal/dev-portal' }) : null;
   const message = r ? { kind: (d.kind === 'proof_of_funds_request' ? 'form' : 'message') as 'form' | 'message', to, address: 'jane.smith@example.com', channel: 'email' as const, subject: r.subject, body: r.body, note: null } : null;
   const items = plan.items.map((it) =>
-    it.kind === 'form' ? { kind: 'form' as const, label: it.label, url: `${APP_BASE}/form-preview/pof?dev=1` }
+    it.kind === 'form' ? { kind: 'form' as const, label: it.label, url: it.form === 'tax_questions' ? `${APP_BASE}/form-preview/tax?k=${d.side === 'cgt' ? 'cgt' : 'sdlt'}` : `${APP_BASE}/form-preview/pof?dev=1` }
     : it.kind === 'external' ? { kind: 'unavailable' as const, label: it.label, reason: `The client does this on ${it.provider}'s site, through the link in the message.` }
     : it.kind === 'client_copy' ? (it.text ? { kind: 'text' as const, label: it.label, text: it.text } : { kind: 'unavailable' as const, label: it.label, reason: 'The draft has no words yet.' })
     : it.kind === 'deed' ? { kind: 'unavailable' as const, label: it.label, reason: 'Not on the case yet. Add it under Documents.' }

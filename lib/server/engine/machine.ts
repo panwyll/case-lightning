@@ -256,6 +256,7 @@ type CommandBody =
   | { type: 'daml_response'; actor: Actor; decision: 'granted' | 'refused'; note?: string | null }
   | ({ type: 'record_sdlt_facts'; actor: Actor } & SdltFacts)
   | ({ type: 'record_cgt_facts'; actor: Actor } & CgtFacts)
+  | { type: 'request_tax_answers'; actor: Actor; channel: string; messageId?: string | null; to?: string | null; sendError?: string | null }
   | { type: 'charge_statement_received'; actor: Actor; chargeId: string; redemptionPennies: number; validUntil?: string | null; documentId?: string | null }
   | { type: 'charge_redeemed'; actor: Actor; chargeId: string; amountPennies?: number | null }
   | { type: 'charge_discharged'; actor: Actor; chargeId: string; reference?: string | null; documentId?: string | null }
@@ -359,6 +360,7 @@ export const USER_COMMANDS: ReadonlyArray<CommandType> = [
   'seller_discharge_received',
   'record_sdlt_facts',
   'record_cgt_facts',
+  'request_tax_answers',
   'charge_statement_received',
   'charge_redeemed',
   'charge_discharged',
@@ -2787,6 +2789,15 @@ function decideCore(s: MatterState, cmd: Command, ctx: DecideContext): NewEvent[
       }
       return out;
     }
+    // The tax questions go to the client to answer in their portal (sdlt-facts.ts); the answers record themselves.
+    case 'request_tax_answers': {
+      requireEnrolled(s);
+      const kind = taxQuestionsKind(s);
+      if (!kind) reject('There are no tax questions for the client on this case.');
+      if (kind === 'sdlt' ? s.sdltFacts : s.cgtFacts) reject('The answers are already recorded.');
+      if (s.exchange.exchangedAt) reject('Contracts are exchanged.');
+      return [{ type: 'tax_answers_requested', actor: cmd.actor, payload: { kind, channel: cmd.channel, messageId: cmd.messageId ?? null, to: cmd.to ?? null, sendError: cmd.sendError ?? null } }];
+    }
     case 'record_cgt_facts': {
       requireEnrolled(s);
       requireSide(s, ['seller'], "The client's CGT answers");
@@ -4098,4 +4109,12 @@ export function assertCanSendReport(s: MatterState, draftId: string): void {
   if (r.status !== 'approved' || !r.approvedEventId) reject('The report on title has not been approved by a conveyancer.', 412);
   if (r.interim && s.stage !== 'pre_contract') reject('This draft was written as an interim report, before searches, enquiries and the offer were all in; they are in now, so draft the report again.');
   if (!r.approvedBy || !isUserActor(r.approvedBy)) reject('Approval must come from a person, not automation.', 412);
+}
+
+/** Which tax questions the client answers: a buyer (or a transfer of equity) the Stamp Duty ones, a seller the CGT ones. */
+export function taxQuestionsKind(s: MatterState): 'sdlt' | 'cgt' | null {
+  const side = profile(s).side;
+  if (side === 'buyer' || s.transactionType === 'transfer_of_equity') return 'sdlt';
+  if (side === 'seller') return 'cgt';
+  return null;
 }

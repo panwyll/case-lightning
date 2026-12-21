@@ -165,6 +165,7 @@ export const userCommandSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('resolve_issue'), issueId: z.string().min(1).max(60), resolution: z.enum(ISSUE_RESOLUTIONS), note: z.string().max(4000).nullish(), newPricePennies: z.number().int().positive().nullish(), costPennies: z.number().int().nonnegative().nullish(), paidBy: z.enum(ISSUE_PAID_BY).nullish(), details: z.record(z.string(), z.union([z.string().max(500), z.number(), z.boolean(), z.null()])).nullish(), documentId: z.string().uuid().nullish() }),
   // proof of funds (service-level: the route issues the form and sends it) and leasehold
   z.object({ type: z.literal('request_proof_of_funds'), noteToClient: z.string().max(1000).nullish() }),
+  z.object({ type: z.literal('request_tax_answers') }),
   z.object({ type: z.literal('raise_proof_of_funds_query'), question: z.string().min(5).max(1000), documentId: z.string().uuid().nullish() }),
   z.object({ type: z.literal('withdraw_proof_of_funds_query'), queryId: z.string().min(1).max(20), reason: z.string().min(1).max(1000) }),
   z.object({ type: z.literal('management_pack_requested'), from: z.string().min(1).max(200), reference: z.string().max(100).nullish() }),
@@ -193,6 +194,7 @@ export function toCommand(input: UserCommandInput, userId: string): Command | nu
   switch (input.type) {
     case 'request_id_check':
     case 'request_proof_of_funds':
+    case 'request_tax_answers':
     case 'draft_report_on_title':
     case 'draft_completion_statement':
     case 'draft_notice_to_complete':

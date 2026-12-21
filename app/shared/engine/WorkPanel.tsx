@@ -947,6 +947,8 @@ function WorkPanelBody({ matterId, api, view, busy, err, cmd, onChanged, notice,
         return out.length ? <>{out.map((d) => <span key={d}>{act('signing', SIGN_CMD[d], `Record ${SIGN_LABEL[d]}`, extra(d), { primary: true })}</span>)}</> : null;
       }
       case 'funds': return act('completion', 'funds_received', 'Record Received', { fromRole: subject });
+      // Answers the client gave another way (a call, an email): recorded here, and the wait closes.
+      case 'tax_answers': return subject === 'cgt' ? act('exchange', 'record_cgt_facts', 'Record Answers', {}, { primary: true }) : act('exchange', 'record_sdlt_facts', 'Record Answers', {}, { primary: true });
       case 'client_decision': return subject === 'exchange_authority'
         ? authorityAction()
         : <>{(['joint_tenants', 'tenants_in_common_equal', 'tenants_in_common_unequal'] as const).map((d) => <span key={d}>{act('co_ownership', 'client_decision_recorded', pretty(d), { subject: 'ownership_basis', decision: d })}</span>)}</>;

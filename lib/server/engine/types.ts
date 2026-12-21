@@ -183,6 +183,7 @@ export const EVENT_TYPES = [
   'signed_contract_held',
   // proof of funds (docs/proof-of-funds.md): form sent → client submitted → conveyancer signed off
   'proof_of_funds_requested',
+  'tax_answers_requested',
   'proof_of_funds_submitted',
   'proof_of_funds_reviewed',
   'proof_of_funds_query_raised',
@@ -843,7 +844,7 @@ export interface Engagement {
 
 // ───────────────────────────── Waits / SLA (2.6) ─────────────────────────────
 
-export const WAIT_KEYS = ['id_check', 'search', 'enquiry', 'funds', 'registration', 'proof_of_funds', 'management_pack', 'property_forms', 'redemption', 'lender_consent', 'discharge', 'contract_pack', 'transfer_deed', 'signed_documents', 'mortgage_offer', 'survey', 'deposit', 'client_decision', 'insurance', 'seller_discharge', 'retention_release'] as const;
+export const WAIT_KEYS = ['id_check', 'search', 'enquiry', 'funds', 'registration', 'proof_of_funds', 'management_pack', 'property_forms', 'redemption', 'lender_consent', 'discharge', 'contract_pack', 'transfer_deed', 'signed_documents', 'mortgage_offer', 'survey', 'deposit', 'client_decision', 'insurance', 'seller_discharge', 'retention_release', 'tax_answers'] as const;
 /** Things the client arranges in their own time (their mortgage, their survey): opened by the timer, not by a request of ours, so they are checked on rather than left to drift. */
 export const EXPECTATION_KEYS = ['mortgage_offer', 'survey'] as const;
 export type ExpectationKey = (typeof EXPECTATION_KEYS)[number];
@@ -1197,6 +1198,7 @@ export interface Payloads {
   signed_contract_held: { note?: string | null };
   // ── proof of funds (docs/proof-of-funds.md) ──
   /** The form link went to the client (recorded after the send). A follow-up carries the request it re-opens. */
+  tax_answers_requested: { kind: 'sdlt' | 'cgt'; channel: string; messageId?: string | null; to?: string | null; sendError?: string | null };
   proof_of_funds_requested: { requestId: string; channel: string; messageId?: string | null; /** the address it went to */ to?: string | null; formUrl?: string | null; sendError?: string | null; followUpOf?: string | null; noteToClient?: string | null; /** Queries sent to the client with this round (they move draft → sent). */ queryIds?: string[] };
   /** The client submitted the form: typed facts, the rule flags (declaration AND transaction level), the statements read, the risk rating, and ALWAYS a decision for the conveyancer citing the declaration document. */
   proof_of_funds_submitted: { requestId: string; facts: ProofOfFundsFacts; flags: Flag[]; statements: TransactionReview['statements']; payslips?: TransactionReview['payslips']; risk: PofRiskRating; decision: DecisionSpec };
@@ -1869,6 +1871,8 @@ export interface MatterState {
   /** The buyers' answers the basis is worked out from (sdlt-facts.ts), and the reasons it gives. */
   sdltFacts?: { wales?: boolean; mainResidence?: boolean; anyEverOwned?: boolean; anyOwnsOther?: boolean; replacing?: boolean; replacingFirst?: boolean; anyNonResident?: boolean; mixedUse?: boolean; debtAssumedPennies?: number | null; recordedAt?: string; reasons?: string[]; refundDiary?: boolean } | null;
   /** On a sale: the client's two CGT answers (a flag, never advice). */
+  /** The tax questions sent to the client to answer themselves (their portal), until the answers are recorded. */
+  taxAnswers?: { kind: 'sdlt' | 'cgt'; requestedAt: string; channel: string | null; sendError: string | null } | null;
   cgtFacts?: { mainResidenceThroughout?: boolean; ukResident?: boolean; taxRetentionPennies?: number | null; recordedAt: string } | null;
   /** Money that landed on client account outside the completion flow (fees, the deposit, an unexpected credit): who sent it and what for. */
   receipts: Array<{ remitter: string; amountPennies: number | null; purpose: 'fees' | 'deposit' | 'completion' | 'other'; at: string }>;

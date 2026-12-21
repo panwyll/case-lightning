@@ -207,8 +207,7 @@ async function drive(c: Case, policy: Policy = 'approve') {
         completion_payment_sent: () => run({ type: 'completion_payment_sent', reference: 'CHAPS-1' }),
         contributions: () => run({ type: 'record_contributions', model: 'CONTRIBUTION', contributions: (s.partyNames?.length ? s.partyNames : ['A', 'B']).map((n, i) => ({ party: n, pennies: (i + 1) * 1_000_000 })) }),
         register_check: () => run({ type: 'register_checked', lenderTold: true }),
-        sdlt_facts: () => run({ type: 'record_sdlt_facts', mainResidence: true, anyEverOwned: true }),
-        cgt_facts: () => run({ type: 'record_cgt_facts', mainResidenceThroughout: true, ukResident: true }),
+        tax_questions: () => svc.requestTaxAnswers(TENANT, MATTER, USER),
         longstop_date: () => run({ type: 'longstop_date_recorded', date: F.completionDate(26) }),
         undertaking: () => run({ type: 'undertaking_given', to: "The buyer's solicitor", terms: 'To redeem every charge and send the discharges' }),
         completion_information_reply: () => run({ type: 'completion_information_replied', documentId: doc({ content: 'TA13 replies sent' }) }),
@@ -287,6 +286,8 @@ async function drive(c: Case, policy: Policy = 'approve') {
         mortgage_offer: () => svc.mortgageOfferReceived(TENANT, MATTER, doc(c.flagged ? F.offerSpecial() : F.offerClear())),
         survey: () => run({ type: 'record_survey_plan', plan: 'none' }),
         deposit: () => run({ type: 'deposit_received', amountPennies: PRICE / 10 }),
+        // The client answers the tax questions in their portal (as the portal route records them).
+        tax_answers: () => run(w.subject === 'cgt' ? { type: 'record_cgt_facts', mainResidenceThroughout: true, ukResident: true } : { type: 'record_sdlt_facts', mainResidence: true, anyEverOwned: true }),
         client_decision: () => run({ type: 'client_decision_recorded', subject: w.subject, decision: w.subject === 'exchange_authority' ? 'authorised' : 'joint_tenants', note: 'Confirmed by the client in writing' }),
         insurance: () => run({ type: 'buildings_insurance_confirmed', insurer: 'Insurer plc', fromDate: F.exchangeDate() }),
         proof_of_funds: async () => {

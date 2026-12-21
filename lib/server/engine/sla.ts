@@ -65,6 +65,7 @@ export const DEFAULT_SLA: SlaConfig = {
   lender_consent: { waitKey: 'lender_consent', chaseAfter: 5, chaseEvery: 5, escalateAfter: 15, reEscalateAfter: 5, recipientRole: 'lender', template: 'chase_lender_consent' },
   // The client owes us: the deposit before exchange, their answers (how they own it, authority to exchange), insurance from exchange.
   deposit: { waitKey: 'deposit', chaseAfter: 3, chaseEvery: 3, escalateAfter: 8, reEscalateAfter: 3, recipientRole: 'client', template: 'chase_deposit' },
+  tax_answers: { waitKey: 'tax_answers', chaseAfter: 2, chaseEvery: 3, escalateAfter: 8, reEscalateAfter: 3, recipientRole: 'client', template: 'chase_tax_answers' },
   client_decision: { waitKey: 'client_decision', chaseAfter: 3, chaseEvery: 3, escalateAfter: 8, reEscalateAfter: 3, recipientRole: 'client', template: 'chase_ownership_basis' },
   insurance: { waitKey: 'insurance', chaseAfter: 3, chaseEvery: 2, escalateAfter: 6, reEscalateAfter: 2, recipientRole: 'client', template: 'chase_buildings_insurance' },
   // A lender's retention (works, a re-inspection): released after completion, chased monthly until it is.

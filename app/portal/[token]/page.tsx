@@ -193,7 +193,8 @@ export default function ClientPortal() {
   const [menu, setMenu] = useState(false);
   const [logoFailed, setLogoFailed] = useState(false);
   // The section in the address (#progress), so a refresh or a link from an email opens it.
-  useEffect(() => { const h = window.location.hash.slice(1); if (h) setTab(h); }, []);
+  // #tax (the tax questions message) opens For You with the questions showing.
+  useEffect(() => { const h = window.location.hash.slice(1); if (h === 'tax') { setTab('you'); setAsking('tax:open'); } else if (h) setTab(h); }, []);
   const [contact, setContact] = useState(false);
   const [msg, setMsg] = useState('');
   const [sent, setSent] = useState(false);
@@ -320,7 +321,7 @@ export default function ClientPortal() {
   const actionFor = (t: View['tasks'][number]) => {
     const a = t.action;
     if (a.type === 'questions') {
-      if (asking !== t.id) return <button className="btn primary" onClick={() => { setAsking(t.id); setAnswers({}); }}>{a.label}</button>;
+      if (asking !== t.id && !(asking === 'tax:open' && t.id.startsWith('tax:'))) return <button className="btn primary" onClick={() => { setAsking(t.id); setAnswers({}); }}>{a.label}</button>;
       const missing = a.questions.some((q) => answers[q.key] === undefined);
       return (
         <div className="qs">

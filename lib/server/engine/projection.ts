@@ -603,13 +603,21 @@ function applyInPlace(s: MatterState, e: EngineEvent): MatterState {
       if (s.amlHold) s.amlHold = { ...s.amlHold, status: p.decision, moratoriumEnds: p.moratoriumEnds };
       break;
     }
+    case 'tax_answers_requested': {
+      const p = e.payload as Payloads['tax_answers_requested'];
+      s.taxAnswers = { kind: p.kind, requestedAt: e.createdAt, channel: p.channel ?? null, sendError: p.sendError ?? null };
+      openWait(s, 'tax_answers', p.kind, e);
+      break;
+    }
     case 'sdlt_facts_recorded': {
+      closeWait(s, 'tax_answers', 'sdlt', e);
       const p = e.payload as Payloads['sdlt_facts_recorded'];
       s.sdltFacts = { ...p.facts, recordedAt: e.createdAt, reasons: p.reasons, refundDiary: p.refundDiary };
       s.sdltBasis = { firstTimeBuyer: p.basis.firstTimeBuyer, additionalProperty: p.basis.additionalProperty, nonUkResident: p.basis.nonUkResident, mixedUse: p.basis.mixedUse, wales: p.basis.wales };
       break;
     }
     case 'cgt_facts_recorded': {
+      closeWait(s, 'tax_answers', 'cgt', e);
       const p = e.payload as Payloads['cgt_facts_recorded'];
       s.cgtFacts = { mainResidenceThroughout: p.mainResidenceThroughout, ukResident: p.ukResident, taxRetentionPennies: p.taxRetentionPennies ?? null, recordedAt: e.createdAt };
       break;

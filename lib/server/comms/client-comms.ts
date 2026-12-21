@@ -185,6 +185,8 @@ const withOverview = (body: string, context: Record<string, unknown>): string =>
 
 /** The portal line goes in before the sign-off (a short last paragraph), or at the end. */
 export const PORTAL_LINE = 'Your portal:';
+/** A template that links into the portal itself (the tax questions: {{portalUrl}}#tax) gets the case's portal link. */
+const withPortalUrl = (t: { subject: string; body: string }, context: Record<string, unknown>, portal: string | null): Record<string, unknown> => (portal && `${t.subject}${t.body}`.includes('{{portalUrl}}') ? { ...context, portalUrl: portal } : context);
 /** The messages that ask for a rating: the client's exchange and completion updates, whatever the kind of case. */
 const SURVEY_ASK = /^(exchanged|completed)(__\w+)?$/;
 export const SURVEY_LINE = { exchanged: 'How are we doing so far? Tell us in one tap:', completed: 'How did we do? One question, and it helps us a lot:' };
@@ -319,11 +321,11 @@ export class ProductionClientComms implements ClientComms {
     const base = forTransaction(CLIENT_UPDATES, input.template, info.transaction);
     if (!base) throw new Error(`Unknown client update template ${input.template}`);
     const t = await resolveTemplate(this.deps, input.tenantId, base);
-    const r = render(t, this.vars(info, input.context));
-    const body = withOverview(r.body, input.context);
     const portal = this.deps.portalLink ? await this.deps.portalLink(input.tenantId, input.matterId).catch(() => null) : null;
+    const r = render(t, this.vars(info, withPortalUrl(t, input.context, portal)));
+    const body = withOverview(r.body, input.context);
     const ask = portal && SURVEY_ASK.test(t.key) && this.deps.surveysOn ? await this.deps.surveysOn(input.tenantId).catch(() => false) : false;
-    return { to: clientLine(info), ...clientAddress(info), subject: r.subject, body: portal ? withPortal(body, portal, ask ? (t.key.startsWith('completed') ? SURVEY_LINE.completed : SURVEY_LINE.exchanged) : undefined) : body };
+    return { to: clientLine(info), ...clientAddress(info), subject: r.subject, body: portal && !body.includes(portal) ? withPortal(body, portal, ask ? (t.key.startsWith('completed') ? SURVEY_LINE.completed : SURVEY_LINE.exchanged) : undefined) : body };
   }
 
   async sendStatusUpdate(input: { tenantId: string; matterId: string; template: string; context: Record<string, unknown>; override?: { subject?: string | null; body?: string | null } | null; attachments?: MailAttachment[]; link?: FileLink | null; document?: { kind: 'completion_statement'; content: string } | null }) {
@@ -331,7 +333,8 @@ export class ProductionClientComms implements ClientComms {
     const base = forTransaction(CLIENT_UPDATES, input.template, info.transaction);
     if (!base) throw new Error(`Unknown client update template ${input.template}`);
     const t = await resolveTemplate(this.deps, input.tenantId, base);
-    const r = applyOverride(render(t, this.vars(info, input.context)), input.override);
+    const portalForVars = `${t.subject}${t.body}`.includes('{{portalUrl}}') && this.deps.portalLink ? await this.deps.portalLink(input.tenantId, input.matterId).catch(() => null) : null;
+    const r = applyOverride(render(t, this.vars(info, withPortalUrl(t, input.context, portalForVars))), input.override);
     if (r.missing.length) throw new Error(`Template ${t.key} missing ${r.missing.join(', ')}`);
     { const why = messageProblem(r); if (why) throw new MessageHeldError(why); }
     // An edited message is sent as the person wrote it; the "where things stand" tail is only added to the template's own words.

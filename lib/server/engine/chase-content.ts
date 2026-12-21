@@ -53,6 +53,8 @@ export function chaseContent(s: MatterState, waitKey: string, subject: string | 
       if (opts.idProviderSendsLink) return { resend: `${lead}The check comes by email from ${opts.idProviderLabel ?? 'our ID provider'}, with its own link. If you cannot find it (it is worth looking in junk), reply to this email and we will have it sent again.\n\nWhat the check asks for:\n${bullets(ID_DOCUMENTS)}`, idWho: who };
       return { resend: `${lead}What we need:\n${bullets(ID_DOCUMENTS)}\n\nPlease reply to this email with clear photos or scans of them. Every page must be readable and nothing cropped.`, idWho: who };
     }
+    case 'tax_answers':
+      return { resend: 'They are in your portal (the link is at the foot of this message), under For You. Each is a yes or no, and it takes about a minute.' };
     case 'proof_of_funds': {
       const url = s.proofOfFunds.formUrl;
       if (url) return { resend: `Here is the form again, so you do not have to look for our earlier email:\n${url}\n\nIt asks where each part of the money comes from (savings, a sale, a gift, a mortgage) and lets you attach bank statements and other documents. It takes about ten minutes.` };
@@ -111,6 +113,8 @@ export function clientToHand(s: MatterState, waitKey: string, subject: string | 
       if (opts.idProviderSendsLink) return `Identity check${who}: the link is in the email from ${opts.idProviderLabel ?? 'our ID provider'}; reply if you cannot find it`;
       return `Identity check${who}: reply with clear photos of a passport or driving licence and a recent bank statement or utility bill`;
     }
+    case 'tax_answers':
+      return 'Tax questions: in your portal, under For You (a minute, yes or no)';
     case 'proof_of_funds':
       return s.proofOfFunds.formUrl ? `Proof-of-funds form: ${s.proofOfFunds.formUrl}` : null;
     case 'property_forms': {

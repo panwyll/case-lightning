@@ -62,7 +62,7 @@ export async function sendPreview(tenantId: string, matterId: string, target: Se
   // The documents and forms first: the message names them.
   const fileNames: string[] = [];
   for (const it of plan.items) {
-    if (it.kind === 'form') items.push({ kind: 'form', label: it.label, url: `${APP_BASE}/form-preview/pof?m=${matterId}&src=${encodeURIComponent(src)}` });
+    if (it.kind === 'form') items.push({ kind: 'form', label: it.label, url: it.form === 'tax_questions' ? `${APP_BASE}/form-preview/tax?k=${detail.side === 'cgt' ? 'cgt' : 'sdlt'}` : `${APP_BASE}/form-preview/pof?m=${matterId}&src=${encodeURIComponent(src)}` });
     else if (it.kind === 'external') {
       const { idProviderLabel, idProviderSendsLink } = svc.idProviderOpts(tenantId);
       // A demo server's stand-in check is our own page: show it, as the client will see it.
@@ -96,6 +96,10 @@ export async function sendPreview(tenantId: string, matterId: string, target: Se
     }
     const missing = pack.files.filter((f) => !f.id).map((f) => SIGNED_DOCUMENT_LABEL[f.deed].toLowerCase());
     if (missing.length) problem = `The ${missing.join(' and ')} ${missing.length === 1 ? 'is' : 'are'} not on the case yet, so the pack cannot go.`;
+  } else if (detail.kind === 'tax_questions') {
+    const cgt = detail.side === 'cgt';
+    const m = await comms.previewStatusUpdate({ tenantId, matterId, template: cgt ? 'tax_questions_request_cgt' : 'tax_questions_request', context: { transaction: cgt ? 'sale' : 'purchase' } });
+    message = { kind: 'message', ...m };
   } else if (detail.kind === 'id_check_request') {
     const party = typeof detail.party === 'string' ? detail.party : null;
     const pc = party ? s.partyChecks[party] : null;

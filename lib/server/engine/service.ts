@@ -38,7 +38,7 @@ import { createHash } from 'node:crypto';
 import { clientCopy, gapsReason } from './client-copy';
 import { OutboundHeldError } from './outbound-rules';
 import { caseBrief } from './brief';
-import { decide, assertCanSendReport, reportReady, reportDraftProblem, type Command } from './machine';
+import { decide, assertCanSendReport, reportReady, reportDraftProblem, taxQuestionsKind, type Command } from './machine';
 import { profileOf } from './transactions';
 import { SHAPE_SPEC } from './shapes';
 import { applyEvent, project } from './projection';
@@ -595,6 +595,20 @@ export class EngineService {
    * the intent is logged and the wait still opens (so the SLA clock is observable), but no
    * link is issued and nothing is sent.
    */
+  /**
+   * The tax questions to the client (Stamp Duty buying, CGT selling), answered yes or no in their portal; the answers
+   * record the facts themselves. A send that fails is not recorded: the step stays on the Tasks list with the reason.
+   */
+  async requestTaxAnswers(tenantId: string, matterId: string, actor: string): Promise<RunResult> {
+    const s = await this.getState(tenantId, matterId);
+    const kind = taxQuestionsKind(s);
+    if (!kind) throw Object.assign(new Error('There are no tax questions for the client on this case.'), { status: 409 });
+    if (kind === 'sdlt' ? s.sdltFacts : s.cgtFacts) throw Object.assign(new Error('The answers are already recorded.'), { status: 409 });
+    const template = kind === 'sdlt' ? 'tax_questions_request' : 'tax_questions_request_cgt';
+    const sent = await this.ports.clientComms.sendStatusUpdate({ tenantId, matterId, template, context: { transaction: kind === 'sdlt' ? 'purchase' : 'sale' } });
+    return this.run(tenantId, matterId, { type: 'request_tax_answers', actor, channel: sent.channel, messageId: sent.messageId, to: (sent as { address?: string | null }).address ?? null });
+  }
+
   async requestProofOfFunds(tenantId: string, matterId: string, actor: string, opts: { noteToClient?: string | null; followUpOf?: string | null } = {}): Promise<RunResult> {
     if (!this.ports.pofForms) throw Object.assign(new Error('Proof-of-funds forms are not configured on this deployment.'), { status: 501 });
     const state = await this.getState(tenantId, matterId);
