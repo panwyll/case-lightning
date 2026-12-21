@@ -9,6 +9,8 @@ import { clientCopy } from '../engine/client-copy';
 import { clientOverview } from '../engine/client-overview';
 import { profileOf } from '../engine/transactions';
 import { getPolicy } from '../policy';
+import { localOnly } from '../local-demo';
+import { clientBase } from '../portal-domain';
 import { LINK_PLACEHOLDER, sendPlan, type SendPreviewItem, type SendPreviewMessage, type SendPreviewView, type SendTarget } from '../engine/send-preview';
 import { SIGNED_DOCUMENT_LABEL, type MatterState, type SignedDocument } from '../engine/types';
 import { commsDeps } from './adapters';
@@ -62,8 +64,10 @@ export async function sendPreview(tenantId: string, matterId: string, target: Se
   for (const it of plan.items) {
     if (it.kind === 'form') items.push({ kind: 'form', label: it.label, url: `${APP_BASE}/form-preview/pof?m=${matterId}&src=${encodeURIComponent(src)}` });
     else if (it.kind === 'external') {
-      const { idProviderLabel } = svc.idProviderOpts(tenantId);
-      items.push({ kind: 'unavailable', label: it.label, reason: `The client does this on ${idProviderLabel || it.provider}'s site, through the link in the email.` });
+      const { idProviderLabel, idProviderSendsLink } = svc.idProviderOpts(tenantId);
+      // A demo server's stand-in check is our own page: show it, as the client will see it.
+      if (!idProviderSendsLink && localOnly()) { items.push({ kind: 'form', label: it.label, url: '/id-check/preview' }); continue; }
+      items.push({ kind: 'unavailable', label: it.label, reason: `The client does this on ${idProviderLabel || it.provider}'s site, through the link in the message.` });
     } else if (it.kind === 'document') {
       const doc = await svc.getDocument(tenantId, matterId, it.documentId).catch(() => null);
       const name = it.fileName ?? doc?.fileName ?? null;
@@ -100,7 +104,9 @@ export async function sendPreview(tenantId: string, matterId: string, target: Se
       // As requestIdCheck words it; the link itself is made when the check is asked for.
       const { idProviderSendsLink, idProviderLabel } = svc.idProviderOpts(tenantId);
       const who = coClient ? `${pc!.label}: ` : '';
-      const idLinkLine = idProviderSendsLink ? `${who}You will receive an email from ${idProviderLabel} with a secure link to start it.` : `${who}Please start your check here: ${LINK_PLACEHOLDER.replace('secure link', 'the check link')}`;
+      // A demo server's stand-in check has a working page: the preview links to it as the sent message will.
+      const demoLink = !idProviderSendsLink && localOnly() ? `${(await clientBase(tenantId)).replace(/\/$/, '')}/id-check/preview` : null;
+      const idLinkLine = idProviderSendsLink ? `${who}You will receive an email from ${idProviderLabel} with a secure link to start it.` : `${who}Please start your check here: ${demoLink ?? LINK_PLACEHOLDER.replace('secure link', 'the check link')}`;
       const m = await comms.previewStatusUpdate({ tenantId, matterId, template: 'id_check_request', context: { idLinkLine, transaction: profileOf(s.transactionType ?? 'freehold_purchase').side === 'seller' ? 'sale' : 'purchase' } });
       message = { kind: 'message', ...m };
     } else {

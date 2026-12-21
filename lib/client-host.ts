@@ -5,7 +5,7 @@
  */
 
 /** Paths a client's link opens, and the calls those pages make. */
-export const CLIENT_PATHS = /^\/(portal|f|pof)\/|^\/api\/v1\/(portal|f|pof)\//;
+export const CLIENT_PATHS = /^\/(portal|f|pof|id-check)\/|^\/api\/v1\/(portal|f|pof)\//;
 /** Files every page needs (the build's scripts and styles, fonts). */
 export const ASSET_PATHS = /^\/(_next|__nextjs)|^\/favicon|\.(svg|png|ico|webp|woff2?)$/;
 

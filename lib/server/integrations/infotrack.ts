@@ -21,6 +21,7 @@
  * without touching the engine.
  */
 import { localOnly as demoServer } from '../local-demo';
+import { clientBase } from '../portal-domain';
 import crypto from 'node:crypto';
 import type { IdCheckProvider, SearchProvider } from '../engine/ports';
 import type { SearchType } from '../engine/types';
@@ -424,7 +425,12 @@ export class FirmInfoTrackRouter implements SearchProvider, IdCheckProvider {
     const viaPractice = await this.practice(input, 'id_check', `the ID check${input.label ? ` for ${input.label}` : ''}`);
     if (viaPractice) return viaPractice;
     const c = await this.client(input.tenantId);
-    if (!c) return { ...(await this.standIn.idCheck.requestCheck(input)), provider: this.standIn.idCheck.name };
+    if (!c) {
+      const r = await this.standIn.idCheck.requestCheck(input);
+      // A demo server shows the client a working check page (app/id-check), as a provider's own link would.
+      const link = r.link ?? (demoServer() ? `${(await clientBase(input.tenantId)).replace(/\/$/, '')}/id-check/${encodeURIComponent(r.reference)}` : null);
+      return { ...r, link, provider: this.standIn.idCheck.name };
+    }
     const r = await new InfoTrackIdCheckProvider(c, this.orders, this.lookup).requestCheck(input);
     return { ...r, provider: 'infotrack' };
   }
