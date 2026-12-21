@@ -260,7 +260,7 @@ function taskContextOf(input: { state: MatterState; matter: MatterFacts; events:
   const wantsTitle = /title|report_on_title|management_pack|mortgage|contract|exchange|transfer|deed/.test(kind);
   const wantsMoney = /proof_of_funds|bank_details|deposit|funds|completion|payment|redemption/.test(kind);
   const raised = target.kind === 'decision' ? events.find((e) => e.id === target.decision.eventId) ?? null : null;
-  const flagLines = (flags: Flag[] | undefined) => (flags ?? []).map((f) => `${f.severity === 'high' ? '‼ ' : f.severity === 'medium' ? '! ' : ''}${f.description || f.code.replace(/_/g, ' ').toLowerCase()}`).join(' · ');
+  const flagLines = (flags: Flag[] | undefined) => (flags ?? []).map((f) => `${f.severity === 'high' ? '‼ ' : f.severity === 'medium' ? '! ' : ''}${f.description ? seeTail(f.description) : f.code.replace(/_/g, ' ').toLowerCase()}`).join(' · ');
   const mask = (d: { sortCode: string; accountNumber: string; accountName: string; firmName: string | null }) => `${d.accountName}${d.firmName ? ` (${d.firmName})` : ''} · ${d.sortCode.replace(/(\d{2})(\d{2})(\d{2})/, '$1-$2-$3')} ····${d.accountNumber.slice(-4)}`;
 
   // ── The case at a glance: always ──
@@ -551,7 +551,8 @@ function taskContextOf(input: { state: MatterState; matter: MatterFacts; events:
 
 const STOP = new Set(['the', 'and', 'with', 'from', 'that', 'this', 'what', 'against', 'every', 'their', 'where', 'which', 'does', 'into', 'been', 'have', 'client', 'clients', 'lender', 'source', 'sources']);
 const words = (t: string) => new Set(t.toLowerCase().replace(/[^a-z ]/g, ' ').split(/\s+/).filter((w) => w.length > 3 && !STOP.has(w)));
-const seeTail = (t: string) => t.replace(/\s*\((?:see|at) [^)]*\)\s*$/i, '');
+// A restriction read before the reader stopped repeating its own label ("… register): RESTRICTION: No disposition…") reads once.
+const seeTail = (t: string) => t.replace(/(\([A-C] register\):\s*)RESTRICTION:\s*/i, '$1').replace(/\s*\((?:see|at) [^)]*\)\s*$/i, '');
 const flagsOf = (raised: EngineEvent | null): Flag[] => {
   const p = (raised?.payload ?? {}) as { flags?: Flag[]; facts?: { flags?: Flag[]; issues?: Flag[]; conditions?: Array<{ code: string; text: string; standard?: boolean; locator?: Flag['locator'] }>; restrictions?: Array<{ code: string; text: string; locator?: Flag['locator'] }>; charges?: Array<{ code: string; text: string; locator?: Flag['locator'] }>; covenants?: Array<{ code: string; text: string; locator?: Flag['locator'] }> } };
   if (Array.isArray(p.flags) && p.flags.length) return p.flags;

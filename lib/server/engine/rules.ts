@@ -215,7 +215,7 @@ export function evaluateTitle(facts: TitleFacts, expectedTenure: 'freehold' | 'l
   }
   if (facts.confidence < MIN_EXTRACTION_CONFIDENCE) flags.push(lowConfidenceFlag(facts.confidence, 'title register'));
   for (const r of facts.restrictions) {
-    flags.push({ code: `RESTRICTION:${r.code}`, severity: 'medium', description: `Restriction (${r.register ?? 'B'} register): ${r.text}`, locator: r.locator });
+    flags.push({ code: `RESTRICTION:${r.code}`, severity: 'medium', description: `Restriction (${r.register ?? 'B'} register): ${r.text.replace(/^\s*RESTRICTION:\s*/i, '')}`, locator: r.locator });
   }
   for (const c of facts.charges) {
     // A registered charge must be discharged on completion (DS1 / undertaking) — always a human check.

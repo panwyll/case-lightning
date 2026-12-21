@@ -121,6 +121,12 @@ export async function sendPreview(tenantId: string, matterId: string, target: Se
     const pv = await previewProposal(tenantId, matterId, plan.action, detail, { overview: clientOverview(s, new Date(), { ...svc.idProviderOpts(tenantId), reminderHours }).text }).catch((e: unknown) => { problem = e instanceof Error ? e.message : 'The message could not be built.'; return null; });
     message = pv && pv.kind !== 'action' && fileNames.length && byLink ? { ...pv, body: withLinkBlock(pv.body, fileNames) } : pv;
   }
+  // A demo server: a link made only when the message goes is shown as a working one, to the page the client would open.
+  if (localOnly() && message && message.kind !== 'action') {
+    const base = (await clientBase(tenantId)).replace(/\/$/, '');
+    const formPage = `${base}${APP_BASE}/form-preview/pof?m=${matterId}&src=${encodeURIComponent(src)}`;
+    message = { ...message, body: message.body.replace(/\[the form link, (?:made|created) when this is sent\]/g, formPage) };
+  }
   return { message, items, problem };
 }
 

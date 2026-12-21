@@ -304,7 +304,7 @@ export default function ClientPortal() {
         {phase === 'code' && (
           <>
             <div className="line">We have emailed you a six-digit code. Type it here.</div>
-            {devCode && <div className="line">Development code: <b>{devCode}</b></div>}
+            {devCode && <div className="line">This is a demo, so no email is sent. Your code: <b>{devCode}</b></div>}
             <input ref={codeInput} className="code" inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={code} aria-label="Code" onChange={(e) => setCode(e.target.value.replace(/\D/g, '').slice(0, 6))} onKeyDown={(e) => { if (e.key === 'Enter' && code.length === 6) void check(); }} />
             <button className="btn primary wide" disabled={!!busy || code.length !== 6} onClick={() => void check()}>{busy ? <><Loader size={18} className="spin" />Checking…</> : 'Open'}</button>
             <div className="line">No email? Check your junk folder, or <button className="link" disabled={!!busy} onClick={() => void askCode()}>Send A New Code</button>.</div>
