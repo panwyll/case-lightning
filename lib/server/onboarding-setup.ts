@@ -35,10 +35,10 @@ export interface OnboardingStatus {
   email: 'forward' | 'history' | 'scan' | null;
 }
 
-export const CASE_SYSTEMS = ['intouch', 'leap', 'other', 'none'] as const;
+export const CASE_SYSTEMS = ['intouch', 'leap', 'clio', 'actionstep', 'other', 'none'] as const;
 export type CaseSystem = (typeof CASE_SYSTEMS)[number];
 /** The systems CONVEYi connects to: their cases come across first, and the mailbox is matched to them. */
-export const CONNECTABLE: Partial<Record<CaseSystem, string>> = { intouch: 'InTouch', leap: 'LEAP' };
+export const CONNECTABLE: Partial<Record<CaseSystem, string>> = { intouch: 'InTouch', leap: 'LEAP', clio: 'Clio', actionstep: 'Actionstep' };
 
 /** Where the firm keeps its cases. Before migration 145 there is nowhere to keep the answer: null. */
 export async function caseSystemOf(tenantId: string): Promise<CaseSystem | null> {
@@ -79,9 +79,12 @@ export async function getOnboardingStatus(tenantId: string): Promise<OnboardingS
         caseSystem === 'intouch'
           ? `select exists(select 1 from intouch_connection where tenant_id = $1 and status = 'CONNECTED') as connected,
                     (select count(*)::int from matter where tenant_id = $1 and intouch_case_id is not null and status <> 'MERGED') as cases`
-          : `select exists(select 1 from leap_connection where tenant_id = $1 and status = 'CONNECTED') as connected,
+          : caseSystem === 'clio' || caseSystem === 'actionstep'
+            ? `select exists(select 1 from pms_connection where tenant_id = $1 and system = $2 and status = 'CONNECTED') as connected,
+                      (select count(*)::int from matter where tenant_id = $1 and pms_system = $2 and pms_matter_id is not null and status <> 'MERGED') as cases`
+            : `select exists(select 1 from leap_connection where tenant_id = $1 and status = 'CONNECTED') as connected,
                     (select count(*)::int from matter where tenant_id = $1 and leap_matter_id is not null and status <> 'MERGED') as cases`,
-        [tenantId]
+        caseSystem === 'clio' || caseSystem === 'actionstep' ? [tenantId, caseSystem] : [tenantId]
       ).catch(() => null)
     : null;
 

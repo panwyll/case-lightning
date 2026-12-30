@@ -1,5 +1,5 @@
 /**
- * The firm's own case system (InTouch today; another CRM tomorrow): a case opened in CONVEYi is opened there too, so
+ * The firm's own case system (InTouch, Clio, Actionstep): a case opened in CONVEYi is opened there too, so
  * the firm's system of record has every case and write-back has somewhere to go. One interface, one implementation per
  * system; the firm's connected and configured system is used, else nothing happens.
  *
@@ -38,7 +38,8 @@ export interface CaseSystem {
 
 async function systems(): Promise<CaseSystem[]> {
   const { inTouchCaseSystem } = await import('./intouch/case-system');
-  return [inTouchCaseSystem];
+  const { clioCaseSystem, actionstepCaseSystem } = await import('./pms/case-system');
+  return [inTouchCaseSystem, clioCaseSystem, actionstepCaseSystem];
 }
 
 /** The system this firm creates its cases in, if one is connected and configured. */
@@ -53,7 +54,10 @@ export async function caseSystemFor(tenantId: string): Promise<CaseSystem | null
  */
 export async function caseSystemConnected(tenantId: string): Promise<boolean> {
   const r = await runAsSystem(() => queryOne<{ ok: boolean }>(`select status = 'CONNECTED' as ok from intouch_connection where tenant_id = $1`, [tenantId])).catch(() => null);
-  return !!r?.ok;
+  if (r?.ok) return true;
+  // Clio or Actionstep (migration 154; before it, the table is not there and this is false).
+  const p = await runAsSystem(() => queryOne<{ ok: boolean }>(`select true as ok from pms_connection where tenant_id = $1 and status = 'CONNECTED' limit 1`, [tenantId])).catch(() => null);
+  return !!p?.ok;
 }
 
 async function newCaseOf(tenantId: string, matterId: string): Promise<NewCase | null> {

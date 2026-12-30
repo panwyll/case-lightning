@@ -8,17 +8,25 @@ import { findSameCase, sameCase, type CaseFacts } from './case-match';
 
 export interface OpenCase extends CaseFacts { id: string; matterRef: string; linked: boolean }
 
+/** A case that came from (or was linked to) the firm's case system. */
+export const LINKED = 'm.intouch_case_id is not null or m.leap_matter_id is not null or m.pms_matter_id is not null';
+const LINKED_BEFORE_154 = 'm.intouch_case_id is not null or m.leap_matter_id is not null';
+
 export async function openCases(tenantId: string, which: 'linked' | 'unlinked' | 'all' = 'all'): Promise<OpenCase[]> {
-  const rows = await query<{ id: string; matter_ref: string; firm_ref: string | null; property_address: string | null; buyer_names: string[] | null; seller_names: string[] | null; clients: string[] | null; linked: boolean }>(
+  type Row = { id: string; matter_ref: string; firm_ref: string | null; property_address: string | null; buyer_names: string[] | null; seller_names: string[] | null; clients: string[] | null; linked: boolean };
+  // Linked: from InTouch, LEAP, or (migration 154) Clio or Actionstep. Before 154 there is no pms_matter_id column.
+  const sql = (linked: string) =>
     `select m.id, m.matter_ref, m.firm_ref, m.property_address, m.buyer_names, m.seller_names,
             (select array_agg(c.name) from matter_contact c where c.matter_id = m.id and c.role = 'CLIENT' and c.name is not null) as clients,
-            (m.intouch_case_id is not null or m.leap_matter_id is not null) as linked
+            (${linked}) as linked
        from matter m
       where m.tenant_id = $1 and m.status not in ('MERGED', 'CLOSED')
-        and ($2 = 'all' or ($2 = 'linked') = (m.intouch_case_id is not null or m.leap_matter_id is not null))
-      order by m.created_at desc limit 2000`,
-    [tenantId, which]
-  );
+        and ($2 = 'all' or ($2 = 'linked') = (${linked}))
+      order by m.created_at desc limit 2000`;
+  const rows = await query<Row>(sql(LINKED), [tenantId, which]).catch((err: { code?: string }) => {
+    if (err?.code !== '42703') throw err;
+    return query<Row>(sql(LINKED_BEFORE_154), [tenantId, which]);
+  });
   return rows.map((r) => ({
     id: r.id,
     matterRef: r.matter_ref,
@@ -37,16 +45,17 @@ export async function openCases(tenantId: string, which: 'linked' | 'unlinked' |
 export async function linkToSameCase(
   tenantId: string,
   facts: CaseFacts,
-  link: { column: 'intouch_case_id' | 'leap_matter_id'; id: string; system: string; firmRef: string | null }
+  link: { column: 'intouch_case_id' | 'leap_matter_id' | 'pms_matter_id'; id: string; system: string; firmRef: string | null; /** With pms_matter_id: clio | actionstep. */ pmsSystem?: string }
 ): Promise<string | null> {
   const { same } = findSameCase(facts, await openCases(tenantId, 'unlinked'));
   if (!same) return null;
-  const col = link.column === 'intouch_case_id' ? 'intouch_case_id' : 'leap_matter_id';
-  const synced = link.column === 'intouch_case_id' ? 'intouch_synced_at' : 'leap_synced_at';
+  const col = link.column === 'intouch_case_id' ? 'intouch_case_id' : link.column === 'pms_matter_id' ? 'pms_matter_id' : 'leap_matter_id';
+  const synced = link.column === 'intouch_case_id' ? 'intouch_synced_at' : link.column === 'pms_matter_id' ? 'pms_synced_at' : 'leap_synced_at';
+  const extra = link.column === 'pms_matter_id' ? ', pms_system = $5' : '';
   const r = await query<{ id: string }>(
-    `update matter set ${col} = $3, ${synced} = now(), firm_ref = coalesce(firm_ref, $4), updated_at = now()
+    `update matter set ${col} = $3, ${synced} = now(), firm_ref = coalesce(firm_ref, $4)${extra}, updated_at = now()
       where id = $1 and tenant_id = $2 and ${col} is null returning id`,
-    [same.id, tenantId, link.id, link.firmRef]
+    [same.id, tenantId, link.id, link.firmRef, ...(link.column === 'pms_matter_id' ? [link.pmsSystem ?? null] : [])]
   );
   if (!r.length) return null;
   await query(

@@ -213,7 +213,10 @@ export async function practiceSystemName(tenantId: string): Promise<string> {
             exists(select 1 from matter where tenant_id = $1 and leap_matter_id is not null) as leap`,
     [tenantId]
   )).catch(() => null);
-  return r?.intouch ? 'InTouch' : r?.leap ? 'LEAP' : 'your practice system';
+  if (r?.intouch) return 'InTouch';
+  if (r?.leap) return 'LEAP';
+  const pms = await (await import('./pms/adapters')).connectedPmsFor(tenantId).catch(() => null);
+  return pms ? (await import('./pms/systems')).PMS_LABEL[pms] : 'your practice system';
 }
 
 /** From CONVEYi, or in the practice system when the firm has turned ordering from CONVEYi off (lib/server/features.ts). */

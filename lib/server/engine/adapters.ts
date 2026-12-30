@@ -203,6 +203,8 @@ export function productionPorts(): EnginePorts {
         await (await import('../comms/staff-approvals')).offerDraftsOnCaseChange(input);
         // A case mirrored from InTouch: what the firm writes back goes now (documents, notes, emails, tasks).
         await (await import('../integrations/intouch/adapters')).writeBackNow(input.tenantId, input.matterId).catch((err) => console.warn('[intouch] write-back after events failed', (err as Error).message));
+        // The same for a case mirrored from Clio or Actionstep.
+        await (await import('../integrations/pms/adapters')).pmsWriteBackNow(input.tenantId, input.matterId).catch((err) => console.warn('[case system] write-back after events failed', (err as Error).message));
       },
       extractor,
       classifier,

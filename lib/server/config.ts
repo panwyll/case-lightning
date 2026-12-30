@@ -221,6 +221,19 @@ export const config = {
   // Upload engine-generated documents (report drafts, escalation dossiers) into the LEAP matter.
   leapUploadGenerated: (env('LEAP_UPLOAD_GENERATED') ?? '1') !== '0',
 
+  // Clio and Actionstep (docs/case-systems.md): one app registration each, shared by every firm; each firm signs in.
+  clioClientId: env('CLIO_CLIENT_ID'),
+  clioClientSecret: env('CLIO_CLIENT_SECRET'),
+  /** eu for UK firms; us, ca, au; or CLIO_HOST for any other. */
+  clioRegion: env('CLIO_REGION') ?? 'eu',
+  clioHost: env('CLIO_HOST'),
+  clioRedirectUri: env('CLIO_REDIRECT_URI') ?? `${env('APP_URL') ?? 'https://localhost:3000'}/api/v1/integrations/pms/clio/callback`,
+  actionstepClientId: env('ACTIONSTEP_CLIENT_ID'),
+  actionstepClientSecret: env('ACTIONSTEP_CLIENT_SECRET'),
+  /** Space-separated, once the reference confirms the names (endpoints.ts ACTIONSTEP_SCOPES otherwise). */
+  actionstepScopes: env('ACTIONSTEP_SCOPES'),
+  actionstepRedirectUri: env('ACTIONSTEP_REDIRECT_URI') ?? `${env('APP_URL') ?? 'https://localhost:3000'}/api/v1/integrations/pms/actionstep/callback`,
+
   // InTouch (docs/intouch-integration.md) — the client-facing half: onboarding, identity
   // checks, the forms the client completes, and the portal they watch. Each firm enters
   // its own API address and API key; these are only a single-firm fallback.

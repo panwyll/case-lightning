@@ -13,14 +13,14 @@ import { BusyButton } from '@/app/shared/engine/BusyButton';
 import MailboxScan from '../admin/MailboxScan';
 import { paths } from '@/lib/paths';
 
-type System = 'intouch' | 'leap' | 'other' | 'none';
+type System = 'intouch' | 'leap' | 'clio' | 'actionstep' | 'other' | 'none';
 interface Status { caseSystem: System | null; systemConnected: boolean; systemCases: number; email: 'forward' | 'history' | 'scan' | null }
 interface Side { id: string; ref: string; address: string | null; names: string[] }
 interface Pair { keep: Side; other: Side }
 
-const CHOICES: Array<[System, string]> = [['intouch', 'InTouch'], ['leap', 'LEAP'], ['other', 'Another System'], ['none', 'Just Email']];
-const NAME: Record<string, string> = { intouch: 'InTouch', leap: 'LEAP' };
-const HREF: Record<string, string> = { intouch: `${paths.integrations}/intouch`, leap: paths.leap };
+const CHOICES: Array<[System, string]> = [['intouch', 'InTouch'], ['leap', 'LEAP'], ['clio', 'Clio'], ['actionstep', 'Actionstep'], ['other', 'Another System'], ['none', 'Just Email']];
+const NAME: Record<string, string> = { intouch: 'InTouch', leap: 'LEAP', clio: 'Clio', actionstep: 'Actionstep' };
+const HREF: Record<string, string> = { intouch: `${paths.integrations}/intouch`, leap: paths.leap, clio: `${paths.integrations}/clio`, actionstep: `${paths.integrations}/actionstep` };
 
 const CSS = `
 .su{max-width:860px}

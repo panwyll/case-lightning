@@ -36,7 +36,11 @@ export default function ToolsPage() {
   const [intouch, setIntouch] = useState<Status | null | undefined>(undefined);
   const [infotrack, setInfotrack] = useState<Status | null | undefined>(undefined);
   const [whatsapp, setWhatsapp] = useState<Status | null | undefined>(undefined);
+  const [clio, setClio] = useState<Status | null | undefined>(undefined);
+  const [actionstep, setActionstep] = useState<Status | null | undefined>(undefined);
   useEffect(() => {
+    api<Status>('/integrations/pms/clio/status').then(setClio).catch(() => setClio(null));
+    api<Status>('/integrations/pms/actionstep/status').then(setActionstep).catch(() => setActionstep(null));
     api<Status>('/integrations/infotrack/status').then(setInfotrack).catch(() => setInfotrack(null));
     api<Status>('/integrations/leap/status').then(setLeap).catch(() => setLeap(null));
     api<Status>('/integrations/intouch/status').then(setIntouch).catch(() => setIntouch(null));
@@ -45,6 +49,8 @@ export default function ToolsPage() {
   const cards = [
     { name: 'LEAP', href: paths.leap, s: leap, firmOwned: false },
     { name: 'InTouch', href: `${paths.integrations}/intouch`, s: intouch, firmOwned: true },
+    { name: 'Clio', href: `${paths.integrations}/clio`, s: clio, firmOwned: false },
+    { name: 'Actionstep', href: `${paths.integrations}/actionstep`, s: actionstep, firmOwned: false },
     { name: 'InfoTrack', href: `${paths.integrations}/infotrack`, s: infotrack, firmOwned: true },
     { name: 'WhatsApp', href: paths.whatsapp, s: whatsapp, firmOwned: true },
   ];
