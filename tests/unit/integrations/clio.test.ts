@@ -33,6 +33,7 @@ test('clio: UK firms are on the EU host; the authorize address carries our app, 
   assert.equal(u.searchParams.get('state'), 'st8');
   assert.equal(u.searchParams.get('redirect_uri'), APP.redirectUri);
   assert.equal(u.searchParams.get('response_type'), 'code');
+  assert.equal(u.searchParams.get('redirect_on_decline'), 'true', 'a refusal comes back to us');
 });
 
 test('clio: the code is swapped for tokens, kept; a bad code is refused in words', async () => {
@@ -119,6 +120,8 @@ test('clio: notes, emails, tasks and their completion go to the matter', async (
   assert.equal(clio.notes[0].matter_id, 501);
   await client.fileEmail('501', { subject: 'Update', body: 'Hello', to: 'priya@example.com', from: 'alice@firm.example', at: '2026-12-03T10:00:00Z' });
   assert.equal(clio.communications[0].subject, 'Update');
+  assert.equal(clio.communications[0].received_at, '2026-12-03T10:00:00Z');
+  assert.equal(clio.notes.length, 1, 'filed as an email, not as the fallback note');
   const t = await client.createTask('501', { name: 'CONVEYi: decide search', description: 'link' });
   assert.equal(clio.tasks[0].assignee, 1, 'no fee earner given: the person who connected Clio');
   await client.completeTask(t.id);

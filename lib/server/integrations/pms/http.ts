@@ -30,6 +30,8 @@ export interface OAuthConfig {
   scopes: string[];
   /** Where the API lives when the token response does not say (Clio's region host). */
   apiBaseUrl: string;
+  /** Anything else the sign-in address carries. */
+  authorizeParams?: Record<string, string>;
   /** Read anything else the token response carries (Actionstep's api_endpoint). */
   tokenExtras?: (body: Record<string, unknown>) => Partial<PmsTokens>;
   /** Headers every API call carries besides the bearer token (Actionstep's JSON:API media type). */
@@ -59,8 +61,8 @@ export function pkcePair(): { verifier: string; challenge: string } {
 }
 
 /** The address a firm's admin is sent to, to allow CONVEYi in. */
-export function authorizeUrl(cfg: Pick<OAuthConfig, 'authorizeUrl' | 'clientId' | 'redirectUri' | 'scopes'>, state: string, challenge?: string | null): string {
-  const qs = new URLSearchParams({ response_type: 'code', client_id: cfg.clientId, redirect_uri: cfg.redirectUri, state });
+export function authorizeUrl(cfg: Pick<OAuthConfig, 'authorizeUrl' | 'clientId' | 'redirectUri' | 'scopes' | 'authorizeParams'>, state: string, challenge?: string | null): string {
+  const qs = new URLSearchParams({ response_type: 'code', client_id: cfg.clientId, redirect_uri: cfg.redirectUri, state, ...(cfg.authorizeParams ?? {}) });
   if (cfg.scopes.length) qs.set('scope', cfg.scopes.join(' '));
   if (challenge) { qs.set('code_challenge', challenge); qs.set('code_challenge_method', 'S256'); }
   return `${cfg.authorizeUrl}?${qs}`;

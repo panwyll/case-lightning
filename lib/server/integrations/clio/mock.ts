@@ -30,7 +30,7 @@ export class MockClio {
   relationships: Array<{ id: number; matter_id: number; description: string; contact: Raw }> = [];
   documents: Array<{ id: number; matter_id: number; name: string; content_type: string; created_at: string; updated_at: string; folder: string | null; bytes: Buffer; fully_uploaded: boolean; uuid: string }> = [];
   notes: Array<{ id: number; matter_id: number; subject: string; detail: string }> = [];
-  communications: Array<{ id: number; matter_id: number; subject: string; body: string }> = [];
+  communications: Array<{ id: number; matter_id: number; subject: string; body: string; received_at: string }> = [];
   tasks: Array<{ id: number; matter_id: number; name: string; description: string; status: string; assignee: number | null }> = [];
   contacts: Array<{ id: number; name: string; email: string | null }> = [];
   private n = 1000;
@@ -66,7 +66,7 @@ export class MockClio {
   }
 
   private matterJson(m: MockClioMatter): Raw {
-    return { ...m, etag: `"${m.updated_at}"`, app_url: `${this.host}/nc/#/matters/${m.id}` };
+    return { ...m, etag: `"${m.updated_at}"` };
   }
 
   /** Lists 2 to a page, to exercise paging. */
@@ -97,11 +97,15 @@ export class MockClio {
     if (p.startsWith('/upload/') && init.method === 'PUT') {
       const doc = this.documents.find((d) => d.uuid === p.slice('/upload/'.length));
       if (!doc) return json(404, {});
+      // Signed with one Content-Type: sent twice (in two cases), fetch joins them and the signature fails.
+      if (Object.keys(init.headers).filter((k) => k.toLowerCase() === 'content-type').length !== 1) return json(403, { error: 'SignatureDoesNotMatch' });
       doc.bytes = Buffer.isBuffer(init.body) ? init.body : Buffer.from(String(init.body ?? ''));
       return json(200, undefined);
     }
     if (init.headers.authorization !== `Bearer ${this.token}`) return json(401, { error: 'unauthorized' });
     if (this.throttle > 0) { this.throttle -= 1; return json(429, { error: 'rate limited' }, { 'retry-after': '0' }); }
+    // Clio refuses the whole call for one field it does not have.
+    if (/\bapp_url\b/.test(url.searchParams.get('fields') ?? '')) return json(400, { error: { type: 'ArgumentError', message: 'app_url is not a valid field' } });
     const now = new Date().toISOString();
 
     if (p === '/api/v4/users/who_am_i.json') return json(200, { data: this.users[0] });
@@ -142,7 +146,7 @@ export class MockClio {
       const id = this.nextId();
       const uuid = `u${id}`;
       this.documents.push({ id, matter_id: Number((d.parent as Raw).id), name: String(d.name), content_type: 'application/octet-stream', created_at: now, updated_at: now, folder: null, bytes: Buffer.alloc(0), fully_uploaded: false, uuid });
-      return json(201, { data: { id, latest_document_version: { uuid, put_url: `${this.host}/upload/${uuid}`, put_headers: [{ name: 'x-amz-server-side-encryption', value: 'AES256' }] } } });
+      return json(201, { data: { id, latest_document_version: { uuid, put_url: `${this.host}/upload/${uuid}`, put_headers: [{ name: 'Content-Type', value: 'application/pdf' }, { name: 'x-amz-server-side-encryption', value: 'AES256' }] } } });
     }
     const docM = /^\/api\/v4\/documents\/(\d+)\.json$/.exec(p);
     if (docM && init.method === 'PATCH') {
@@ -153,7 +157,7 @@ export class MockClio {
       doc.fully_uploaded = !!d.fully_uploaded;
       return json(200, { data: { id: doc.id } });
     }
-    const dl = /^\/api\/v4\/documents\/(\d+)\/download$/.exec(p);
+    const dl = /^\/api\/v4\/documents\/(\d+)\/download\.json$/.exec(p);
     if (dl) { const d = this.documents.find((x) => x.id === Number(dl[1])); return d ? bytesRes(d.bytes, d.content_type, d.name) : json(404, {}); }
     if (p === '/api/v4/notes.json' && init.method === 'POST') {
       const d = (body as Raw).data as Raw;
@@ -163,8 +167,9 @@ export class MockClio {
     }
     if (p === '/api/v4/communications.json' && init.method === 'POST') {
       const d = (body as Raw).data as Raw;
+      if (!d.received_at) return json(422, { error: { type: 'ArgumentError', message: 'received_at is required' } });
       const id = this.nextId();
-      this.communications.push({ id, matter_id: Number((d.matter as Raw).id), subject: String(d.subject), body: String(d.body) });
+      this.communications.push({ id, matter_id: Number((d.matter as Raw).id), subject: String(d.subject), body: String(d.body), received_at: String(d.received_at) });
       return json(201, { data: { id } });
     }
     if (p === '/api/v4/tasks.json' && init.method === 'POST') {

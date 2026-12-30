@@ -4,7 +4,7 @@
  */
 import { OAuthHttp, type HttpTransport, type OAuthConfig, type PmsTokenStore } from '../pms/http';
 import { PmsError, type PmsAccount, type PmsApi, type PmsDocument, type PmsListOptions, type PmsMatter, type PmsNewMatter, type PmsPage, type PmsParty, type PmsPracticeArea, type PmsStaff } from '../pms/types';
-import { CLIO_FIELDS, CLIO_HOSTS, CLIO_PATHS } from './endpoints';
+import { CLIO_FIELDS, CLIO_HOSTS, CLIO_ORDER, CLIO_PATHS } from './endpoints';
 import { clientParty, data, nextPage, toDocument, toMatter, toParty, toPracticeArea, toStaff } from './mapping';
 
 type Raw = Record<string, unknown>;
@@ -33,6 +33,8 @@ export function clioOAuth(cfg: ClioAppConfig): OAuthConfig {
     // Clio's permissions are chosen on the app in its developer portal, not asked for per request.
     scopes: [],
     apiBaseUrl: host,
+    // Without this Clio shows its own error page when the admin says no, instead of sending them back here.
+    authorizeParams: { redirect_on_decline: 'true' },
     maxRetries: cfg.maxRetries, backoffMs: cfg.backoffMs,
   };
 }
@@ -60,7 +62,7 @@ export class ClioClient implements PmsApi {
   async practiceAreas(): Promise<PmsPracticeArea[]> {
     const out: PmsPracticeArea[] = [];
     let url: string | null = CLIO_PATHS.practiceAreas;
-    let query: Record<string, string | number> | undefined = { fields: CLIO_FIELDS.practiceArea, limit: 200 };
+    let query: Record<string, string | number> | undefined = { fields: CLIO_FIELDS.practiceArea, order: CLIO_ORDER, limit: 200 };
     while (url) {
       const body: unknown = await this.get(url, query);
       for (const p of data<unknown[]>(body) ?? []) { const a = toPracticeArea(p); if (a) out.push(a); }
@@ -74,7 +76,7 @@ export class ClioClient implements PmsApi {
     const host = await this.http.baseUrl();
     const body = opts.cursor
       ? await this.get(opts.cursor)
-      : await this.get(CLIO_PATHS.matters, { fields: CLIO_FIELDS.matter, limit: Math.min(opts.limit ?? 200, 200), updated_since: opts.updatedSince ?? undefined });
+      : await this.get(CLIO_PATHS.matters, { fields: CLIO_FIELDS.matter, order: CLIO_ORDER, limit: Math.min(opts.limit ?? 200, 200), updated_since: opts.updatedSince ?? undefined });
     return { items: (data<unknown[]>(body) ?? []).map((m) => toMatter(m, host)), next: nextPage(body) };
   }
 
@@ -103,7 +105,7 @@ export class ClioClient implements PmsApi {
   async listDocuments(matterId: string, opts: PmsListOptions = {}): Promise<PmsPage<PmsDocument>> {
     const body = opts.cursor
       ? await this.get(opts.cursor)
-      : await this.get(CLIO_PATHS.documents, { matter_id: matterId, fields: CLIO_FIELDS.document, limit: Math.min(opts.limit ?? 200, 200), updated_since: opts.updatedSince ?? undefined });
+      : await this.get(CLIO_PATHS.documents, { matter_id: matterId, fields: CLIO_FIELDS.document, order: CLIO_ORDER, limit: Math.min(opts.limit ?? 200, 200), updated_since: opts.updatedSince ?? undefined });
     return { items: (data<unknown[]>(body) ?? []).map((d) => toDocument(d, matterId)).filter((d): d is PmsDocument => !!d), next: nextPage(body) };
   }
 
@@ -119,7 +121,7 @@ export class ClioClient implements PmsApi {
     const putUrl = typeof version.put_url === 'string' ? version.put_url : null;
     if (!id || !putUrl) throw new PmsError('Clio did not give an upload address for the document.', 502, true, created);
     const headers: Record<string, string> = {};
-    for (const h of (Array.isArray(version.put_headers) ? version.put_headers : []) as Array<{ name?: string; value?: string }>) if (h?.name) headers[h.name] = String(h.value ?? '');
+    for (const h of (Array.isArray(version.put_headers) ? version.put_headers : []) as Array<{ name?: string; value?: string }>) if (h?.name) headers[h.name.toLowerCase()] = String(h.value ?? ''); // lower case, or a second Content-Type breaks the upload's signature
     headers['content-type'] ??= input.mimeType;
     await this.http.request('PUT', putUrl, { body: input.bytes, headers, anonymous: true });
     await this.http.request('PATCH', CLIO_PATHS.document(id), { query: { fields: 'id' }, json: { data: { uuid: version.uuid, fully_uploaded: true } } });
@@ -134,7 +136,7 @@ export class ClioClient implements PmsApi {
   /** A sent email as a Clio email communication on the matter; where Clio refuses it, a note with the same text. */
   async fileEmail(matterId: string, input: { subject: string; body: string; to: string | null; from: string | null; at: string }): Promise<{ id: string }> {
     try {
-      const c = data<Raw>(await this.http.request('POST', CLIO_PATHS.communications, { query: { fields: 'id' }, json: { data: { type: 'EmailCommunication', subject: input.subject, body: input.body, date: input.at, matter: { id: Number(matterId) || matterId } } } }));
+      const c = data<Raw>(await this.http.request('POST', CLIO_PATHS.communications, { query: { fields: 'id' }, json: { data: { type: 'EmailCommunication', subject: input.subject, body: input.body, received_at: input.at, matter: { id: Number(matterId) || matterId } } } }));
       return { id: String(c?.id ?? '') };
     } catch (err) {
       if (err instanceof PmsError && err.status >= 400 && err.status < 500 && err.status !== 401 && err.status !== 429) {
@@ -161,7 +163,7 @@ export class ClioClient implements PmsApi {
   async staff(): Promise<PmsStaff[]> {
     const out: PmsStaff[] = [];
     let url: string | null = CLIO_PATHS.users;
-    let query: Record<string, string | number> | undefined = { fields: CLIO_FIELDS.user, limit: 200 };
+    let query: Record<string, string | number> | undefined = { fields: CLIO_FIELDS.user, order: CLIO_ORDER, limit: 200 };
     while (url) {
       const body: unknown = await this.get(url, query);
       for (const u of data<unknown[]>(body) ?? []) { const s = toStaff(u); if (s) out.push(s); }

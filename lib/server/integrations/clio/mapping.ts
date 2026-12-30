@@ -57,7 +57,7 @@ export function toMatter(raw: unknown, host: string): PmsMatter {
     clientNames: clientName ? [clientName] : [],
     propertyAddress: addressFrom(description),
     postcode: postcodeIn(description),
-    link: str(m.app_url) ?? (id ? clioMatterLink(host, id) : null),
+    link: id ? clioMatterLink(host, id) : null,
     createdAt: iso(m.created_at) ?? iso(m.open_date),
     updatedAt: iso(m.updated_at),
     closedAt: iso(m.close_date),

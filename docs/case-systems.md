@@ -88,16 +88,17 @@ matters (two conveyancing, one probate that stays behind), so the flow can be sh
 
 ## What is assumed, and where to fix it
 
-Both were built from each vendor's documented conventions without network access to the references, so each
+Clio's paths, fields and request bodies were checked against its published OpenAPI spec on 30 December 2026, but not yet
+against a live account. Actionstep was built from its documented conventions without access to its reference. Each
 vendor-specific assumption is in its `endpoints.ts` or `mapping.ts`, and its stand-in serves exactly that. Confirm with
 sandbox access:
 
 | | Clio | Actionstep |
 | --- | --- | --- |
 | Sign-in | `/oauth/authorize`, `/oauth/token` on the region host; 30-day tokens | go.actionstep.com; the token's `api_endpoint` is the firm's own address; scope names |
-| Lists | `fields`, `limit` (200), `updated_since`, `meta.paging.next` | `page`/`pageSize`, `include`, `linked`, `meta.paging.<resource>.nextPage`; the filter `modifiedTimestamp_gt` |
+| Lists | `fields`, `order=id(asc)`, `limit` (200), `updated_since`, `meta.paging.next` | `page`/`pageSize`, `include`, `linked`, `meta.paging.<resource>.nextPage`; the filter `modifiedTimestamp_gt` |
 | Parties | the matter's `client`, then `relationships` | `actionparticipants` with `participant` and `participantType` |
-| Documents | list by `matter_id`; `/documents/{id}/download`; upload in three steps (create, PUT to `put_url`, PATCH `fully_uploaded`) | `actiondocuments` by `action`; download by the document's `file`; upload as a file (`rest/files`) then an `actiondocument` |
+| Documents | list by `matter_id`; `/documents/{id}/download.json`; upload in three steps (create, PUT to `put_url`, PATCH `fully_uploaded`) | `actiondocuments` by `action`; download by the document's `file`; upload as a file (`rest/files`) then an `actiondocument` |
 | Notes, emails | `notes`; `communications` (EmailCommunication), falling back to a note | `filenotes` for both |
 | Tasks | `tasks` with an `assignee` (required); `status: complete` | `tasks` with `links.assignee`; `status: Complete` |
 | New case | a Person contact, then a matter with `practice_area` and `responsible_attorney` | a participant, an action with `actionType` and `assignedTo`, the client joined as Client |
