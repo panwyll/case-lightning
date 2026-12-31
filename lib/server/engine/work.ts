@@ -31,7 +31,7 @@ import { nextActions } from './graph';
 import { caseHealth, summariseHealth, type HealthBand, type HealthSummary } from './health';
 import { dueSteps } from './due';
 import { sendPlan } from './send-preview';
-import { ENGINE_ACTION_LABEL, ENGINE_ACTION_SUBJECTS, openIssues, openWaits, pendingDecisions, unaskedWaits, waitUnasked, surfacedDecisions, type MatterState, type LevelConfig, type DecisionState } from './types';
+import { ENGINE_ACTION_LABEL, ENGINE_ACTION_SUBJECTS, openIssues, openWaits, pendingDecisions, unaskedWaits, waitFromBefore, waitUnasked, surfacedDecisions, type MatterState, type LevelConfig, type DecisionState } from './types';
 import { EW_CALENDAR, addWorkingDays, workingDaysBetween, type WorkingCalendar } from './working-days';
 import { chaseTitle, clearedThing, enquiryName } from './proposal-words';
 import { readableIssueTitle } from './findings';
@@ -80,6 +80,8 @@ export interface WorkItem {
   since: string | null;
   /** WAITING: who asked — a person's id, or system / ai / external. */
   openedBy?: string | null;
+  /** WAITING: outstanding when the case was taken on; nothing has been sent from here yet. */
+  fromBefore?: boolean;
   /** WAITING: the log position of the event that opened it (to look the opener up when the stored state predates `openedBy`). */
   openedBySeq?: number;
   sinceWorkingDays: number | null;
@@ -333,6 +335,7 @@ export function decisionSentence(s: MatterState, d: DecisionState): string {
           if (t === 'enquiries_to_seller_solicitor') return `Send our enquiries to ${profileOf(s.transactionType).side === 'seller' ? "the buyer's solicitor" : "the seller's solicitor"}`;
           return `Ask ${whom(det.recipientRole)} for ${low(REQUEST_TITLE[t] ?? t.replace(/^request_/, '').replace(/_/g, ' '))}`;
         }
+        if (det.kind === 'party_message' && typeof det.subject === 'string' && det.subject.startsWith('Report to the lender: ')) return det.subject;
         if (det.kind === 'party_message') return `Write to ${whom(det.recipientRole)}`;
         return chaseTitle(typeof det.waitKey === 'string' ? det.waitKey : '', det.recipientRole, typeof det.subject === 'string' ? det.subject : null, s);
       }
@@ -563,7 +566,7 @@ export function matterWork(s: MatterState, now: Date = new Date(), ctx: WorkCont
       // Each chase that goes unanswered is a notch worse: one → attention, two → delayed, escalated → critical.
       urgency: escalated ? 'critical' : age >= rule.escalateAfter || chases >= 2 ? 'delayed' : isChase || chases >= 1 ? 'attention' : 'normal',
       workstream: null,
-      since: w.openedAt, sinceWorkingDays: age, openedBy: w.openedBy ?? null, openedBySeq: w.openedBySeq,
+      since: w.openedAt, sinceWorkingDays: age, openedBy: w.openedBy ?? null, openedBySeq: w.openedBySeq, ...(waitFromBefore(s, w) ? { fromBefore: true } : {}),
       slaWorkingDays: rule.chaseAfter,
       chaseInWorkingDays: nextChaseIn,
       chasesSent: chases,

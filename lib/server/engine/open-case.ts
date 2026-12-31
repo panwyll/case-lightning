@@ -14,7 +14,7 @@ import { DEFAULT_SLA, nextChase } from './sla';
 import { fundsFromFor } from './shapes';
 import { computeSdlt, sdltLabel } from './sdlt';
 import { stageBlockers } from './machine';
-import { pendingDecisions, openWaits, surfacedDecisions, type MatterState } from './types';
+import { pendingDecisions, openWaits, waitFromBefore, surfacedDecisions, type MatterState } from './types';
 import { COMPLETION_CONTRACTS } from './completion';
 import { profileOf } from './transactions';
 import { caseGraph, gate, gatesFor, lifecycle, lifecycleFor, nextActions, requirements, whyNot, workstreams, LIFECYCLE_LABEL } from './graph';
@@ -77,7 +77,7 @@ export async function engineView(svc: EngineService, tenantId: string, matterId:
     sdlt: profile.side === 'buyer' && state.purchasePricePennies ? (() => { const basis = { ...(state.sdltBasis ?? { firstTimeBuyer: false, additionalProperty: false, nonUkResident: false }), company: state.shapes?.includes('company_buyer') ?? false }; const est = computeSdlt(chargeableConsideration(state) ?? state.purchasePricePennies, basis); return { estimatePennies: est.totalPennies, scheme: est.scheme, basis: sdltLabel(basis), declared: !!state.sdltBasis }; })() : null,
     lifecycle: { id: lifecycle(state), label: LIFECYCLE_LABEL[lifecycle(state)] },
     blockers: stageBlockers(state),
-    waits: openWaits(state).map((w) => ({ ...w, chase: sla[w.key] ? nextChase(w, sla[w.key], new Date()) : null })),
+    waits: openWaits(state).map((w) => ({ ...w, ...(waitFromBefore(state, w) ? { fromBefore: true } : {}), chase: sla[w.key] ? nextChase(w, sla[w.key], new Date()) : null })),
     // Everything the log holds (the panel shows the engine's conclusions) …
     pendingDecisions: kept(pendingDecisions(state)),
     // What is waiting on us (due.ts): the Tasks tab lists it with the form that records each.

@@ -1,9 +1,11 @@
 'use client';
 import { useState } from 'react';
+import { useParams } from 'next/navigation';
 
 /**
  * The client's identity check, as the demo's stand-in provider gives it (a firm with InfoTrack gets InfoTrack's own page).
- * Choose a document, photograph it, take a selfie, done: the same shape as a real provider's flow. Nothing is stored.
+ * Choose a document, photograph it, take a selfie, done: the same shape as a real provider's flow. The photographs are not
+ * sent or stored; finishing records a clear result on the case (lib/server/demo-id-check.ts).
  */
 const DOCS = [
   { id: 'passport', label: 'Passport', hint: 'The photo page' },
@@ -19,7 +21,15 @@ export default function IdCheckPage() {
   const [selfie, setSelfie] = useState<string | null>(null);
   const [working, setWorking] = useState(false);
   const pick = (e: React.ChangeEvent<HTMLInputElement>, set: (n: string) => void) => { const f = e.target.files?.[0]; if (f) set(f.name); };
-  const finish = () => { setWorking(true); setTimeout(() => { setWorking(false); setStep(3); }, 1600); };
+  const [failed, setFailed] = useState(false);
+  const { ref } = useParams<{ ref: string }>();
+  const finish = async () => {
+    setWorking(true); setFailed(false);
+    // The preview (a fee earner looking at what the client gets) has no case behind it.
+    const sent = ref === 'preview' ? true : await fetch(`/api/v1/id-check/${encodeURIComponent(ref)}`, { method: 'POST' }).then((r) => r.ok, () => false);
+    setWorking(false);
+    if (sent) setStep(3); else setFailed(true);
+  };
 
   return (
     <main className="idc">
@@ -64,6 +74,7 @@ export default function IdCheckPage() {
               {selfie ? <><b>✓ Selfie taken</b><span>Tap to retake</span></> : <><b>Take A Selfie</b><span>Uses your front camera</span></>}
             </label>
             <div className="row"><button type="button" className="back" onClick={() => setStep(1)}>Back</button><button type="button" className="go" disabled={!selfie || working} onClick={finish}>{working ? 'Checking…' : 'Submit'}</button></div>
+            {failed && <p role="alert" style={{ color: '#b91c1c', margin: '14px 0 0' }}>That did not go through. Please try again.</p>}
           </section>
         )}
 

@@ -54,6 +54,9 @@ export function DevPhone({ embedded = false, caseId, onCase, holderAs }: { embed
   const [as, setAs] = useState<As>('client');
   const [matter, setMatter] = useState<string>('');
   const [text, setText] = useState('');
+  // Set once the page is in the browser: the server's clock is not this one's.
+  const [clock, setClock] = useState('');
+  useEffect(() => { const tick = () => setClock(time(new Date().toISOString())); tick(); const t = setInterval(tick, 20_000); return () => clearInterval(t); }, []);
   const [busy, setBusy] = useState<string | null>(null);
   const [ready, setReady] = useState(false);
   const [err, setErr] = useState<string | null>(null);
@@ -199,7 +202,7 @@ export function DevPhone({ embedded = false, caseId, onCase, holderAs }: { embed
       </section>
 
       <div className="dp-phone" aria-label="Phone">
-        <div className="dp-status"><span>{new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}</span><span className="dp-notch" /><span>5G ▮▮▮</span></div>
+        <div className="dp-status"><span>{clock}</span><span className="dp-notch" /><span>5G ▮▮▮</span></div>
         <header>
           <span className="dp-back" aria-hidden="true">‹</span>
           <div className="dp-av">{(v?.firm ?? 'F').slice(0, 1)}</div>
@@ -251,7 +254,7 @@ const CSS = `
 .dp-day{text-align:center;font-size:11px;color:#54656f;background:#fff;border-radius:8px;padding:3px 10px;margin:10px auto;width:max-content}
 .dp-msg{max-width:82%;margin:4px 0;padding:7px 9px 5px;border-radius:9px;font-size:14px;line-height:1.38;box-shadow:0 1px 1px #0000001a}
 .dp-msg p{margin:0;white-space:pre-wrap;overflow-wrap:anywhere}
-.dp-msg span{display:block;text-align:right;font-size:11px;color:#667781;margin-top:3px}
+.dp-msg>span{display:block;text-align:right;font-size:11px;color:#667781;margin-top:3px}
 .dp-btns{display:flex;flex-direction:column;gap:1px;margin:7px -9px -5px;border-top:1px solid #e3e0da}
 .dp-btns button{border:0;background:#fff;color:#027eb5;font:700 13.5px var(--font-manrope),system-ui,sans-serif;padding:9px;cursor:pointer;border-bottom:1px solid #eee}
 .dp-btns button:last-child{border-bottom:0;border-radius:0 0 9px 9px}

@@ -36,6 +36,7 @@ import { checkDraft, draftCheckLine, pointsNotInReport, renderChecked, type Draf
 import { buildCompletionStatement } from './completion-statement';
 import { createHash } from 'node:crypto';
 import { clientCopy, gapsReason } from './client-copy';
+import { providerName } from './provider-name';
 import { OutboundHeldError } from './outbound-rules';
 import { caseBrief } from './brief';
 import { decide, assertCanSendReport, reportReady, reportDraftProblem, taxQuestionsKind, type Command } from './machine';
@@ -386,7 +387,7 @@ export class EngineService {
       // As the person approved it: their edits, not the draft.
       const ed = (detail as { edited?: MessageOverride }).edited ?? null;
       if (!this.ports.chaser.sendMessage) throw new Error('Messages to other parties are not configured on this deployment.');
-      await this.ports.chaser.sendMessage({ tenantId, matterId, recipientRole: d.recipientRole, subject: ed?.subject?.trim() || d.subject, body: ed?.body?.trim() || d.body });
+      await this.ports.chaser.sendMessage({ tenantId, matterId, recipientRole: d.recipientRole, subject: ed?.subject?.trim() || d.subject, body: ed?.body?.trim() || d.body, ...(d.recipientRole === 'lender' ? { lenderReport: true } : {}) });
     } else if (action === 'chase' && (detail as { kind?: string }).kind === 'request') {
       // A first request to another party (not a chase): the template, to the role, once.
       const d = detail as { recipientRole: 'seller_solicitor' | 'lender' | 'estate_agent'; template: string; context: Record<string, unknown> };
@@ -1951,7 +1952,7 @@ export class EngineService {
       await this.recordIdFromInTouch(tenantId, matterId, null).catch((err) => this.ports.log('ID check from InTouch not recorded', err));
     } else if (state.idCheck.status === 'not_started') {
       const detail = { kind: 'id_check_request', provider: this.ports.idCheckProvider.name };
-      if (!(await this.proposeUnless(tenantId, matterId, subflows, 'client_update', 'id_check_request', `id_check_request:${key}`, detail, `ID / AML CHECK\n\nTo: the client, via ${this.ports.idCheckProvider.name}\nWhy: every instruction starts with identity and AML.\n\nThe check costs the firm a fee.`))) {
+      if (!(await this.proposeUnless(tenantId, matterId, subflows, 'client_update', 'id_check_request', `id_check_request:${key}`, detail, `ID / AML CHECK\n\nTo: the client, via ${providerName(this.ports.idCheckProvider.name)}\nWhy: every instruction starts with identity and AML.\n\nThe check costs the firm a fee.`))) {
         try { await this.perform(tenantId, matterId, 'client_update', detail); } catch (err) { this.ports.log('ID check could not be requested on enrolment', err); await this.recordSendFailure(tenantId, matterId, 'client_update', detail, err); }
       }
     }
@@ -2223,7 +2224,7 @@ export class EngineService {
           const p = e.payload as { party: string; label: string; role: string };
           const detail = { kind: 'id_check_request', provider: this.ports.idCheckProvider.name, party: p.party, label: p.label };
           const why = p.role === 'donor' ? 'a gift donor is a source of funds: identity and AML are checked as for the client' : 'every client on the matter is identified in their own right';
-          if (!(await this.proposeUnless(tenantId, matterId, subflows, 'client_update', 'id_check_request', `id_check_request:${p.party}`, detail, `ID / AML CHECK — ${p.label}\n\nTo: ${p.label}, via ${this.ports.idCheckProvider.name}\nWhy: ${why}.`))) {
+          if (!(await this.proposeUnless(tenantId, matterId, subflows, 'client_update', 'id_check_request', `id_check_request:${p.party}`, detail, `ID / AML CHECK — ${p.label}\n\nTo: ${p.label}, via ${providerName(this.ports.idCheckProvider.name)}\nWhy: ${why}.`))) {
             try { await this.perform(tenantId, matterId, 'client_update', detail); } catch (err) { this.ports.log(`ID check could not be requested for ${p.label}`, err); await this.recordSendFailure(tenantId, matterId, 'client_update', detail, err); }
           }
         }

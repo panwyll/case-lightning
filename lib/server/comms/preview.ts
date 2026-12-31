@@ -5,6 +5,7 @@
  * would use — on a sandbox case, the sandbox's stand-in addresses — and nothing is sent.
  */
 import { commsDeps } from './adapters';
+import { providerName } from '../engine/provider-name';
 import { ProductionChaser, ProductionClientComms, type MessagePreview } from './client-comms';
 import { CLIENT_UPDATES, searchNameOf } from './templates';
 import { isSandboxMatter, sandboxCommsDeps } from '../engine/sandbox';
@@ -20,7 +21,7 @@ export async function previewProposal(tenantId: string, matterId: string, action
   const chaser = new ProductionChaser(deps);
   const str = (k: string): string | null => (typeof detail[k] === 'string' ? (detail[k] as string) : null);
   if (action === 'client_update' && detail.kind === 'id_check_request') {
-    return { kind: 'action', title: `Ask ${str('provider') ?? 'the ID provider'} to run the ID / AML check${str('label') ? ` for ${str('label')}` : ''}`, lines: ['The provider sends the client their link; the result comes back to the case.', 'The check costs the firm a fee.'] };
+    return { kind: 'action', title: `Ask ${providerName(str('provider'))} to run the ID / AML check${str('label') ? ` for ${str('label')}` : ''}`, lines: ['The provider sends the client their link; the result comes back to the case.', 'The check costs the firm a fee.'] };
   }
   if (action === 'client_update' && detail.kind === 'signing_pack') {
     const docs = Array.isArray(detail.documents) ? (detail.documents as string[]) : [];

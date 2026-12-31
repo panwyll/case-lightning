@@ -11,6 +11,7 @@ import { ISSUE_KIND_SPEC } from '../issues';
 import type { EngineService } from '../service';
 import type { CaseShape } from '../shapes';
 import { openPofQueries, type DecisionKind, type DecisionOption, type SearchFacts, type TransactionType } from '../types';
+import { moneyOf } from '../money';
 import * as F from './fixtures';
 
 export interface ScenarioContext {
@@ -30,6 +31,8 @@ export interface ScenarioContext {
   run(cmd: Record<string, unknown>): Promise<void>;
   /** Approve the engine's own pending proposals (auto-clears, orders), as the person would at Propose. */
   settle(): Promise<void>;
+  /** The completion statement as the fee earner finishes it: its text for the client and its balance (nulls while a figure it turns on is not on the file). */
+  finishedStatement(documentId: string): Promise<{ text: string | null; balancePennies: number | null }>;
   /** The client's other case in a chain (their sale, on a purchase): created the first time, the same case after. */
   companion(): Promise<ScenarioContext>;
   /** Who the people are: the sandbox names, or a demo's own (dev-demo-ladder.ts), so every letter names the same people. */
@@ -42,6 +45,8 @@ export interface ScenarioCast {
   /** The gift's donors: the client's parents, from their joint account. */
   donors: [string, string];
   seller: string;
+  /** The seller's solicitors, where the money goes. */
+  sellerFirm?: string;
   lender: string;
   /** The property, where a document names it. */
   address?: string;
@@ -57,6 +62,8 @@ export interface ScenarioCast {
   sellerLender: string;
   /** The price in the draft contract (the deposit is a tenth); the library's own when not given. */
   pricePennies?: number;
+  /** When it exchanged and completed: a demo's case part-way through or done. The library's own (exchange today, completion weeks away) when not given. */
+  dates?: { exchanged: string; completion: string; completed?: string };
   /** The note on what the script approves along the way. */
   approvedNote: string;
   /**
@@ -334,19 +341,26 @@ const contractSeller = (): ScenarioStep[] => [
   }),
 ];
 
+/** The case's completion day: a demo's own, or weeks away. */
+const completionOf = (c: ScenarioContext) => c.cast.dates?.completion ?? F.completionDate();
+
+/** A payment's or a return's reference: plainly the sandbox's, or a demo case's own. */
+const referenceOf = (c: ScenarioContext, kind: string) => (c.cast.dates ? `${kind}-${c.cast.dates.completion.replace(/-/g, '')}` : kind === 'DS1' ? 'DS1-SANDBOX' : `${kind}-SANDBOX-1`);
+
 const exchangeBuyer = (price: number, deposit: number, advance: number | null): ScenarioStep[] => [
   ...contractBuyer(),
   step('deposit', 'Deposit received on client account', async (c) => { await c.run({ type: 'deposit_received', amountPennies: deposit }); }),
   step('authority', 'The client authorises exchange', async (c) => { await c.run({ type: 'client_decision_recorded', subject: 'exchange_authority', decision: 'authorised', note: 'Authority given by email after the report on title.' }); }),
-  step('exchange', 'Contracts exchanged', async (c) => { await c.run({ type: 'contracts_exchanged', completionDate: F.completionDate() }); }),
+  step('exchange', 'Contracts exchanged', async (c) => { await c.run({ type: 'contracts_exchanged', completionDate: completionOf(c), ...(c.cast.dates ? { exchangedAt: `${c.cast.dates.exchanged}T11:00:00.000Z` } : {}) }); }),
   step('statement', 'Completion statement drafted and produced', async (c) => {
     const { documentId } = await c.svc.draftCompletionStatement(c.tenantId, c.matterId);
-    await c.run({ type: 'completion_statement_generated', documentId, balancePennies: price - deposit - (advance ?? 0) });
+    await c.run({ type: 'completion_statement_generated', documentId, balancePennies: (await c.finishedStatement(documentId)).balancePennies ?? price - deposit - (advance ?? 0) });
   }),
   // The order lenders work to: the client's money in, the searches and insurance done, the deed signed; then the certificate of title, and the advance against it.
   step('balance', "The client's balance requested and received", async (c) => {
     const ours = await c.verifiedDetails('firm_client_account', '99990000', 'Firm client account');
-    const balance = price - deposit - (advance ?? 0);
+    // What the statement asks for: the price less the deposit and advance, with the tax, the fees and the disbursements.
+    const balance = moneyOf(await c.svc.getState(c.tenantId, c.matterId)).statementBalancePennies ?? price - deposit - (advance ?? 0);
     await c.run({ type: 'funds_requested', fromRole: 'client', bankDetailsId: ours, amountPennies: balance });
     await c.run({ type: 'funds_received', fromRole: 'client', amountPennies: balance });
   }),
@@ -357,13 +371,13 @@ const exchangeBuyer = (price: number, deposit: number, advance: number | null): 
     }
     const os1 = await c.doc({ docType: 'SEARCH_RESULT', fileName: 'os1-priority-search.txt', facts: { content: 'sandbox OS1' }, body: F.body('OS1 official search with priority', [`Title ${c.cast.titleNumber}`, `Priority expires ${F.completionDate(3)}`]) });
     await c.run({ type: 'priority_search_made', expiresAt: F.completionDate(3), documentId: os1 });
-    if (advance != null) await c.run({ type: 'buildings_insurance_confirmed', insurer: c.cast.insurer, fromDate: F.exchangeDate() });
+    if (advance != null) await c.run({ type: 'buildings_insurance_confirmed', insurer: c.cast.insurer, fromDate: c.cast.dates?.exchanged ?? F.exchangeDate() });
   }),
   // The signed deeds, checked and recorded as they come back (the TR1 for every purchase, the mortgage deed with a lender).
   step('transfer_deed', 'Transfer deed (TR1) executed', async (c) => { await c.run({ type: 'transfer_deed_executed', parties: [c.cast.buyer] }); }),
   ...(advance != null ? [
     step('mortgage_deed', 'Mortgage deed executed and witnessed', async (c) => { await c.run({ type: 'mortgage_deed_executed', witnessed: true }); }),
-    step('certificate', 'Certificate of title sent to the lender', async (c) => { await c.run({ type: 'certificate_of_title_sent', completionDate: F.completionDate() }); }),
+    step('certificate', 'Certificate of title sent to the lender', async (c) => { await c.run({ type: 'certificate_of_title_sent', completionDate: completionOf(c) }); }),
     step('advance', 'Advance requested against the certificate and received', async (c) => {
       const st = await c.svc.getState(c.tenantId, c.matterId);
       const ours = Object.values(st.bankDetails).find((b) => b.payeeKind === 'firm_client_account' && b.status === 'verified')?.id ?? (await c.verifiedDetails('firm_client_account', '99990000', 'Firm client account'));
@@ -372,22 +386,22 @@ const exchangeBuyer = (price: number, deposit: number, advance: number | null): 
     }),
   ] : []),
   step('pay_seller', 'Completion monies authorised against verified seller\'s-solicitor details', async (c) => {
-    const theirs = await c.verifiedDetails('seller_solicitor', '11112222', 'Seller Solicitors LLP client account');
+    const theirs = await c.verifiedDetails('seller_solicitor', '11112222', `${c.cast.sellerFirm ?? 'Seller Solicitors LLP'} client account`);
     await c.run({ type: 'payment_authorised', payeeKind: 'seller_solicitor', bankDetailsId: theirs, amountPennies: price - deposit, purpose: 'completion_monies' });
   }),
-  step('money_sent', 'Completion money sent by CHAPS', async (c) => { await c.run({ type: 'completion_payment_sent', reference: 'CHAPS-SANDBOX-1' }); }),
+  step('money_sent', 'Completion money sent by CHAPS', async (c) => { await c.run({ type: 'completion_payment_sent', reference: referenceOf(c, 'CHAPS') }); }),
   step('ta13', "The seller's solicitor's replies to completion information (TA13), with their undertaking to redeem", async (c) => {
     const doc = await c.doc({ docType: 'TA13', fileName: 'ta13-completion-information.txt', facts: { content: 'TA13 replies' }, body: F.body('Completion information and undertakings (TA13)', ["We undertake to redeem the charge in favour of the seller's lender and to send the DS1 on receipt."]) });
     await c.run({ type: 'completion_information_received', undertakingToRedeem: true, documentId: doc });
   }),
-  step('complete', 'Completion confirmed', async (c) => { await c.run({ type: 'completion_confirmed' }); }),
-  step('sdlt', 'SDLT return submitted', async (c) => { await c.run({ type: 'sdlt_submitted', reference: 'SDLT-SANDBOX-1' }); }),
-  step('ap1', 'AP1 submitted to HM Land Registry', async (c) => { await c.run({ type: 'ap1_submitted', reference: 'AP1-SANDBOX-1' }); }),
+  step('complete', 'Completion confirmed', async (c) => { await c.run({ type: 'completion_confirmed', ...(c.cast.dates?.completed ? { completedAt: c.cast.dates.completed } : {}) }); }),
+  step('sdlt', 'SDLT return submitted', async (c) => { await c.run({ type: 'sdlt_submitted', reference: referenceOf(c, 'SDLT'), ...(c.cast.dates ? { paidOn: c.cast.dates.completed ?? c.cast.dates.completion } : {}) }); }),
+  step('ap1', 'AP1 submitted to HM Land Registry', async (c) => { await c.run({ type: 'ap1_submitted', reference: referenceOf(c, 'AP1') }); }),
   step('registered', 'Registration confirmed', async (c) => { await c.run({ type: 'ap1_confirmed' }); }),
   step('register_check', 'The new register checked; the seller\'s DS1 in where their title was charged', async (c) => {
     await c.run({ type: 'register_checked', lenderTold: true });
     const st = await c.svc.getState(c.tenantId, c.matterId);
-    if (st.waits.some((w) => w.key === 'seller_discharge' && !w.closedAt)) await c.run({ type: 'seller_discharge_received', reference: 'DS1-SANDBOX' });
+    if (st.waits.some((w) => w.key === 'seller_discharge' && !w.closedAt)) await c.run({ type: 'seller_discharge_received', reference: referenceOf(c, 'DS1') });
   }),
   step('landlord_consents', "What the landlord required on assignment is done (deed of covenant signed, certificate of compliance obtained)", async (c) => {
     const s = await c.svc.getState(c.tenantId, c.matterId);

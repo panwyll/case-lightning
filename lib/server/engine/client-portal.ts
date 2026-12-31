@@ -128,7 +128,7 @@ const CLIENT_WAIT_WS: Record<string, Workstream> = { id_check: 'id_aml', proof_o
 
 const MONEY_SAFE = 'Call us before you send any money. We will never change our bank details by email; if an email says we have, do not pay and call us on the number you already have.';
 
-export interface PortalOptions { idProviderSendsLink?: boolean; idProviderLabel?: string }
+export interface PortalOptions { idProviderSendsLink?: boolean; idProviderLabel?: string; /** The proof-of-funds form can connect a bank (open-banking/index.ts). */ bankConnect?: boolean }
 
 /** One task per thing waiting on the client, with the way to do it here. */
 function task(s: MatterState, w: BriefWait, opts: PortalOptions): PortalTask {
@@ -145,7 +145,7 @@ function task(s: MatterState, w: BriefWait, opts: PortalOptions): PortalTask {
     }
     case 'proof_of_funds':
       return s.proofOfFunds.formUrl
-        ? { ...base, title: 'Proof Of Funds', detail: 'Tell us where the money for the purchase is coming from, and connect your bank or upload statements.', action: { type: 'link', url: s.proofOfFunds.formUrl, label: 'Open The Form' } }
+        ? { ...base, title: 'Proof Of Funds', detail: `Tell us where the money for the purchase is coming from, and ${opts.bankConnect ? 'connect your bank or upload statements' : 'upload your statements'}.`, action: { type: 'link', url: s.proofOfFunds.formUrl, label: 'Open The Form' } }
         : { ...base, title: 'Proof Of Funds', detail: 'We will send you the form shortly.', action: { type: 'reply', label: 'Ask Us About It' } };
     case 'property_forms': {
       const forms = (s.propertyForms.forms.length ? s.propertyForms.forms : isLeasehold(s) ? ['TA6', 'TA10', 'TA7'] : ['TA6', 'TA10']).map((f) => FORM_NAMES[f] ?? f);
@@ -167,6 +167,8 @@ function task(s: MatterState, w: BriefWait, opts: PortalOptions): PortalTask {
       return { ...base, title: 'Buildings Insurance', detail: 'Upload the schedule for buildings insurance that starts on exchange.', action: { type: 'upload', label: 'Upload The Schedule', role: null } };
     case 'client_decision':
       return { ...base, title: 'Your Decision', detail: `We need your instructions on ${w.what}. Reply to our email or call us.`, action: { type: 'reply', label: 'Reply To Us' } };
+    case 'tax_answers':
+      return { ...base, title: 'Tax Questions', detail: 'We still need your answers to the tax questions. Reply to our email or call us.', action: { type: 'reply', label: 'Reply To Us' } };
     default:
       return { ...base, title: w.what.charAt(0).toUpperCase() + w.what.slice(1), detail: `We are waiting for ${w.what} from you.`, action: { type: 'upload', label: 'Upload', role: null } };
   }
@@ -196,6 +198,8 @@ export function clientPortalView(s: MatterState, now: Date = new Date(), opts: P
   const journey: PortalStep[] = steps.map((k, i) => ({ key: k, label: MACRO_LABEL[k], state: finished || i < here ? 'done' : i === here ? 'current' : 'next' }));
 
   const onClient = b.waiting.filter((w) => w.role === 'client');
+  // The tax questions are answered here, on the page: the wait for the answers is that same task, not a second one.
+  const tax = taxTask(s, side);
   const withYou = new Set(onClient.map((w) => CLIENT_WAIT_WS[w.key]).filter(Boolean));
   const progress: PortalProgress[] = workstreams(s, now)
     .filter((w) => w.status !== 'not_applicable' && CLIENT_WS[w.id])
@@ -237,7 +241,7 @@ export function clientPortalView(s: MatterState, now: Date = new Date(), opts: P
     stage,
     stageLabel: lc === 'aborted' ? 'Closed' : MACRO_LABEL[stage],
     progress,
-    tasks: lc === 'aborted' || finished || ['completed', 'post_completion'].includes(lc) ? [] : [...taxTask(s, side), ...onClient.map((w) => task(s, w, opts))],
+    tasks: lc === 'aborted' || finished || ['completed', 'post_completion'].includes(lc) ? [] : [...tax, ...onClient.filter((w) => !(w.key === 'tax_answers' && tax.length)).map((w) => task(s, w, opts))],
     waitingOnOthers: [...byWho].map(([who, what]) => ({ who, what })),
     dates: { targetExchange: b.milestones.targetExchangeDate, exchanged: b.milestones.exchangedAt, completion: b.milestones.completionDate, targetCompletion: b.milestones.targetCompletionDate, completed: b.milestones.completedAt },
   };

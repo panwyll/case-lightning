@@ -155,7 +155,7 @@ export const productionSigning: SigningPort = {
     const files: Array<{ d: SignedDocument; f: NonNullable<Awaited<ReturnType<typeof deedFile>>> }> = [];
     const missing: SignedDocument[] = [];
     for (const d of inInk) { const f = await deedFile(tenantId, matterId, d); if (f) files.push({ d, f }); else missing.push(d); }
-    if (missing.length) throw new Error(`The ${list(missing.map((d) => SIGNED_DOCUMENT_LABEL[d].toLowerCase()))} ${missing.length === 1 ? 'is' : 'are'} not on the case yet. Add ${missing.length === 1 ? 'it' : 'them'} to the case (Documents), then send the pack again.`);
+    if (missing.length) throw Object.assign(new Error(`The ${list(missing.map((d) => SIGNED_DOCUMENT_LABEL[d].toLowerCase()))} ${missing.length === 1 ? 'is' : 'are'} not on the case yet. Add ${missing.length === 1 ? 'it' : 'them'} to the case (Documents), then send the pack again.`), { status: 409 });
 
     const r = packLetter({ firstName: (m.client_name ?? m.buyer_names?.[0] ?? '').split(/\s+/)[0] || 'there', property: m.property_address, inInk, envelopes: envelopes.map((e) => e.document), withProvider: [...withProvider], providerLabel: adapter?.label ?? null, address, feeEarner: m.fee_name ?? firm.name, firmName: firm.name, reminder: !!reminder });
     if (override?.subject?.trim()) r.subject = override.subject.trim();

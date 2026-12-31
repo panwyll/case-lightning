@@ -227,8 +227,8 @@ export function productionPorts(): EnginePorts {
       chaser,
       // With mock mail (local development) the signing pack is mocked too, so a case moves as it would in production.
       signing: clientComms.name.startsWith('mock') ? new MockSigning() : productionSigningPort(),
-      // eslint-disable-next-line @typescript-eslint/no-require-imports
-      mailFolders: clientComms.name.startsWith('mock') ? null : { archiveCase: (t: string, m: string) => (require('../mail/archive') as typeof import('../mail/archive')).archiveCaseFolders(t, m) },
+      // import(), not require(): in the built app the module loads asynchronously and require() hands back a promise.
+      mailFolders: clientComms.name.startsWith('mock') ? null : { archiveCase: async (t: string, m: string) => (await import('../mail/archive')).archiveCaseFolders(t, m) },
       now: () => new Date(),
       newId: () => crypto.randomUUID(),
       asAutomation: runAsAutomation,

@@ -232,7 +232,7 @@ const READ_DIALOG_CSS = `
 const DONE_STATUSES = new Set(['cleared', 'reviewed', 'done', 'sent', 'received', 'discharged', 'redeemed', 'replied', 'verified', 'approved', 'not_required', 'not_applicable', 'read', 'on_file', 'satisfied', 'signed']);
 const SEARCH_NAME: Record<string, string> = { LLC1: 'Local Land Charges (LLC1)', CON29: 'Local Authority (CON29)', DRAINAGE_WATER: 'Drainage & Water', ENVIRONMENTAL: 'Environmental', CHANCEL: 'Chancel Repair', MINING: 'Coal Mining (CON29M)', FLOOD: 'Flood Risk', HIGHWAYS: 'Highways', PLANNING: 'Planning History' };
 const daysAgo = (iso: string) => Math.floor((Date.now() - new Date(iso).getTime()) / 86_400_000);
-const gbp = (p: number | null | undefined) => (p == null ? '' : `£${(p / 100).toLocaleString('en-GB')}`);
+const gbp = (p: number | null | undefined) => (p == null ? '' : `£${(p / 100).toLocaleString('en-GB', p % 100 ? { minimumFractionDigits: 2, maximumFractionDigits: 2 } : {})}`);
 
 export interface Tile { label: string; status: string; detail?: string; /** a control that belongs to this step (e.g. Read Again on a report's findings) */ action?: ReactNode; /** what this sub-block is, for the ⓘ; keyed into ABOUT when set */ key?: string; href?: string; /** the document behind it, for the Documents link */ documentId?: string | null; /** the subject its events carry, for the Timeline link */ focus?: string; /** 1 = nested under the sub-block above */ depth?: 0 | 1 }
 /** When each sub-block starts, when it is done, and what it talks to. Written for the conveyancer, not the client. */
@@ -1524,7 +1524,7 @@ function WorkPanelBody({ matterId, api, view, busy, err, cmd, onChanged, notice,
               return (
                 <div key={`${w.key}:${w.subject}`} className="ep-tile">
                   <b>{cap(w.key)}{w.subject && !/^[0-9a-f-]{20,}$/i.test(w.subject) ? ` · ${w.subject}` : ''}{who ? <span style={{ fontWeight: 500, color: '#64748b' }}> from {who}</span> : null}</b>
-                  <span className="d" style={{ display: 'block' }}>Asked {fmtDay(w.openedAt)}{w.openedBy && view.people?.[w.openedBy] ? ` by ${view.people[w.openedBy]}` : ''}{w.escalations.some((e) => !e.resolvedAt) ? ' · escalated' : ''}</span>
+                  <span className="d" style={{ display: 'block' }}>{w.fromBefore ? 'Outstanding when taken on' : 'Asked'} {fmtDay(w.openedAt)}{!w.fromBefore && w.openedBy && view.people?.[w.openedBy] ? ` by ${view.people[w.openedBy]}` : ''}{w.escalations.some((e) => !e.resolvedAt) ? ' · escalated' : ''}</span>
                   {lastChase && <span style={{ display: 'block', fontSize: 12, fontWeight: 600, color: '#334155' }}>Last chased {fmtWhen(lastChase)}{w.lastChasedBy ? ` by ${w.lastChasedBy}` : ''}{chased > 1 ? ` · ${chased} chases` : ''}</span>}
                   {w.chase ? (
                     <span className="d" style={{ display: 'block', color: w.chase.dueInWorkingDays <= 0 ? '#b45309' : undefined }}>

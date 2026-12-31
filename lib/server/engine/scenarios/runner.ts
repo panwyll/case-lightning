@@ -12,6 +12,8 @@ import { rememberSandbox } from '../sandbox';
 import type { DecisionKind, DecisionOption } from '../types';
 import { blockingDecisions } from '../types';
 import { sandboxed } from './fixtures';
+import { finishedStatement } from './statement';
+import { profileOf } from '../transactions';
 import { scenarioById, stepsFor, SANDBOX_CAST, type ScenarioCast, type ScenarioContext } from './library';
 
 export interface RunInput { tenantId: string; userId: string; scenarioId: string; stopAt?: string | null; flagged?: boolean; shapes?: string[]; /** step: create the case and run only the first step; every later step is Next Step on the case, and every decision is the person's */ mode?: 'run' | 'step';
@@ -119,9 +121,13 @@ function contextFor(tenantId: string, userId: string, matterId: string, flagged:
       const d = Object.values(r.state.decisions).find((x) => x.kind === 'bank_details' && x.status === 'pending');
       if (d) {
         await svc.openDecisionSource(tenantId, matterId, d.eventId, userId);
-        await svc.resolveDecision(tenantId, matterId, d.eventId, userId, 'verify', 'Sandbox: verified by call-back on the number on file.', { method: 'phone_callback_known_number', reference: 'SRA 123456' });
+        await svc.resolveDecision(tenantId, matterId, d.eventId, userId, 'verify', `${marked ? 'Sandbox: verified' : 'Verified'} by call-back on the number on file.`, { method: 'phone_callback_known_number', reference: 'SRA 123456' });
       }
       return (r.events[0].payload as { bankDetailsId: string }).bankDetailsId;
+    },
+    async finishedStatement(documentId) {
+      const d = await queryOne<{ content: string | null }>(`select extracted_facts->>'content' as content from document where id = $1 and tenant_id = $2`, [documentId, tenantId]);
+      return finishedStatement(d?.content ?? '', profileOf((await svc.getState(tenantId, matterId)).transactionType ?? 'freehold_purchase').side);
     },
     async run(cmd) { await svc.run(tenantId, matterId, { actor: userId, ...cmd } as never); },
     async companion() {
@@ -144,7 +150,10 @@ function contextFor(tenantId: string, userId: string, matterId: string, flagged:
         const d = Object.values(state.decisions).find((x) => x.status === 'pending' && (x.kind === 'auto_clear' || x.kind === 'proposal'));
         if (!d) return;
         await svc.openDecisionSource(tenantId, matterId, d.eventId, userId);
-        await svc.resolveDecision(tenantId, matterId, d.eventId, userId, 'approve', cast.approvedNote);
+        // A completion statement goes finished: the firm's own lines filled in, as the person approving it does.
+        const attached = (state.proposals[d.eventId]?.detail as { template?: string; attachDocumentId?: string } | undefined);
+        const statement = attached?.attachDocumentId && /^completion_statement/.test(attached.template ?? '') ? (await ctx.finishedStatement(attached.attachDocumentId)).text : null;
+        await svc.resolveDecision(tenantId, matterId, d.eventId, userId, 'approve', cast.approvedNote, null, null, null, statement ? { document: statement } : null);
       }
     },
   };

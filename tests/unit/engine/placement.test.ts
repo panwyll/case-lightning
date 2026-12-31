@@ -78,3 +78,14 @@ test("the other side's \"we have exchanged\" is a line to record exchange, with 
   const fromSolicitor = senderPolicy({ kind: 'email', from: { relation: 'other_side', address: 's@law.test', name: 'Other Side' } as never }, asAction);
   assert.equal((fromSolicitor[0].command as { type: string }).type, 'record_exchange');
 });
+
+test('what the case was already waiting on when taken on is not said to have been asked for by us, until we chase it', async () => {
+  const h = harness();
+  await h.svc.run(TENANT, MATTER, { type: 'enrol', actor: USER, hasLender: false, requiredSearches: ['CON29'], placing: 'Found under way' });
+  await h.svc.run(TENANT, MATTER, { type: 'confirm_placement', actor: USER, steps: ['id_check'] });
+  const pack = async () => matterWork(await h.svc.getState(TENANT, MATTER), h.ports.now()).items.find((i) => i.id.endsWith(':contract_pack:'));
+  assert.equal((await pack())?.fromBefore, true);
+  const s = await h.svc.getState(TENANT, MATTER);
+  s.waits.find((w) => w.key === 'contract_pack')!.chasesSentAt.push(h.ports.now().toISOString());
+  assert.equal(matterWork(s, h.ports.now()).items.find((i) => i.id.endsWith(':contract_pack:'))?.fromBefore, undefined);
+});

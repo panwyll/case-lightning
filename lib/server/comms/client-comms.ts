@@ -548,14 +548,14 @@ export class ProductionChaser implements ThirdPartyChaser {
   }
 
   /** A message a person approved on an email's task, sent as they wrote it to a party on the case (checked by the message guard first). */
-  async sendMessage(input: { tenantId: string; matterId: string; recipientRole: 'seller_solicitor' | 'estate_agent' | 'lender' | 'family'; subject: string; body: string }) {
+  async sendMessage(input: { tenantId: string; matterId: string; recipientRole: 'seller_solicitor' | 'estate_agent' | 'lender' | 'family'; subject: string; body: string; /** A report to the lender (outbound-rules.ts lenderReport). */ lenderReport?: boolean }) {
     const info = await this.deps.contactInfo(input.tenantId, input.matterId);
     const to = info.contacts[input.recipientRole];
     const label = input.recipientRole === 'seller_solicitor' ? "the other side's solicitor" : input.recipientRole === 'estate_agent' ? 'the estate agent' : input.recipientRole === 'family' ? "the client's family" : 'the lender';
     if (!to?.email) throw new Error(`There is no email address for ${label} on the case, so this could not be sent. Add them as a contact, then Try Again.`);
     const r = { subject: input.subject.trim(), body: input.body.trim(), missing: [] as string[] };
     { const why = messageProblem(r); if (why) throw new MessageHeldError(why); }
-    await holdUnlessRulesPass(this.deps, input.tenantId, input.matterId, info, 'counterparty_message', r, { template: 'email_task_message', edited: true, recipients: [{ role: input.recipientRole, addresses: [to.email] }] });
+    await holdUnlessRulesPass(this.deps, input.tenantId, input.matterId, info, 'counterparty_message', r, { template: 'email_task_message', edited: true, lenderReport: input.lenderReport === true && input.recipientRole === 'lender', recipients: [{ role: input.recipientRole, addresses: [to.email] }] });
     let sent: { messageId: string | null };
     if (this.deps.mailbox && info.feeEarnerUserId) sent = await this.deps.mailbox.send(info.feeEarnerUserId, to.email, r.subject, emailHtml(r.body, info));
     else if (this.deps.email) sent = await this.deps.email.send({ to: to.email, subject: r.subject, text: emailText(r.body, info), fromUserId: info.feeEarnerUserId });

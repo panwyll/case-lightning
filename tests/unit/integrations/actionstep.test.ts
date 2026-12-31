@@ -64,7 +64,7 @@ test('actionstep: documents list with folder and extension, download by their fi
   assert.equal(doc.name, 'Local authority search (CON29).pdf');
   assert.equal(doc.folder, 'Searches');
   assert.equal(doc.mimeType, 'application/pdf');
-  assert.equal((await client.downloadDocument(doc.id)).bytes.toString(), '%PDF-1.4 CON29 result');
+  assert.match((await client.downloadDocument(doc.id)).bytes.toString('latin1'), /^%PDF-1\.4[\s\S]*Planning enforcement/);
   // A fresh client (nothing listed yet) still finds the file through the document.
   const { id } = await client.uploadDocument('601', { fileName: 'Report on title.pdf', mimeType: 'application/pdf', bytes: Buffer.from('%PDF report') });
   const stored = as.documents.find((d) => d.id === id)!;

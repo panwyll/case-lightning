@@ -1,12 +1,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { detailsProblem, type KnownDetails } from '../../../lib/server/comms/details-check';
-import { outboundChecklistFor, outboundHoldReason, outboundRuleCatalogue, parseStatement, runOutboundRules, type OutboundCtx, type OutboundKind } from '../../../lib/server/engine/outbound-rules';
+import { outboundChecklistFor, outboundHoldReason, outboundRuleCatalogue, isLenderReport, parseStatement, runOutboundRules, type OutboundCtx, type OutboundKind } from '../../../lib/server/engine/outbound-rules';
 import { ProductionChaser, ProductionClientComms, type CommsDeps, type MatterContactInfo } from '../../../lib/server/comms/client-comms';
 import { explainSendError } from '../../../lib/server/comms/errors';
 import { initialState, type DecisionState, type MatterState } from '../../../lib/server/engine/types';
 import type { RegisterFact } from '../../../lib/server/engine/draft-check';
 import { computeSdlt } from '../../../lib/server/engine/sdlt';
+import { finishedStatement } from '../../../lib/server/engine/scenarios/statement';
 import { TENANT, MATTER, titleClear } from './helpers';
 
 // ───────────────────────────── the details check ─────────────────────────────
@@ -152,6 +153,27 @@ test('counterparty: finances, gifts, AML, the client\'s chain and tipping off ar
   const aml = state({ abandoned: { at: '2026-11-01', reason: 'aml', detail: null, stage: 'pre_contract' } });
   assert.match(held('counterparty_message', ctx({ state: aml, subject: 'x', text: 'Dear Colleagues,\n\nOur client will not proceed with the purchase.' }))!, /AML or suspected fraud/);
   assert.equal(held('counterparty_message', ctx({ subject: 'x', text: 'Dear Colleagues,\n\nWe act for the buyer of 14 Oak Street. Searches are back and we are ready to exchange.' })), null);
+});
+
+test('a report to the lender may say where the money comes from; the other side and the agent never hear it, nor the lender about ID or health', () => {
+  const gift = 'Dear Colleagues,\n\nOur client is using a gifted deposit of £40,000 from her mother towards 14 Oak Street.';
+  const to = (role: 'lender' | 'estate_agent') => [{ role, addresses: ['x@x.invalid'] }];
+  assert.equal(held('counterparty_message', ctx({ lenderReport: true, recipients: to('lender'), subject: 'x', text: gift })), null);
+  assert.match(held('counterparty_message', ctx({ recipients: to('lender'), subject: 'x', text: gift }))!, /a gift/, 'a progress update to the lender still says nothing of it');
+  assert.match(held('counterparty_message', ctx({ recipients: to('estate_agent'), subject: 'x', text: gift }))!, /a gift/);
+  assert.match(held('counterparty_message', ctx({ lenderReport: true, recipients: to('lender'), subject: 'x', text: 'Dear Colleagues,\n\nThe ID check on our client is still with the provider.' }))!, /ID \/ AML/);
+  assert.equal(isLenderReport({ kind: 'party_message', recipientRole: 'lender' }), true);
+  assert.equal(isLenderReport({ kind: 'party_message', recipientRole: 'estate_agent' }), false);
+});
+
+test('a finished completion statement has no draft marker left, and its balance is the sum of its lines', () => {
+  const r = (l: string, v: string) => `${l.padEnd(52)}${v.padStart(16)}`;
+  const draft = ['COMPLETION STATEMENT (DRAFT — requires conveyancer approval before sending)', '', 'Completion date: 2027-01-04', '', r('Purchase price', '£385,000.00'), r('Less deposit paid on exchange', '(£38,500.00)'), r('Our fees', '[TO CONFIRM]'), r('Bank transfer fee', '[TO CONFIRM]'), '', r('BALANCE REQUIRED FROM YOU (before the items to confirm)', '£346,500.00'), '', 'POINTS FOR THE CONVEYANCER TO CONFIRM', '- SDLT: check', ''].join('\n');
+  const done = finishedStatement(draft, 'buyer');
+  assert.doesNotMatch(done.text!, /TO CONFIRM|DRAFT|before the items/);
+  assert.equal(done.balancePennies, 38_500_000 - 3_850_000 + 174_000 + 3_600);
+  assert.equal(parseStatement(done.text!).balance, done.balancePennies);
+  assert.equal(finishedStatement(`${draft}\n- Mortgage advance: amount not on the file`, 'buyer').text, null, 'a statement missing the advance cannot be finished');
 });
 
 test('enquiries: unnumbered, already answered, wrong side or without our reference are held', () => {

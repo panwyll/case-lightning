@@ -2,6 +2,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { SCENARIOS, SANDBOX_CAST, stepsFor, type ScenarioContext } from '../../../lib/server/engine/scenarios/library';
 import { blockingDecisions } from '../../../lib/server/engine/types';
+import { finishedStatement } from '../../../lib/server/engine/scenarios/statement';
+import { profileOf } from '../../../lib/server/engine/transactions';
 import { harness, TENANT, MATTER as MAIN, USER } from './helpers';
 
 /** The scripts over the in-memory harness: the same steps the runner performs on a sandbox matter, without a database. */
@@ -31,6 +33,7 @@ function context(h: ReturnType<typeof harness>, flagged: boolean, MATTER = MAIN,
       }
       return (r.events[0].payload as { bankDetailsId: string }).bankDetailsId;
     },
+    async finishedStatement(id) { const d = await h.ports.documents.get(TENANT, id); return finishedStatement((d?.extractedFacts as { content?: string } | null)?.content ?? '', profileOf((await h.svc.getState(TENANT, MATTER)).transactionType ?? 'freehold_purchase').side); },
     async run(cmd) { await h.svc.run(TENANT, MATTER, { actor: USER, ...cmd } as never); },
     async settle() {
       for (let i = 0; i < 12; i++) {

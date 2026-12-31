@@ -153,7 +153,7 @@ export interface DraftCheckView {
   summary: { sentences: number; claims: number; matched: number; struck: number; cited: number };
 }
 
-export interface WaitRow { key: string; subject: string; openedAt: string; openedBy?: string; closedAt: string | null; chasesSentAt: string[]; lastChasedBy?: string | null; escalations: Array<{ eventId: string; raisedAt: string; resolvedAt: string | null }>; /** When the timer chases next; null when no further chase is due. */ chase?: { dueDate: string; dueInWorkingDays: number; recipientRole: string; template: string; priorChases: number } | null }
+export interface WaitRow { /** Outstanding when the case was taken on; nothing sent from here yet. */ fromBefore?: boolean; key: string; subject: string; openedAt: string; openedBy?: string; closedAt: string | null; chasesSentAt: string[]; lastChasedBy?: string | null; escalations: Array<{ eventId: string; raisedAt: string; resolvedAt: string | null }>; /** When the timer chases next; null when no further chase is due. */ chase?: { dueDate: string; dueInWorkingDays: number; recipientRole: string; template: string; priorChases: number } | null }
 
 export interface PofQueryRow {
   id: string;
@@ -501,6 +501,8 @@ export interface WorkItem {
   sinceWorkingDays: number | null;
   /** WAITING: who asked — a person's name once the API has resolved it, or system / ai / external. */
   openedBy?: string | null;
+  /** Outstanding when the case was taken on; nothing sent from here yet. */
+  fromBefore?: boolean;
   /** The kind of thing it is (a decision kind, `proposal:<what it would send>`, or issue / wait). */
   kind?: string;
   /** The chip on the list, in words. */

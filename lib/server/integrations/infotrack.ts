@@ -21,6 +21,7 @@
  * without touching the engine.
  */
 import { localOnly as demoServer } from '../local-demo';
+import { newDemoReference } from '../demo-id-reference';
 import { clientBase } from '../portal-domain';
 import crypto from 'node:crypto';
 import type { IdCheckProvider, SearchProvider } from '../engine/ports';
@@ -426,7 +427,9 @@ export class FirmInfoTrackRouter implements SearchProvider, IdCheckProvider {
     if (viaPractice) return viaPractice;
     const c = await this.client(input.tenantId);
     if (!c) {
-      const r = await this.standIn.idCheck.requestCheck(input);
+      const asked = await this.standIn.idCheck.requestCheck(input);
+      // On a demo server the reference is the link, and finishing the check records its result (demo-id-check.ts).
+      const r = demoServer() ? { ...asked, reference: newDemoReference() } : asked;
       // A demo server shows the client a working check page (app/id-check), as a provider's own link would.
       const link = r.link ?? (demoServer() ? `${(await clientBase(input.tenantId)).replace(/\/$/, '')}/id-check/${encodeURIComponent(r.reference)}` : null);
       return { ...r, link, provider: this.standIn.idCheck.name };

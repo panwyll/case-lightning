@@ -4,6 +4,7 @@
  * client runs end to end in tests and on the local demo without an Actionstep account.
  */
 import type { HttpResponse, HttpTransport } from '../pms/http';
+import { SAMPLE_CON29 } from '../mock-papers';
 
 type Raw = Record<string, unknown>;
 const json = (status: number, body: unknown, headers: Record<string, string> = {}): HttpResponse => {
@@ -54,14 +55,14 @@ export class MockActionstep {
       { id: '601--31--22', links: { action: '601', participantType: '31', participant: '22' } },
       { id: '602--30--23', links: { action: '602', participantType: '30', participant: '23' } },
     );
-    this.addDocument('601', 'Local authority search (CON29)', 'pdf', '%PDF-1.4 CON29 result', '40');
+    this.addDocument('601', 'Local authority search (CON29)', 'pdf', SAMPLE_CON29(), '40');
   }
 
-  addDocument(action: string, name: string, extension: string, content: string, folder: string | null = null, at = '2026-12-02T10:00:00'): string {
+  addDocument(action: string, name: string, extension: string, content: string | Buffer, folder: string | null = null, at = '2026-12-02T10:00:00'): string {
     const id = this.nextId();
     const file = `DL::Actions::${action}::${id}`;
-    this.files.set(file, Buffer.from(content));
-    this.documents.push({ id, name, extension, fileSize: content.length, file, createdTimestamp: at, modifiedTimestamp: at, links: { action, folder }, bytes: Buffer.from(content) });
+    this.files.set(file, Buffer.from(content as Buffer));
+    this.documents.push({ id, name, extension, fileSize: content.length, file, createdTimestamp: at, modifiedTimestamp: at, links: { action, folder }, bytes: Buffer.from(content as Buffer) });
     return id;
   }
 

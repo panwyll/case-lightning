@@ -71,6 +71,9 @@ test('the client answers the tax questions on their portal until the answers are
   assert.equal(t.action.type, 'questions');
   assert.equal((t.action as { kind: string }).kind, 'sdlt');
   assert.ok(!clientPortalView({ ...buy, sdltFacts: { mainResidence: true } }).tasks.some((x) => x.id === 'tax:sdlt'));
+  // Once asked for by email, the wait on the answers is the same task, not a second one asking for an upload.
+  const wait = { key: 'tax_answers', subject: '', openedAt: '2026-12-01T09:00:00.000Z', openedBySeq: 1, closedAt: null, chasesSentAt: [], escalations: [] } as MatterState['waits'][number];
+  assert.equal(clientPortalView({ ...buy, waits: [wait] }).tasks.length, clientPortalView(buy).tasks.length);
   const sale: MatterState = { ...buy, transactionType: 'freehold_sale' };
   assert.equal((clientPortalView(sale).tasks[0].action as { kind: string }).kind, 'cgt');
 });

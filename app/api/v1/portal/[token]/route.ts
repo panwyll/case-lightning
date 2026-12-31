@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { openBanking } from '@/lib/server/open-banking';
 import { cookies } from 'next/headers';
 import { z } from 'zod';
 import { ok, fail } from '@/lib/server/http';
@@ -53,7 +54,7 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ tok
     await countPortalOpen(row.id);
     // Whether the client's ID link comes from InfoTrack (the firm's own account) or from us.
     const infotrack = await infotrackClientFor(row.tenant_id).catch(() => null);
-    const view = enrolled ? clientPortalView(state, new Date(), infotrack ? { idProviderSendsLink: true, idProviderLabel: 'InfoTrack' } : {}) : null;
+    const view = enrolled ? clientPortalView(state, new Date(), { bankConnect: !!openBanking(), ...(infotrack ? { idProviderSendsLink: true, idProviderLabel: 'InfoTrack' } : {}) }) : null;
     return ok({
       status: 'open',
       help: view ? clientHelp(view) : [],

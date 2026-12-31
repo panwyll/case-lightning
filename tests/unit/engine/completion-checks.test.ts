@@ -93,6 +93,8 @@ test('after completion: the agent paid once their details are in; HMRC paid afte
   assert.ok(dueSteps(sold).some((d) => d.key === 'agent_commission'));
   const bought = exchanged({ stage: 'post_completion', completion: { ...base.completion, confirmedAt: '2026-10-16T12:00:00Z' }, postCompletion: { ...base.postCompletion, sdltSubmittedAt: '2026-10-20T10:00:00Z' } });
   assert.ok(dueSteps(bought).some((d) => d.key === 'sdlt_payment'));
+  // Paid with the return (the form's "Paid to HMRC on"): nothing is left to pay.
+  assert.ok(!dueSteps({ ...bought, postCompletion: { ...bought.postCompletion, sdltPaidOn: '2026-10-20' } }).some((d) => d.key === 'sdlt_payment'));
 });
 
 test('sheets ask only what applies: the second charge on the register, the notice of charge with a lender', () => {

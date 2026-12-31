@@ -17,7 +17,7 @@ export async function devPortalContext() {
   // A purchase part-way through, run by the real engine in memory, with the messages it sent rendered by the real templates.
   const h = await devPurchase();
   const state = await h.svc.getState(h.tenantId, h.matterId);
-  const view = clientPortalView(state, new Date(), { idProviderSendsLink: false });
+  const view = clientPortalView(state, new Date(), { idProviderSendsLink: false, bankConnect: true });
   const ago = (days: number) => new Date(Date.now() - days * 86_400_000).toISOString();
   return {
     help: clientHelp(view),

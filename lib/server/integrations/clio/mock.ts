@@ -4,6 +4,7 @@
  * a Clio account. Seeded with a small UK conveyancing firm.
  */
 import type { HttpResponse, HttpTransport } from '../pms/http';
+import { SAMPLE_CON29, SAMPLE_OFFER } from '../mock-papers';
 
 type Raw = Record<string, unknown>;
 const json = (status: number, body: unknown, headers: Record<string, string> = {}): HttpResponse => {
@@ -55,13 +56,13 @@ export class MockClio {
       { id: 802, matter_id: 501, description: 'Estate Agent', contact: { id: 902, name: 'Leeds Homes', type: 'Company', primary_email_address: 'sales@leedshomes.example' } },
       { id: 803, matter_id: 501, description: 'Lender', contact: { id: 903, name: 'Northern Building Society', type: 'Company', primary_email_address: null } },
     );
-    this.addDocument(501, 'Local authority search (CON29).pdf', 'Searches', '%PDF-1.4 CON29 result');
-    this.addDocument(501, 'Mortgage offer.pdf', null, '%PDF-1.4 offer');
+    this.addDocument(501, 'Local authority search (CON29).pdf', 'Searches', SAMPLE_CON29());
+    this.addDocument(501, 'Mortgage offer.pdf', null, SAMPLE_OFFER());
   }
 
-  addDocument(matterId: number, name: string, folder: string | null, content: string, at = '2026-12-02T10:00:00Z'): number {
+  addDocument(matterId: number, name: string, folder: string | null, content: string | Buffer, at = '2026-12-02T10:00:00Z'): number {
     const id = this.nextId();
-    this.documents.push({ id, matter_id: matterId, name, content_type: 'application/pdf', created_at: at, updated_at: at, folder, bytes: Buffer.from(content), fully_uploaded: true, uuid: `u${id}` });
+    this.documents.push({ id, matter_id: matterId, name, content_type: 'application/pdf', created_at: at, updated_at: at, folder, bytes: Buffer.from(content as Buffer), fully_uploaded: true, uuid: `u${id}` });
     return id;
   }
 

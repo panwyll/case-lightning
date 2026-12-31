@@ -29,7 +29,7 @@ const CSS = `
 .dm-tab.wa{top:${TOP + 96 + 112}px;background:#075e54}
 .dm-tab span.v{writing-mode:vertical-rl;transform:rotate(180deg);letter-spacing:.02em}
 .dm-tab .n{min-width:18px;height:18px;border-radius:9px;background:#fff;color:#1c1530;font-size:11px;font-weight:800;display:flex;align-items:center;justify-content:center;padding:0 4px;box-sizing:border-box}
-.dm-tab:focus-visible,.dm-x:focus-visible,.dm-more:focus-visible,.dm-pick:focus-visible{outline:2px solid #1c1530;outline-offset:2px}
+.dm-tab:focus-visible,.dm-fold:focus-visible,.dm-more:focus-visible,.dm-pick:focus-visible{outline:2px solid #1c1530;outline-offset:2px}
 .dm-panel{position:fixed;width:400px;height:min(760px,calc(100vh - ${TOP + 84}px));min-width:300px;min-height:280px;max-width:calc(100vw - 16px);max-height:calc(100vh - 16px);overflow:visible;z-index:45;background:#e9e5dd;border:1px solid #8f86a3;border-radius:12px;box-shadow:0 12px 36px rgba(28,21,48,.28);display:flex;flex-direction:column;font-family:var(--font-manrope),system-ui,sans-serif;color:#14101f}
 .dm-panel.wa{background:#efeae2}
 .dm-panel>.dm-head{border-radius:11px 11px 0 0}
@@ -49,7 +49,7 @@ const CSS = `
 .dm-seg button.on{background:#fff;color:#075e54}
 .dm-row{display:flex;align-items:center;gap:10px}
 .dm-title{font-weight:800;font-size:15px;flex:1;min-width:0;display:flex;align-items:center;gap:8px}
-.dm-x{border:1px solid #b9b2a4;background:#fff;border-radius:8px;width:30px;height:30px;display:flex;align-items:center;justify-content:center;cursor:pointer;color:#14101f;flex:none}
+.dm-fold{border:1px solid #b9b2a4;background:#fff;border-radius:8px;width:30px;height:30px;display:flex;align-items:center;justify-content:center;cursor:pointer;color:#14101f;flex:none}
 .dm-cp{position:relative}
 .dm-cp-btn{text-align:left;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .dm-cp-menu{position:absolute;left:0;right:0;top:calc(100% + 4px);z-index:5;background:#fff;border:1px solid #8f86a3;border-radius:10px;box-shadow:0 10px 28px rgba(28,21,48,.25);padding:6px;display:flex;flex-direction:column;gap:6px}
@@ -308,8 +308,8 @@ export function DevEmailSidebar() {
         <div className="dm-head" onPointerDown={(e) => grab(e, 'move')} onDoubleClick={(e) => { if (!(e.target as HTMLElement).closest('button,select')) { setBox(null); store.set('box', 'null'); } }}>
           <div className="dm-row">
             <div className="dm-title">{wa ? <><WhatsAppIcon size={18} /><span className="dm-seg" role="radiogroup" aria-label="View As">{AS_LABELS.map(([k, label]) => <button key={k} type="button" role="radio" aria-checked={holder === k} className={holder === k ? 'on' : ''} onClick={() => { setHolder(k); try { localStorage.setItem('conveyi:dev-phone:as', k); } catch { /* storage off */ } }}>{label}</button>)}</span></> : <><Mail size={18} />{current?.ref ? `${current.ref}${current.address ? `, ${current.address}` : ''}` : picked === NONE ? 'Emails On No Case' : 'Emails'}</>}</div>
-            <button type="button" className="dm-x" onClick={() => toggle(wa ? 'email' : 'whatsapp')} aria-label={wa ? 'Show the emails' : 'Show the WhatsApp phone'}>{wa ? <Mail size={16} /> : <WhatsAppIcon size={16} />}</button>
-            <button type="button" className="dm-x" onClick={() => toggle(null)} aria-label="Fold the sidebar away"><ChevronRight size={16} /></button>
+            <button type="button" className="dm-fold" onClick={() => toggle(wa ? 'email' : 'whatsapp')} aria-label={wa ? 'Show the emails' : 'Show the WhatsApp phone'}>{wa ? <Mail size={16} /> : <WhatsAppIcon size={16} />}</button>
+            <button type="button" className="dm-fold" onClick={() => toggle(null)} aria-label="Fold the sidebar away"><ChevronRight size={16} /></button>
           </div>
           {!wa && (
             <CasePicker value={picked} onPick={(v) => { choose(v); setViewAs(''); }} options={[

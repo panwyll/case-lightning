@@ -219,7 +219,7 @@ export function dueSteps(s: MatterState, now: Date = new Date()): DueStep[] {
   if (completed && p.registration === 'ap1' && (buyer || toe) && !s.postCompletion.sdltSubmittedAt && !s.sdltNotRequiredAt)
     add({ key: 'sdlt', lane: 'registration', title: s.sdltBasis?.wales ? 'File the LTT return (Welsh Revenue Authority)' : 'File the SDLT return', dueDate: day(new Date(Date.parse(s.completion.confirmedAt!) + (s.sdltBasis?.wales ? 30 : 14) * 86_400_000)) });
   // The tax goes with the return (completion.md 6.3): paid to HMRC's account, verified like any other.
-  if (completed && (buyer || toe) && s.postCompletion.sdltSubmittedAt && !s.sdltBasis?.wales && !paid('hmrc') && (() => { const c = chargeableConsideration(s); return !!c && computeSdlt(c, { ...(s.sdltBasis ?? { firstTimeBuyer: false, additionalProperty: false, nonUkResident: false }), company: s.shapes?.includes('company_buyer') ?? false }).totalPennies > 0; })())
+  if (completed && (buyer || toe) && s.postCompletion.sdltSubmittedAt && !s.sdltBasis?.wales && !s.postCompletion.sdltPaidOn && !paid('hmrc') && (() => { const c = chargeableConsideration(s); return !!c && computeSdlt(c, { ...(s.sdltBasis ?? { firstTimeBuyer: false, additionalProperty: false, nonUkResident: false }), company: s.shapes?.includes('company_buyer') ?? false }).totalPennies > 0; })())
     add({ key: 'sdlt_payment', lane: 'registration', title: 'Pay the Stamp Duty to HMRC' });
   const sdltDone = !(buyer || toe) || !!s.postCompletion.sdltSubmittedAt || !!s.sdltNotRequiredAt;
   if (completed && p.registration === 'ap1' && sdltDone && !s.postCompletion.ap1SubmittedAt)

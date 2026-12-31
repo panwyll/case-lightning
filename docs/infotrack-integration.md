@@ -57,6 +57,6 @@ Where the firm's InfoTrack is linked to its practice system, InfoTrack also file
 
 ## Still assumed
 
-The endpoint paths and payload field names (`ENDPOINTS`, `SEARCH_PRODUCT` and the mappers in `lib/server/integrations/infotrack.ts`) follow InfoTrack's published shape. They are to be confirmed against the partner specification on onboarding, and all of them live in that one file.
+The endpoint paths and payload field names (`ENDPOINTS`, `SEARCH_PRODUCT` and the mappers in `lib/server/integrations/infotrack.ts`) are our own assumptions. InfoTrack does not publish its technical API, so none of them has been checked against it, and no real order has been placed through this code. They must be replaced or confirmed from the specification InfoTrack gives us before a firm is connected; all of them live in that one file.
 
 The `INFOTRACK_*` environment variables remain only as a fallback for a deployment that serves a single firm.

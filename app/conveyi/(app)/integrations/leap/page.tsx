@@ -70,7 +70,7 @@ export default function LeapPage() {
       {err && <div className="eg-err">{err}</div>}
       {s && !s.configured && (
         <div className="eg-empty" style={{ textAlign: 'left' }}>
-          <b>LEAP is not configured.</b> Set the following and redeploy: <code>{s.missing.join(', ')}</code>. The hosts come from LEAP's developer console for your region; the API reference is registration-gated.
+          Connecting LEAP is not switched on for CONVEYi yet. Email <a href="mailto:admin@caselightning.co.uk" style={{ color: '#5A27E0', fontWeight: 700 }}>admin@caselightning.co.uk</a> and we will tell you when it is.
         </div>
       )}
       {s?.configured && (

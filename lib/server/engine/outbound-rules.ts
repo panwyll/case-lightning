@@ -71,6 +71,8 @@ export interface OutboundCtx {
   template?: string | null;
   /** A person or the AI wrote or edited the words (not the template's own). */
   edited?: boolean;
+  /** Written to the lender to report something to it (a gifted deposit, extra money): the lender is our client too, and the Handbook requires it to be told where the money comes from. */
+  lenderReport?: boolean;
   /** Enquiries: the enquiry being sent. */
   enquiryId?: string | null;
   /** Signing pack: what goes in ink, what electronically, and any deed whose file is not on the case. */
@@ -283,6 +285,8 @@ const datePromise: OutboundRule = {
   },
 };
 
+/** What a report to the lender has to be able to say: the gift, and where the money comes from (UK Finance Handbook). */
+const LENDER_IS_TOLD = new Set(['a gift', 'our client\'s finances']);
 /** What the other side, the agent or the lender must never read about our client. */
 const CONFIDENTIAL: Array<[RegExp, string]> = [
   [/\bgift(?:ed)?\b|\bgifted deposit\b|\bdonor\b/i, 'a gift'],
@@ -293,10 +297,10 @@ const CONFIDENTIAL: Array<[RegExp, string]> = [
 const confidential: OutboundRule = {
   id: 'no_confidential',
   title: 'No confidential client information',
-  why: 'Our client\'s finances, gifts, source of funds, ID and AML checks, health and reasons are theirs (SRA Code 6.3); the other side, the agent and the lender hear progress only (counterparty-status.ts).',
+  why: 'Our client\'s finances, gifts, source of funds, ID and AML checks, health and reasons are theirs (SRA Code 6.3); the other side, the agent and the lender hear progress only (counterparty-status.ts). A report to the lender may say where the money comes from, gifts included: the Handbook requires it.',
   enforce: 'hold',
   where: 'comms send path (other side, agent, lender)',
-  check: (c) => { const t = all(c); const hit = CONFIDENTIAL.filter(([re]) => re.test(t)); return hit.length ? fail(`It mentions ${listOf(hit.map(([, w]) => w))}`, ...hit.map(([re]) => ({ text: t.match(re)![0] }))) : ok({ text: 'Progress only' }); },
+  check: (c) => { const t = all(c); const hit = CONFIDENTIAL.filter(([re, w]) => re.test(t) && !(c.lenderReport && LENDER_IS_TOLD.has(w))); return hit.length ? fail(`It mentions ${listOf(hit.map(([, w]) => w))}`, ...hit.map(([re]) => ({ text: t.match(re)![0] }))) : ok({ text: 'Progress only' }); },
 };
 const tippingOff: OutboundRule = {
   id: 'no_tipping_off',
@@ -689,6 +693,9 @@ export class OutboundHeldError extends Error {
   }
 }
 
+/** A message written to the lender to tell it something, not a progress update. */
+export const isLenderReport = (detail: unknown): boolean => { const d = (detail ?? {}) as { kind?: string; recipientRole?: string }; return d.kind === 'party_message' && d.recipientRole === 'lender'; };
+
 /** Which kind a decision's document or message is, when it is outbound. */
 export function outboundKindOf(decision: DecisionState, state: MatterState): OutboundKind | null {
   if (decision.kind === 'report_on_title') return 'report_on_title';
@@ -735,6 +742,7 @@ export function outboundChecklistFor(
     known: opts.known,
     template: (p?.detail as { template?: string } | undefined)?.template ?? null,
     edited: !!(p?.detail as { edited?: unknown } | undefined)?.edited,
+    lenderReport: isLenderReport(p?.detail),
     enquiryId: (p?.detail as { enquiryId?: string } | undefined)?.enquiryId ?? null,
     signer: kind === 'report_on_title' ? opts.signer ?? null : undefined,
     now: opts.now,

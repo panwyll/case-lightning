@@ -104,7 +104,8 @@ test('clio: documents list with their folder, download as bytes, and upload in t
   assert.equal(con29.folder, 'Searches');
   assert.equal(docs.find((d) => d.name === 'Mortgage offer.pdf')!.folder, null, 'straight on the matter: no folder');
   const dl = await client.downloadDocument(con29.id);
-  assert.equal(dl.bytes.toString(), '%PDF-1.4 CON29 result');
+  assert.ok(dl.bytes.equals(clio.documents.find((d) => String(d.id) === con29.id)!.bytes), 'the file as Clio holds it');
+  assert.match(dl.bytes.toString('latin1'), /^%PDF-1\.4[\s\S]*Planning enforcement/);
   assert.equal(dl.fileName, 'Local authority search (CON29).pdf');
   const up = await client.uploadDocument('501', { fileName: 'Report on title.pdf', mimeType: 'application/pdf', bytes: Buffer.from('%PDF report') });
   const stored = clio.documents.find((d) => String(d.id) === up.id)!;

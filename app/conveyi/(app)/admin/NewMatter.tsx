@@ -116,7 +116,7 @@ export default function NewMatter({ onClose, onCreated }: { onClose: () => void;
 
   const list = (s: string) => s.split(/[,\n]/).map((x) => x.trim()).filter(Boolean);
   const ourNames = clients.map((c) => c.name.trim()).filter(Boolean);
-  const derivedRef = matterRefFrom({ buyerNames: track === 'SALE' ? list(others) : ourNames, sellerNames: track === 'SALE' ? ourNames : list(others), propertyAddress: address });
+  const derivedRef = matterRefFrom({ buyerNames: track === 'SALE' ? list(others) : ourNames, sellerNames: track === 'SALE' ? ourNames : list(others), propertyAddress: composeAddress({ ...addr, country: '' }) });
   const shownRef = refTouched ? ref : derivedRef;
 
   const lookup = async () => {

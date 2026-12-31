@@ -693,6 +693,7 @@ function applyInPlace(s: MatterState, e: EngineEvent): MatterState {
     // ── Post-completion ──
     case 'sdlt_submitted':
       s.postCompletion.sdltSubmittedAt = e.createdAt;
+      s.postCompletion.sdltPaidOn = (e.payload as Payloads['sdlt_submitted']).paidOn ?? null;
       s.sdltFiledPennies = (e.payload as Payloads['sdlt_submitted']).amountPennies ?? s.sdltFiledPennies ?? null;
       break;
     case 'sdlt_amended':

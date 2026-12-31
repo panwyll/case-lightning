@@ -872,6 +872,16 @@ export function unaskedWaits(s: MatterState): Set<string> {
 }
 export const waitUnasked = (s: MatterState, w: { key: string; subject: string }, unasked = unaskedWaits(s)): boolean => unasked.has(w.key) || unasked.has(`${w.key}:${w.subject}`);
 
+/**
+ * A case taken on part-way through is waiting on things nobody here asked for: the engine opens the wait while it is
+ * being placed and sends nothing. Until it is chased, the lists say so rather than "asked".
+ */
+export function waitFromBefore(s: Pick<MatterState, 'placement'>, w: Pick<WaitState, 'openedAt' | 'openedBy' | 'chasesSentAt'>): boolean {
+  const p = s.placement;
+  if (!p || w.chasesSentAt.length || (w.openedBy && w.openedBy !== 'system')) return false;
+  return w.openedAt >= p.since && (!p.confirmedAt || w.openedAt <= p.confirmedAt);
+}
+
 export interface WaitState {
   key: WaitKey;
   /** search type / enquiry id / '' */
@@ -1886,7 +1896,7 @@ export interface MatterState {
     /** The completion money sent to the seller's solicitor: the CHAPS reference and when. */
     paymentSent?: { reference: string; at: string } | null;
   };
-  postCompletion: { sdltSubmittedAt: string | null; ap1SubmittedAt: string | null; ap1ConfirmedAt: string | null; requisitions: Array<{ eventId: string; receivedAt: string; respondedAt: string | null; deadline: string | null }>; noticeOfAssignmentAt: string | null };
+  postCompletion: { sdltSubmittedAt: string | null; /** The day the tax was paid, when recorded with the return: nothing is left to pay. */ sdltPaidOn?: string | null; ap1SubmittedAt: string | null; ap1ConfirmedAt: string | null; requisitions: Array<{ eventId: string; receivedAt: string; respondedAt: string | null; deadline: string | null }>; noticeOfAssignmentAt: string | null };
   /** Proof of funds (docs/proof-of-funds.md). */
   proofOfFunds: {
     status: 'not_started' | 'requested' | 'submitted' | 'reviewed';
