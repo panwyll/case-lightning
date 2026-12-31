@@ -110,7 +110,10 @@ export function PmsSettings({ system }: { system: System }) {
   const connected = c?.status === 'CONNECTED';
   const d = c?.lastSyncDetail ?? null;
   // Straight after Connect the first read runs on the server: watch for it to land.
-  const reading = connected && !c?.lastSyncAt;
+  // It takes seconds; past two minutes it was cut off, and Sync Now starts it again.
+  const unread = connected && !c?.lastSyncAt;
+  const stalled = unread && (!!c?.statusDetail || (!!c?.connectedAt && Date.now() - Date.parse(c.connectedAt) > 120_000));
+  const reading = unread && !stalled;
   useEffect(() => {
     if (!reading) return;
     const t = setInterval(() => void load(), 4000);
@@ -138,7 +141,7 @@ export function PmsSettings({ system }: { system: System }) {
             <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
               <span className={`eg-chip ${connected ? 'ok' : c?.status === 'ERROR' ? 'bad' : 'muted'}`}>{connected ? 'Connected' : c?.status === 'ERROR' ? 'Needs Attention' : 'Not Connected'}</span>
               {connected && c?.accountName && <b>{c.accountName}</b>}
-              {connected && <span className="eg-sub">{c?.lastSyncAt ? `Last synced ${fmtWhen(c.lastSyncAt)}` : 'Bringing your cases across…'}</span>}
+              {connected && <span className="eg-sub">{c?.lastSyncAt ? `Last synced ${fmtWhen(c.lastSyncAt)}` : stalled ? 'The first read did not finish. Click Sync Now.' : 'Bringing your cases across…'}</span>}
               <span style={{ marginLeft: 'auto', display: 'flex', gap: 8, flexWrap: 'wrap' }}>
                 {connected && s.canManage && (confirmOff ? (
                   <>

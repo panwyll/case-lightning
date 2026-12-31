@@ -345,7 +345,7 @@ async function fireEmailNode(userId: string, tenantId: string, matterId: string,
   let recipient: string | null = null;
   try {
     recipient = (await queryOne<{ email: string }>(
-      `select email from matter_contact where matter_id=$1 and tenant_id=$2 and email is not null order by (role='CLIENT') desc, last_seen_at desc limit 1`,
+      `select email from matter_contact where matter_id=$1 and tenant_id=$2 and email is not null and email not like '%.invalid' order by (role='CLIENT') desc, last_seen_at desc limit 1`,
       [matterId, tenantId]
     ))?.email ?? null;
   } catch { /* no contacts table / rows */ }

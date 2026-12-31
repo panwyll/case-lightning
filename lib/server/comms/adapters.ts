@@ -4,6 +4,7 @@
  * notification. Everything is env-gated so the engine falls back to mocks cleanly.
  */
 import { Resend } from 'resend';
+import { realEmail } from '../../contact-email';
 import { config, missingFor } from '../config';
 import { query, queryOne } from '../db';
 import { addAttachmentToMessage, createDraftMessage, sendMailTracked } from '../graph';
@@ -39,10 +40,12 @@ export async function contactInfo(tenantId: string, matterId: string): Promise<M
     [matterId, tenantId]
   );
   if (!m) throw new Error('Matter not found.');
-  const contacts = await query<{ email: string; name: string | null; role: string; phone: string | null; whatsapp_opt_in: boolean }>(
+  const rows = await query<{ email: string; name: string | null; role: string; phone: string | null; whatsapp_opt_in: boolean }>(
     `select email, name, role, phone, whatsapp_opt_in from matter_contact where matter_id = $1 and tenant_id = $2 order by last_seen_at desc`,
     [matterId, tenantId]
   ).catch(() => []);
+  // Someone with no address on file has none here (contact-email.ts), and comes after anyone in the same role who has.
+  const contacts = rows.map((c) => ({ ...c, email: realEmail(c.email) ?? '' })).sort((a, b) => Number(!a.email) - Number(!b.email));
   const client = contacts.find((c) => c.role === 'CLIENT') ?? null;
   // The other side is a RESOLVER (addendum): external firm or walled-off internal matter,
   // either way just a name and an email to write to.
@@ -70,7 +73,7 @@ export async function contactInfo(tenantId: string, matterId: string): Promise<M
     feeEarnerName: m.fee_name,
     feeEarnerUserId: m.assigned_to ?? m.created_by,
     clientFirstName: firstName,
-    clientEmail: client?.email ?? null,
+    clientEmail: client?.email || null,
     clientEmails,
     transaction: /_sale$/.test(m.transaction_type ?? '') ? 'sale' : m.transaction_type === 'remortgage' ? 'remortgage' : m.transaction_type === 'transfer_of_equity' ? 'transfer' : 'purchase',
     clientPhone: client?.phone ?? null,

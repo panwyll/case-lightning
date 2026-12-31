@@ -3,11 +3,13 @@
  * and the dependency bundle the routes and the cron use. Every query is keyed on (firm, system).
  */
 import { linkToSameCase } from '../../case-candidates';
+import type { ContactRole } from '../../contacts';
+import { realEmail, standInEmail } from '../../../contact-email';
 import { config } from '../../config';
 import { decryptSecret, encryptSecret } from '../../crypto';
 import { query, queryOne, runAsSystem } from '../../db';
 import { putBlob } from '../../blob-store';
-import { enrolIfUntracked } from '../../engine/enrol';
+import { enrolIfUntracked, replayFiled } from '../../engine/enrol';
 import type { EngineEvent } from '../../engine/types';
 import { paths } from '../../../paths';
 import type { PmsTokenStore } from './http';
@@ -104,7 +106,7 @@ export function pmsApi(tenantId: string, system: PmsSystemKey): PmsApi {
 // ───────────────────────────── the mirror ─────────────────────────────
 
 const SOURCE: Record<PmsSystemKey, string> = { clio: 'CLIO', actionstep: 'ACTIONSTEP' };
-const CONTACT_ROLE: Record<PmsParty['role'], string> = { client: 'CLIENT', other_side: 'OTHER_PARTY', other_side_solicitor: 'OTHER_SOLICITOR', agent: 'AGENT', lender: 'LENDER', broker: 'OTHER', other: 'OTHER' };
+export const CONTACT_ROLE: Record<PmsParty['role'], ContactRole> = { client: 'CLIENT', other_side: 'OTHER', other_side_solicitor: 'OTHER_SIDE', agent: 'AGENT', lender: 'LENDER', broker: 'OTHER', other: 'OTHER' };
 
 export class PgPmsWritebackStore implements PmsWritebackStore {
   async options(tenantId: string, system: PmsSystemKey): Promise<PmsWritebackOptions> {
@@ -201,10 +203,13 @@ export class PgPmsMirrorStore implements PmsMirrorStore {
       );
       return { matterId: r!.id, created: true, linked: false };
     });
-    if (res.created) {
+    // A new case, or one an interrupted read left without enrolling (it would sit here with no tasks).
+    if (res.created || !res.linked) {
       // A matter the firm has had for more than a couple of days is under way: placed from its files before anything is sent.
       const underWay = !!m.createdAt && Date.now() - Date.parse(m.createdAt) > 2 * 86_400_000;
-      await enrolIfUntracked(tenantId, res.matterId, extras.createdBy ?? 'system', { placing: underWay ? `Taken on from ${extras.label} part-way through` : null, transactionType: transactionTypeOf(m) }).catch(() => {});
+      const enrolled = await enrolIfUntracked(tenantId, res.matterId, extras.createdBy ?? 'system', { placing: underWay ? `Taken on from ${extras.label} part-way through` : null, transactionType: transactionTypeOf(m) });
+      // Files that came across before it was enrolled were not read into the case: read them now.
+      if (enrolled && !res.created) await replayFiled(tenantId, res.matterId);
     }
     return res;
   }
@@ -219,7 +224,7 @@ export class PgPmsMirrorStore implements PmsMirrorStore {
     await runAsSystem(async () => {
       for (const p of parties) {
         // matter_contact is keyed on email; a party without one keeps a stable placeholder rather than being dropped.
-        const email = p.email ?? `${p.id}@${system}.party`;
+        const email = realEmail(p.email) ?? standInEmail(system, p.id);
         await query(
           `insert into matter_contact (tenant_id, matter_id, email, name, role, source, phone, pms_contact_id, last_seen_at)
            values ($1,$2,$3,$4,$5,$6,$7,$8,now())
@@ -285,7 +290,7 @@ export class PgPmsMirrorStore implements PmsMirrorStore {
     return (await pmsConnection(tenantId, system))?.practiceAreas ?? [];
   }
   async recordSync(tenantId: string, system: PmsSystemKey, s: PmsSyncSummary): Promise<void> {
-    await runAsSystem(() => query(`update pms_connection set last_sync_at = now(), last_sync_detail = $3::jsonb, updated_at = now() where tenant_id = $1 and system = $2`, [tenantId, system, JSON.stringify(s)]));
+    await runAsSystem(() => query(`update pms_connection set last_sync_at = now(), last_sync_detail = $3::jsonb, status_detail = null, updated_at = now() where tenant_id = $1 and system = $2`, [tenantId, system, JSON.stringify(s)]));
   }
 }
 

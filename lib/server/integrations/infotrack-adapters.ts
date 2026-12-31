@@ -4,6 +4,7 @@
  * OneDrive folder (falling back to document_blob), and the singleton client.
  */
 import crypto from 'node:crypto';
+import { realEmail } from '../../contact-email';
 import { putBlob } from '../blob-store';
 import { config } from '../config';
 import { query, queryOne, runAsSystem } from '../db';
@@ -42,7 +43,7 @@ export const pgMatterLookup: MatterLookup = async (tenantId, matterId) => {
   ).catch(() => null);
   const title = await queryOne<{ title_number: string | null }>(`select state->'title'->'facts'->>'titleNumber' as title_number from matter_engine_state where matter_id = $1`, [matterId]).catch(() => null);
   const handler = await queryOne<{ name: string | null; email: string | null }>(`select u.display_name as name, u.email from matter m join app_user u on u.id = coalesce(m.assigned_to, m.created_by) where m.id = $1`, [matterId]).catch(() => null);
-  return { matterRef: m.matter_ref, address: m.property_address, buyerNames: m.buyer_names ?? [], clientEmail: client?.email ?? null, clientPhone: client?.phone ?? null, titleNumber: title?.title_number ?? null, handler };
+  return { matterRef: m.matter_ref, address: m.property_address, buyerNames: m.buyer_names ?? [], clientEmail: realEmail(client?.email), clientPhone: client?.phone ?? null, titleNumber: title?.title_number ?? null, handler };
 };
 
 /** File a provider download like any other matter document: OneDrive first, document_blob as the safety net. */

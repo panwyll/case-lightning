@@ -4,6 +4,7 @@
  * the engine's file store; the ingest bridge; and the singletons the routes use.
  */
 import { linkToSameCase } from '../../case-candidates';
+import { realEmail, standInEmail } from '../../../contact-email';
 import crypto from 'node:crypto';
 import { config } from '../../config';
 import { query, queryOne, runAsAutomation, runAsSystem } from '../../db';
@@ -176,7 +177,7 @@ export class PgLeapMirrorStore implements LeapMirrorStore {
   async upsertContacts(tenantId: string, matterId: string, parties: LeapMatterParty[]): Promise<void> {
     await runAsSystem(async () => {
       for (const p of parties) {
-        const email = p.card.email ?? `${p.card.id}@leap.card`; // matter_contact needs an email key; cards without one get a stable placeholder
+        const email = realEmail(p.card.email) ?? standInEmail('leap', p.card.id); // matter_contact needs an email key; cards without one get a stable placeholder
         await query(
           `insert into matter_contact (tenant_id, matter_id, email, name, role, source, phone, leap_card_id, leap_role, last_seen_at)
            values ($1,$2,$3,$4,$5,'LEAP',$6,$7,$8,now())

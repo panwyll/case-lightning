@@ -14,6 +14,7 @@
  * and returns nothing else about the other matter.
  */
 import { query, queryOne, runAsSystem } from '../db';
+import { realEmail } from '../../contact-email';
 
 export type CounterpartyRef = { kind: 'external'; name: string | null; email: string | null; firm: string | null } | { kind: 'internal'; matterId: string };
 
@@ -70,8 +71,8 @@ export async function resolveCounterparty(tenantId: string, matterId: string): P
   if (!ref) return null;
   if (ref.kind === 'external') {
     // Prefer a tagged OTHER_SIDE contact for the email if the ref has none.
-    const c = ref.email ? null : await queryOne<{ email: string; name: string | null }>(`select email, name from matter_contact where matter_id = $1 and tenant_id = $2 and role = 'OTHER_SIDE' order by last_seen_at desc limit 1`, [matterId, tenantId]).catch(() => null);
-    return { type: 'external', name: ref.name ?? c?.name ?? null, email: ref.email ?? c?.email ?? null, firm: ref.firm, matterId: null };
+    const c = ref.email ? null : await queryOne<{ email: string; name: string | null }>(`select email, name from matter_contact where matter_id = $1 and tenant_id = $2 and role = 'OTHER_SIDE' order by (email like '%.invalid') asc, last_seen_at desc limit 1`, [matterId, tenantId]).catch(() => null);
+    return { type: 'external', name: ref.name ?? c?.name ?? null, email: realEmail(ref.email) ?? realEmail(c?.email), firm: ref.firm, matterId: null };
   }
   return runAsSystem(async () => {
     const h = await queryOne<{ email: string; display_name: string | null; firm: string }>(

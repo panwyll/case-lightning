@@ -4,6 +4,7 @@
  * with the firm's signing provider. Called by the engine through its signing port.
  */
 import { query, queryOne } from './db';
+import { realEmail } from '../contact-email';
 import { getBlob } from './blob-store';
 import { addAttachmentToMessage, createDraftMessage, downloadDriveItem, sendDraftMessage } from './graph';
 import { getFirmProfile, postalAddress } from './firm';
@@ -85,6 +86,7 @@ export async function previewSigningPack(input: { tenantId: string; matterId: st
     [matterId, tenantId]
   );
   if (!m) throw Object.assign(new Error('Case not found.'), { status: 404 });
+  m.client_emails = (m.client_emails ?? []).filter((e) => realEmail(e));
   const firm = await getFirmProfile(tenantId);
   const def = await productionSigning.defaults(tenantId, input.lender);
   const adapter = SIGNING_PROVIDERS[def.provider] ?? null;
@@ -121,6 +123,8 @@ export const productionSigning: SigningPort = {
       [matterId, tenantId]
     );
     if (!m) throw new Error('Case not found.');
+    m.client_emails = (m.client_emails ?? []).filter((e) => realEmail(e));
+    m.client_email = realEmail(m.client_email) ?? m.client_emails[0] ?? null;
     if (!m.client_email) throw new Error('No email address for the client on this case; add it to the case contacts, then try again.');
     const sender = m.assigned_to ?? m.created_by;
     const firm = await getFirmProfile(tenantId);

@@ -79,8 +79,8 @@ export function ContactsCard({ matterId, api }: { matterId: string; api: Api }) 
       {contacts.map((c) => (
         <div key={c.id} className="cc-row">
           <div style={{ minWidth: 0 }}>
-            <div className="n">{c.name || c.email}{c.role && c.role !== 'UNKNOWN' ? <span className="r"> · {ROLES.find(([v]) => v === c.role)?.[1] ?? c.role}</span> : null}</div>
-            <div className="e">{c.email}{c.phone ? ` · ${c.phone}${c.whatsappOptIn ? ' (WhatsApp)' : ''}` : ''}</div>
+            <div className="n">{c.name || c.email || 'No name'}{c.role && c.role !== 'UNKNOWN' ? <span className="r"> · {ROLES.find(([v]) => v === c.role)?.[1] ?? c.role}</span> : null}</div>
+            <div className="e">{c.email || 'No email'}{c.phone ? ` · ${c.phone}${c.whatsappOptIn ? ' (WhatsApp)' : ''}` : ''}</div>
           </div>
           <div style={{ display: 'flex', gap: 4 }}>
             <button type="button" className="cc-link" onClick={() => start(c)}>Edit</button>

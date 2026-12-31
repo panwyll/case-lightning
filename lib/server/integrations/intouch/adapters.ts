@@ -7,6 +7,8 @@
  * nothing arriving from InTouch can write a payment or a send event however it is shaped.
  */
 import { linkToSameCase } from '../../case-candidates';
+import type { ContactRole } from '../../contacts';
+import { realEmail, standInEmail } from '../../../contact-email';
 import { transactionTypeFor } from './sync';
 import crypto from 'node:crypto';
 import { query, queryOne, runAsSystem } from '../../db';
@@ -198,11 +200,11 @@ export async function disconnectInTouch(tenantId: string): Promise<void> {
 /** InTouch's side → the matter track the rest of CaseLightning uses. */
 const TRACK: Record<string, 'PURCHASE' | 'SALE' | 'REMORTGAGE'> = { purchase: 'PURCHASE', sale: 'SALE', remortgage: 'REMORTGAGE', transfer: 'PURCHASE', unknown: 'PURCHASE' };
 
-const CONTACT_ROLE: Record<InTouchParty['role'], string> = {
+export const CONTACT_ROLE: Record<InTouchParty['role'], ContactRole> = {
   client: 'CLIENT',
   joint_client: 'CLIENT',
-  other_side: 'OTHER_PARTY',
-  other_side_solicitor: 'OTHER_SOLICITOR',
+  other_side: 'OTHER',
+  other_side_solicitor: 'OTHER_SIDE',
   estate_agent: 'AGENT',
   broker: 'OTHER',
   lender: 'LENDER',
@@ -332,7 +334,7 @@ export class PgInTouchMirrorStore implements InTouchMirrorStore {
       for (const p of parties) {
         // matter_contact is keyed on email; a party without one gets a stable placeholder
         // rather than being dropped.
-        const email = p.email ?? `${p.id}@intouch.party`;
+        const email = realEmail(p.email) ?? standInEmail('intouch', p.id);
         await query(
           `insert into matter_contact (tenant_id, matter_id, email, name, role, source, phone, intouch_party_id, last_seen_at)
            values ($1,$2,$3,$4,$5,'INTOUCH',$6,$7,now())

@@ -8,6 +8,7 @@
  * never silent. Sandbox cases never reach a real system.
  */
 import { query, queryOne, runAsSystem } from '../db';
+import { realEmail } from '../../contact-email';
 import { engine } from '../engine/adapters';
 import { SYSTEM } from '../engine/types';
 
@@ -70,7 +71,7 @@ async function newCaseOf(tenantId: string, matterId: string): Promise<NewCase | 
   const side = m.track === 'SALE' ? 'sale' : m.track === 'REMORTGAGE' ? 'remortgage' : 'purchase';
   return {
     matterId, reference: m.matter_ref, propertyAddress: m.property_address, postcode: m.address_parts?.postcode ?? m.property_address?.match(/[A-Z]{1,2}\d[A-Z\d]?\s*\d[A-Z]{2}\s*$/i)?.[0]?.toUpperCase() ?? null,
-    side, clientNames: (side === 'sale' ? m.seller_names : m.buyer_names) ?? [], clientEmail: client?.email ?? null, feeEarnerName: m.fe_name, feeEarnerEmail: m.fe_email,
+    side, clientNames: (side === 'sale' ? m.seller_names : m.buyer_names) ?? [], clientEmail: realEmail(client?.email), feeEarnerName: m.fe_name, feeEarnerEmail: m.fe_email,
   };
 }
 

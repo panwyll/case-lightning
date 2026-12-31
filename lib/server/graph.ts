@@ -5,6 +5,7 @@
  * endpoint exists by design.
  */
 import { openToken, sealToken } from './crypto';
+import { isStandInEmail, realEmail } from '../contact-email';
 import { Client, GraphError, ResponseType } from '@microsoft/microsoft-graph-client';
 import { queryOne, query } from './db';
 import { tenantSelfAddresses } from './matching';
@@ -573,9 +574,14 @@ export async function createDraftMessage(
   return client.api('/me/messages').post({
     subject,
     body: { contentType: 'HTML', content: bodyHtml },
-    toRecipients: toRecipients.filter(Boolean).map((address) => ({ emailAddress: { address } })),
+    toRecipients: toRecipients.filter((a) => realEmail(a)).map((address) => ({ emailAddress: { address } })),
     ...stamp('draft'),
   });
+}
+
+/** The last check before Outlook: a contact with no address on file is never written to (contact-email.ts). */
+function assertSendable(to: string | string[]): void {
+  if ((Array.isArray(to) ? to : [to]).some((a) => isStandInEmail(a))) throw new Error('No email address on file for this contact. Add it to the case contacts, then try again.');
 }
 
 export async function setMessageCategory(userId: string, messageId: string, category: string): Promise<void> {
@@ -590,6 +596,7 @@ export async function setMessageCategory(userId: string, messageId: string, cate
  * so the CRM write-back can fetch the exact message as it went.
  */
 export async function sendMailTracked(userId: string, to: string | string[], subject: string, bodyHtml: string, attachments: Array<{ name: string; bytes: Buffer; contentType: string }> = []): Promise<{ internetMessageId: string | null }> {
+  assertSendable(to);
   const client = await graphClientForUser(userId);
   const draft = await client.api('/me/messages').post({ subject, body: { contentType: 'HTML', content: bodyHtml }, toRecipients: (Array.isArray(to) ? to : [to]).map((address) => ({ emailAddress: { address } })), ...stamp('sent') });
   const id = String(draft?.id ?? '');
@@ -612,6 +619,7 @@ export async function getSentMessageMime(userId: string, internetMessageId: stri
 }
 
 export async function sendMail(userId: string, to: string, subject: string, bodyHtml: string): Promise<void> {
+  assertSendable(to);
   const client = await graphClientForUser(userId);
   await client.api('/me/sendMail').post({
     message: {

@@ -1,10 +1,10 @@
-import { NextRequest, NextResponse } from 'next/server';
+import { NextRequest, NextResponse, after } from 'next/server';
 import { cookies } from 'next/headers';
 import { assertFeature, config } from '@/lib/server/config';
 import { requireRole } from '@/lib/server/session';
 import { fail } from '@/lib/server/http';
 import { decryptSecret } from '@/lib/server/crypto';
-import { runAsAutomation } from '@/lib/server/db';
+import { query, runAsAutomation, runAsSystem } from '@/lib/server/db';
 import { writeAudit } from '@/lib/server/audit';
 import { paths } from '@/lib/paths';
 import { OAuthHttp } from '@/lib/server/integrations/pms/http';
@@ -46,7 +46,16 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ syst
     const areas = before?.practiceAreas.length ? undefined : likelyConveyancingAreas(await api.practiceAreas().catch(() => []));
     await setPmsConnectionMeta(user.tenantId, system, { accountId: me?.id ?? null, accountName: me?.name ?? me?.user?.name ?? null, connectedBy: user.userId, practiceAreas: areas });
     await writeAudit({ tenantId: user.tenantId, matterId: null, actorUserId: user.userId, actionType: `${system.toUpperCase()}_CONNECTED`, actionStatus: 'SUCCESS', payload: { account: me?.name ?? null } }).catch(() => {});
-    runAsAutomation(() => runPmsSync(user.tenantId, system, { full: true, mattersOnly: true })).catch((err) => console.warn(`[${system}] first sync failed`, (err as Error).message));
+    // after(): the host stops a function once it has answered, so work left running is cut off part-way.
+    const tenant = user.tenantId;
+    after(async () => {
+      try {
+        await runAsAutomation(() => runPmsSync(tenant, system, { full: true, mattersOnly: true }));
+      } catch (err) {
+        console.warn(`[${system}] first sync failed`, (err as Error).message);
+        await runAsSystem(() => query(`update pms_connection set status_detail = $3, updated_at = now() where tenant_id = $1 and system = $2`, [tenant, system, 'Connected, but the first read of your matters did not finish. Click Sync Now to try again.'])).catch(() => {});
+      }
+    });
     const res = NextResponse.redirect(`${config.appUrl}${paths.integrations}/${system}?connected=1`, 302);
     res.cookies.set(oauthCookie(system), '', { maxAge: 0, path: oauthCookiePath(system) });
     return res;

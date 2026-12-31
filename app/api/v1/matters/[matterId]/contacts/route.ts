@@ -1,4 +1,5 @@
 import { NextRequest } from 'next/server';
+import { realEmail } from '@/lib/contact-email';
 import { recheckSenderAddress } from '@/lib/server/mail/queue';
 import { z } from 'zod';
 import { assertFeature } from '@/lib/server/config';
@@ -26,7 +27,7 @@ export async function GET(_req: NextRequest, { params }: Ctx) {
        order by role <> 'UNKNOWN' desc, last_seen_at desc`,
       [matterId, user.tenantId]
     );
-    return ok({ contacts });
+    return ok({ contacts: contacts.map((c) => ({ ...c, email: realEmail(c.email as string) ?? '' })) });
   } catch (error) {
     return fail(error);
   }
