@@ -12,8 +12,9 @@ import type { EngineEvent } from '../../engine/types';
 import { paths } from '../../../paths';
 import type { PmsTokenStore } from './http';
 import { TRACK, sideOf, transactionTypeOf } from './mapping';
-import { syncPms, type PmsMirrorRef, type PmsMirrorStore, type PmsSyncDeps } from './sync';
+import { syncPms, type PmsMirrorRef, type PmsMirrorStore, type PmsProgress, type PmsSyncDeps } from './sync';
 import { PMS_LABEL, pmsApiWith } from './systems';
+import { PmsError } from './types';
 import type { PmsApi, PmsDocument, PmsMatter, PmsParty, PmsStaff, PmsSyncSummary, PmsSystemKey, PmsTokens } from './types';
 import { writeBackToPms, type PmsWritebackOptions, type PmsWritebackStore } from './writeback';
 
@@ -83,11 +84,12 @@ export async function setPmsConnectionMeta(tenantId: string, system: PmsSystemKe
 
 /** Forget the tokens. The cases already here stay, linked, and pick up where they left off if the firm connects again. */
 export async function disconnectPms(tenantId: string, system: PmsSystemKey): Promise<void> {
-  await runAsSystem(() => query(`update pms_connection set status = 'DISCONNECTED', status_detail = null, tokens_enc = null, updated_at = now() where tenant_id = $1 and system = $2`, [tenantId, system]));
+  await runAsSystem(() => query(`update pms_connection set status = 'DISCONNECTED', status_detail = null, tokens_enc = null, syncing_until = null, updated_at = now() where tenant_id = $1 and system = $2`, [tenantId, system]));
 }
 
+/** Every connected firm, the longest since its last sync first, so that none is always left out when time is short. */
 export async function connectedPmsFirms(): Promise<Array<{ tenantId: string; system: PmsSystemKey }>> {
-  const rows = await runAsSystem(() => query<{ tenant_id: string; system: PmsSystemKey }>(`select tenant_id, system from pms_connection where status = 'CONNECTED'`)).catch(() => []);
+  const rows = await runAsSystem(() => query<{ tenant_id: string; system: PmsSystemKey }>(`select tenant_id, system from pms_connection where status = 'CONNECTED' order by last_sync_at asc nulls first`)).catch(() => []);
   return rows.map((r) => ({ tenantId: r.tenant_id, system: r.system }));
 }
 
@@ -238,6 +240,9 @@ export class PgPmsMirrorStore implements PmsMirrorStore {
     return runAsSystem(async () => {
       const existing = await queryOne<{ id: string }>(`select id from document where tenant_id = $1 and pms_document_id = $2`, [tenantId, d.id]);
       if (existing) return { documentId: existing.id, created: false };
+      // The bytes first: a busy moment there means trying again at the next sync, not a row that never gets its file.
+      let file: { bytes: Buffer; mimeType: string | null } | null = null;
+      try { file = await fetchBytes(); } catch (err) { if (err instanceof PmsError && err.retryable) throw err; }
       const docType = (d.folder ?? 'CASE_FILE').toUpperCase().replace(/[^A-Z0-9]+/g, '_').slice(0, 60);
       const r = await queryOne<{ id: string }>(
         `insert into document (tenant_id, matter_id, source_type, storage_path, file_name, mime_type, size_bytes, doc_type, pms_document_id, created_at)
@@ -246,8 +251,7 @@ export class PgPmsMirrorStore implements PmsMirrorStore {
       );
       // Keep the bytes: a decision has to show the document it cites, whatever happens to it there later.
       try {
-        const { bytes, mimeType } = await fetchBytes();
-        await putBlob(tenantId, r!.id, bytes, { mime: mimeType ?? d.mimeType });
+        if (file) await putBlob(tenantId, r!.id, file.bytes, { mime: file.mimeType ?? d.mimeType });
       } catch { /* the row stands; the panel says the file could not be fetched */ }
       return { documentId: r!.id, created: true };
     });
@@ -281,6 +285,27 @@ export class PgPmsMirrorStore implements PmsMirrorStore {
     const rows = await runAsSystem(() => query<{ id: string; pms_matter_id: string }>(`select id, pms_matter_id from matter where tenant_id = $1 and pms_system = $2 and pms_matter_id is not null and status not in ('CLOSED', 'MERGED')`, [tenantId, system]));
     return rows.map((r) => ({ matterId: r.id, externalId: r.pms_matter_id }));
   }
+  async progress(tenantId: string, system: PmsSystemKey): Promise<PmsProgress> {
+    const r = await runAsSystem(() => queryOne<{ matters_cursor: string | null; matters_cursor_from: Date | null; documents_since: Date | null }>(`select matters_cursor, matters_cursor_from, documents_since from pms_connection where tenant_id = $1 and system = $2`, [tenantId, system]));
+    return { mattersCursor: r?.matters_cursor ?? null, mattersCursorFrom: r?.matters_cursor_from?.toISOString() ?? null, documentsSince: r?.documents_since?.toISOString() ?? null };
+  }
+  async saveProgress(tenantId: string, system: PmsSystemKey, p: Partial<PmsProgress>): Promise<void> {
+    await runAsSystem(() => query(
+      `update pms_connection set matters_cursor = case when $3 then $4 else matters_cursor end, matters_cursor_from = case when $3 then $5::timestamptz else matters_cursor_from end,
+              documents_since = coalesce($6::timestamptz, documents_since), updated_at = now()
+        where tenant_id = $1 and system = $2`,
+      [tenantId, system, p.mattersCursor !== undefined, p.mattersCursor ?? null, p.mattersCursorFrom ?? null, p.documentsSince ?? null]
+    ));
+  }
+  async filesListed(tenantId: string, system: PmsSystemKey): Promise<Set<string>> {
+    // A case closed here is not read, so if it opens again its files are listed in full once more.
+    await runAsSystem(() => query(`delete from pms_applied a using matter m where a.tenant_id = $1 and a.system = $2 and a.kind = 'files_listed' and m.id = a.matter_id and m.status in ('CLOSED', 'MERGED')`, [tenantId, system]));
+    const rows = await runAsSystem(() => query<{ external_id: string }>(`select external_id from pms_applied where tenant_id = $1 and system = $2 and kind = 'files_listed'`, [tenantId, system]));
+    return new Set(rows.map((r) => r.external_id));
+  }
+  async markFilesListed(tenantId: string, system: PmsSystemKey, matterId: string, externalId: string): Promise<void> {
+    await this.markSeen(tenantId, system, matterId, 'files_listed', externalId);
+  }
   async practiceAreas(tenantId: string, system: PmsSystemKey): Promise<string[]> {
     return (await pmsConnection(tenantId, system))?.practiceAreas ?? [];
   }
@@ -303,8 +328,25 @@ export async function pmsSyncDeps(tenantId: string, system: PmsSystemKey): Promi
   };
 }
 
-export async function runPmsSync(tenantId: string, system: PmsSystemKey, opts: { full?: boolean; mattersOnly?: boolean } = {}): Promise<PmsSyncSummary> {
-  return syncPms(await pmsSyncDeps(tenantId, system), tenantId, opts);
+/** How long one sync of one firm may run: long enough for a page of matters at the system's peak rate limit. */
+export const PMS_SYNC_BUDGET_MS = 120_000;
+
+/**
+ * One sync of a firm, within `budgetMs`, and never two at once: null when one is already running. The claim lapses by
+ * itself, so a run cut off part-way never blocks the firm for long.
+ */
+export async function runPmsSync(tenantId: string, system: PmsSystemKey, opts: { full?: boolean; mattersOnly?: boolean; budgetMs?: number } = {}): Promise<PmsSyncSummary | null> {
+  const budget = opts.budgetMs ?? PMS_SYNC_BUDGET_MS;
+  const claimed = await runAsSystem(() => queryOne(
+    `update pms_connection set syncing_until = now() + make_interval(secs => $3) where tenant_id = $1 and system = $2 and status = 'CONNECTED' and (syncing_until is null or syncing_until < now()) returning 1 as ok`,
+    [tenantId, system, Math.ceil(budget / 1000) + 90]
+  ));
+  if (!claimed) return null;
+  try {
+    return await syncPms(await pmsSyncDeps(tenantId, system), tenantId, { full: opts.full, mattersOnly: opts.mattersOnly, deadline: Date.now() + budget });
+  } finally {
+    await runAsSystem(() => query(`update pms_connection set syncing_until = null where tenant_id = $1 and system = $2`, [tenantId, system])).catch(() => {});
+  }
 }
 
 /**

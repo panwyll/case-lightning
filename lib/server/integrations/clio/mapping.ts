@@ -55,6 +55,7 @@ export function toMatter(raw: unknown, host: string): PmsMatter {
     practiceArea: toPracticeArea(m.practice_area),
     responsible: toStaff(m.responsible_attorney),
     clientNames: clientName ? [clientName] : [],
+    client: clientParty(m),
     propertyAddress: addressFrom(description),
     postcode: postcodeIn(description),
     link: id ? clioMatterLink(host, id) : null,

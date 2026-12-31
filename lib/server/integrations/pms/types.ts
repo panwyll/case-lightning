@@ -41,6 +41,8 @@ export interface PmsMatter {
   responsible: PmsStaff | null;
   /** The client's name(s) as the matter shows them. */
   clientNames: string[];
+  /** The client as a party, where the system sends it with the matter: saves asking for the matter again. */
+  client?: PmsParty | null;
   /** Read from the matter's own fields where the system has one; else from the description. */
   propertyAddress: string | null;
   postcode: string | null;
@@ -130,8 +132,11 @@ export interface PmsApi {
   /** Matters changed since `updatedSince` (all, without it), newest pages last. */
   listMatters(opts?: PmsListOptions): Promise<PmsPage<PmsMatter>>;
   getMatter(id: string): Promise<PmsMatter | null>;
-  matterParties(matterId: string): Promise<PmsParty[]>;
+  /** Everyone on the matter. `client`: the client already read with the matter, where the caller has it. */
+  matterParties(matterId: string, client?: PmsParty | null): Promise<PmsParty[]>;
   listDocuments(matterId: string, opts?: PmsListOptions): Promise<PmsPage<PmsDocument>>;
+  /** Every document changed on any of the firm's matters, in one list, where the system has one (Clio). */
+  listChangedDocuments?(opts: PmsListOptions): Promise<PmsPage<PmsDocument>>;
   downloadDocument(documentId: string): Promise<{ bytes: Buffer; mimeType: string | null; fileName: string | null }>;
   uploadDocument(matterId: string, input: { fileName: string; mimeType: string; bytes: Buffer }): Promise<{ id: string }>;
   addNote(matterId: string, input: { subject: string; body: string }): Promise<{ id: string }>;
@@ -159,4 +164,6 @@ export interface PmsSyncSummary {
   emailsOut: number;
   tasksOut: number;
   errors: string[];
+  /** Out of time, or over the system's rate limit: the next run carries on from here. */
+  unfinished?: boolean;
 }

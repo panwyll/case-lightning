@@ -51,13 +51,21 @@ A document CONVEYi puts on the matter is stamped with its id there, so the next 
 admin: Connect ──► the system's sign-in ──► /api/v1/integrations/pms/<system>/callback ──► tokens kept, encrypted
                                                                                       └──► first read of the matters
 cron every 15 minutes: /api/v1/cron/pms-sync ──► matters changed since the last run ──► cases, contacts
-                                             └──► every open case: new documents ──► read
+                                             └──► new documents on every open case ──► read
                                              └──► write-back (what the firm has turned on)
 the engine records something on a mirrored case ──► write-back at once (the cron catches up anything missed)
 ```
 
 Neither system's webhooks are used. Both filter matters by when they changed, so a 15-minute poll is enough, and it
 cannot miss an event. **Sync Now** on the settings page runs one at once.
+
+**Many firms.** One app registration serves every firm, and each firm's sign-in is its own row in `pms_connection`. The
+limit is the system's: Clio allows about 50 requests a minute for each connection at peak. So a case's files are listed
+in full once, and after that Clio is asked for the documents changed anywhere in the firm: a quiet sync is a few
+requests however many cases there are. (Actionstep has no such list yet, so each case is asked.) A sync of one firm has
+two minutes. Out of time or over the limit, it keeps its place and the next run carries on, so a large firm's first read
+is spread over several runs. The cron takes five firms at a time, the longest-waiting first, and a firm is never synced
+twice at once.
 
 The code is shared. Only each vendor's client and mapping differ:
 
@@ -72,7 +80,7 @@ The code is shared. Only each vendor's client and mapping differ:
 
 ## Setup
 
-1. Run migration 154.
+1. Run migrations 154 and 155.
 2. Register CONVEYi as an app with each system and set its keys on the deployment (`APP_ENCRYPTION_KEY` must be set too):
    - **Clio** (developers.clio.com, the EU region for UK firms): `CLIO_CLIENT_ID`, `CLIO_CLIENT_SECRET`, optionally
      `CLIO_REGION` (default `eu`). Redirect URI `<APP_URL>/api/v1/integrations/pms/clio/callback`. In the app's settings,

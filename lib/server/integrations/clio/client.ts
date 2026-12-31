@@ -86,10 +86,10 @@ export class ClioClient implements PmsApi {
   }
 
   /** The client, then every contact related to the matter, once each. */
-  async matterParties(matterId: string): Promise<PmsParty[]> {
+  async matterParties(matterId: string, known?: PmsParty | null): Promise<PmsParty[]> {
     const out = new Map<string, PmsParty>();
-    const m = await this.get(CLIO_PATHS.matter(matterId), { fields: CLIO_FIELDS.matter }, true);
-    const client = m ? clientParty(data(m)) : null;
+    const m = known ? null : await this.get(CLIO_PATHS.matter(matterId), { fields: CLIO_FIELDS.matter }, true);
+    const client = known ?? (m ? clientParty(data(m)) : null);
     if (client) out.set(client.id, client);
     let url: string | null = CLIO_PATHS.relationships;
     let query: Record<string, string | number> | undefined = { matter_id: matterId, fields: CLIO_FIELDS.relationship, limit: 200 };
@@ -107,6 +107,19 @@ export class ClioClient implements PmsApi {
       ? await this.get(opts.cursor)
       : await this.get(CLIO_PATHS.documents, { matter_id: matterId, fields: CLIO_FIELDS.document, order: CLIO_ORDER, limit: Math.min(opts.limit ?? 200, 200), updated_since: opts.updatedSince ?? undefined });
     return { items: (data<unknown[]>(body) ?? []).map((d) => toDocument(d, matterId)).filter((d): d is PmsDocument => !!d), next: nextPage(body) };
+  }
+
+  /** Changed documents on every matter at once: one request for a firm, not one for each of its cases. */
+  async listChangedDocuments(opts: PmsListOptions): Promise<PmsPage<PmsDocument>> {
+    const body = opts.cursor
+      ? await this.get(opts.cursor)
+      : await this.get(CLIO_PATHS.documents, { fields: CLIO_FIELDS.changedDocument, order: CLIO_ORDER, limit: Math.min(opts.limit ?? 200, 200), updated_since: opts.updatedSince ?? undefined });
+    const items = (data<Raw[]>(body) ?? []).flatMap((d) => {
+      const matterId = (d?.matter as Raw | null | undefined)?.id;
+      const doc = matterId ? toDocument(d, String(matterId)) : null; // one on a contact, or loose, is on no case
+      return doc ? [doc] : [];
+    });
+    return { items, next: nextPage(body) };
   }
 
   downloadDocument(documentId: string) {

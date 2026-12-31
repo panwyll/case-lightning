@@ -18,7 +18,7 @@ import { ActionstepClient, actionstepOAuth } from '../../../lib/server/integrati
 import { MockActionstep } from '../../../lib/server/integrations/actionstep/mock';
 import { OAuthHttp } from '../../../lib/server/integrations/pms/http';
 import { addressFrom, isConveyancing, likelyConveyancingAreas, partyRoleOf, plainLine, postcodeIn, transactionTypeOf } from '../../../lib/server/integrations/pms/mapping';
-import { syncPms, type PmsMirrorRef, type PmsMirrorStore, type PmsSyncDeps } from '../../../lib/server/integrations/pms/sync';
+import { syncPms, type PmsMirrorRef, type PmsMirrorStore, type PmsProgress, type PmsSyncDeps } from '../../../lib/server/integrations/pms/sync';
 import { writeBackToPms, type PmsWritebackOptions, type PmsWritebackStore } from '../../../lib/server/integrations/pms/writeback';
 import { newMatterOf } from '../../../lib/server/integrations/pms/case-system';
 import type { PmsApi, PmsDocument, PmsMatter, PmsParty, PmsSyncSummary, PmsSystemKey } from '../../../lib/server/integrations/pms/types';
@@ -70,6 +70,12 @@ class MemoryMirror implements PmsMirrorStore, PmsWritebackStore {
   async mattersWatermark() { return this.since; }
   async setMattersWatermark(_t: string, _s: PmsSystemKey, iso: string) { this.since = iso; }
   async mirrors(): Promise<PmsMirrorRef[]> { return [...this.matters.entries()].filter(([, v]) => v.m.status !== 'closed').map(([id, v]) => ({ matterId: v.matterId, externalId: id })); }
+  place: PmsProgress = { mattersCursor: null, mattersCursorFrom: null, documentsSince: null };
+  listed = new Set<string>();
+  async progress() { return { ...this.place }; }
+  async saveProgress(_t: string, _s: PmsSystemKey, p: Partial<PmsProgress>) { Object.assign(this.place, p); }
+  async filesListed() { return this.listed; }
+  async markFilesListed(_t: string, _s: PmsSystemKey, _m: string, id: string) { this.listed.add(id); }
   async practiceAreas() { return this.areas; }
   async recordSync(_t: string, _s: PmsSystemKey, s: PmsSyncSummary) { this.syncs.push(s); }
   // write-back
@@ -188,6 +194,71 @@ for (const system of ['clio', 'actionstep'] as const) {
     assert.equal(again.documents, 0, 'the letter we wrote there is not mirrored back');
   });
 }
+
+/** A Clio firm with `n` open conveyancing cases, one document each, and a page as big as Clio's. */
+async function bigFirm(n: number) {
+  const h = await harness('clio');
+  const clio = h.vendor as MockClio;
+  clio.pageSize = 200;
+  const like = clio.matters[0];
+  clio.matters = Array.from({ length: n }, (_, i) => ({ ...like, id: 10_000 + i, display_number: `BIG/${i}`, description: `Purchase of ${i + 1} Long Lane, Leeds LS6 2AB` }));
+  clio.relationships = [];
+  clio.documents = [];
+  for (const m of clio.matters) clio.addDocument(m.id, `file-${m.id}.pdf`, null, 'x');
+  clio.calls = [];
+  return { ...h, clio };
+}
+
+test('at scale: once a firm is across, a sync asks for its changes, not for each of its cases', async () => {
+  const { deps, store, clio } = await bigFirm(120);
+  const first = await syncPms(deps, TENANT);
+  assert.equal(first.documents, 120);
+  assert.equal(first.unfinished, undefined);
+  assert.equal(clio.calls.filter((c) => /^\/api\/v4\/matters\/\d+\.json$/.test(c.path)).length, 0, 'the client came with the matter: not asked for again');
+  clio.calls = [];
+  const quiet = await syncPms(deps, TENANT);
+  assert.ok(clio.calls.length <= 3, `a quiet sync of 120 cases took ${clio.calls.length} requests`);
+  assert.equal(quiet.documents, 0);
+  const later = new Date(Date.now() + 60_000).toISOString();
+  clio.addDocument(10_007, 'Mortgage offer.pdf', null, 'offer', later);
+  clio.calls = [];
+  const next = await syncPms(deps, TENANT);
+  assert.equal(next.documents, 1, 'the one new file came across');
+  assert.ok(clio.calls.length <= 4, `${clio.calls.length} requests`);
+  assert.equal(store.documents.size, 121);
+});
+
+test('at scale: a first read that runs out of time carries on from where it stopped', async () => {
+  const { deps, store } = await bigFirm(120);
+  let t = Date.parse('2026-12-14T09:00:00Z');
+  // Every look at the clock is a second: a pass of 60 seconds gets through one page of 50, not three.
+  const clocked = { ...deps, now: () => new Date((t += 1000)) };
+  let runs = 0;
+  let s = await syncPms(clocked, TENANT, { full: true, mattersOnly: true, deadline: t + 60_000 });
+  assert.equal(s.unfinished, true);
+  assert.equal(store.since, null, 'the watermark waits for the whole read');
+  const began = store.place.mattersCursorFrom;
+  assert.ok(store.place.mattersCursor && began);
+  while (s.unfinished && ++runs < 20) s = await syncPms(clocked, TENANT, { deadline: t + 60_000 });
+  assert.equal(s.unfinished, undefined, 'finished in the end');
+  assert.equal(store.matters.size, 120);
+  assert.equal(store.documents.size, 120);
+  assert.ok(store.since, 'and only then the watermark');
+  assert.equal(store.place.mattersCursor, null);
+});
+
+test('at scale: over the rate limit the pass stops with its place kept, and nothing is lost', async () => {
+  const { deps, store, clio } = await bigFirm(6);
+  await syncPms(deps, TENANT, { mattersOnly: true });
+  const since = store.place.documentsSince;
+  clio.throttle = 1000;
+  const s = await syncPms(deps, TENANT);
+  assert.equal(s.unfinished, true);
+  assert.deepEqual(s.errors, []);
+  assert.equal(store.place.documentsSince, since);
+  clio.throttle = 0;
+  assert.equal((await syncPms(deps, TENANT)).documents, 6);
+});
 
 test('write-back: a decision waiting here is a task there, completed once decided; never for a shadow-mode case', async () => {
   const { api, store, vendor } = await harness('clio');

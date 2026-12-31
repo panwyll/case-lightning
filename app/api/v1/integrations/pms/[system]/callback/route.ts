@@ -1,4 +1,4 @@
-import { NextRequest, NextResponse } from 'next/server';
+import { NextRequest, NextResponse, after } from 'next/server';
 import { cookies } from 'next/headers';
 import { assertFeature, config } from '@/lib/server/config';
 import { requireRole } from '@/lib/server/session';
@@ -46,7 +46,8 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ syst
     const areas = before?.practiceAreas.length ? undefined : likelyConveyancingAreas(await api.practiceAreas().catch(() => []));
     await setPmsConnectionMeta(user.tenantId, system, { accountId: me?.id ?? null, accountName: me?.name ?? me?.user?.name ?? null, connectedBy: user.userId, practiceAreas: areas });
     await writeAudit({ tenantId: user.tenantId, matterId: null, actorUserId: user.userId, actionType: `${system.toUpperCase()}_CONNECTED`, actionStatus: 'SUCCESS', payload: { account: me?.name ?? null } }).catch(() => {});
-    runAsAutomation(() => runPmsSync(user.tenantId, system, { full: true, mattersOnly: true })).catch((err) => console.warn(`[${system}] first sync failed`, (err as Error).message));
+    // After the response, and kept alive until it is done; whatever does not fit follows at the next scheduled sync.
+    after(() => runAsAutomation(() => runPmsSync(user.tenantId, system, { full: true, mattersOnly: true, budgetMs: 90_000 })).catch((err) => console.warn(`[${system}] first sync failed`, (err as Error).message)));
     const res = NextResponse.redirect(`${config.appUrl}${paths.integrations}/${system}?connected=1`, 302);
     res.cookies.set(oauthCookie(system), '', { maxAge: 0, path: oauthCookiePath(system) });
     return res;

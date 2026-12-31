@@ -69,9 +69,11 @@ export class MockClio {
     return { ...m, etag: `"${m.updated_at}"` };
   }
 
-  /** Lists 2 to a page, to exercise paging. */
+  /** The most to a page: 2, to exercise paging. */
+  pageSize = 2;
+
   private page<T>(items: T[], url: URL): Raw {
-    const size = Math.min(Number(url.searchParams.get('limit') ?? 200), 2);
+    const size = Math.min(Number(url.searchParams.get('limit') ?? 200), this.pageSize);
     const start = Number(url.searchParams.get('page_token') ?? 0);
     const slice = items.slice(start, start + size);
     const more = start + size < items.length;
@@ -137,8 +139,9 @@ export class MockClio {
       return json(201, { data: { id } });
     }
     if (p === '/api/v4/documents.json' && init.method === 'GET') {
-      const mid = Number(url.searchParams.get('matter_id'));
-      const list = this.documents.filter((d) => d.matter_id === mid && d.fully_uploaded).map((d) => ({ id: d.id, name: d.name, content_type: d.content_type, created_at: d.created_at, updated_at: d.updated_at, parent: d.folder ? { id: 1, name: d.folder, type: 'Folder' } : { id: mid, type: 'Matter' }, latest_document_version: { id: d.id, size: d.bytes.length, content_type: d.content_type } }));
+      const only = url.searchParams.get('matter_id');
+      const since = url.searchParams.get('updated_since');
+      const list = this.documents.filter((d) => (!only || d.matter_id === Number(only)) && d.fully_uploaded && (!since || Date.parse(d.updated_at) > Date.parse(since))).map((d) => ({ id: d.id, matter: { id: d.matter_id }, name: d.name, content_type: d.content_type, created_at: d.created_at, updated_at: d.updated_at, parent: d.folder ? { id: 1, name: d.folder, type: 'Folder' } : { id: d.matter_id, type: 'Matter' }, latest_document_version: { id: d.id, size: d.bytes.length, content_type: d.content_type } }));
       return json(200, this.page(list, url));
     }
     if (p === '/api/v4/documents.json' && init.method === 'POST') {

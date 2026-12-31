@@ -17,7 +17,8 @@ export async function POST(_req: Request, { params }: { params: Promise<{ system
     const user = await requireRole(['ADMIN']);
     const c = await pmsConnection(user.tenantId, system);
     if (c?.status !== 'CONNECTED') throw Object.assign(new Error('Connect it first.'), { status: 409 });
-    const summary = await runAsAutomation(() => runPmsSync(user.tenantId, system, { full: true }));
+    const summary = await runAsAutomation(() => runPmsSync(user.tenantId, system, { full: true, budgetMs: 240_000 }));
+    if (!summary) throw Object.assign(new Error('A sync is already running. Try again in a few minutes.'), { status: 409 });
     return ok({ summary });
   } catch (error) {
     return fail(error);

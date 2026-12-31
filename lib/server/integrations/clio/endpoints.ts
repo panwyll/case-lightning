@@ -54,6 +54,8 @@ export const CLIO_FIELDS = {
   matter: 'id,etag,display_number,description,status,open_date,close_date,created_at,updated_at,practice_area{id,name},responsible_attorney{id,name,email},client{id,name,first_name,last_name,primary_email_address,primary_phone_number}',
   relationship: 'id,description,contact{id,name,type,first_name,last_name,primary_email_address,primary_phone_number}',
   document: 'id,name,content_type,created_at,updated_at,parent{id,name,type},latest_document_version{id,size,content_type}',
+  /** Across the firm: which matter each is on. */
+  changedDocument: 'id,name,content_type,created_at,updated_at,parent{id,name,type},matter{id},latest_document_version{id,size,content_type}',
   documentUpload: 'id,latest_document_version{uuid,put_url,put_headers}',
   task: 'id,name,status,matter{id}',
 } as const;
