@@ -10,7 +10,7 @@
  */
 import { profileOf } from './transactions';
 import { fundsFromFor } from './shapes';
-import type { ClientMoney, FundsRole, MatterState } from './types';
+import { newLending, type ClientMoney, type FundsRole, type MatterState } from './types';
 
 export const EMPTY_MONEY: ClientMoney = { requested: {}, received: {}, uncleared: [], statementBalancePennies: null, refunds: [] };
 export const moneyOf = (s: MatterState): ClientMoney => ({ ...EMPTY_MONEY, ...(s.money ?? {}) });
@@ -40,7 +40,7 @@ export function expectations(s: MatterState, contract: { pricePennies?: number |
   const out: Partial<Record<FundsRole, number>> = {};
   for (const role of ['client', 'isa_provider', 'lender', 'incoming_owner'] as FundsRole[]) if (m.requested[role] != null) out[role] = m.requested[role]!;
   const offer = (s.mortgage.facts as { amountPennies?: number | null } | null)?.amountPennies ?? null;
-  if (out.lender == null && s.hasLender && offer && (p.side === 'buyer' || p.type === 'remortgage')) out.lender = offer;
+  if (out.lender == null && s.hasLender && offer && (p.side === 'buyer' || newLending(s))) out.lender = offer;
   if (p.side === 'seller') {
     const price = contract.pricePennies ?? s.purchasePricePennies ?? null;
     const deposit = contract.depositPennies ?? s.deposit.contractPennies ?? null;
@@ -56,7 +56,7 @@ export function position(s: MatterState, received: Partial<Record<FundsRole, num
   const receivedPennies = Object.values(received).reduce((a, b) => a + (b ?? 0), 0);
   // A remortgage must at least clear the old mortgage: the advance short of the redemption figure is the client's to top up.
   const p = profileOf(s.transactionType ?? 'freehold_purchase');
-  const redemption = p.type === 'remortgage' && s.redemption.status !== 'not_required' ? s.redemption.redemptionPennies ?? null : null;
+  const redemption = newLending(s) && s.redemption.status !== 'not_required' ? s.redemption.redemptionPennies ?? null : null;
   if (!lines.length && redemption == null) return { expectedPennies: null, receivedPennies, shortfallPennies: 0, surplusPennies: 0, surplusTo: null, lines };
   // What is needed is the sum of the figures asked for; every receipt counts towards it (the client covering a lender's deduction pays more than their own figure).
   const exp = lines.reduce((a, l) => a + l.expectedPennies, 0);
@@ -82,12 +82,15 @@ export const refundsDue = (s: MatterState) => moneyOf(s).refunds.filter((r) => !
  * back to the ISA manager, never the client; an advance goes back to the lender. A deposit already
  * released to the seller at exchange is not ours to return.
  */
+/** Refunds already owed or paid out of the money now in hand, so none of it is sent back twice. */
+export const refundedAlready = (s: MatterState, role?: FundsRole): number => moneyOf(s).refunds.filter((r) => !r.settled && !(s.completion.confirmedAt && r.dueAt >= s.completion.confirmedAt) && (!role || r.toRole === role)).reduce((a, r) => a + (r.amountPennies ?? 0), 0);
+
 export function heldOnAbandon(s: MatterState): Array<{ toRole: FundsRole; amountPennies: number | null; reason: string }> {
   const m = moneyOf(s);
   const out: Array<{ toRole: FundsRole; amountPennies: number | null; reason: string }> = [];
   if (s.deposit.received && !s.exchange.exchangedAt) out.push({ toRole: 'client', amountPennies: s.deposit.amountPennies ?? null, reason: 'The deposit, held for an exchange that will not happen' });
   for (const role of Object.keys(m.received) as FundsRole[]) {
-    const amount = m.received[role] ?? 0;
+    const amount = Math.max(0, (m.received[role] ?? 0) - refundedAlready(s, role));
     if (!amount || role === 'buyer_solicitor' || role === 'incoming_owner') continue;
     out.push({ toRole: role, amountPennies: amount, reason: role === 'isa_provider' ? 'The ISA bonus: it goes back to the ISA manager, not the client' : role === 'lender' ? 'The advance: it goes back to the lender' : "The client's completion money" });
   }
@@ -104,9 +107,10 @@ export const CLIENT_INTEREST = { ratePercent: 1, minimumPennies: 2000 };
 export function interestDue(s: MatterState, until: Date, policy = CLIENT_INTEREST): number {
   const end = s.completion.confirmedAt ? new Date(s.completion.confirmedAt) : until;
   let total = 0;
+  const back = s.moneyWentBack?.at;
   for (const r of s.receipts ?? []) {
     if (!r.amountPennies || r.purpose === 'fees') continue;
-    const days = Math.max(0, (end.getTime() - Date.parse(r.at)) / 86_400_000);
+    const days = Math.max(0, ((back && r.at <= back ? Date.parse(back) : end.getTime()) - Date.parse(r.at)) / 86_400_000);
     total += (r.amountPennies * policy.ratePercent * days) / (100 * 365);
   }
   return Math.round(total);

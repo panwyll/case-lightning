@@ -6,7 +6,7 @@
  *   ACK  an acknowledgement               NTC  a notice or request to another party
  *   DOC  a Word document
  *
- * The number belongs to the template; a version for another kind of case adds -SAL (sale), -REM (remortgage) or -TOE
+ * The number belongs to the template; a version for another kind of case adds -SAL (sale), -REM (remortgage), -DED (a deed or registration on its own) or -TOE
  * (transfer of equity). Codes never change once given, and never move to another template: a new template takes the
  * next free number in its group. tests/unit/template-codes.test.ts fails when a template has no code or a code repeats.
  */
@@ -16,15 +16,18 @@ export const EMAIL_TEMPLATE_CODES: Record<string, string> = {
   balance_request__remortgage: 'UPD-02-REM',
   buildings_insurance_request: 'UPD-03',
   buildings_insurance_request__remortgage: 'UPD-03-REM',
+  buildings_insurance_request__transfer: 'UPD-03-TOE',
   chase_update: 'UPD-04',
   completed: 'UPD-05',
   completed__sale: 'UPD-05-SAL',
   completed__remortgage: 'UPD-05-REM',
   completed__transfer: 'UPD-05-TOE',
+  completed__deed: 'UPD-05-DED',
   completion_statement: 'UPD-06',
   completion_statement__sale: 'UPD-06-SAL',
   completion_statement__remortgage: 'UPD-06-REM',
   completion_statement__transfer: 'UPD-06-TOE',
+  completion_statement__deed: 'UPD-06-DED',
   confirm_with_client: 'UPD-07',
   deposit_request: 'UPD-08',
   email_reply: 'UPD-09',
@@ -51,11 +54,13 @@ export const EMAIL_TEMPLATE_CODES: Record<string, string> = {
   proof_of_funds_request_again: 'UPD-22',
   tax_questions_request: 'UPD-35',
   tax_questions_request_cgt: 'UPD-36',
+  terms_request: 'UPD-37',
   property_forms_request: 'UPD-23',
   qa_routed_to_human: 'UPD-24',
   registration_complete: 'UPD-25',
   registration_complete__remortgage: 'UPD-25-REM',
   registration_complete__transfer: 'UPD-25-TOE',
+  registration_complete__deed: 'UPD-25-DED',
   report_on_title_sent: 'UPD-26',
   request_survey_report: 'UPD-27',
   search_back_all_clear: 'UPD-28',
@@ -79,6 +84,7 @@ export const EMAIL_TEMPLATE_CODES: Record<string, string> = {
   chase_id_documents: 'CHS-10',
   chase_lender_consent: 'CHS-11',
   chase_management_pack: 'CHS-12',
+  chase_management_pack__sale: 'CHS-12-SAL',
   chase_mortgage_offer: 'CHS-13',
   chase_mortgage_offer__transfer: 'CHS-13-TOE',
   chase_mortgage_offer__remortgage: 'CHS-13-REM',
@@ -86,6 +92,7 @@ export const EMAIL_TEMPLATE_CODES: Record<string, string> = {
   chase_ownership_basis__transfer: 'CHS-14-TOE',
   chase_proof_of_funds: 'CHS-15',
   chase_tax_answers: 'CHS-24',
+  chase_terms: 'CHS-25',
   chase_property_forms: 'CHS-16',
   chase_redemption_statement: 'CHS-17',
   chase_retention_release: 'CHS-18',
@@ -105,7 +112,10 @@ export const EMAIL_TEMPLATE_CODES: Record<string, string> = {
   request_discharge: 'NTC-07',
   request_lender_consent: 'NTC-08',
   request_lender_consent__transfer: 'NTC-08-TOE',
+  request_lender_consent__deed: 'NTC-08-DED',
   request_management_pack: 'NTC-09',
+  request_management_pack__sale: 'NTC-09-SAL',
+  undertaking_discharged: 'NTC-12',
   request_redemption_statement: 'NTC-10',
   request_redemption_statement__remortgage: 'NTC-10-REM',
   request_signed_transfer: 'NTC-11',
@@ -137,7 +147,7 @@ export function templateCode(keyOrName: string): string | null {
   return EMAIL_TEMPLATE_CODES[keyOrName] ?? DOC_TEMPLATE_CODES[keyOrName] ?? null;
 }
 
-const VARIANT: Record<string, string> = { freehold_sale: 'sale', leasehold_sale: 'sale', remortgage: 'remortgage', transfer_of_equity: 'transfer' };
+const VARIANT: Record<string, string> = { freehold_sale: 'sale', leasehold_sale: 'sale', remortgage: 'remortgage', transfer_of_equity: 'transfer', deed_registration: 'deed' };
 
 /** The email template a case of this type actually sends for a base key: its own version where there is one ("completed" on a sale is "completed__sale"). */
 export function emailTemplateFor(key: string, transactionType: string | null | undefined): string {

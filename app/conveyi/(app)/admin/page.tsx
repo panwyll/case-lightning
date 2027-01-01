@@ -10,6 +10,7 @@ import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, use
 import { fallbackMatterRef } from '@/lib/ref-name';
 import EmailTemplates from './EmailTemplates';
 import NewMatter from './NewMatter';
+import Quotes, { QuotesDue } from './Quotes';
 import { ADMIN_TABS_IN_NAV, type AdminTab } from '@/app/shared/AppNav';
 import { Suspense } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
@@ -221,6 +222,7 @@ type TabKey = AdminTab;
 
 // One entry per tab — just the label; the section content speaks for itself.
 const TAB_META: Record<TabKey, { label: string; subtitle: string }> = {
+  quotes: { label: 'Quotes', subtitle: '' },
   mywork: { label: 'Tasks', subtitle: '' },
   billing: { label: 'Billing', subtitle: '' },
   workload: { label: 'Workload', subtitle: '' },
@@ -1173,6 +1175,7 @@ function AdminPageInner() {
 
         {tab === 'mywork' && (
           <>
+            <QuotesDue />
             <TaskList who={assignee} sort={taskSort} q={taskQ} />
           </>
         )}
@@ -1236,6 +1239,7 @@ function AdminPageInner() {
         )}
 
 
+        {tab === 'quotes' && <Quotes />}
         {tab === 'templates' && <EmailTemplates />}
 
         {tab === 'docpacks' && <DocPacks />}

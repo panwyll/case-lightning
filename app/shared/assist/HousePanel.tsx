@@ -330,6 +330,7 @@ const CONTACT_ROLES: [string, string][] = [
   ['OTHER_SIDE', 'Other side'],
   ['AGENT', 'Estate agent'],
   ['LENDER', 'Lender'],
+  ['MANAGING_AGENT', 'Managing agent or landlord'],
   ['FAMILY', 'Family'],
   ['OUR_FIRM', 'Our firm'],
   ['OTHER', 'Other'],

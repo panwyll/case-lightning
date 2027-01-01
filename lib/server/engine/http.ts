@@ -3,12 +3,14 @@
  * the commands a human may issue. Everything the machine treats as automation-only
  * (search_extracted, record_chase, …) is deliberately NOT expressible here.
  */
+import { DEED_JOB_IDS, type DeedJobId } from './deed-jobs';
+import { SCENARIO_IDS, type ScenarioId } from './case-scenarios';
 import { CASE_SHAPES } from './shapes';
 import { WAIT_KEYS } from './types';
 import { z } from 'zod';
 import type { SessionUser } from '../types';
 import { ForbiddenError } from '../session';
-import { CLIENT_DECISION_SUBJECTS, NOTE_KINDS, TRANSACTION_TYPES, ISSUE_PAID_BY, ABANDON_REASONS, DECISION_OPTIONS, SEARCH_TYPES, PAYEE_KINDS, SOURCE_CHANNELS, SUB_FLOWS, TRUST_LEVELS, VERIFICATION_METHODS, type Engagement } from './types';
+import { CLIENT_DECISION_SUBJECTS, NOTE_KINDS, TRANSACTION_TYPES, TERMS_HOW, ISSUE_PAID_BY, ABANDON_REASONS, AUCTION_RESULTS, DECISION_OPTIONS, SEARCH_TYPES, PAYEE_KINDS, SOURCE_CHANNELS, SUB_FLOWS, TRUST_LEVELS, VERIFICATION_METHODS, type Engagement } from './types';
 import { ISSUE_KINDS, ISSUE_RESOLUTIONS, ISSUE_SEVERITIES, REFER_TO } from './issues';
 import type { Command } from './machine';
 
@@ -41,7 +43,7 @@ const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'YYYY-MM-DD');
 
 /** Commands a user may POST to /matters/:id/engine. Mirrors machine.ts USER_COMMANDS. */
 export const userCommandSchema = z.discriminatedUnion('type', [
-  z.object({ type: z.literal('enrol'), transactionType: z.enum(TRANSACTION_TYPES).nullish(), requireProofOfFunds: z.boolean().nullish(), requireExchangeAuthority: z.boolean().nullish(), parties: z.number().int().min(1).max(4).nullish(), hasExistingMortgage: z.boolean().nullish(), considerationPennies: z.number().int().nonnegative().nullish(), hasLender: z.boolean(), requiredSearches: z.array(searchType).optional(), targetExchangeDate: isoDate.nullish(), targetCompletionDate: isoDate.nullish(), counterpartyType: z.enum(['internal', 'external']).nullish(), shadowMode: z.boolean().optional(), shapes: z.array(z.enum(CASE_SHAPES)).max(8).optional(), partyNames: z.array(z.string().min(1).max(120)).max(4).optional(), attorneys: z.array(z.string().min(1).max(120)).max(4).optional(), officers: z.array(z.string().min(1).max(120)).max(10).optional(), executors: z.array(z.string().min(1).max(120)).max(6).optional(), occupiers: z.array(z.string().min(1).max(120)).max(6).optional(), sdlt: z.object({ firstTimeBuyer: z.boolean(), additionalProperty: z.boolean(), nonUkResident: z.boolean(), mixedUse: z.boolean().optional(), linkedConsiderationPennies: z.number().int().nonnegative().nullish() }).nullish() }),
+  z.object({ type: z.literal('enrol'), deedJob: z.enum(DEED_JOB_IDS as [DeedJobId, ...DeedJobId[]]).nullish(), transactionType: z.enum(TRANSACTION_TYPES).nullish(), requireProofOfFunds: z.boolean().nullish(), requireExchangeAuthority: z.boolean().nullish(), parties: z.number().int().min(1).max(4).nullish(), hasExistingMortgage: z.boolean().nullish(), considerationPennies: z.number().int().nonnegative().nullish(), hasLender: z.boolean(), requiredSearches: z.array(searchType).optional(), targetExchangeDate: isoDate.nullish(), targetCompletionDate: isoDate.nullish(), counterpartyType: z.enum(['internal', 'external']).nullish(), shadowMode: z.boolean().optional(), shapes: z.array(z.enum(CASE_SHAPES)).max(8).optional(), partyNames: z.array(z.string().min(1).max(120)).max(4).optional(), attorneys: z.array(z.string().min(1).max(120)).max(4).optional(), officers: z.array(z.string().min(1).max(120)).max(10).optional(), executors: z.array(z.string().min(1).max(120)).max(6).optional(), occupiers: z.array(z.string().min(1).max(120)).max(6).optional(), sdlt: z.object({ firstTimeBuyer: z.boolean(), additionalProperty: z.boolean(), nonUkResident: z.boolean(), mixedUse: z.boolean().optional(), linkedConsiderationPennies: z.number().int().nonnegative().nullish() }).nullish() }),
   z.object({ type: z.literal('add_party'), name: z.string().min(1).max(120), role: z.enum(['buyer', 'seller', 'owner', 'donor', 'attorney', 'director', 'executor']) }),
   z.object({ type: z.literal('set_funding'), hasLender: z.boolean(), reason: z.string().min(3).max(300) }),
   z.object({ type: z.literal('record_survey_plan'), plan: z.enum(['none', 'booked']), date: isoDate.nullish(), note: z.string().max(500).nullish() }),
@@ -67,7 +69,7 @@ export const userCommandSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('request_id_check'), party: z.string().max(80).nullish() }),
   z.object({ type: z.literal('raise_enquiry'), enquiryId: z.string().min(1).max(60).nullish(), subject: z.string().min(1).max(500), origin: z.object({ issueId: z.string().min(1).max(60).optional() }).nullish() }),
   z.object({ type: z.literal('deposit_received'), amountPennies: z.number().int().nonnegative().nullish() }),
-  z.object({ type: z.literal('contracts_exchanged'), completionDate: isoDate, exchangedAt: z.string().datetime().nullish(), formula: z.string().max(12).nullish(), spokeWith: z.string().max(160).nullish(), depositRoute: z.enum(['held_by_us', 'sent_to_seller_solicitor', 'up_the_chain']).nullish() }),
+  z.object({ type: z.literal('contracts_exchanged'), completionDate: isoDate.nullish(), onNotice: z.boolean().nullish(), exchangedAt: z.string().datetime().nullish(), formula: z.string().max(12).nullish(), spokeWith: z.string().max(160).nullish(), depositRoute: z.enum(['held_by_us', 'sent_to_seller_solicitor', 'up_the_chain']).nullish() }),
   z.object({ type: z.literal('completion_statement_generated'), documentId: z.string().uuid().nullish(), balancePennies: z.number().int().nullish() }),
   z.object({ type: z.literal('funds_requested'), fromRole: z.enum(['lender', 'client', 'isa_provider']), amountPennies: z.number().int().nonnegative().nullish(), bankDetailsId: z.string().min(1).max(60) }),
   // Addendum 2 — payment verification
@@ -87,6 +89,9 @@ export const userCommandSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('formula_c_release_given'), until: z.string().max(40), givenTo: z.string().min(1).max(200) }),
   z.object({ type: z.literal('formula_c_release_lapsed'), reason: z.string().min(1).max(500) }),
   z.object({ type: z.literal('record_deal_event'), event: z.enum(['contract_race', 'lockout', 'reservation', 'renegotiated', 'sitting_tenant', 'nominee', 'buy_out', 'incentive', 'deposit_direct', 'separate_lender_solicitor']), detail: z.string().min(1).max(1000), until: z.string().max(10).nullish(), amountPennies: z.number().int().nonnegative().nullish() }),
+  z.object({ type: z.literal('record_scenario'), scenario: z.enum(SCENARIO_IDS as [ScenarioId, ...ScenarioId[]]), detail: z.string().min(1).max(1000), from: isoDate.nullish() }),
+  z.object({ type: z.literal('replace_buyer'), buyerName: z.string().min(1).max(300), pricePennies: z.number().int().positive().nullish() }),
+  z.object({ type: z.literal('reopen_case'), reason: z.string().min(1).max(1000) }),
   z.object({ type: z.literal('record_property_event'), event: z.enum(['damaged', 'not_vacant', 'early_access', 'seller_stays', 'boundary_mismatch', 'adverse_possession', 'deeds_lost', 'land_charge_entry', 'searches_declined', 'landlord_missing', 'spray_foam', 'non_standard_construction', 'rights_of_light', 'proprietor_dissolved', 'separate_title', 'party_wall', 'ransom_strip', 'cross_border', 'lease_extension_notice', 'freeholder_dissolved', 'lease_breach', 'enfranchisement_in_progress', 'lease_plan_mismatch', 'bsa_non_qualifying', 'bsa_landlord_certificate', 'bsa_remediation', 'bsa_higher_risk', 'ews1', 'raac_hac', 'mundic', 'knotweed', 'subsidence', 'green_deal', 'failed_insulation', 'oil_tank', 'septic_discharge', 'care_charge', 'short_sale']), detail: z.string().min(1).max(1000) }),
   z.object({ type: z.literal('final_bill_delivered'), amountPennies: z.number().int().nonnegative(), documentId: z.string().uuid().nullish(), balanceLeftPennies: z.number().int().nonnegative().nullish() }),
   z.object({ type: z.literal('completion_payment_sent'), reference: z.string().min(1).max(120), sentAt: z.string().max(40).nullish() }),
@@ -102,7 +107,7 @@ export const userCommandSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('add_shape'), shape: z.string().min(1).max(60) }),
   z.object({ type: z.literal('sar_made'), note: z.string().max(1000).nullish() }),
   z.object({ type: z.literal('daml_response'), decision: z.enum(['granted', 'refused']), note: z.string().max(1000).nullish() }),
-  z.object({ type: z.literal('record_sdlt_facts'), wales: z.boolean().nullish(), mainResidence: z.boolean().nullish(), anyEverOwned: z.boolean().nullish(), anyOwnsOther: z.boolean().nullish(), replacing: z.boolean().nullish(), replacingFirst: z.boolean().nullish(), anyNonResident: z.boolean().nullish(), mixedUse: z.boolean().nullish(), debtAssumedPennies: z.number().int().nonnegative().nullish(), soMarketValue: z.boolean().nullish(), soMarketValuePennies: z.number().int().nonnegative().nullish(), otherHomeIs: z.preprocess((v) => (v === '' ? null : typeof v === 'string' ? v.trim().toLowerCase().replace(/[\s-]+/g, '_') : v), z.enum(['dwelling', 'share', 'abroad', 'inherited_share', 'childs', 'commercial', 'caravan', 'short_lease', 'partnership_or_trust', 'under_40k']).nullable()).optional(), otherHoldings: z.array(z.object({ type: z.enum(['dwelling', 'share', 'abroad', 'inherited_share', 'childs', 'commercial', 'caravan', 'short_lease', 'partnership_or_trust']), valuePennies: z.number().int().nonnegative().nullish(), sharePercent: z.number().min(0).max(100).nullish(), inheritedOn: z.string().max(10).nullish(), combinedUnderHalf: z.boolean().optional(), unexpiredYears: z.number().nonnegative().nullish() })).max(10).nullish(), spouseOwns: z.boolean().optional(), spouseSeparated: z.boolean().optional(), dwellingsInPurchase: z.preprocess((v) => (v === '' || v == null ? null : Number(v)), z.number().nonnegative().nullable()).optional(), annexeUnderThird: z.boolean().optional(), crownEmployee: z.boolean().optional(), companyRelief: z.enum(['rental', 'development', 'trading', 'employee']).nullish(), buyerType: z.enum(['discretionary_trust', 'bare_trust', 'personal_representatives', 'partnership', 'charity']).nullish(), vatPennies: z.number().int().nonnegative().nullish(), partExchangePennies: z.number().int().nonnegative().nullish(), uninhabitableClaim: z.boolean().optional(), newLeaseRentPennies: z.number().int().nonnegative().nullish(), newLeaseTermYears: z.preprocess((v) => (v === '' || v == null ? null : Number(v)), z.number().nonnegative().nullable()).optional(), statutoryExtension: z.boolean().optional(), betweenSpouses: z.boolean().optional(), welshPercent: z.preprocess((v) => (v === '' || v == null ? null : Number(v)), z.number().nonnegative().nullable()).optional() }),
+  z.object({ type: z.literal('record_sdlt_facts'), wales: z.preprocess((v) => (v === 'wales' ? true : v === 'england' ? false : v === '' ? null : v), z.boolean().nullish()).optional(), soldMainHome: z.boolean().nullish(), nonResidentCouple: z.boolean().nullish(), linkedConsiderationPennies: z.number().int().nonnegative().nullish(), linkedGroundsOnly: z.boolean().nullish(), mainResidence: z.boolean().nullish(), anyEverOwned: z.boolean().nullish(), anyOwnsOther: z.boolean().nullish(), replacing: z.boolean().nullish(), replacingFirst: z.boolean().nullish(), anyNonResident: z.boolean().nullish(), mixedUse: z.boolean().nullish(), debtAssumedPennies: z.number().int().nonnegative().nullish(), soMarketValue: z.boolean().nullish(), soMarketValuePennies: z.number().int().nonnegative().nullish(), connectedMarketValuePennies: z.number().int().nonnegative().nullish(), otherHomeIs: z.preprocess((v) => (v === '' ? null : typeof v === 'string' ? v.trim().toLowerCase().replace(/[\s-]+/g, '_') : v), z.enum(['dwelling', 'share', 'abroad', 'inherited_share', 'childs', 'commercial', 'caravan', 'short_lease', 'partnership_or_trust', 'under_40k']).nullable()).optional(), otherHoldings: z.array(z.object({ type: z.enum(['dwelling', 'share', 'abroad', 'inherited_share', 'childs', 'commercial', 'caravan', 'short_lease', 'partnership_or_trust']), valuePennies: z.number().int().nonnegative().nullish(), sharePercent: z.number().min(0).max(100).nullish(), inheritedOn: z.string().max(10).nullish(), combinedUnderHalf: z.boolean().optional(), unexpiredYears: z.number().nonnegative().nullish() })).max(10).nullish(), spouseOwns: z.boolean().optional(), spouseSeparated: z.boolean().optional(), dwellingsInPurchase: z.preprocess((v) => (v === '' || v == null ? null : Number(v)), z.number().nonnegative().nullable()).optional(), annexeUnderThird: z.boolean().optional(), crownEmployee: z.boolean().optional(), companyRelief: z.preprocess((v) => (v === '' ? null : v), z.enum(['rental', 'development', 'trading', 'employee', 'public', 'farmhouse', 'lender', 'housing_cooperative']).nullish()).optional(), buyerType: z.preprocess((v) => (v === '' ? null : v), z.enum(['discretionary_trust', 'bare_trust', 'personal_representatives', 'partnership', 'charity']).nullish()).optional(), vatPennies: z.number().int().nonnegative().nullish(), partExchangePennies: z.number().int().nonnegative().nullish(), uninhabitableClaim: z.boolean().optional(), newLeaseRentPennies: z.number().int().nonnegative().nullish(), newLeaseTermYears: z.preprocess((v) => (v === '' || v == null ? null : Number(v)), z.number().nonnegative().nullable()).optional(), statutoryExtension: z.boolean().optional(), addingToOwnHome: z.boolean().optional(), betweenSpouses: z.boolean().optional(), welshPercent: z.preprocess((v) => (v === '' || v == null ? null : Number(v)), z.number().nonnegative().nullable()).optional() }),
   z.object({ type: z.literal('record_cgt_facts'), mainResidenceThroughout: z.boolean().nullish(), ukResident: z.boolean().nullish(), absencesOrLet: z.boolean().optional(), businessUse: z.boolean().optional(), groundsOverHalfHectare: z.boolean().optional(), anotherResidence: z.boolean().optional(), partOfGarden: z.boolean().optional(), sellerType: z.enum(['company', 'personal_representatives', 'trustees']).nullish(), giftToConnected: z.boolean().optional(), taxRetentionPennies: z.number().int().nonnegative().nullish() }),
   z.object({ type: z.literal('longstop_date_recorded'), date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/) }),
   z.object({ type: z.literal('record_other_charge'), chargee: z.string().min(1).max(160), text: z.string().max(600).nullish() }),
@@ -113,6 +118,13 @@ export const userCommandSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('undertaking_given'), to: z.string().min(1).max(200), terms: z.string().min(1).max(1000) }),
   z.object({ type: z.literal('undertaking_discharged'), note: z.string().max(500).nullish() }),
   z.object({ type: z.literal('completion_information_received'), undertakingToRedeem: z.boolean().nullish(), documentId: z.string().uuid().nullish(), chargesCovered: z.array(z.string().max(160)).max(10).nullish() }),
+  z.object({ type: z.literal('return_client_money') }),
+  z.object({ type: z.literal('client_money_reviewed'), reason: z.string().min(1).max(500), reviewOn: isoDate }),
+  z.object({ type: z.literal('request_terms') }),
+  z.object({ type: z.literal('request_deposit') }),
+  z.object({ type: z.literal('terms_agreed'), how: z.enum(TERMS_HOW), agreedOn: isoDate.nullish(), startNow: z.boolean().nullish(), documentId: z.string().uuid().nullish() }),
+  z.object({ type: z.literal('records_destroyed'), what: z.enum(['cdd', 'file']) }),
+  z.object({ type: z.literal('records_kept_longer'), what: z.enum(['cdd', 'file']), until: isoDate, reason: z.string().min(1).max(500) }),
   z.object({ type: z.literal('refund_paid'), refundId: z.string().min(1).max(40), reference: z.string().min(1).max(120) }),
   // transaction types (docs/transaction-types.md)
   z.object({ type: z.literal('request_property_forms'), forms: z.array(z.string().max(10)).min(1).max(6).optional() }),
@@ -145,12 +157,13 @@ export const userCommandSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('chase_now'), waitKey: z.enum(WAIT_KEYS), subject: z.string().max(120).nullish() }),
   z.object({ type: z.literal('send_report_on_title') }),
   // Eventualities (docs/engine-eventualities.md).
-  z.object({ type: z.literal('abandon_matter'), reason: z.enum(ABANDON_REASONS), detail: z.string().max(2000).nullish() }),
+  z.object({ type: z.literal('abandon_matter'), reason: z.enum(ABANDON_REASONS), ground: z.string().max(40).nullish(), detail: z.string().max(2000).nullish() }),
+  z.object({ type: z.literal('auction_result'), result: z.enum(AUCTION_RESULTS), on: isoDate, completionDate: isoDate.nullish(), depositPennies: z.number().int().positive().nullish(), detail: z.string().max(1000).nullish() }),
   z.object({ type: z.literal('set_clients'), names: z.array(z.string().min(1).max(120)).min(1).max(8), reason: z.string().max(500).nullish() }),
   z.object({ type: z.literal('record_chain_consent'), given: z.boolean(), reason: z.string().max(500).nullish() }),
   z.object({ type: z.literal('set_target_dates'), targetExchangeDate: isoDate.nullish(), targetCompletionDate: isoDate.nullish(), reason: z.string().max(500).nullish() }),
   z.object({ type: z.literal('change_completion_date'), completionDate: isoDate, reason: z.string().max(500).nullish() }),
-  z.object({ type: z.literal('notice_to_complete_served'), servedBy: z.enum(['buyer', 'seller']), servedAt: z.string().datetime().nullish(), expiresAt: isoDate, documentId: z.string().uuid() }),
+  z.object({ type: z.literal('notice_to_complete_served'), servedBy: z.enum(['buyer', 'seller']), servedAt: z.string().datetime().nullish(), expiresAt: isoDate, documentId: z.string().uuid().nullish() }),
   z.object({ type: z.literal('mortgage_offer_withdrawn'), reason: z.string().min(1).max(500), lender: z.string().max(200).nullish() }),
   z.object({ type: z.literal('withdraw_enquiry'), enquiryId: z.string().min(1).max(60), reason: z.string().min(1).max(500) }),
   z.object({ type: z.literal('hmlr_requisition_received'), documentId: z.string().uuid(), reference: z.string().max(100).nullish(), deadline: isoDate.nullish(), text: z.string().max(2000).nullish() }),
@@ -161,7 +174,7 @@ export const userCommandSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('set_issue_severity'), issueId: z.string().min(1).max(60), severity: z.enum(ISSUE_SEVERITIES), reason: z.string().min(1).max(500) }),
   z.object({ type: z.literal('client_decision_recorded'), subject: z.enum(CLIENT_DECISION_SUBJECTS), decision: z.string().min(1).max(40), note: z.string().max(2000).nullish(), evidenceDocumentId: z.string().uuid().nullish(), scope: z.array(z.string().max(40)).max(20).nullish(), party: z.string().max(160).nullish() }),
   z.object({ type: z.literal('close_matter'), reason: z.string().max(500).nullish() }),
-  z.object({ type: z.literal('update_issue'), issueId: z.string().min(1).max(60), status: z.enum(['open', 'negotiating']), note: z.string().max(4000).nullish(), gate: z.enum(['exchange', 'completion', 'none']).nullish(), party: z.string().max(120).nullish(), resolveBy: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullish(), referredTo: z.enum(REFER_TO).nullish() }),
+  z.object({ type: z.literal('update_issue'), issueId: z.string().min(1).max(60), status: z.enum(['open', 'negotiating']), note: z.string().max(4000).nullish(), gate: z.enum(['exchange', 'completion', 'none']).nullish(), party: z.string().max(120).nullish(), resolveBy: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullish(), dateLabel: z.string().max(120).nullish(), dateMet: z.string().max(120).nullish(), referredTo: z.enum(REFER_TO).nullish() }),
   z.object({ type: z.literal('resolve_issue'), issueId: z.string().min(1).max(60), resolution: z.enum(ISSUE_RESOLUTIONS), note: z.string().max(4000).nullish(), newPricePennies: z.number().int().positive().nullish(), costPennies: z.number().int().nonnegative().nullish(), paidBy: z.enum(ISSUE_PAID_BY).nullish(), details: z.record(z.string(), z.union([z.string().max(500), z.number(), z.boolean(), z.null()])).nullish(), documentId: z.string().uuid().nullish() }),
   // proof of funds (service-level: the route issues the form and sends it) and leasehold
   z.object({ type: z.literal('request_proof_of_funds'), noteToClient: z.string().max(1000).nullish() }),
@@ -171,7 +184,7 @@ export const userCommandSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('management_pack_requested'), from: z.string().min(1).max(200), reference: z.string().max(100).nullish() }),
   z.object({ type: z.literal('notice_of_assignment_served'), servedOn: z.string().min(1).max(200), reference: z.string().max(100).nullish() }),
   z.object({ type: z.literal('withdraw_issue'), issueId: z.string().min(1).max(60), reason: z.string().min(1).max(1000) }),
-  z.object({ type: z.literal('mark_issue_fatal'), issueId: z.string().min(1).max(60), reason: z.string().min(1).max(2000), abandonReason: z.enum(ABANDON_REASONS).nullish() }),
+  z.object({ type: z.literal('mark_issue_fatal'), issueId: z.string().min(1).max(60), reason: z.string().min(1).max(2000), ground: z.string().max(40).nullish(), abandonReason: z.enum(ABANDON_REASONS).nullish() }),
   z.object({ type: z.literal('record_price_change'), toPennies: z.number().int().positive(), reason: z.string().min(1).max(500) }),
   z.object({ type: z.literal('contract_approved'), note: z.string().max(500).nullish() }),
   // notes and call transcripts (docs/intake.md) — the service reads the note before it lands
@@ -195,6 +208,8 @@ export function toCommand(input: UserCommandInput, userId: string): Command | nu
     case 'request_id_check':
     case 'request_proof_of_funds':
     case 'request_tax_answers':
+    case 'request_terms':
+    case 'request_deposit':
     case 'draft_report_on_title':
     case 'draft_completion_statement':
     case 'draft_notice_to_complete':

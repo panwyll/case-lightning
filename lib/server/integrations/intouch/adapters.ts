@@ -24,6 +24,7 @@ import { InTouchError } from './types';
 import type { InTouchCase, InTouchConnectionRow, InTouchDocument, InTouchParty, InTouchSyncSummary } from './types';
 import type { InTouchMirrorRef, InTouchMirrorStore, InTouchSyncDeps } from './sync';
 import { enrolIfUntracked } from '../../engine/enrol';
+import { deedJobIn } from '../../engine/deed-jobs';
 
 /**
  * A firm's own InTouch credentials: which InTouch host it is on, the API key it generated
@@ -301,7 +302,9 @@ export class PgInTouchMirrorStore implements InTouchMirrorStore {
       // A case InTouch has had for more than a couple of days is under way: placed from its files before anything is sent.
       const underWay = !!c.createdAt && Date.now() - Date.parse(c.createdAt) > 2 * 86_400_000;
       // The transaction as InTouch has it (template and tenure): a leasehold purchase, a remortgage, a transfer of equity.
-      if (res.created) await enrolIfUntracked(tenantId, res.matterId, extras.createdBy ?? 'system', { placing: underWay ? 'Taken on from InTouch part-way through' : null, transactionType: transactionTypeFor(c) }).catch(() => {});
+      // A template named for a deed with no sale ("Lease Extension") runs as that job.
+      const job = deedJobIn(c.templateText ?? '');
+      if (res.created) await enrolIfUntracked(tenantId, res.matterId, extras.createdBy ?? 'system', { placing: underWay ? 'Taken on from InTouch part-way through' : null, transactionType: job ? 'deed_registration' : transactionTypeFor(c), ...(job ? { deedJob: job, hasLender: false } : {}) }).catch(() => {});
       return res;
     });
   }

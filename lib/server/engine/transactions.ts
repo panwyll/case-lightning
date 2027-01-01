@@ -5,6 +5,7 @@
  * lifecycle reads. The commands, gates and requirements consult the profile; nothing is
  * duplicated per type.
  */
+import { deedJob } from './deed-jobs';
 import type { SearchType, Stage, SubFlow, TransactionType } from './types';
 import type { Workstream } from './issues';
 
@@ -198,12 +199,44 @@ export const TRANSACTION_PROFILES: Record<TransactionType, TransactionProfile> =
     subflows: ['id_check', 'title', 'chase'],
     defaultSearches: [],
     counterparty: 'the other party / their solicitor',
-    fundsFrom: ['incoming_owner'],
+    fundsFrom: ['lender', 'incoming_owner'],
     registration: 'ap1',
-    note: "Ownership changes without a sale: identity of every party, the lender's consent where the property is charged, the basis of co-ownership decided by the clients (a declaration of trust where tenants in common), the transfer deed executed, SDLT where there is consideration, the transfer registered.",
+    note: "A new mortgage taken with it runs the lender's steps too (offer, deed, certificate, redemption of the old one). Ownership changes without a sale: identity of every party, the lender's consent where the property is charged, the basis of co-ownership decided by the clients (a declaration of trust where tenants in common), the transfer deed executed, SDLT where there is consideration, the transfer registered.",
+  },
+  deed_registration: {
+    type: 'deed_registration',
+    label: 'Deed or registration',
+    side: 'owner',
+    tenure: 'any',
+    hasExchange: false,
+    stages: NO_EXCHANGE_STAGES,
+    stageLabels: { pre_contract: 'Title & document', pre_completion: 'Signing', completed: 'Completed', post_completion: 'Registration' },
+    stageGates: {
+      instruction: ['ID / AML check resolved (every party)'],
+      pre_contract: ['title resolved', "lender's consent received (charged property, where the job needs it)", 'the document agreed (the job\'s own steps)', 'no open issue holding'],
+      pre_completion: ['the deed signed by every party (where there is one)', "the client's money received and paid across (where any is due)", 'completion confirmed'],
+      completed: ['tax return filed, or recorded as not required (£40,000 or more paid for land)', 'application lodged at HM Land Registry'],
+      post_completion: ['HMLR requisitions answered', 'registration confirmed'],
+    },
+    expectedWorkingDays: { instruction: 3, pre_contract: 25, pre_completion: 8, completed: 5, post_completion: 25 },
+    workstreams: ['id_aml', 'title', 'lender_consent', 'completion', 'registration'],
+    subflows: ['id_check', 'title', 'chase'],
+    defaultSearches: [],
+    counterparty: 'the other party / their solicitor',
+    fundsFrom: ['client'],
+    registration: 'ap1',
+    note: 'Work on a property the client already owns or has inherited: a lease extension, a deed of variation, staircasing, an assent, a first registration, a declaration of trust, a severance, an easement, a restriction. The job (deed-jobs.ts) says which deed is signed, whether money or tax is involved, and what is lodged.',
   },
 };
 
 export const profileOf = (type: TransactionType | null | undefined): TransactionProfile => TRANSACTION_PROFILES[type ?? 'freehold_purchase'];
+/** The profile of this case: a job of ours that changes nothing on the register (advice, a tax refund, acting for the landlord) ends at completion. */
+/** The priority search form: OS2 for part of a title (a plot on a new estate), OS1 for the whole. */
+export const priorityForm = (s: { shapes?: readonly string[] | null }): 'OS1' | 'OS2' => (s.shapes?.includes('new_build') ? 'OS2' : 'OS1');
+/** A park home is a chattel on a pitch: no registered title, no priority search, no Stamp Duty. */
+export const notLand = (s: { shapes?: readonly string[] | null }): boolean => !!s.shapes?.includes('park_home');
+export const profileFor = (s: { transactionType: TransactionType | null; deedJob?: string | null; shapes?: readonly string[] | null }): TransactionProfile => { const p = profileOf(s.transactionType); if (notLand(s)) return { ...p, registration: 'none' }; const job = p.type === 'deed_registration' ? deedJob(s.deedJob) : null; return job && !job.form ? { ...p, registration: 'none' } : p; };
+/** Who the other solicitor acts for, in a sentence: on work with no sale there is no buyer or seller. */
+export const otherSolicitor = (s: { transactionType: TransactionType | null; deedJob?: string | null }): string => { const side = profileOf(s.transactionType).side; return side === 'seller' ? "the buyer's solicitor" : side === 'buyer' ? "the seller's solicitor" : deedJob(s.deedJob)?.otherWord || "the other side's solicitor"; };
 export const isSale = (type: TransactionType | null | undefined): boolean => profileOf(type).side === 'seller';
 export const isPurchase = (type: TransactionType | null | undefined): boolean => profileOf(type).side === 'buyer';

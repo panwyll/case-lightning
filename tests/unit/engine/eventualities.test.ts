@@ -48,7 +48,10 @@ test('abandonment: the client withdraws mid pre-contract — the matter closes t
   await assert.rejects(h.svc.searchReturned(TENANT, MATTER, 'CON29', h.doc(searchClear('CON29'))), /abandoned/);
   h.advanceDays(30);
   assert.deepEqual(await h.svc.tick(TENANT, MATTER), { chases: 0, escalations: 0 }, 'no chases on a dead matter');
-  assert.equal((await h.store.listActiveMatters(TENANT)).length, 0, 'off the sweep');
+  assert.equal((await h.store.listActiveMatters(TENANT)).length, 1, 'still listed: the bill for the work done is not settled');
+  await h.svc.run(TENANT, MATTER, { type: 'final_bill_delivered', actor: USER, amountPennies: 0 });
+  for (const p of Object.values((await h.svc.getState(TENANT, MATTER)).proposals).filter((x) => x.status === 'pending')) await h.svc.resolveDecision(TENANT, MATTER, p.eventId, USER, 'reject', 'Told them by phone');
+  assert.equal((await h.store.listActiveMatters(TENANT)).length, 0, 'off the sweep once nothing is owed');
   const c = await h.svc.run(TENANT, MATTER, { type: 'record_correction', actor: USER, aboutEventId: r.events[0].id, reason: 'Abandoned in error — the seller came back; a new matter was opened' });
   assert.equal(c.events[0].type, 'correction_recorded');
   assert.equal(c.state.corrections, 1);

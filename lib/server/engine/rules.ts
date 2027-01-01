@@ -179,7 +179,7 @@ export function leaseFlags(l: LeaseFacts, lenderMinUnexpiredYears: number | null
     flags.push({ code: 'SHORT_LEASE', severity: l.unexpiredYears < SHORT_LEASE_YEARS.serious ? 'high' : 'medium', description: `${l.unexpiredYears} years unexpired${l.unexpiredYears < SHORT_LEASE_YEARS.serious ? ' — below 80, marriage value applies to an extension and many lenders will not lend' : ' — near the point lenders and buyers start to discount'}.`, locator: l.locator });
   }
   if (l.groundRentPenniesPa != null && l.groundRentPenniesPa > GROUND_RENT_FLAG_PENNIES_PA) {
-    flags.push({ code: 'GROUND_RENT_HIGH', severity: 'medium', description: `Ground rent £${(l.groundRentPenniesPa / 100).toLocaleString('en-GB')} a year exceeds the assured-tenancy threshold; lender acceptability must be checked.`, locator: l.locator });
+    flags.push({ code: 'GROUND_RENT_HIGH', severity: 'medium', description: `Ground rent £${(l.groundRentPenniesPa / 100).toLocaleString('en-GB')} a year is above many lenders' limits: check the lender's requirements and what it rises to.`, locator: l.locator });
   }
   if (l.groundRentReview && /doubl|x\s?2|twice|compound/i.test(l.groundRentReview)) {
     flags.push({ code: 'GROUND_RENT_DOUBLING', severity: 'high', description: `Ground rent review clause: "${l.groundRentReview}". Doubling rents are refused by many lenders; a deed of variation may be needed.`, locator: l.locator });

@@ -45,7 +45,8 @@ export function CompletionSheet({ contract, docs, context, busy, onSubmit, onCan
   const missing: string[] = [];
   if (contract.documentRequired && !documentId) missing.push(contract.documentLabel ?? 'the document');
   if (documentId && !read) missing.push('open the document');
-  for (const f of contract.fields ?? []) if (f.required && !(values[f.key] ?? '').trim()) missing.push(f.label.toLowerCase());
+  const misshapen = (f: { key: string; pattern?: string }) => { const v = (values[f.key] ?? '').replace(/\s/g, ''); return !!f.pattern && !!v && !new RegExp(f.pattern).test(v); };
+  for (const f of contract.fields ?? []) if ((f.required && !(values[f.key] ?? '').trim()) || misshapen(f)) missing.push(f.label.toLowerCase());
   for (const c of contract.checklist ?? []) if (!ticks[c.key]) missing.push(c.label.toLowerCase());
   if (contract.party && !party.who.trim()) missing.push('who confirmed');
 
@@ -100,7 +101,7 @@ export function CompletionSheet({ contract, docs, context, busy, onSubmit, onCan
           <option value="">{f.required ? 'Choose…' : 'None'}</option>
           {(f.options ?? []).map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
         </select>
-      ), f.key) : row(f.label, (
+      ), f.key) : row(f.label, (<>
         <input
           className="ep-input"
           type={f.kind === 'date' ? 'date' : f.kind === 'datetime' ? 'datetime-local' : f.kind === 'number' ? 'number' : 'text'}
@@ -111,7 +112,8 @@ export function CompletionSheet({ contract, docs, context, busy, onSubmit, onCan
           title={f.hint}
           style={{ width: f.kind === 'names' ? 360 : 200, maxWidth: '100%' }}
         />
-      ), f.key))}
+        {misshapen(f) && f.patternSays && <div style={{ fontSize: 12.5, color: '#b91c1c', fontWeight: 600, marginTop: 4 }}>{f.patternSays}</div>}
+      </>      ), f.key))}
       {contract.checklist?.map((c) => row('', (
         <label className="cs-tick"><input type="checkbox" checked={!!ticks[c.key]} onChange={(e) => setTicks({ ...ticks, [c.key]: e.target.checked })} />{c.label}</label>
       ), c.key))}
@@ -119,7 +121,7 @@ export function CompletionSheet({ contract, docs, context, busy, onSubmit, onCan
         <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
           <input className="ep-input" placeholder="Who" value={party.who} onChange={(e) => setParty({ ...party, who: e.target.value })} style={{ width: 200 }} />
           <select className="ep-input" value={party.channel} onChange={(e) => setParty({ ...party, channel: e.target.value })}>
-            {['email', 'phone', 'in person', 'letter', 'portal'].map((c) => <option key={c} value={c}>{c}</option>)}
+            {['email', 'phone', 'in person', 'letter', 'portal'].map((c) => <option key={c} value={c}>{c.replace(/(^|\s)[a-z]/g, (x) => x.toUpperCase())}</option>)}
           </select>
           <input className="ep-input" type="date" value={party.at} onChange={(e) => setParty({ ...party, at: e.target.value })} />
         </div>

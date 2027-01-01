@@ -1,5 +1,8 @@
 'use client';
+import { otherSolicitor } from '@/lib/server/engine/transactions';
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { claimsEnclosure } from '@/lib/enclosure';
+import { MAIL_TOOLS_CSS, MailTools, NOT_ATTACHABLE, type CaseDoc } from './MailTools';
 import { createPortal } from 'react-dom';
 import { PasswordInput } from './PasswordInput';
 import { BusyButton } from './BusyButton';
@@ -9,7 +12,7 @@ import { AddressAndSend, addressFor } from './AddressAndSend';
 import { uploadCaseFile } from './uploadCaseFile';
 import { Mail, Calendar, Check, Upload, CheckCircle, CreditCard, User, Shield, Building, Users, Ban, Hand, Search } from '@/app/shared/icons';
 import { SEVERITIES, SEVERITY_CSS, SEVERITY_LABEL, type Severity } from './severity';
-import { fmtDay, pretty, type Api, type CaseDocument, type EngineState, type IssueCatalogue, type IssueRow, type IssueStepView, type ResolutionField } from './types';
+import { HOW_CONTRACT_ENDED, WE_STOP_ACTING, fmtDay, pretty, type Api, type CaseDocument, type EngineState, type IssueCatalogue, type IssueRow, type IssueStepView, type ResolutionField } from './types';
 
 /**
  * Issues on a case: what has gone wrong, what it stops, and when it should be sorted by.
@@ -86,6 +89,10 @@ const CSS = `
 .is-form .bad{font-size:12.5px;color:#b91c1c;font-weight:600}
 .is-ctx .is-t{font-weight:600;color:#334155}
 .is-sec{font-size:11px;font-weight:800;color:#64748b;text-transform:uppercase;letter-spacing:.04em}
+.is-dates{display:grid;gap:6px;margin:8px 0;font-size:13px}
+.is-dates>div{display:flex;align-items:center;justify-content:space-between;gap:12px;max-width:520px}
+.is-dates .ep-btn{margin:0;display:inline-flex;align-items:center;gap:6px}
+.is-dates .late{color:#b91c1c;font-weight:700}
 .is-steps{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
 .is-steps .ep-btn{margin:0;display:inline-flex;align-items:center;gap:6px}
 .is-steps .ep-btn.on{border-color:#5A27E0;color:#5A27E0;background:#f5f3ff}
@@ -138,7 +145,7 @@ const FORM: Record<SmallMode, { field: string; button: string; done: string; req
   fatal: { field: 'Why The Transaction Cannot Go On', button: 'Abandon The Case', done: 'Abandoned', required: true },
 };
 
-export function IssuesPanel({ api, state, busy, cmd, onChanged, only, onCancel, err = null, raiseOnly = false, raiseButton = true }: {
+export function IssuesPanel({ api, state, busy, cmd, onChanged, only, onCancel, err = null, raiseOnly = false, raiseKind = '', raiseButton = true }: {
   api: Api; state: EngineState; busy: boolean; cmd: (body: Record<string, unknown>) => Promise<unknown>; onChanged?: () => void;
   /** The case's last command error: shown on the form whose command it was. */
   err?: string | null;
@@ -146,6 +153,8 @@ export function IssuesPanel({ api, state, busy, cmd, onChanged, only, onCancel, 
   only?: string; onCancel?: () => void;
   /** Just the Raise Issue dialog, open (a task's header opens it); `onCancel` when it closes. */
   raiseOnly?: boolean;
+  /** The dialog opens on this kind (picked from the Raise Issue search). */
+  raiseKind?: string;
   /** Its own Raise Issue button: off where the case's header already has the one Raise Issue menu. */
   raiseButton?: boolean;
 }) {
@@ -155,6 +164,7 @@ export function IssuesPanel({ api, state, busy, cmd, onChanged, only, onCancel, 
   const [form, setForm] = useState<{ id: string; mode: FormMode } | null>(null);
   const [text, setText] = useState('');
   const [confirmFatal, setConfirmFatal] = useState(false);
+  const [ground, setGround] = useState('');
   // The resolve form: the outcome, its fields, the note.
   const [resolution, setResolution] = useState('other');
   const [vals, setVals] = useState<Record<string, string>>({});
@@ -163,7 +173,7 @@ export function IssuesPanel({ api, state, busy, cmd, onChanged, only, onCancel, 
   const [docs, setDocs] = useState<CaseDocument[] | null>(null);
   const [raising, setRaising] = useState(raiseOnly);
   useEffect(() => { if (raiseOnly && !raising) onCancel?.(); }, [raiseOnly, raising, onCancel]);
-  const [draft, setDraft] = useState({ kind: '', title: '', detail: '', gate: 'default' as 'default' | 'exchange' | 'completion' | 'none', resolveBy: '', severity: 'default' as 'default' | Severity });
+  const [draft, setDraft] = useState({ kind: raiseKind, title: '', detail: '', gate: 'default' as 'default' | 'exchange' | 'completion' | 'none', resolveBy: '', severity: 'default' as 'default' | Severity });
   const [sev, setSev] = useState<Severity>('critical');
   const [newValue, setNewValue] = useState('');
   const [showClosed, setShowClosed] = useState(false);
@@ -171,6 +181,10 @@ export function IssuesPanel({ api, state, busy, cmd, onChanged, only, onCancel, 
   const [outcome, setOutcome] = useState<{ ok: boolean; text: string } | null>(null);
   // A next step open on the form: a message being drafted and edited, or new dates.
   const [step, setStep] = useState<{ id: string; kind: 'message' | 'dates' | 'action'; to?: string; subject: string; body: string; loading: boolean } | null>(null);
+  /** Files going with the letter being written, and the case's files to pick from. */
+  const [attach, setAttach] = useState<string[]>([]);
+  const [mailDocs, setMailDocs] = useState<CaseDoc[] | null>(null);
+  const loadMailDocs = () => { void api<{ documents: CaseDoc[] }>(`/matters/${state.matterId}/documents`).then((r) => setMailDocs(r.documents.filter((x) => !x.superseded_at && !NOT_ATTACHABLE.has(x.doc_type ?? '')))).catch(() => setMailDocs([])); };
   const [sentSteps, setSentSteps] = useState<Set<string>>(new Set());
   /** The outcome step last picked (it set the outcome below). */
   const [pickedOutcome, setPickedOutcome] = useState<string | null>(null);
@@ -226,7 +240,8 @@ export function IssuesPanel({ api, state, busy, cmd, onChanged, only, onCancel, 
   const context = live.filter(isContext);
   const closed = all.filter((i) => i.status === 'resolved' || i.status === 'fatal').sort((a, b) => (b.resolvedAt ?? '').localeCompare(a.resolvedAt ?? ''));
   const exchanged = !!state.exchange.exchangedAt;
-  const done = !!state.completion.confirmedAt || !!state.abandoned;
+  // Completion does not end the work: what is open still has to be settled before the file can be closed.
+  const done = !!state.closedAt || !!state.abandoned;
   const lockedDoc = (i: IssueRow): string | null => (i.kind === 'file_locked' && i.status === 'open' ? /\[doc:([0-9a-f-]{36})\]/.exec(i.detail ?? '')?.[1] ?? null : null);
   const retryable = (i: IssueRow) => i.kind === 'send_failed' && /\[(proposal|retry):/.test(i.detail ?? '');
   const resTitle = (r: string) => resById[r]?.title ?? tc(resById[r]?.label ?? pretty(r));
@@ -242,7 +257,7 @@ export function IssuesPanel({ api, state, busy, cmd, onChanged, only, onCancel, 
     } catch (e: unknown) { setFormErr(e instanceof Error ? e.message : 'It did not save.'); return false; }
   };
   const openForm = (i: IssueRow, mode: FormMode) => {
-    setMenu(null); setFormErr(null); setText(''); setConfirmFatal(false); setPw('');
+    setMenu(null); setFormErr(null); setText(''); setConfirmFatal(false); setGround(''); setPw('');
     if (mode === 'date') setText(i.resolveBy ?? '');
     if (mode === 'severity') setSev(i.severity === 'critical' ? 'warning' : 'critical');
     if (mode === 'resolve') { setResolution(byKind[i.kind]?.resolutions[0] ?? 'other'); setVals({}); setNote(''); }
@@ -269,7 +284,7 @@ export function IssuesPanel({ api, state, busy, cmd, onChanged, only, onCancel, 
       : mode === 'hold' ? { type: 'update_issue', issueId: i.id, status: i.status, gate: 'exchange', note: t }
       : mode === 'severity' ? { type: 'set_issue_severity', issueId: i.id, severity: sev, reason: t }
       : mode === 'delete' ? { type: 'withdraw_issue', issueId: i.id, reason: t || 'Deleted: not an issue.' }
-      : { type: 'mark_issue_fatal', issueId: i.id, reason: t };
+      : { type: 'mark_issue_fatal', issueId: i.id, reason: t, ...(ground ? { ground } : {}) };
     const ok = await run(body);
     if (ok) finished(`${FORM[mode].done}: ${clean(i.title)}`, mode === 'delete' || mode === 'fatal');
     return ok;
@@ -323,7 +338,7 @@ export function IssuesPanel({ api, state, busy, cmd, onChanged, only, onCancel, 
     if (i.party) parts.push({ text: `Re ${i.party}` });
     if (!ctx && i.resolveBy) {
       const d = daysBetween(todayIso(), i.resolveBy);
-      parts.push(d < 0 ? { text: `${-d} day${d === -1 ? '' : 's'} overdue`, cls: 'late' } : d === 0 ? { text: 'Due today', cls: 'soon' } : { text: `Resolve by ${fmtDay(i.resolveBy)}`, cls: d <= 2 ? 'soon' : undefined });
+      parts.push(d < 0 ? { text: `${-d} day${d === -1 ? '' : 's'} overdue`, cls: 'late' } : d === 0 ? { text: 'Due today', cls: 'soon' } : { text: `${i.dates?.find((x) => !x.met && x.on === i.resolveBy)?.label ?? 'Resolve by'} ${fmtDay(i.resolveBy)}`, cls: d <= 2 ? 'soon' : undefined });
     }
     if (i.enquiryIds?.length) parts.push({ text: `Enquiry ${i.enquiryIds.map((x) => x.replace(/^ISS-\d+-/, '')).join(', ')}` });
     return <div className="is-s">{!ctx && i.severity && <i className={`sev ${i.severity}`} title="Severity">{SEVERITY_LABEL[i.severity]}</i>}{parts.map((p, n) => <span key={n} className={p.cls}>{p.text}</span>)}</div>;
@@ -353,7 +368,7 @@ export function IssuesPanel({ api, state, busy, cmd, onChanged, only, onCancel, 
     }
   };
 
-  const TO_LABEL: Record<string, string> = { client: 'The Client', seller_solicitor: "The Other Side's Solicitor", estate_agent: 'The Estate Agent', lender: 'The Lender Or Broker' };
+  const TO_LABEL: Record<string, string> = { client: 'The Client', seller_solicitor: "The Other Side's Solicitor", estate_agent: 'The Estate Agent', lender: 'The Lender Or Broker', managing_agent: 'The Managing Agent Or Landlord', family: 'The Family' };
   const openStep = async (i: IssueRow, x: IssueStepView) => {
     setFormErr(null);
     if (step?.id === x.id) { setStep(null); return; }
@@ -361,7 +376,7 @@ export function IssuesPanel({ api, state, busy, cmd, onChanged, only, onCancel, 
     if (x.kind === 'outcome') { setStep(null); if (form?.mode !== 'resolve' || form.id !== i.id) openForm(i, 'resolve'); setResolution(x.resolution); setVals({}); setPickedOutcome(`${i.id}:${x.id}`); return; }
     if (x.kind === 'action') {
       const init: Record<string, string> = {};
-      for (const f of x.fields ?? []) init[`act:${f.key}`] = f.type === 'date' && f.inWorkingDays ? inWorkingDays(f.inWorkingDays) : '';
+      for (const f of x.fields ?? []) init[`act:${f.key}`] = (f.key === 'resolveBy' && i.dates?.find((d) => !d.met && d.label === x.label)?.on) || (f.type === 'date' && f.inWorkingDays ? inWorkingDays(f.inWorkingDays) : '');
       setVals((v) => ({ ...v, ...init }));
       setStep({ id: x.id, kind: 'action', subject: '', body: '', loading: false });
       return;
@@ -370,6 +385,7 @@ export function IssuesPanel({ api, state, busy, cmd, onChanged, only, onCancel, 
     if (x.kind === 'fatal') { setStep(null); openForm(i, 'fatal'); return; }
     if (x.kind === 'dates') { setVals((v) => ({ ...v, stepExchange: state.targetExchangeDate?.slice(0, 10) ?? '', stepCompletion: state.targetCompletionDate?.slice(0, 10) ?? '' })); setStep({ id: x.id, kind: 'dates', subject: '', body: '', loading: false }); return; }
     if (x.kind !== 'message') return;
+    setAttach([]);
     setStep({ id: x.id, kind: 'message', to: x.to, subject: '', body: '', loading: true });
     try {
       const d = await api<{ to: string; subject: string; body: string }>(`/matters/${state.matterId}/issues/${encodeURIComponent(i.id)}/message?step=${encodeURIComponent(x.id)}`);
@@ -383,7 +399,7 @@ export function IssuesPanel({ api, state, busy, cmd, onChanged, only, onCancel, 
     if (!step || step.kind !== 'message') return false;
     setFormErr(null);
     try {
-      await api(`/matters/${state.matterId}/issues/${encodeURIComponent(i.id)}/message`, { method: 'POST', body: JSON.stringify({ to: step.to, subject: step.subject, body: step.body }) });
+      await api(`/matters/${state.matterId}/issues/${encodeURIComponent(i.id)}/message`, { method: 'POST', body: JSON.stringify({ to: step.to, subject: step.subject, body: step.body, ...(attach.length ? { attach } : {}) }) });
       const id = step.id;
       setSentSteps((cur) => new Set(cur).add(`${i.id}:${id}`));
       setTimeout(() => setStep((cur) => (cur?.id === id ? null : cur)), 900);
@@ -403,6 +419,11 @@ export function IssuesPanel({ api, state, busy, cmd, onChanged, only, onCancel, 
   };
   /** Only steps the case can take now: no ID check once it is done, no proof-of-funds form while one is out, no enquiry after exchange. */
   const stepPossible = (x: IssueStepView, i: IssueRow): boolean => {
+    // No lender to write to (or to answer) on a cash purchase, or a sale with nothing to redeem.
+    const lender = /_sale$/.test(state.transactionType ?? '') ? !!state.hasExistingMortgage : !!state.hasLender || !!state.hasExistingMortgage;
+    if (!lender && ((x.kind === 'message' && x.to === 'lender') || (x.kind === 'outcome' && x.resolution === 'lender_confirmed'))) return false;
+    // Completed: there is no deal left to fall through and no date left to move.
+    if (state.completion.confirmedAt && (x.kind === 'fatal' || x.kind === 'dates')) return false;
     if (x.kind !== 'action') return true;
     const resolved = (st: string | undefined) => !!st && /^(clear|cleared|passed|approved|reviewed|accepted|resolved)$/.test(st);
     if (x.command === 'request_id_check') {
@@ -417,13 +438,14 @@ export function IssuesPanel({ api, state, busy, cmd, onChanged, only, onCancel, 
   };
   /** An action step: its command, with the issue's id and party and what the form asked for. */
   const runAction = async (i: IssueRow, x: Extract<IssueStepView, { kind: 'action' }>): Promise<boolean> => {
-    const fill = (v: unknown): unknown => (v === '$issue' ? i.id : v === '$party' ? (i.party ?? null) : v === '$partyCheck' ? (i.party && state.partyChecks?.[i.party] ? i.party : null) : v === '$status' ? (i.status === 'negotiating' ? 'negotiating' : 'open') : v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).map(([k, w]) => [k, fill(w)])) : v);
+    const fill = (v: unknown): unknown => (v === '$issue' ? i.id : v === '$party' ? (i.party ?? null) : v === '$partyCheck' ? (i.party && state.partyChecks?.[i.party] ? i.party : null) : v === '$side' ? (/_sale$/.test(state.transactionType ?? '') ? 'seller' : 'buyer') : v === '$status' ? (i.status === 'negotiating' ? 'negotiating' : 'open') : v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).map(([k, w]) => [k, fill(w)])) : v);
     const body: Record<string, unknown> = { type: x.command, ...(fill(x.args ?? {}) as Record<string, unknown>) };
     for (const f of x.fields ?? []) {
       const v = (vals[`act:${f.key}`] ?? '').trim();
       if (!v) continue;
       body[f.key] = f.type === 'money' ? pennies(v) : f.type === 'names' ? v.split(',').map((n) => n.trim()).filter(Boolean) : v;
     }
+    if (actionGround(x)) body.ground = ground;
     if (x.prefix) body.note = `${x.prefix}${body.note ? `: ${body.note as string}` : ''}`;
     const ok = await run(body);
     if (!ok) return false;
@@ -435,12 +457,25 @@ export function IssuesPanel({ api, state, busy, cmd, onChanged, only, onCancel, 
     onChanged?.();
     return true;
   };
-  const actionReady = (x: Extract<IssueStepView, { kind: 'action' }>) => (x.fields ?? []).every((f) => !f.required || !!(vals[`act:${f.key}`] ?? '').trim());
+  /** Ending a case after exchange ends a binding contract: the engine asks on what ground, so the form does. */
+  const needsGround = (reason: unknown) => !!state.exchange?.exchangedAt && !WE_STOP_ACTING.includes(String(reason ?? ''));
+  const actionGround = (x: Extract<IssueStepView, { kind: 'action' }>) => x.command === 'abandon_matter' && needsGround(x.args?.reason);
+  const groundField = <label>How The Contract Ended<select className="ep-input" value={ground} onChange={(e) => setGround(e.target.value)} style={{ maxWidth: 360 }}><option value="">Choose</option>{HOW_CONTRACT_ENDED.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></label>;
+  const actionReady = (x: Extract<IssueStepView, { kind: 'action' }>) => (!actionGround(x) || !!ground) && (x.fields ?? []).every((f) => !f.required || !!(vals[`act:${f.key}`] ?? '').trim());
   /** What to do about it: write to someone (drafted from the case), agree new dates, mark it negotiating, or say it has fallen through. */
+  const stepsOf = (i: IssueRow): IssueStepView[] => {
+    const tt = state.transactionType ?? '';
+    const [byKind, byEvent] = /_sale$/.test(tt) ? [cat?.sellerSteps, cat?.sellerEventSteps] : /_purchase$/.test(tt) || !tt ? [undefined, undefined] : [cat?.ownerSteps, cat?.ownerEventSteps];
+    return (i.event && (byEvent?.[i.event] ?? cat?.eventSteps?.[i.event])) || byKind?.[i.kind] || cat?.steps?.[i.kind] || [];
+  };
   const nextSteps = (i: IssueRow) => {
-    const all = ((i.event && cat?.eventSteps?.[i.event]) || (/_sale$/.test(state.transactionType ?? '') && cat?.sellerSteps?.[i.kind]) || cat?.steps?.[i.kind] || []).filter((x) => !(x.kind === 'negotiating' && i.status === 'negotiating') && stepPossible(x, i));
+    const all = stepsOf(i).filter((x) => !(x.kind === 'negotiating' && i.status === 'negotiating') && stepPossible(x, i));
     if (!all.length) return null;
     const log = (i.history ?? []).slice(1).slice(-4);
+    // Said beside the button that failed, not at the foot of the form; a missing address is given right there.
+    const stepErr = formErr ? <div className="bad" role="alert">{formErr === 'It did not save.' && err ? err : formErr}</div> : null;
+    const NEED: Record<string, string> = { client: 'the client', lender: 'the lender', estate_agent: 'the estate agent', managing_agent: 'the managing agent', family: "the client's family", seller_solicitor: otherSolicitor(state) };
+    const noAddress = step?.kind === 'message' && /no email address|no client channel/i.test(formErr ?? '') ? addressFor(NEED[step.to ?? ''] ?? '') : null;
     return (
       <>
         <div className="is-sec">Next Steps</div>
@@ -452,6 +487,11 @@ export function IssuesPanel({ api, state, busy, cmd, onChanged, only, onCancel, 
             return <button key={x.id} type="button" className={`ep-btn${x.kind === 'fatal' || (x.kind === 'action' && x.danger) ? ' bad' : ''}${on ? ' on' : ''}${sent ? ' sent' : ''}`} disabled={busy} onClick={() => void openStep(i, x)}>{Icon && <Icon size={16} />}{x.label}</button>;
           })}
         </div>
+        {!!i.dates?.some((d) => !d.met) && (
+          <div className="is-dates">
+            {i.dates.filter((d) => !d.met).map((d) => <div key={d.label}><span className={d.on < todayIso() ? 'late' : undefined}>{d.label}: {fmtDay(d.on)}</span><button type="button" className="ep-btn" disabled={busy} onClick={() => void run({ type: 'update_issue', issueId: i.id, status: i.status === 'negotiating' ? 'negotiating' : 'open', dateMet: d.label }).then((ok) => { if (ok) onChanged?.(); })}><Check size={16} />Done</button></div>)}
+          </div>
+        )}
         {step?.kind === 'action' && (() => {
           const x = all.find((y) => y.id === step.id);
           if (!x || x.kind !== 'action') return null;
@@ -465,7 +505,9 @@ export function IssuesPanel({ api, state, busy, cmd, onChanged, only, onCancel, 
                   ? <label key={f.key}>{label}<textarea className="ep-input short" rows={2} value={vals[k] ?? ''} onChange={(e) => set(e.target.value)} /></label>
                   : <label key={f.key}>{label}<input className="ep-input" type={f.type === 'date' ? 'date' : 'text'} inputMode={f.type === 'money' ? 'decimal' : undefined} value={vals[k] ?? ''} onChange={(e) => set(e.target.value)} /></label>;
               })}
+              {actionGround(x) && groundField}
               {x.confirm && <div className="warn">{x.confirm}</div>}
+              {stepErr}
               <div className="f">
                 <button type="button" className="ep-btn" style={{ margin: 0 }} onClick={() => setStep(null)}>Cancel</button>
                 <BusyButton className={x.danger ? 'ep-btn primary is-red' : undefined} disabled={busy || !actionReady(x)} busyLabel="Working…" doneLabel="Done" onClick={() => runAction(i, x)}>{x.label}</BusyButton>
@@ -480,9 +522,13 @@ export function IssuesPanel({ api, state, busy, cmd, onChanged, only, onCancel, 
               <>
                 <input className="ep-input" value={step.subject} onChange={(e) => setStep({ ...step, subject: e.target.value })} aria-label="Subject" />
                 <textarea className="ep-input" rows={8} value={step.body} onChange={(e) => setStep({ ...step, body: e.target.value })} aria-label="Message" />
+                <MailTools api={api} matterId={state.matterId} chosen={attach} docs={mailDocs} onLoad={loadMailDocs} disabled={busy} onChange={setAttach} />
+                {!attach.length && claimsEnclosure(step.body) && <div className="warn">This letter says something is enclosed. Attach it before sending.</div>}
+                {stepErr}
+                {noAddress && <AddressAndSend api={api} matterId={state.matterId} issueId={i.id} need={noAddress} send={() => sendStep(i)} onDone={() => {}} onError={setFormErr} />}
                 <div className="f">
                   <button type="button" className="ep-btn" style={{ margin: 0 }} onClick={() => setStep(null)}>Cancel</button>
-                  <BusyButton disabled={busy || !step.subject.trim() || !step.body.trim()} busyLabel="Sending…" doneLabel="Sent" onClick={() => sendStep(i)}>Send</BusyButton>
+                  <BusyButton disabled={busy || !step.subject.trim() || !step.body.trim() || (!attach.length && claimsEnclosure(step.body))} busyLabel="Sending…" doneLabel="Sent" onClick={() => sendStep(i)}>Send</BusyButton>
                 </div>
               </>
             )}
@@ -494,13 +540,14 @@ export function IssuesPanel({ api, state, busy, cmd, onChanged, only, onCancel, 
               {!exchanged && <label>Target Exchange<input className="ep-input" type="date" value={vals.stepExchange ?? ''} onChange={(e) => setVals((v) => ({ ...v, stepExchange: e.target.value }))} /></label>}
               <label>Target Completion<input className="ep-input" type="date" value={vals.stepCompletion ?? ''} onChange={(e) => setVals((v) => ({ ...v, stepCompletion: e.target.value }))} /></label>
             </div>
+            {stepErr}
             <div className="f">
               <button type="button" className="ep-btn" style={{ margin: 0 }} onClick={() => setStep(null)}>Cancel</button>
               <BusyButton disabled={busy || (!vals.stepExchange && !vals.stepCompletion)} busyLabel="Saving…" doneLabel="Saved" onClick={() => saveDates(i)}>Save Dates</BusyButton>
             </div>
           </div>
         )}
-        {log.length > 0 && <div className="is-log">{log.map((h, n) => <div key={n}><time>{fmtDay(h.at)}</time><span>{h.what.replace(/^(open|negotiating): /, '')}</span></div>)}</div>}
+        {log.length > 0 && <div className="is-log">{log.map((h, n) => <div key={n}><time>{fmtDay(h.at)}</time><span>{h.what.replace(/^(open|negotiating): /, '').replace(/^(open|negotiating) \((.)([^()]*)\)/, (_, __, a: string, b: string) => a.toUpperCase() + b)}</span></div>)}</div>}
         <hr className="is-hr" />
       </>
     );
@@ -517,7 +564,7 @@ export function IssuesPanel({ api, state, busy, cmd, onChanged, only, onCancel, 
           {fields.map(fieldInput)}
         </div>
         <label>{res?.noteRequired ? (resolution === 'accepted_as_is' ? 'The Advice Given' : 'How It Was Resolved') : 'Note (Optional)'}<textarea className="ep-input" rows={2} value={note} onChange={(e) => setNote(e.target.value)} /></label>
-        {formErr && <div className="bad">{formErr === 'It did not save.' && err ? err : formErr}</div>}
+        {formErr && !step && <div className="bad">{formErr === 'It did not save.' && err ? err : formErr}</div>}
         <div className="f">
           {bare && <span ref={menu === i.id ? menuRef : undefined} style={{ display: 'inline-flex', marginRight: 'auto' }}>{moreButton(i, isContext(i))}</span>}
           {res?.effect && (state.hasLender || !/lender/i.test(res.effect)) && <span className="fx">{res.effect}</span>}
@@ -530,7 +577,7 @@ export function IssuesPanel({ api, state, busy, cmd, onChanged, only, onCancel, 
 
   const smallForm = (i: IssueRow, mode: SmallMode) => {
     const spec = FORM[mode];
-    const ready = (!spec.required || !!text.trim()) && (mode !== 'fatal' || confirmFatal) && (mode !== 'date' || text !== (i.resolveBy ?? '')) && (mode !== 'severity' || sev !== i.severity);
+    const ready = (!spec.required || !!text.trim()) && (mode !== 'fatal' || (confirmFatal && (!needsGround(i.kind === 'aml_kyc_problem' ? 'aml' : null) || !!ground))) && (mode !== 'date' || text !== (i.resolveBy ?? '')) && (mode !== 'severity' || sev !== i.severity);
     return (
       <div className="is-form">
         {mode === 'severity' && <label>Severity<select className="ep-input" value={sev} onChange={(e) => setSev(e.target.value as Severity)} style={{ maxWidth: 220 }}>{SEVERITIES.map((x) => <option key={x} value={x}>{SEVERITY_LABEL[x]}{x === i.severity ? ' (Now)' : ''}</option>)}</select></label>}
@@ -538,6 +585,7 @@ export function IssuesPanel({ api, state, busy, cmd, onChanged, only, onCancel, 
           ? <input className="ep-input" type="date" value={text} onChange={(e) => setText(e.target.value)} style={{ maxWidth: 220 }} autoFocus />
           : <textarea className="ep-input" rows={2} value={text} onChange={(e) => setText(e.target.value)} autoFocus />}
         </label>
+        {mode === 'fatal' && needsGround(i.kind === 'aml_kyc_problem' ? 'aml' : null) && groundField}
         {mode === 'fatal' && <label className="chk"><input type="checkbox" checked={confirmFatal} onChange={(e) => setConfirmFatal(e.target.checked)} />This ends the transaction and abandons the case</label>}
         {formErr && <div className="bad">{formErr === 'It did not save.' && err ? err : formErr}</div>}
         <div className="f">
@@ -554,7 +602,7 @@ export function IssuesPanel({ api, state, busy, cmd, onChanged, only, onCancel, 
       <button type="button" className="ep-btn" style={{ margin: 0 }} disabled={busy} aria-haspopup="menu" aria-expanded={menu === i.id} onClick={(e) => openMenu(i.id, e.currentTarget)}>More</button>
       {menu === i.id && menuAt && createPortal(
         <div className="is-menu" role="menu" ref={popRef} style={{ position: 'fixed', zIndex: 1000, right: menuAt.right, ...(menuAt.top + 340 > window.innerHeight ? { bottom: menuAt.bottom, top: 'auto' } : { top: menuAt.top }) }}>
-          <style>{CSS}</style>
+          <style>{CSS}{MAIL_TOOLS_CSS}</style>
           <button role="menuitem" onClick={() => openForm(i, 'note')}>Add Note</button>
           {!ctx && <button role="menuitem" onClick={() => openForm(i, 'date')}>Change Resolve-By Date</button>}
           {!ctx && i.status === 'open' && <button role="menuitem" onClick={() => openForm(i, 'negotiating')}>Mark Negotiating</button>}
@@ -616,8 +664,8 @@ export function IssuesPanel({ api, state, busy, cmd, onChanged, only, onCancel, 
   const withdrawing = draft.kind === WITHDRAWN;
   // A renegotiated price (before exchange) and a moved completion date (after) are their own commands too.
   const PRICE = '__price_changed', DATE = '__completion_date_changed';
-  const purchase = /_purchase$/.test(state.transactionType ?? '');
-  const canPrice = purchase && !state.exchange?.exchangedAt && !state.completion?.confirmedAt;
+  const bought = /_(purchase|sale)$/.test(state.transactionType ?? '');
+  const canPrice = bought && !state.exchange?.exchangedAt && !state.completion?.confirmedAt;
   const canDate = !!state.exchange?.exchangedAt && !state.completion?.confirmedAt;
   const special = withdrawing || draft.kind === PRICE || draft.kind === DATE;
   const specialReady = draft.kind === PRICE ? /\d/.test(newValue) : draft.kind === DATE ? /^\d{4}-\d{2}-\d{2}$/.test(newValue) : true;
@@ -684,12 +732,12 @@ export function IssuesPanel({ api, state, busy, cmd, onChanged, only, onCancel, 
           </div>
         </div>
   );
-  if (raiseOnly) return <div className="is"><style>{CSS}</style>{raising && raiseDialog()}</div>;
+  if (raiseOnly) return <div className="is"><style>{CSS}{MAIL_TOOLS_CSS}</style>{raising && raiseDialog()}</div>;
   if (only) {
     const one = live.find((i) => i.id === only);
     return (
       <div className="is">
-        <style>{CSS}</style>
+        <style>{CSS}{MAIL_TOOLS_CSS}</style>
         {outcome && <div className={`is-out${outcome.ok ? '' : ' warn'}`} role="status">{outcome.text}</div>}
         {one ? <div className="is-list">{row(one, isContext(one), true)}</div> : null}
       </div>
@@ -699,7 +747,7 @@ export function IssuesPanel({ api, state, busy, cmd, onChanged, only, onCancel, 
   const late = open.filter((i) => i.resolveBy && i.resolveBy < todayIso()).length;
   return (
     <div className="is">
-      <style>{CSS}</style>
+      <style>{CSS}{MAIL_TOOLS_CSS}</style>
       <div className="is-h">
         <h3>Issues</h3>
         <span className="n">{open.length ? [`${open.length} open`, late ? `${late} overdue` : ''].filter(Boolean).join(' · ') : 'None open'}</span>

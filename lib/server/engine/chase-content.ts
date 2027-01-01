@@ -5,7 +5,7 @@
  * the case as it stands when the chase goes, never from when it was proposed.
  */
 import { searchNameOf } from '../comms/templates';
-import { SIGNED_DOCUMENT_LABEL, deedSigned, deedsToSign, isLeasehold, type MatterState, type SignedDocument } from './types';
+import { signedLabel, deedSigned, deedsToSign, isLeasehold, type MatterState, type SignedDocument } from './types';
 
 export const FORM_NAMES: Record<string, string> = {
   TA6: 'the property information form (TA6)',
@@ -34,7 +34,7 @@ export interface ChaseContentOptions {
 export function unsignedDeeds(s: MatterState): Array<{ document: SignedDocument; label: string; method: 'wet' | 'electronic' }> {
   return deedsToSign(s)
     .filter((d) => !deedSigned(s, d))
-    .map((d) => ({ document: d, label: SIGNED_DOCUMENT_LABEL[d], method: s.signing.envelopes[d] || s.signing.methods[d] === 'electronic' ? 'electronic' as const : 'wet' as const }));
+    .map((d) => ({ document: d, label: signedLabel(d, s.deedJob), method: s.signing.envelopes[d] || s.signing.methods[d] === 'electronic' ? 'electronic' as const : 'wet' as const }));
 }
 
 /**
@@ -53,6 +53,8 @@ export function chaseContent(s: MatterState, waitKey: string, subject: string | 
       if (opts.idProviderSendsLink) return { resend: `${lead}The check comes by email from ${opts.idProviderLabel ?? 'our ID provider'}, with its own link. If you cannot find it (it is worth looking in junk), reply to this email and we will have it sent again.\n\nWhat the check asks for:\n${bullets(ID_DOCUMENTS)}`, idWho: who };
       return { resend: `${lead}What we need:\n${bullets(ID_DOCUMENTS)}\n\nPlease reply to this email with clear photos or scans of them. Every page must be readable and nothing cropped.`, idWho: who };
     }
+    case 'terms':
+      return { resend: 'Our client care letter is in the email we sent you. Once you have read it, agree in your portal (the link is at the foot of this message), under For You.' };
     case 'tax_answers':
       return { resend: 'They are in your portal (the link is at the foot of this message), under For You. Each is a yes or no, and it takes about a minute.' };
     case 'proof_of_funds': {
@@ -113,6 +115,8 @@ export function clientToHand(s: MatterState, waitKey: string, subject: string | 
       if (opts.idProviderSendsLink) return `Identity check${who}: the link is in the email from ${opts.idProviderLabel ?? 'our ID provider'}; reply if you cannot find it`;
       return `Identity check${who}: reply with clear photos of a passport or driving licence and a recent bank statement or utility bill`;
     }
+    case 'terms':
+      return 'Our terms: agree them in your portal, under For You';
     case 'tax_answers':
       return 'Tax questions: in your portal, under For You (a minute, yes or no)';
     case 'proof_of_funds':

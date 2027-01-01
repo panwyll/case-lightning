@@ -4,6 +4,7 @@
  * replayed the same log; here the state is projected once and every view is derived from it.
  * The single-purpose routes still exist and call the same builders.
  */
+import { withoutDeleted } from '@/lib/deleted-tasks';
 import { chargeableConsideration } from './sdlt-facts';
 import { dismissedRefs } from '../task-dismissal';
 import { dueSteps } from './due';
@@ -14,7 +15,7 @@ import { DEFAULT_SLA, nextChase } from './sla';
 import { fundsFromFor } from './shapes';
 import { computeSdlt, sdltLabel } from './sdlt';
 import { stageBlockers } from './machine';
-import { pendingDecisions, openWaits, waitFromBefore, surfacedDecisions, type MatterState } from './types';
+import { pendingDecisions, openWaits, askedWaits, waitUnasked, waitFromBefore, surfacedDecisions, type MatterState } from './types';
 import { COMPLETION_CONTRACTS } from './completion';
 import { profileOf } from './transactions';
 import { caseGraph, gate, gatesFor, lifecycle, lifecycleFor, nextActions, requirements, whyNot, workstreams, LIFECYCLE_LABEL } from './graph';
@@ -69,6 +70,13 @@ export async function engineView(svc: EngineService, tenantId: string, matterId:
   // Tasks a person dismissed stay out of the case's tray and counts (restorable from Dismissed).
   const gone = await dismissedRefs(tenantId, matterId);
   const kept = <T extends { eventId: string }>(ds: T[]) => ds.filter((d) => !gone.has(`${matterId}|decision:${d.eventId}`));
+  // The same rule as the Tasks page (lib/deleted-tasks.ts), over this case's steps, decisions, waits and issues.
+  const due = withoutDeleted([
+    ...dueSteps(state, new Date()).map((d) => ({ matterId, ref: { type: 'step', id: d.key }, d })),
+    ...surfacedDecisions(state).map((d) => ({ matterId, ref: { type: 'decision', id: d.eventId }, d: null })),
+    ...openWaits(state).filter((w) => !waitUnasked(state, w)).map((w) => ({ matterId, ref: { type: 'wait', id: w.key }, d: null })),
+    ...Object.values(state.issues).filter((i) => i.status === 'open' || i.status === 'negotiating').map((i) => ({ matterId, ref: { type: 'issue', id: i.id }, d: null })),
+  ], gone).flatMap((x) => (x.d ? [{ ...x.d, ...(x.stillNeeded ? { stillNeeded: true } : {}) }] : []));
   return {
     state,
     chain,
@@ -77,11 +85,11 @@ export async function engineView(svc: EngineService, tenantId: string, matterId:
     sdlt: profile.side === 'buyer' && state.purchasePricePennies ? (() => { const basis = { ...(state.sdltBasis ?? { firstTimeBuyer: false, additionalProperty: false, nonUkResident: false }), company: state.shapes?.includes('company_buyer') ?? false }; const est = computeSdlt(chargeableConsideration(state) ?? state.purchasePricePennies, basis); return { estimatePennies: est.totalPennies, scheme: est.scheme, basis: sdltLabel(basis), declared: !!state.sdltBasis }; })() : null,
     lifecycle: { id: lifecycle(state), label: LIFECYCLE_LABEL[lifecycle(state)] },
     blockers: stageBlockers(state),
-    waits: openWaits(state).map((w) => ({ ...w, ...(waitFromBefore(state, w) ? { fromBefore: true } : {}), chase: sla[w.key] ? nextChase(w, sla[w.key], new Date()) : null })),
+    waits: openWaits(state).map((w) => ({ ...w, ...(waitFromBefore(state, w) ? { fromBefore: true } : {}), ...(waitUnasked(state, w) ? { unasked: true } : {}), chase: sla[w.key] ? nextChase(w, sla[w.key], new Date()) : null })),
     // Everything the log holds (the panel shows the engine's conclusions) …
     pendingDecisions: kept(pendingDecisions(state)),
     // What is waiting on us (due.ts): the Tasks tab lists it with the form that records each.
-    due: dueSteps(state, new Date()).filter((d) => !gone.has(`${matterId}|step:${d.key}`)),
+    due,
     documentCount: docCount,
     people: Object.fromEntries(people.map((p) => [p.id, p.name])) as Record<string, string>,
     // … and what a person may act on (addendum 3 §2).
@@ -107,7 +115,7 @@ export function graphModel(state: MatterState, now: Date) {
     // Case intelligence (docs/caseload-ux.md §3): what needs attention and why, what we
     // are waiting for with its clock, and this matter's slice of the work list.
     health: caseHealth(state, now),
-    waits: openWaits(state),
+    waits: askedWaits(state),
     work: matterWork(state, now, { matterRef: null, propertyAddress: null }).items,
     nextActions: nextActions(state, now),
     graph: caseGraph(state, now),

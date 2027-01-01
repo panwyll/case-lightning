@@ -1,4 +1,5 @@
 'use client';
+import { DEED_JOBS, DEED_JOB_IDS, asHeading, deedJob, type DeedJobId } from '@/lib/server/engine/deed-jobs';
 import { Spin } from './BusyButton';
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { docTemplateFor, emailTemplateFor, templateCode } from '@/lib/template-codes';
@@ -23,7 +24,7 @@ import { UploadButton, BusyButton } from './BusyButton';
 import { STEP_UPLOADS, WAIT_ACTIONS, directStep, uploadFor, uploadForStep, type UploadOutcome } from './stepUploads';
 import { PreviewSend } from './SendPreview';
 import { sendPlan } from '@/lib/server/engine/send-preview';
-import { TRANSACTION_LABEL, TRANSACTION_TYPES, fmtDay, fmtWhen, pretty, stageLabel, type Api, type CaseDocument, type CompletionContract, type EngineState, type EngineView, type ProfileView, type TaskContextView, type TransactionType } from './types';
+import { HOW_CONTRACT_ENDED, TRANSACTION_LABEL, TRANSACTION_TYPES, fmtDay, fmtWhen, pretty, stageLabel, type Api, type CaseDocument, type CompletionContract, type EngineState, type EngineView, type ProfileView, type TaskContextView, type TransactionType } from './types';
 import { ContributionsForm } from './ContributionsForm';
 import { PlacementForm } from './PlacementForm';
 import { CompletionSheet } from './CompletionSheet';
@@ -55,6 +56,12 @@ export const WORK_CSS = `
 .ep-step.now{background:#0f172a;border-color:#0f172a;color:#fff}
 .ep-sec{font-size:13px;font-weight:800;color:#0f172a;margin:14px 0 6px;line-height:1.3}
 .ep-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:8px}
+.ep-dues{display:grid;gap:8px;margin-bottom:12px}
+.ep-due{border:1px solid #e6e8ee;border-radius:10px;padding:10px 14px;background:#fff}
+.ep-due-h{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.ep-due-h b{flex:1 1 260px;min-width:0;font-size:13px}
+.ep-due .acts .ep-btn{margin:0}
+.ep-due .d{display:block;font-size:12px;color:#64748b;margin-top:3px}
 .ep-tile{border:1px solid #e6e8ee;border-radius:10px;padding:8px 10px;background:#fff}
 .ep-tile b{display:block;font-size:12px}
 .ep-tile .d{font-size:11.5px;color:#64748b;margin-top:3px}
@@ -187,6 +194,7 @@ const PILL: Record<string, { bg: string; fg: string }> = {
   ordered: { bg: '#fef3c7', fg: '#78350f' },
   raised: { bg: '#fef3c7', fg: '#78350f' },
   requested: { bg: '#fef3c7', fg: '#78350f' },
+  to_send: { bg: '#e0e7ff', fg: '#3730a3' },
   awaiting_sign_off: { bg: '#e0e7ff', fg: '#3730a3' },
   awaiting: { bg: '#f1f5f9', fg: '#475569' },
   returned: { bg: '#e0e7ff', fg: '#3730a3' },
@@ -531,7 +539,7 @@ function workingDaysBefore(iso: string, n: number): string {
 }
 const PHASES: ReadonlyArray<{ id: string; label: string; lanes: string[]; unfed?: string[]; feeds?: string[] }> = [
   { id: 'instruction', label: 'Instruction', lanes: ['id_aml', 'source_of_funds', 'co_ownership', 'property_forms'] },
-  { id: 'investigation', label: 'Investigation', lanes: ['title', 'searches', 'survey', 'leasehold', 'mortgage', 'redemption', 'lender_consent'], unfed: ['title', 'mortgage', 'survey'] },
+  { id: 'investigation', label: 'Investigation', lanes: ['title', 'deed_work', 'searches', 'survey', 'leasehold', 'mortgage', 'redemption', 'lender_consent'], unfed: ['title', 'mortgage', 'survey'] },
   // Our enquiries come out of what the title, the searches, the survey and the lease turn up; the buyer's, out of our contract pack.
   { id: 'enquiries', label: 'Enquiries', lanes: ['enquiries'], feeds: ['title', 'searches', 'survey', 'leasehold'] },
   { id: 'contract', label: 'Contract & Exchange', lanes: ['exchange', 'signing'] },
@@ -568,6 +576,8 @@ function EnrolForm({ busy, cmd, err }: { busy: boolean; cmd: Cmd; err: string | 
   const seller = type === 'freehold_sale' || type === 'leasehold_sale';
   const remo = type === 'remortgage';
   const toe = type === 'transfer_of_equity';
+  const deed = type === 'deed_registration';
+  const [job, setJob] = useState<DeedJobId>('lease_extension');
   return (
     <div className="ep">
       <style>{WORK_CSS}</style>
@@ -575,11 +585,12 @@ function EnrolForm({ busy, cmd, err }: { busy: boolean; cmd: Cmd; err: string | 
         <label>Transaction type
           <select value={type} onChange={(e) => setType(e.target.value as TransactionType)}>{TRANSACTION_TYPES.map((t) => <option key={t} value={t}>{TRANSACTION_LABEL[t]}</option>)}</select>
         </label>
+        {deed && <label>What it is<select value={job} onChange={(e) => setJob(e.target.value as DeedJobId)}>{DEED_JOB_IDS.map((j) => <option key={j} value={j}>{DEED_JOBS[j].label}</option>)}</select></label>}
         {(buyer || remo) && <label>{remo ? 'New lender' : 'Buyer has a mortgage lender'}<select value={hasLender ? 'yes' : 'no'} onChange={(e) => setHasLender(e.target.value === 'yes')}><option value="yes">Yes — lender-funded</option><option value="no">No — cash</option></select></label>}
-        {(seller || remo || toe) && <label>Existing mortgage on the property<select value={hasExistingMortgage ? 'yes' : 'no'} onChange={(e) => setHasExistingMortgage(e.target.value === 'yes')}><option value="yes">Yes — charge to redeem / consent needed</option><option value="no">No — unencumbered</option></select></label>}
-        {(buyer || toe) && <label>Clients (co-owners after completion)<input type="number" min={1} max={4} value={parties} onChange={(e) => setParties(Math.max(1, Number(e.target.value) || 1))} /></label>}
+        {(seller || remo || toe || (deed && DEED_JOBS[job].consent)) && <label>Existing mortgage on the property<select value={hasExistingMortgage ? 'yes' : 'no'} onChange={(e) => setHasExistingMortgage(e.target.value === 'yes')}><option value="yes">Yes — charge to redeem / consent needed</option><option value="no">No — unencumbered</option></select></label>}
+        {(buyer || toe || deed) && <label>{deed ? 'Clients' : 'Clients (co-owners after completion)'}<input type="number" min={1} max={4} value={parties} onChange={(e) => setParties(Math.max(1, Number(e.target.value) || 1))} /></label>}
         {parties > 1 && <label>Client names (comma-separated; each is identified in their own right)<input value={names} onChange={(e) => setNames(e.target.value)} placeholder="Tomasz Nowak, Ewa Nowak" /></label>}
-        {toe && <label>Consideration (£, 0 for none)<input type="number" min={0} value={consideration} onChange={(e) => setConsideration(e.target.value)} placeholder="0" /></label>}
+        {(toe || (deed && DEED_JOBS[job].pays)) && <label>{deed ? 'Amount the client pays (£, 0 for none)' : 'Consideration (£, 0 for none)'}<input type="number" min={0} value={consideration} onChange={(e) => setConsideration(e.target.value)} placeholder="0" /></label>}
         <label>Attorneys acting for a client (comma-separated)<input value={attorneys} onChange={(e) => setAttorneys(e.target.value)} placeholder="blank if none" /></label>
         {buyer && shapes.includes('company_buyer') && <label>Directors and PSCs of the company (comma-separated)<input value={officers} onChange={(e) => setOfficers(e.target.value)} /></label>}
         <label>Executors / trustees acting (comma-separated)<input value={executors} onChange={(e) => setExecutors(e.target.value)} placeholder="blank if none" /></label>
@@ -606,8 +617,9 @@ function EnrolForm({ busy, cmd, err }: { busy: boolean; cmd: Cmd; err: string | 
         {(buyer || remo) && <label>Searches (comma-separated; blank = the type's defaults)<input value={searches} onChange={(e) => setSearches(e.target.value)} placeholder={buyer ? 'LLC1, CON29, DRAINAGE_WATER, ENVIRONMENTAL' : 'none by default'} /></label>}
       </div>
       <button className="ep-btn primary" disabled={busy} onClick={() => {
-        const body: Record<string, unknown> = { type: 'enrol', transactionType: type, hasLender: buyer || remo ? hasLender : false, hasExistingMortgage: seller || remo || toe ? hasExistingMortgage : false, parties: buyer || toe ? parties : 1 };
-        if (toe) body.considerationPennies = Math.round((Number(consideration) || 0) * 100);
+        const body: Record<string, unknown> = { type: 'enrol', transactionType: type, hasLender: buyer || remo ? hasLender : false, hasExistingMortgage: seller || remo || toe || (deed && DEED_JOBS[job].consent) ? hasExistingMortgage : false, parties: buyer || toe || deed ? parties : 1 };
+        if (deed) body.deedJob = job;
+        if (toe || (deed && DEED_JOBS[job].pays)) body.considerationPennies = Math.round((Number(consideration) || 0) * 100);
         if (shapes.length && (buyer || seller || toe)) body.shapes = shapes;
         const partyNames = names.split(',').map((x) => x.trim()).filter(Boolean);
         if (partyNames.length) body.partyNames = partyNames;
@@ -642,7 +654,7 @@ function InlineBankDetails({ kind, label, details, busy, cmd }: { kind: string; 
   const ready = f.accountName.trim() && /^\d{6}$/.test(f.sortCode) && /^\d{8}$/.test(f.accountNumber);
   return (
     <span style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
-      <b style={{ fontSize: 12.5 }}>{label}</b>
+      <b style={{ fontSize: 12.5, flex: '1 0 100%' }}>{label}</b>
       <input className="ep-input" placeholder="Account Name" value={f.accountName} onChange={(e) => setF({ ...f, accountName: e.target.value })} style={{ minWidth: 200 }} />
       <input className="ep-input" placeholder="Sort Code (6 Digits)" inputMode="numeric" value={f.sortCode} onChange={(e) => setF({ ...f, sortCode: e.target.value.replace(/\D/g, '').slice(0, 6) })} style={{ width: 150 }} />
       <input className="ep-input" placeholder="Account No. (8 Digits)" inputMode="numeric" value={f.accountNumber} onChange={(e) => setF({ ...f, accountNumber: e.target.value.replace(/\D/g, '').slice(0, 8) })} style={{ width: 170 }} />
@@ -683,9 +695,11 @@ function WorkPanelBody({ matterId, api, view, busy, err, cmd, onChanged, notice,
   const [inbound, setInbound] = useState('');
   const [replySel, setReplySel] = useState<Record<string, boolean>>({});
   const [completionDate, setCompletionDate] = useState('');
-  // Who we would pay: the seller's solicitor on a purchase; on a sale the lender (the redemption) or the client (the proceeds).
+  // Who we would pay: the seller's solicitor on a purchase, the landlord's (or other owner's) on a deed or transfer; on a sale the lender (the redemption) or the client (the proceeds).
   const ourSide = view.profile?.side ?? 'buyer';
-  const payees = (ourSide === 'seller' ? [] : [['seller_solicitor', "Seller's Solicitor"]]).concat([['firm_client_account', 'Our Client Account'], ['client', 'Client'], ['lender', 'Lender'], ['estate_agent', 'Estate Agent'], ['hmrc', 'HMRC (Stamp Duty)'], ['other', 'Other']]) as Array<[string, string]>;
+  const theirJob = deedJob(view.state.deedJob);
+  const theirSolicitor = ourSide === 'buyer' ? "Seller's Solicitor" : ourSide === 'seller' ? null : theirJob ? (theirJob.other === 'seller_solicitor' ? asHeading(theirJob.otherWord) : null) : view.state.transactionType === 'transfer_of_equity' ? "Other Owner's Solicitor" : null;
+  const payees = (theirSolicitor ? [['seller_solicitor', theirSolicitor]] : []).concat([['firm_client_account', 'Our Client Account'], ['client', 'Client'], ['lender', 'Lender'], ['estate_agent', 'Estate Agent'], ['hmrc', 'HMRC (Stamp Duty)'], ['other', 'Other']]) as Array<[string, string]>;
   const [bd, setBd] = useState({ payeeKind: ourSide === 'seller' ? (view.state.hasExistingMortgage ? 'lender' : 'client') : ourSide === 'owner' ? 'lender' : 'seller_solicitor', payeeRef: '', accountName: '', sortCode: '', accountNumber: '', firmName: '', sourceChannel: 'email' });
   const [payFrom, setPayFrom] = useState<Record<string, string>>({});
   const [openLane, setOpenLane] = useState<string | null | undefined>(undefined);
@@ -702,9 +716,12 @@ function WorkPanelBody({ matterId, api, view, busy, err, cmd, onChanged, notice,
   const seller = p.side === 'seller';
   const remo = p.type === 'remortgage';
   const toe = p.type === 'transfer_of_equity';
+  const job = deedJob(s.deedJob);
   const leasehold = p.tenure === 'leasehold';
   const atLeast = (st: string) => p.stages.indexOf(s.stage) >= p.stages.indexOf(st);
   const openWaits = view.waits;
+  // Requests not sent yet are on the To Do list, not waited for.
+  const asked = openWaits.filter((w) => !w.unasked);
   const completed = !!s.completion.confirmedAt;
   const exchanged = !!s.exchange.exchangedAt;
   const closed = !!s.closedAt;
@@ -739,7 +756,7 @@ function WorkPanelBody({ matterId, api, view, busy, err, cmd, onChanged, notice,
   }, [api, matterId, view.state.stage, view.pendingDecisions.length, view.blockers.length]);
   const openSheet = (laneId: string, type: string, extra: Record<string, unknown>) => setSheet({ laneId, type, extra });
   const inPlace = section === 'step' || section === 'wait';
-  const rendered = useRef<Array<{ laneId: string; type: string; extra: Record<string, unknown>; form: boolean }>>([]);
+  const rendered = useRef<Array<{ laneId: string; type: string; extra: Record<string, unknown>; form: boolean; primary?: boolean }>>([]);
   // Only the shown step's own buttons count (the lanes build theirs too, on every render).
   const capturing = useRef(false);
   const capture = (f: () => ReactNode): ReactNode => { rendered.current = []; capturing.current = true; try { return f(); } finally { capturing.current = false; } };
@@ -747,12 +764,13 @@ function WorkPanelBody({ matterId, api, view, busy, err, cmd, onChanged, notice,
   useEffect(() => {
     if (!inPlace || autoOpened.current) return;
     const acts = rendered.current;
-    if (acts.length === 1 && acts[0].form) { autoOpened.current = true; openSheet(acts[0].laneId, acts[0].type, acts[0].extra); }
+    // Several ways to do it (the return filed, or none due): the row's own one opens, the others stay beside it.
+    if (acts[0]?.form && (acts.length === 1 || (acts[0].primary && !acts.slice(1).some((a) => a.primary)))) { autoOpened.current = true; openSheet(acts[0].laneId, acts[0].type, acts[0].extra); }
   });
   const act = (laneId: string, type: string, label: string, extra: Record<string, unknown> = {}, opts: { primary?: boolean; disabled?: boolean; title?: string } = {}) => {
     const c: CompletionContract | undefined = contracts[type];
     // Opened from the Tasks list: a step that is one form opens straight onto it (the row's button already said what it is).
-    if (capturing.current && !opts.disabled) rendered.current.push({ laneId, type, extra, form: !!c });
+    if (capturing.current && !opts.disabled) rendered.current.push({ laneId, type, extra, form: !!c, primary: !!opts.primary });
     return (
       c
         ? <button className={`ep-btn${opts.primary ? ' primary' : ''}`} disabled={busy || opts.disabled} title={opts.title ?? c?.effect} onClick={() => openSheet(laneId, type, extra)}>{label}</button>
@@ -831,7 +849,7 @@ function WorkPanelBody({ matterId, api, view, busy, err, cmd, onChanged, notice,
   // What a step waiting on us records, and the form it opens: the same as the flowchart's own.
   const [closing, setClosing] = useState(false);
   // The figure to ask for, from what the file already says: the client's balance from the statement, the advance from the offer.
-  const askFor = (role: string): number | undefined => (role === 'lender' ? (s.mortgage.facts as { amountPennies?: number } | null)?.amountPennies : role === 'client' ? s.money?.statementBalancePennies ?? undefined : undefined) ?? undefined;
+  const askFor = (role: string): number | undefined => (role === 'lender' ? (s.mortgage.facts as { amountPennies?: number } | null)?.amountPennies : role === 'client' ? (s.money?.statementBalancePennies != null ? Math.abs(s.money.statementBalancePennies) : undefined) : undefined) ?? undefined;
   // Joint clients each authorise exchange themselves (parties.md 2.7): one button per client still to say so.
   const authorityAction = (): ReactNode => ((s.partyNames?.length ?? 0) > 1
     ? <>{s.partyNames!.filter((n) => s.authorityByParty?.[n] !== 'authorised').map((n) => <span key={n}>{act('exchange', 'client_decision_recorded', `${n.split(' ')[0]} Authorised`, { subject: 'exchange_authority', decision: 'authorised', party: n })}</span>)}</>
@@ -842,13 +860,17 @@ function WorkPanelBody({ matterId, api, view, busy, err, cmd, onChanged, notice,
   const dueAction = (key: string): ReactNode => {
     // A send that carries a form or a document (the proof-of-funds form, the report on title, a held-back pack): previewed before it goes.
     const ds = directStep(key);
-    if (ds && sendPlan(s as never, { step: key })) return <PreviewSend api={api} matterId={matterId} target={{ step: key }} sendLabel={ds.label} disabled={busy} onSend={async () => { await api(`/matters/${matterId}/engine`, { method: 'POST', body: JSON.stringify(ds.body) }); onChanged?.(); return true; }} />;
+    if (ds && sendPlan(s as never, { step: key })) return <>{key === 'client_terms' && act('id_aml', 'terms_agreed', 'Already Agreed')}<PreviewSend api={api} matterId={matterId} target={{ step: key }} sendLabel={ds.label} disabled={busy} onSend={async () => { await api(`/matters/${matterId}/engine`, { method: 'POST', body: JSON.stringify(ds.body) }); onChanged?.(); return true; }} /></>;
     const unreplied = Object.values(s.inboundEnquiries ?? {}).filter((q) => !q.repliedAt).map((q) => q.id);
     if (key.startsWith('funds_cleared:')) return <BusyButton className="ep-btn primary" busyLabel="Recording…" doneLabel="Cleared" disabled={busy} onClick={() => cmd({ type: 'funds_cleared', receiptId: key.slice('funds_cleared:'.length) })}>Record Cleared</BusyButton>;
     if (key.startsWith('shortfall_request:')) { const acc = firmAccounts(); return acc.length ? act('completion', 'funds_requested', 'Ask The Client', { fromRole: 'client', bankDetailsId: payFrom.firm_client_account ?? acc[0].id, amountPennies: Number(key.slice('shortfall_request:'.length)) }, { primary: true }) : <InlineBankDetails kind="firm_client_account" label="Our client account" details={s.bankDetails} busy={busy} cmd={cmd} />; }
     if (key.startsWith('charge_statement:')) return act('redemption', 'charge_statement_received', 'Record Figure', { chargeId: key.slice('charge_statement:'.length) }, { primary: true });
     if (key.startsWith('charge_redeemed:')) return act('redemption', 'charge_redeemed', 'Record Paid Off', { chargeId: key.slice('charge_redeemed:'.length), amountPennies: (s.otherCharges ?? []).find((c) => c.id === key.slice('charge_redeemed:'.length))?.redemptionPennies ?? undefined }, { primary: true });
+    if (key === 'deposit_again' && ds) return <>{act('exchange', 'deposit_received', 'Record Received')}<BusyButton className="ep-btn primary" busyLabel={ds.busy} doneLabel={ds.done} disabled={busy} onClick={() => cmd(ds.body)}>{ds.label}</BusyButton></>;
     if (key === 'deposit_in') return act('exchange', 'deposit_received', 'Record Received', {}, { primary: true });
+    if (key === 'abortive_bill') return <>{act('completion', 'final_bill_delivered', 'Record Bill', {}, { primary: true })}<BusyButton className="ep-btn" busyLabel="Recording…" doneLabel="Recorded" disabled={busy} onClick={() => cmd({ type: 'final_bill_delivered', amountPennies: 0 })}>No Bill</BusyButton></>;
+    if (key === 'held_money') return <>{act('completion', 'client_money_reviewed', 'Record Why', {}, { primary: true })}<BusyButton className="ep-btn" busyLabel="Recording…" doneLabel="Recorded" disabled={busy} onClick={() => cmd({ type: 'return_client_money' })}>Return It</BusyButton></>;
+    if (key.startsWith('destroy_records:')) { const what = key.slice('destroy_records:'.length); return <>{act('registration', 'records_destroyed', 'Record Destroyed', { what }, { primary: true })}{act('registration', 'records_kept_longer', 'Keep Longer', { what })}</>; }
     if (key === 'final_bill') return act('registration', 'final_bill_delivered', 'Record Sent', {}, { primary: true });
     if (key === 'completion_payment_sent') return act('completion', 'completion_payment_sent', 'Record Sent', {}, { primary: true });
     if (key === 'confirm_placement') return <PlacementForm s={s} busy={busy} onSubmit={(body) => cmd(body)} />;
@@ -858,6 +880,8 @@ function WorkPanelBody({ matterId, api, view, busy, err, cmd, onChanged, notice,
     if (key === 'sdlt_facts') return act('exchange', 'record_sdlt_facts', 'Record Answers', {}, { primary: true });
     if (key === 'cgt_facts') return act('exchange', 'record_cgt_facts', 'Record Answers', {}, { primary: true });
     if (key === 'longstop_date') return act('exchange', 'longstop_date_recorded', 'Record Date', {}, { primary: true });
+    if (key === 'auction_result') return act('exchange', 'auction_result', 'Record Result', {}, { primary: true });
+    if (key === 'completion_notice') return act('completion', 'change_completion_date', 'Record Date', { reason: "The developer's notice of completion" }, { primary: true });
     if (key === 'undertaking') return act('redemption', 'undertaking_given', 'Give Undertaking', { to: "The buyer's solicitor", terms: 'To redeem every charge on the title from the completion money and send the discharges (DS1 / e-DS1) on receipt.' }, { primary: true });
     if (key === 'completion_information_reply') return act('completion', 'completion_information_replied', 'Record Replies Sent', {}, { primary: true });
     if (key === 'completion_information') return act('completion', 'completion_information_received', 'Record Replies', {}, { primary: true });
@@ -869,7 +893,7 @@ function WorkPanelBody({ matterId, api, view, busy, err, cmd, onChanged, notice,
       const extra: Record<string, unknown> = deed === 'transfer' ? { witnessed: true, parties: s.partyNames?.length ? s.partyNames : undefined } : deed === 'mortgage_deed' ? { witnessed: true } : deed === 'deed_of_trust' ? { parties: s.partyNames, shares: deedShares } : {};
       return CMD[deed] ? act('signing', CMD[deed], LABEL[deed], extra, { primary: true }) : null;
     }
-    if (key === 'undertaking_discharge') return <BusyButton className="ep-btn primary" busyLabel="Recording…" doneLabel="Recorded" disabled={busy} onClick={() => cmd({ type: 'undertaking_discharged' })}>Record Sent</BusyButton>;
+    if (key === 'undertaking_discharge') return <BusyButton className="ep-btn primary" busyLabel="Sending…" doneLabel="Sent" disabled={busy} onClick={() => cmd({ type: 'undertaking_discharged' })}>Send</BusyButton>;
     if (key.startsWith('refund:')) return act('completion', 'refund_paid', 'Record Sent', { refundId: key.slice('refund:'.length) }, { primary: true });
     switch (key) {
       case 'official_copies': return <UploadButton label={STEP_UPLOADS.official_copies.label} onFiles={async (files, progress) => {
@@ -878,7 +902,7 @@ function WorkPanelBody({ matterId, api, view, busy, err, cmd, onChanged, notice,
         catch (e: unknown) { setUpMsg((m) => ({ ...m, [key]: { ok: false, text: e instanceof Error ? e.message : 'The upload failed.' } })); return false; }
       }} />;
       case 'contract_pack': return act('exchange', 'contract_pack_sent', 'Record Sent', {}, { primary: true });
-      case 'management_pack_sale': return act('leasehold', 'management_pack_requested', 'Record Requested', {}, { primary: true });
+      case 'management_pack_sale': return act('leasehold', 'management_pack_requested', 'Request The Pack', {}, { primary: true });
       case 'contract_approved_sale': return act('exchange', 'contract_approved', 'Record Approved', {}, { primary: true });
       case 'report_on_title_redraft': return <BusyButton busyLabel="Drafting…" doneLabel="Drafted" disabled={busy} onClick={() => cmd({ type: 'draft_report_on_title' })}>Draft Again</BusyButton>;
       case 'report_on_title_send': return <BusyButton busyLabel="Sending…" doneLabel="Sent" disabled={busy} onClick={() => cmd({ type: 'send_report_on_title' })}>Send To Client</BusyButton>;
@@ -936,6 +960,7 @@ function WorkPanelBody({ matterId, api, view, busy, err, cmd, onChanged, notice,
       case 'registration': return act('registration', 'ap1_confirmed', 'Record Registered');
       case 'deposit': return act('exchange', 'deposit_received', 'Record Received');
       case 'insurance': return act('pre_completion_checks', 'buildings_insurance_confirmed', 'Record Insurance');
+      case 'terms': return act('id_aml', 'terms_agreed', 'Record Agreed');
       case 'transfer_deed': return act('signing', 'transfer_deed_executed', 'Record Signed TR1', { parties: ['The seller'] }, { primary: true });
       // Each deed the client was sent, recorded as it comes back signed (the form takes the scan).
       case 'signed_documents': {
@@ -989,11 +1014,13 @@ function WorkPanelBody({ matterId, api, view, busy, err, cmd, onChanged, notice,
   ) : sheet && contracts[sheet.type] ? (
     <div className={inPlace ? 'ep-inplace' : 'ep-veil'} onMouseDown={(e) => { if (!inPlace && e.target === e.currentTarget && !busy) setSheet(null); }}>
       <CompletionSheet
-        upload={/_deed_executed$|deed_of_trust_executed/.test(sheet.type) ? async (file) => {
-          const base64 = await new Promise<string>((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result).split(',')[1] ?? ''); r.onerror = () => rej(new Error('Could not read the file.')); r.readAsDataURL(file); });
-          const r = await api<{ document: CaseDocument }>(`/matters/${matterId}/documents/upload-scan`, { method: 'POST', body: JSON.stringify({ fileName: file.name, mimeType: file.type || 'application/pdf', base64, docType: 'SIGNED_DEED' }) });
-          return r.document;
-        } : undefined}
+        upload={async (file) => {
+          // Filed as the document this step asks for: the step refuses any other kind.
+          const roles = contracts[sheet.type].documentRoles ?? [];
+          const docType = roles.find((r) => r === 'SIGNED_DEED') ?? roles.find((r) => r === r.toUpperCase()) ?? roles[0];
+          const r = await uploadCaseFile(api, matterId, file, { role: 'evidence', ...(docType ? { docType } : {}) });
+          return { id: r.documentId, fileName: file.name, docType: docType ?? null, webUrl: null, createdAt: new Date().toISOString() };
+        }}
         contract={(() => { const c = contracts[sheet.type]; const fits = (x: { shape?: string; lender?: boolean }) => (!x.shape || (s.shapes ?? []).includes(x.shape)) && (!x.lender || s.hasLender); const checklist = c.checklist?.filter((x) => fits(x as { shape?: string })); return { ...c, fields: c.fields?.filter((x) => fits(x as { shape?: string })), checklist: checklist?.length ? checklist : undefined }; })()}
         initial={sheet.extra}
         docs={docs}
@@ -1061,7 +1088,15 @@ function WorkPanelBody({ matterId, api, view, busy, err, cmd, onChanged, notice,
     const mark = <MarkComplete key={`mc-${step}`} matterId={matterId} api={api} step={step} label={t.label} busy={busy} cmd={cmd} lender={step === 'mortgage' ? s.mortgage.facts?.lender ?? null : step === 'redemption' ? s.redemption?.lender ?? null : null} />;
     return { ...t, action: t.action ? <>{t.action}{mark}</> : mark };
   });
-  const lane = (l: LaneDef | null | false) => { if (l) lanes.push({ ...l, tiles: withManual(withReview(l.tiles)) }); };
+  // A request still on the Tasks list has not been sent: its step says so, and the box is not under way because of it.
+  const LANE_WAIT: Record<string, string> = { id_aml: 'id_check', source_of_funds: 'proof_of_funds', property_forms: 'property_forms', redemption: 'redemption', lender_consent: 'lender_consent', leasehold: 'management_pack' };
+  const notSent = (id: string) => view.waits.some((w) => w.unasked && w.key === LANE_WAIT[id]);
+  const lane = (l: LaneDef | null | false) => {
+    if (!l) return;
+    const held = notSent(l.id) && l.tiles.some((t) => t.status === 'requested');
+    const x: LaneDef = held ? { ...l, state: l.state === 'open' && !l.tiles.some((t) => !['requested', 'not_started', 'awaiting'].includes(t.status)) ? 'idle' : l.state, tiles: l.tiles.map((t) => (t.status === 'requested' ? { ...t, status: 'to_send' } : t)) } : l;
+    lanes.push({ ...x, tiles: withManual(withReview(x.tiles)) });
+  };
 
   const clientChecks = Object.values(s.partyChecks ?? {}).filter((pc) => pc.role !== 'donor');
   const donorChecks = Object.values(s.partyChecks ?? {}).filter((pc) => pc.role === 'donor');
@@ -1225,7 +1260,13 @@ function WorkPanelBody({ matterId, api, view, busy, err, cmd, onChanged, notice,
       {red.status === 'received' && completed && paidTo('lender') && act('redemption', 'mortgage_redeemed', 'Mortgage Redeemed', {}, { primary: true })}
     </> });
 
-  if (has('lender_consent') && s.hasExistingMortgage) lane({ id: 'lender_consent', order: 'sequence', title: "Lender's consent to the transfer", state: consent.status === 'received' ? 'done' : consent.status === 'requested' ? 'open' : 'blocked', note: consent.lender ?? undefined,
+  if (job) {
+    const agreed = Object.values(s.issues ?? {}).find((i) => i.event === `job:${s.deedJob}`);
+    const isAgreed = !!agreed && agreed.status !== 'open' && agreed.status !== 'negotiating';
+    lane({ id: 'deed_work', title: job.label, state: isAgreed ? 'done' : 'open', tiles: [{ label: job.deed ? `${asHeading(job.deed)} agreed` : 'Papers complete', status: isAgreed ? 'done' : 'in_progress', detail: isAgreed ? undefined : 'its steps are on the Tasks tab' }] });
+  }
+
+  if (has('lender_consent') && s.hasExistingMortgage) lane({ id: 'lender_consent', order: 'sequence', title: "Lender's consent", state: consent.status === 'received' ? 'done' : consent.status === 'requested' ? 'open' : 'blocked', note: consent.lender ?? undefined,
     tiles: [{ label: 'Consent', status: consent.status, detail: consent.conditions ?? undefined }],
     actions: <>
       {consent.status === 'not_started' && <button className="ep-btn primary" disabled={busy} onClick={() => form({ title: "Request The Lender's Consent", submitLabel: 'Request', fields: [{ key: 'lender', label: 'Lender' }], run: (v) => cmd({ type: 'request_lender_consent', lender: v.lender ?? undefined }) })}>Request Consent</button>}
@@ -1333,17 +1374,17 @@ function WorkPanelBody({ matterId, api, view, busy, err, cmd, onChanged, notice,
     const sg = s.signing ?? { packSentAt: null, documents: [], methods: {}, envelopes: {} };
     const toSign: Array<'contract' | 'transfer' | 'mortgage_deed' | 'deed_of_trust'> = [];
     if (p.hasExchange && (buyer || seller) && (s.readiness.contractApprovedAt || s.readiness.signedContractHeldAt)) toSign.push('contract');
-    if (seller || toe || (buyer && parties >= 2)) toSign.push('transfer');
+    if (seller || toe || job?.deed || (buyer && parties >= 2)) toSign.push('transfer');
     if (s.hasLender && (buyer || remo)) toSign.push('mortgage_deed');
     if (tic) toSign.push('deed_of_trust');
-    const LABEL = { contract: 'Contract', transfer: 'Transfer (TR1)', mortgage_deed: 'Mortgage deed', deed_of_trust: 'Declaration of trust' } as const;
+    const LABEL = { contract: 'Contract', transfer: job?.deed ? asHeading(job.deed) : 'Transfer (TR1)', mortgage_deed: 'Mortgage deed', deed_of_trust: 'Declaration of trust' } as const;
     const CMD = { contract: 'signed_contract_held', transfer: 'transfer_deed_executed', mortgage_deed: 'mortgage_deed_executed', deed_of_trust: 'deed_of_trust_executed' } as const;
     const done = (d: keyof typeof LABEL) => (d === 'contract' ? s.readiness.signedContractHeldAt : d === 'transfer' ? deeds.transferDeedAt : d === 'mortgage_deed' ? deeds.mortgageDeedAt : deeds.deedOfTrustAt);
     const extra = (d: keyof typeof LABEL): Record<string, unknown> => (d === 'contract' ? {} : d === 'transfer' ? { witnessed: true, parties: s.partyNames?.length ? s.partyNames : undefined } : d === 'mortgage_deed' ? { witnessed: true } : { parties: s.partyNames, shares: deedShares });
     if (toSign.length) lane({
       id: 'signing', title: 'Signing', holds: 'Holds Completion', order: 'parallel',
       state: toSign.every((d) => done(d)) ? 'done' : sg.packSentAt ? 'open' : 'idle',
-      note: toSign.every((d) => done(d)) ? 'every deed signed and on file' : sg.packSentAt ? `pack sent ${fmtDay(sg.packSentAt)}` : 'sent once the contract is approved',
+      note: toSign.every((d) => done(d)) ? 'every deed signed and on file' : sg.packSentAt ? `pack sent ${fmtDay(sg.packSentAt)}` : job ? 'sent once it is agreed' : p.hasExchange ? 'sent once the contract is approved' : 'sent once the title is checked',
       tiles: toSign.map((d) => {
         const method = sg.methods[d] ?? 'wet';
         const env = sg.envelopes[d];
@@ -1442,7 +1483,7 @@ function WorkPanelBody({ matterId, api, view, busy, err, cmd, onChanged, notice,
       <style>{WORK_CSS}</style>
       {section !== 'step' && s.manualHandling.required && <div className="ep-err" style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}><span>Manual mode: {pretty(s.manualHandling.reason ?? '')}.</span><button className="ep-btn" style={{ margin: '0 0 0 auto' }} disabled={busy} onClick={() => { const r = window.prompt('Resume automation on this case? Say why (e.g. the tenure is confirmed freehold).'); if (r && r.trim().length >= 3) void cmd({ type: 'resume_automation', reason: r.trim() }); }}>Resume Automation</button></div>}
 
-      {section === 'flow' && <Flow tiers={PHASES.map((ph) => ({ id: ph.id, label: ph.label, items: ph.lanes.map((id) => lanes.find((l) => l.id === id)).filter((l): l is LaneDef => !!l), unfed: new Set(ph.unfed ?? []), feeds: ph.feeds })).filter((c) => c.items.length)} current={current} toggle={toggle} noticeFor={noticeFor} transactionType={view.state.transactionType ?? null} />}
+      {section === 'flow' && <Flow tiers={PHASES.map((ph) => ({ id: ph.id, label: ph.id === 'contract' && !p.hasExchange ? 'Signing' : ph.label, items: ph.lanes.map((id) => lanes.find((l) => l.id === id)).filter((l): l is LaneDef => !!l), unfed: new Set(ph.unfed ?? []), feeds: ph.feeds })).filter((c) => c.items.length)} current={current} toggle={toggle} noticeFor={noticeFor} transactionType={view.state.transactionType ?? null} />}
       {section === 'flow' && (
         <div className="ep-legend" aria-label="Legend">
           <span><i className="ep-who"><User size={10} /></i>Sign-off</span>
@@ -1494,27 +1535,30 @@ function WorkPanelBody({ matterId, api, view, busy, err, cmd, onChanged, notice,
       <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}><div className="ep-sec" style={{ marginRight: 'auto' }}>To Do ({view.pendingDecisions.length + (view.due?.length ?? 0)})</div>{buyer && !exchanged && <RaiseEnquiry busy={busy} cmd={cmd} nextId={`E${Object.values(s.enquiries ?? {}).reduce((m, q) => Math.max(m, Number(/^E(\d+)$/i.exec(q.enquiryId)?.[1] ?? 0)), 0) + 1}`} />}<AddNote busy={busy} cmd={cmd} /></div>
       {disErr && <div className="eg-err">{disErr}</div>}
       {(view.due?.length ?? 0) > 0 && (
-        <div className="ep-grid" style={{ marginBottom: 12 }}>
-          {view.due!.filter((d) => !goneSteps.has(d.key)).map((d) => (
-            <div key={d.key} className="ep-tile">
-              <div style={{ display: 'flex', alignItems: 'flex-start', gap: 6 }}><b style={{ flex: 1, minWidth: 0 }}>{d.title}</b><DismissButton onClick={() => void dismissStep(d.key, d.title)} /></div>
-              {d.dueDate && <span className="d" style={{ display: 'block', color: d.dueDate < new Date().toISOString().slice(0, 10) ? '#b91c1c' : '#b45309', fontWeight: 600 }}>By {fmtDay(d.dueDate)}</span>}
-              {d.detail && <span className="d" style={{ display: 'block' }}>{d.detail}</span>}
-              <div className="acts" style={{ marginTop: 6, display: 'flex', gap: 6, flexWrap: 'wrap' }}>{dueAction(d.key)}</div>
+        <div className="ep-dues">
+          {view.due!.filter((d) => d.stillNeeded || !goneSteps.has(d.key)).map((d) => (
+            <div key={d.key} className="ep-due">
+              <div className="ep-due-h">
+                <b>{d.title}</b>
+                {d.dueDate && <span style={{ fontSize: 12, color: d.dueDate < new Date().toISOString().slice(0, 10) ? '#b91c1c' : '#b45309', fontWeight: 600 }}>By {fmtDay(d.dueDate)}</span>}
+                <div className="acts" style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>{dueAction(d.key)}</div>
+                {d.stillNeeded ? <span style={{ fontSize: 12, fontWeight: 700, color: '#b45309', whiteSpace: 'nowrap' }}>Deleted, Still Needed</span> : <DismissButton onClick={() => void dismissStep(d.key, d.title)} />}
+              </div>
+              {d.detail && <span className="d">{d.detail}</span>}
               {upMsg[d.key] && <div className={`ep-upmsg${upMsg[d.key].ok ? ' ok' : ''}`}>{upMsg[d.key].text}</div>}
             </div>
           ))}
         </div>
       )}
-      <DecisionFeed api={api} matterId={matterId} onResolved={onChanged} onDismissed={() => { setDisTick((n) => n + 1); onChanged?.(); }} reloadKey={restoreTick} hideWhenEmpty={(view.due?.length ?? 0) > 0} />
+      <DecisionFeed api={api} matterId={matterId} onResolved={onChanged} onDismissed={() => { setDisTick((n) => n + 1); onChanged?.(); }} reloadKey={restoreTick} hideWhenEmpty={(view.due?.length ?? 0) > 0 || Object.values(s.issues ?? {}).some((i) => i.status === 'open' || i.status === 'negotiating')} />
       <div style={{ margin: '14px 0' }}><IssuesPanel api={api} state={s as never} busy={busy} cmd={cmd} onChanged={onChanged} err={err} raiseButton={false} /></div>
       <DismissedTasks api={api} matterId={matterId} reloadKey={disTick} onRestored={() => { setGoneSteps(new Set()); setRestoreTick((n) => n + 1); onChanged?.(); }} />
 
-      {openWaits.length > 0 && (
+      {asked.length > 0 && (
         <>
-          <div className="ep-sec">Waiting On Others ({openWaits.length})</div>
+          <div className="ep-sec">Waiting On Others ({asked.length})</div>
           <div className="ep-grid">
-            {openWaits.map((w) => {
+            {asked.map((w) => {
               const who = w.chase ? (WAIT_PARTY[w.chase.recipientRole] ?? w.chase.recipientRole.replace(/_/g, ' ')) : null;
               const proposes = (view.levels?.chase ?? 'propose') === 'propose';
               const chased = w.chasesSentAt.length;
@@ -1549,14 +1593,14 @@ function WorkPanelBody({ matterId, api, view, busy, err, cmd, onChanged, notice,
         {Object.values(s.bankDetails).length === 0 && <div className="ep-note">No bank details on file.</div>}
         {Object.values(s.bankDetails).sort((a, b) => b.recordedAt.localeCompare(a.recordedAt)).map((b) => (
           <div key={b.id} className="ep-row">
-            <b style={{ minWidth: 150 }}>{pretty(b.payeeKind)}{b.payeeRef ? ` · ${b.payeeRef}` : ''}</b>
+            <b style={{ minWidth: 150 }}>{titleCase(pretty(b.payeeKind))}{b.payeeRef && b.payeeRef.toLowerCase() !== pretty(b.payeeKind).toLowerCase() ? ` · ${b.payeeRef}` : ''}</b>
             <span style={{ fontFamily: 'ui-monospace, Menlo, monospace' }}>{b.details.sortCode.replace(/(\d{2})(\d{2})(\d{2})/, '$1-$2-$3')} ····{b.details.accountNumber.slice(-4)}</span>
-            <span>{b.details.accountName}</span>
+            {b.details.accountName.toLowerCase() !== pretty(b.payeeKind).toLowerCase() && <span>{b.details.accountName}</span>}
             <Pill s={b.status === 'unverified' ? 'unverified' : b.status} />
             <span className="ep-note">via {b.sourceChannel} {fmtDay(b.recordedAt)}{b.verificationMethod ? ` · verified by ${pretty(b.verificationMethod)}${b.verificationRef ? ` (${b.verificationRef})` : ''}` : ''}</span>
           </div>
         ))}
-        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center', marginTop: 8 }}>
+        {!closed && <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center', marginTop: 8 }}>
           <select className="ep-input" value={bd.payeeKind} onChange={(e) => setBd({ ...bd, payeeKind: e.target.value })}>
             {payees.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
           </select>
@@ -1568,17 +1612,17 @@ function WorkPanelBody({ matterId, api, view, busy, err, cmd, onChanged, notice,
             {([['email', 'By Email'], ['portal', 'By Portal'], ['phone', 'By Phone'], ['letter', 'By Letter'], ['in_person', 'In Person'], ['manual', 'Entered By Hand'], ['provider', 'From A Provider']] as const).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
           </select>
           <button className="ep-btn" style={{ margin: 0 }} disabled={busy || !bd.accountName || bd.sortCode.length !== 6 || bd.accountNumber.length !== 8} onClick={() => { void cmd({ type: 'record_bank_details', payeeKind: bd.payeeKind, payeeRef: bd.payeeRef || null, details: { sortCode: bd.sortCode, accountNumber: bd.accountNumber, accountName: bd.accountName, firmName: bd.firmName || null }, sourceChannel: bd.sourceChannel }); setBd({ ...bd, accountName: '', sortCode: '', accountNumber: '' }); }}>Record Details</button>
-        </div>
+        </div>}
         <NoticeBox n={noticeFor('money')} />
         {s.money && Object.keys({ ...s.money.requested, ...s.money.received }).length > 0 && <div style={{ marginTop: 8, fontSize: 12.5 }}><b>Money in:</b> {Object.keys({ ...s.money.requested, ...s.money.received }).map((r) => `${PAYER[r] ?? pretty(r)} ${gbp(s.money!.received[r] ?? 0)}${s.money!.requested[r] != null ? ` of ${gbp(s.money!.requested[r])}` : ''}`).join(' · ')}{s.money.uncleared.length > 0 ? ` · ${s.money.uncleared.length} not cleared` : ''}</div>}
         {s.money && s.money.refunds.length > 0 && <div style={{ marginTop: 4, fontSize: 12.5 }}><b>Owed back:</b> {s.money.refunds.map((r) => `${r.amountPennies != null ? gbp(r.amountPennies) : 'Amount'} to ${PAYER[r.toRole] ?? pretty(r.toRole)}${r.paidAt ? ` (sent ${fmtDay(r.paidAt)})` : ''}`).join(' · ')}</div>}
         {s.payments.length > 0 && <div style={{ marginTop: 8, fontSize: 12.5 }}><b>Payments authorised:</b> {s.payments.map((x) => `${pretty(x.purpose)} → ${pretty(x.payeeKind)}${x.amountPennies ? ` ${gbp(x.amountPennies)}` : ''} (${fmtDay(x.at)})`).join(' · ')}</div>}
       </div>
 
-      <div className="ep-sec">Case</div>
+      {!closed && !s.abandoned && <div className="ep-sec">Case</div>}
       <div data-lane="case">
         {!s.manualHandling.required && !closed && <button className="ep-btn" disabled={busy} onClick={() => form({ title: 'Take Over Manually', submitLabel: 'Take Over', fields: [{ key: 'reason', label: 'Why', kind: 'textarea', required: true }], run: (v) => cmd({ type: 'mark_manual_handling', reason: v.reason }) })}>Take Over Manually</button>}
-        {!completed && !s.abandoned && <button className="ep-btn" disabled={busy} onClick={() => form({ title: 'Abandon Case', submitLabel: 'Abandon Case', danger: true, fields: [{ key: 'reason', label: 'Why', kind: 'select', required: true, options: opt([['client_withdrew', 'The Client Withdrew'], ['seller_withdrew', buyer ? 'The Seller Withdrew' : 'The Buyer Withdrew'], ['chain_collapsed', 'The Chain Collapsed'], ['gazumped', 'Gazumped'], ['survey', 'The Survey'], ['finance_failed', 'The Mortgage Or Money Fell Through'], ['conflict', 'A Conflict Of Interest'], ['other', 'Other']]) }, { key: 'detail', label: 'Detail', kind: 'textarea' }], run: (v) => cmd({ type: 'abandon_matter', reason: v.reason, detail: v.detail }) })}>Abandon Case</button>}
+        {!completed && !s.abandoned && <button className="ep-btn" disabled={busy} onClick={() => form({ title: 'Abandon Case', submitLabel: 'Abandon Case', danger: true, fields: [{ key: 'reason', label: 'Why', kind: 'select', required: true, options: opt([['client_withdrew', 'The Client Withdrew'], ['seller_withdrew', buyer ? 'The Seller Withdrew' : 'The Buyer Withdrew'], ['chain_collapsed', 'The Chain Collapsed'], ['gazumped', 'Gazumped'], ['survey', 'The Survey'], ['finance_failed', 'The Mortgage Or Money Fell Through'], ['conflict', 'A Conflict Of Interest'], ['other', 'Other']]) }, ...(s.exchange.exchangedAt ? [{ key: 'ground', label: 'How The Contract Ended', kind: 'select' as const, required: true, options: opt(HOW_CONTRACT_ENDED) }] : []), { key: 'detail', label: s.exchange.exchangedAt ? 'What Happened, And The Deposit' : 'Detail', kind: 'textarea', required: !!s.exchange.exchangedAt }], run: (v) => cmd({ type: 'abandon_matter', reason: v.reason, ground: v.ground || undefined, detail: v.detail }) })}>Abandon Case</button>}
       </div>
       <NoticeBox n={noticeFor('case')} />
       </>)}

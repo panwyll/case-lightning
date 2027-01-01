@@ -4,15 +4,17 @@
  * emails, drafts); what is left is here, and on the Tasks tab, each with the form that records it.
  * Things owed by the client or a third party are waits (chased, with a Confirm on the tab), not these.
  */
+import { heldTooLong, recordsKept } from './ending';
+import { deedJob } from './deed-jobs';
 import { deathCase } from './people';
 import { chargeableConsideration } from './sdlt-facts';
 import { computeSdlt } from './sdlt';
 import { k16Stale } from './machine';
 import { certificateOfTitleUnmet } from './machine';
-import { stageBlockers } from './machine';
-import { profileOf } from './transactions';
+import { closeProblem, stageBlockers } from './machine';
+import { notLand, priorityForm, profileFor } from './transactions';
 import { SHAPE_SPEC } from './shapes';
-import { isResolved, SIGNED_DOCUMENT_LABEL, type MatterState } from './types';
+import { isResolved, jobMoney, ownerTax, signedLabel, isUnregistered, newLending, sameDayCompletion, SIGNED_DOCUMENT_LABEL, type MatterState } from './types';
 import { moneyOf, position, pounds, poundsShort, ROLE_LABEL } from './money';
 import { allDischarged, anythingCharged } from './charges';
 import { subtractWorkingDays, addWorkingDays, workingDaysBetween, EW_CALENDAR } from './working-days';
@@ -51,24 +53,31 @@ function moneySteps(s: MatterState): DueStep[] {
   const m = moneyOf(s);
   return [
     ...m.uncleared.map((u) => ({ key: `funds_cleared:${u.id}`, lane: 'completion', title: `Confirm ${u.amountPennies != null ? poundsShort(u.amountPennies) : 'the money'} from ${ROLE_LABEL[u.fromRole]} has cleared`, detail: 'It cannot be paid out until it has.' })),
-    ...m.refunds.filter((r) => !r.paidAt).map((r) => ({ key: `refund:${r.id}`, lane: 'completion', title: `Return ${r.amountPennies != null ? pounds(r.amountPennies) : 'the money held'} to ${ROLE_LABEL[r.toRole]}${r.to ? ` (${r.to})` : ''}`, detail: r.reason })),
+    ...m.refunds.filter((r) => !r.paidAt).map((r) => ({ key: `refund:${r.id}`, lane: 'completion', title: `Return ${r.amountPennies != null ? pounds(r.amountPennies) : 'the money held'} to ${ROLE_LABEL[r.toRole]}${r.to ? ` (${r.to})` : ''}`, detail: r.reason, dueDate: day(addWorkingDays(new Date(r.dueAt), 5, EW_CALENDAR)) })),
   ];
 }
 
 export function dueSteps(s: MatterState, now: Date = new Date()): DueStep[] {
   if (!s.enrolled) return [];
-  if (s.abandoned || s.closedAt) return moneySteps(s);
+  if (s.abandoned || s.closedAt) return [
+    // The bill first: it comes out of the client's money, so that is returned after it.
+    ...(s.abandoned?.askBill && !s.finalBill ? [{ key: 'abortive_bill', lane: 'completion', title: 'Send the client the bill for the work done, or record that there is none', detail: 'Any money of theirs we hold is returned less the bill.' }] : []),
+    ...moneySteps(s),
+    ...recordsKept(s).filter((r) => r.on <= now.toISOString().slice(0, 10)).map((r) => ({ key: `destroy_records:${r.what}`, lane: 'registration', title: r.what === 'cdd' ? 'Destroy the ID and source-of-funds records' : 'Destroy the file', detail: r.what === 'cdd' ? 'Five years after the work ended, as the money laundering rules require, unless a claim, a complaint or the client gives a reason to keep them.' : 'The time the firm keeps it for has passed. Return any original deeds or wills first.', dueDate: r.on })),
+  ];
   // Taken on part-way through: the one thing to do is confirm where it is (what was read from its history, and what was done outside CONVEYi).
   if (s.placement?.status === 'placing') return [{ key: 'confirm_placement', lane: 'id_aml', title: 'Confirm where this case is', detail: 'Read from what is on file. Tick what was done before CONVEYi took it on; nothing is sent until you confirm.' }];
   const tt = s.transactionType ?? 'freehold_purchase';
-  const p = profileOf(tt);
+  const p = profileFor(s);
   const buyer = p.side === 'buyer', seller = p.side === 'seller';
-  const remo = tt === 'remortgage', toe = tt === 'transfer_of_equity';
+  const remo = newLending(s), toe = tt === 'transfer_of_equity', deedOnly = tt === 'deed_registration', job = deedOnly ? deedJob(s.deedJob) : null, premium = jobMoney(s), taxed = (buyer || (toe || ownerTax(s))) && !notLand(s), staircase = !!s.deedJob?.startsWith('staircasing');
   const exchanged = !!s.exchange.exchangedAt, completed = !!s.completion.confirmedAt;
   const paid = (kind: string, purpose?: string) => s.payments.some((x) => x.payeeKind === kind && (!purpose || x.purpose === purpose));
   const fundsFrom = [...p.fundsFrom, ...(s.shapes ?? []).map((sh) => SHAPE_SPEC[sh]?.fundsFrom).filter(Boolean)] as string[];
   const completionDate = s.exchange.completionDate ?? s.targetCompletionDate ?? null;
   const out: DueStep[] = moneySteps(s);
+  const held = heldTooLong(s, now);
+  if (held) out.push({ key: 'held_money', lane: 'completion', title: `Return the ${poundsShort(held.pennies)} we hold for the client, or say why we still have it`, detail: `In since ${held.since.slice(0, 10)}. Client money goes back as soon as there is no reason to keep it (SRA Accounts Rules 2.5), and it may only be held for legal work we are doing, never as a banking service (rule 3.3).` });
   const add = (x: DueStep) => out.push(x);
   // Money short of what was asked for: ask the client for the difference (a lender's deduction is theirs to make up too).
   const short = (buyer || remo) && !completed ? position(s).shortfallPennies : 0;
@@ -100,6 +109,9 @@ export function dueSteps(s: MatterState, now: Date = new Date()): DueStep[] {
   }
 
   // ── Before exchange ──
+  // Our terms, sent and agreed on every case: the client's own agreement is on the file before the work goes far.
+  if (!s.terms && !s.placement && !exchanged && ['instruction', 'pre_contract', 'contract_review', 'pre_exchange'].includes(s.stage) && !s.clientUpdateLastSentAt.terms_request)
+    add({ key: 'client_terms', lane: 'id_aml', title: 'Send the client our terms to agree' });
   // A report a person sent back is written again (their note says what to change); the case cannot move until it goes.
   if (buyer && s.reportOnTitle.status === 'rejected' && !exchanged)
     add({ key: 'report_on_title_redraft', lane: 'report_on_title', title: 'Draft the report on title again' });
@@ -118,8 +130,8 @@ export function dueSteps(s: MatterState, now: Date = new Date()): DueStep[] {
   const fundsQuestion = Object.values(s.issues).find((i) => i.kind === 'source_of_funds' && (i.status === 'open' || i.status === 'negotiating') && !/^Money still to arrive/.test(i.title));
   if (buyer && s.proofOfFunds.status === 'reviewed' && s.proofOfFunds.resolution === 'approve' && fundsQuestion && !exchanged && !completed && !everProposed('proof_of_funds_request'))
     add({ key: 'proof_of_funds_followup', lane: 'proof_of_funds', title: /^Extra money from the client/.test(fundsQuestion.title) ? 'Ask the client where the extra money comes from, with proof' : `Ask the client for proof of funds again (${fundsQuestion.title.charAt(0).toLowerCase()}${fundsQuestion.title.slice(1, 80)})` });
-  if (!completed && (seller || remo || toe) && s.title.status === 'awaiting')
-    add({ key: 'official_copies', lane: 'title', title: 'Get the official copies from HM Land Registry and file them' });
+  if (!completed && (seller || remo || toe || deedOnly) && s.title.status === 'awaiting')
+    add({ key: 'official_copies', lane: 'title', title: s.deedJob === 'first_registration' ? 'Read the deeds and file the epitome of title' : notLand(s) ? "Check who owns the home and the pitch agreement, and file the proof" : 'Get the official copies from HM Land Registry and file them' });
   if (seller && p.hasExchange && atLeast('pre_contract') && !s.contractPack.sentAt && s.propertyForms.status === 'received' && s.title.status !== 'awaiting')
     add({ key: 'contract_pack', lane: 'exchange', title: "Send the contract pack to the buyer's solicitor" });
   if (tt === 'leasehold_sale' && atLeast('pre_contract') && s.managementPack.status === 'not_started')
@@ -132,6 +144,12 @@ export function dueSteps(s: MatterState, now: Date = new Date()): DueStep[] {
   const unreplied = Object.values(s.inboundEnquiries ?? {}).filter((q) => !q.repliedAt);
   if (seller && unreplied.length && !exchanged)
     add({ key: 'buyer_enquiries', lane: 'enquiries', title: `Reply to the buyer's enquiries (${unreplied.length})` });
+  // The auction room: what happened is recorded from the day of the auction (the target exchange date), or at any time when no day is set.
+  if (s.shapes?.includes('auction') && !exchanged && !s.auctionResult && s.stage !== 'instruction' && (!s.targetExchangeDate || s.targetExchangeDate.slice(0, 10) <= now.toISOString().slice(0, 10)))
+    add({ key: 'auction_result', lane: 'exchange', title: 'Record the auction result' });
+  // A new build exchanged with completion on notice: the developer's notice gives the date, and the last steps are timed from it.
+  if (exchanged && s.exchange.onNotice && !s.exchange.completionDate && !completed)
+    add({ key: 'completion_notice', lane: 'completion', title: "Record the completion date from the developer's notice" });
   if (buyer && p.hasExchange && s.stage === 'pre_exchange' && s.exchange.conditionsMet && !exchanged)
     add({ key: 'exchange', lane: 'exchange', title: 'Exchange contracts' });
   if (seller && p.hasExchange && s.stage === 'pre_exchange' && s.exchange.conditionsMet && !exchanged)
@@ -142,49 +160,56 @@ export function dueSteps(s: MatterState, now: Date = new Date()): DueStep[] {
   for (const [deed, r] of Object.entries(s.signing.received ?? {})) {
     if (!r || completed) continue;
     const done = deed === 'contract' ? !!s.readiness.signedContractHeldAt : deed === 'transfer' ? !!s.deeds.transferDeedAt : deed === 'mortgage_deed' ? !!s.deeds.mortgageDeedAt : !!s.deeds.deedOfTrustAt;
-    if (!done) add({ key: `signed_deed:${deed}`, lane: deed === 'contract' ? 'exchange' : 'pre_completion_checks', title: DEED_TITLE[deed] ?? 'Check the signed deed and record it' });
+    if (!done) add({ key: `signed_deed:${deed}`, lane: deed === 'contract' ? 'exchange' : 'pre_completion_checks', title: job && deed === 'transfer' ? `Check ${job.deed} is signed and record it` : DEED_TITLE[deed] ?? 'Check the signed deed and record it' });
   }
   // ── Exchange to completion ──
-  if ((exchanged || ((remo || toe) && s.stage === 'pre_completion')) && !s.completion.statementGeneratedAt && !completed)
+  const sameDay = sameDayCompletion(s);
+  const dated = !s.exchange.onNotice || !!s.exchange.completionDate;
+  if (((exchanged && dated) || sameDay || ((remo || toe || premium > 0) && s.stage === 'pre_completion')) && !s.completion.statementGeneratedAt && !completed)
     add({ key: 'completion_statement', lane: 'exchange', title: 'Check the completion statement and send it to the client' });
-  // The certificate of title, only once it can be given unqualified (the checks below done, the client's money in), due the lender's notice before completion.
-  if (s.hasLender && (buyer || remo) && isResolved(s.mortgage.status) && !s.deeds.certificateOfTitleAt && !completed && (exchanged || remo) && certificateOfTitleUnmet(s, now).length === 0) {
+  // The certificate of title, only once it can be given unqualified (the checks below done), due the lender's notice before completion.
+  if (s.hasLender && (buyer || remo) && isResolved(s.mortgage.status) && !s.deeds.certificateOfTitleAt && !completed && ((exchanged && dated) || sameDay || remo) && certificateOfTitleUnmet(s, now).length === 0) {
     const due = completionDate ? day(subtractWorkingDays(new Date(completionDate), 5, EW_CALENDAR)) : null;
     add({ key: 'certificate_of_title', lane: 'pre_completion_checks', title: 'Send the certificate of title to the lender', dueDate: due });
   }
-  const lenderChecks = s.hasLender && (buyer || remo) && !completed && (exchanged || (remo && s.stage === 'pre_completion'));
-  if (lenderChecks && (!s.preCompletion.bankruptcySearchAt || (!s.deeds.certificateOfTitleAt && k16Stale(s, now)))) add({ key: 'bankruptcy_search', lane: 'pre_completion_checks', title: s.preCompletion.bankruptcySearchAt ? 'A fresh bankruptcy search (K16): the last is too old or misses a borrower' : 'Bankruptcy search (K16) against every borrower' });
+  const lenderChecks = s.hasLender && (buyer || remo) && !completed && ((exchanged && dated) || sameDay || (remo && s.stage === 'pre_completion'));
+  // A K16 protects for 15 working days: one that will have run out by completion is made again once a fresh one would last until then.
+  const k16Lapses = !!s.preCompletion.bankruptcySearchAt && (k16Stale(s, now) || (!!completionDate && k16Stale(s, new Date(completionDate)))) && (!completionDate || workingDaysBetween(now, new Date(completionDate), EW_CALENDAR) <= 15);
+  if (lenderChecks && (!s.preCompletion.bankruptcySearchAt || k16Lapses)) add({ key: 'bankruptcy_search', lane: 'pre_completion_checks', title: s.preCompletion.bankruptcySearchAt ? 'A fresh bankruptcy search (K16): the last will not cover completion' : 'Bankruptcy search (K16) against every borrower' });
   const os1Expired = !!(s.preCompletion.prioritySearchExpiresAt && Date.parse(s.preCompletion.prioritySearchExpiresAt) < now.getTime());
   // Every purchase needs a priority search (a cash buyer's registration is protected the same way); a remortgage, for its lender.
-  const os1Due = !completed && ((buyer && exchanged) || (remo && s.hasLender && s.stage === 'pre_completion'));
-  if (os1Due && (!s.preCompletion.prioritySearchAt || os1Expired)) add({ key: 'priority_search', lane: 'pre_completion_checks', title: os1Expired ? 'Priority search (OS1) has expired: make a new one' : 'Priority search (OS1)' });
+  const os1Due = !completed && ((buyer && ((exchanged && dated) || sameDay)) || (remo && s.hasLender && s.stage === 'pre_completion'));
+  if (os1Due && !notLand(s) && (!s.preCompletion.prioritySearchAt || os1Expired)) add({ key: 'priority_search', lane: 'pre_completion_checks', title: isUnregistered(s) ? (os1Expired ? 'The land charges search (K15) has expired: make a new one' : 'Land charges search (K15) against the seller') : os1Expired ? `Priority search (${priorityForm(s)}) has expired: make a new one` : `Priority search (${priorityForm(s)})` });
   // The client's money is asked for once the completion statement is out; the lender's advance only against the certificate of title.
   const asked = (role: string) => s.waits.some((w) => w.key === 'funds' && w.subject === role);
   const received = (role: string) => (s.completion.receivedFrom ?? []).includes(role as never);
-  const clientRoles = fundsFrom.filter((f) => f === 'client' || f === 'isa_provider');
-  if (s.stage === 'pre_completion' && clientRoles.some((r) => !asked(r) && !received(r)))
+  const clientRoles = deedOnly && !premium ? [] : fundsFrom.filter((f) => f === 'client' || f === 'isa_provider');
+  if ((s.stage === 'pre_completion' || (sameDay && s.completion.statementGeneratedAt)) && clientRoles.some((r) => !asked(r) && !received(r)))
     add({ key: 'funds_request', lane: 'completion', title: "Request the client's completion money", detail: "Needs our client account's bank details verified." });
-  if (s.stage === 'pre_completion' && s.hasLender && fundsFrom.includes('lender') && s.deeds.certificateOfTitleAt && !asked('lender') && !received('lender'))
+  if ((s.stage === 'pre_completion' || sameDay) && s.hasLender && fundsFrom.includes('lender') && s.deeds.certificateOfTitleAt && !asked('lender') && !received('lender'))
     add({ key: 'advance_request', lane: 'completion', title: 'Request the mortgage advance from the lender', dueDate: completionDate ? day(subtractWorkingDays(new Date(completionDate), 3, EW_CALENDAR)) : null });
   if (s.stage === 'pre_completion' && fundsFrom.includes('buyer_solicitor') && !s.completion.fundsReceivedAt)
     add({ key: 'completion_monies', lane: 'completion', title: "Confirm the completion monies are in from the buyer's solicitor", dueDate: completionDate });
-  if (s.stage === 'pre_completion' && fundsFrom.includes('incoming_owner') && (s.considerationPennies ?? 0) > 0 && !s.completion.fundsReceivedAt)
+  if (s.stage === 'pre_completion' && fundsFrom.includes('incoming_owner') && (s.considerationPennies ?? 0) > 0 && !s.completion.fundsReceivedAt && !(s.completion.receivedFrom ?? []).includes('incoming_owner'))
     add({ key: 'consideration', lane: 'completion', title: 'Confirm the consideration is in from the incoming owner', dueDate: completionDate });
-  if (buyer && s.stage === 'pre_completion' && s.completion.fundsReceivedAt && !short && !moneyOf(s).uncleared.length && !paid('seller_solicitor', 'completion_monies'))
-    add({ key: 'completion_payment', lane: 'completion', title: "Authorise the completion payment to the seller's solicitor", dueDate: completionDate });
-  if (buyer && s.stage === 'pre_completion' && paid('seller_solicitor', 'completion_monies') && !s.completion.paymentSent)
+  if ((buyer || premium > 0) && s.stage === 'pre_completion' && s.completion.fundsReceivedAt && !short && !moneyOf(s).uncleared.length && !paid('seller_solicitor', 'completion_monies'))
+    add({ key: 'completion_payment', lane: 'completion', title: job ? `Authorise the payment to ${job.otherWord}` : "Authorise the completion payment to the seller's solicitor", dueDate: completionDate });
+  if ((buyer || premium > 0) && s.stage === 'pre_completion' && paid('seller_solicitor', 'completion_monies') && !s.completion.paymentSent)
     add({ key: 'completion_payment_sent', lane: 'completion', title: "Send the completion money and record the CHAPS reference", dueDate: completionDate });
-  if ((seller || remo) && s.redemption.status === 'received' && s.stage === 'pre_completion' && !paid('lender'))
+  // Paid out of the money that came in for it: offered once it has all arrived (before, it is another client's money, and refused).
+  if ((seller || remo) && s.redemption.status === 'received' && s.stage === 'pre_completion' && !!s.completion.fundsReceivedAt && !paid('lender'))
     add({ key: 'redemption_payment', lane: 'redemption', title: 'Authorise the redemption payment to the lender', dueDate: completionDate });
   // Confirm completion only when that is the one thing left (the signed TR1 in, the money in and paid): offered before, it is refused.
   // No money moves on some transfers (a court order, a gift of a share): then completion needs no funds in.
-  const fundsExpected = fundsFrom.some((f) => (f === 'lender' && s.hasLender) || f === 'client' || f === 'buyer_solicitor' || f === 'isa_provider' || (f === 'incoming_owner' && (s.considerationPennies ?? 0) > 0));
-  if (s.stage === 'pre_completion' && !completed && (s.completion.fundsReceivedAt || !fundsExpected) && (!buyer || (paid('seller_solicitor', 'completion_monies') && !!s.completion.paymentSent)) && stageBlockers(s).every((b) => b === 'completion not confirmed'))
-    add({ key: 'completion', lane: 'completion', title: 'Confirm completion', dueDate: completionDate });
+  const fundsExpected = deedOnly ? premium > 0 : fundsFrom.some((f) => (f === 'lender' && s.hasLender) || f === 'client' || f === 'buyer_solicitor' || f === 'isa_provider' || (f === 'incoming_owner' && (s.considerationPennies ?? 0) > 0));
+  if (s.stage === 'pre_completion' && !completed && (s.completion.fundsReceivedAt || !fundsExpected) && ((!buyer && !premium) || (paid('seller_solicitor', 'completion_monies') && !!s.completion.paymentSent)) && stageBlockers(s).every((b) => b === 'completion not confirmed'))
+    add({ key: 'completion', lane: 'completion', title: job && !job.form ? `Confirm the ${job.word} is finished` : job && !job.deed ? 'Confirm it is ready to lodge' : 'Confirm completion', dueDate: completionDate });
 
   // The tax answers the basis is worked out from (sdlt-facts.ts): the buyers' before exchange, the seller's two CGT questions.
   // The tax questions go to the client, who answers them in their portal; once sent it is a wait (chased), answerable in place.
-  if ((buyer || toe) && !s.sdltFacts && !exchanged && !completed && !s.taxAnswers) add({ key: 'tax_questions', lane: 'exchange', title: s.parties > 1 ? 'Send the clients the Stamp Duty questions' : 'Send the client the Stamp Duty questions' });
+  // Sent back because it had been held too long: asked for again when the case is ready for it, never by itself.
+  if (s.moneyWentBack && buyer && !exchanged && !s.deposit.received && s.readiness.contractApprovedAt && (s.clientUpdateLastSentAt.deposit_request ?? '') < s.moneyWentBack.at) add({ key: 'deposit_again', lane: 'exchange', title: 'Ask the client for the deposit again when they are ready to exchange' });
+  if (taxed && !s.sdltFacts && !exchanged && !completed && !s.taxAnswers) add({ key: 'tax_questions', lane: 'exchange', title: s.parties > 1 ? 'Send the clients the Stamp Duty questions' : 'Send the client the Stamp Duty questions' });
   if (seller && !s.cgtFacts && !exchanged && !s.taxAnswers) add({ key: 'tax_questions', lane: 'exchange', title: 'Send the client the Capital Gains Tax questions' });
   // A new build's contract carries a long-stop date: on the case, so its clock is watched (dates.ts).
   if (buyer && s.shapes?.includes('new_build') && !s.longStopDate && !completed && ['contract_review', 'pre_exchange', 'exchanged', 'pre_completion'].includes(s.stage)) add({ key: 'longstop_date', lane: 'exchange', title: 'Record the long-stop date from the new-build contract' });
@@ -195,7 +220,8 @@ export function dueSteps(s: MatterState, now: Date = new Date()): DueStep[] {
   if (completed && !s.finalBill) add({ key: 'final_bill', lane: 'registration', title: 'Send the client the final bill' });
 
   // ── After registration (theme H): the new register read; a requisition that cannot be met in time ──
-  if (s.postCompletion.ap1ConfirmedAt && !s.registerCheckedAt && p.registration === 'ap1') add({ key: 'register_check', lane: 'registration', title: 'Check the new register: proprietors, the charges, any restriction' });
+  const wrongTitle = !!s.postCompletion.registeredTitle && !!s.title.facts?.titleNumber && s.postCompletion.registeredTitle.replace(/\s/g, '') !== s.title.facts.titleNumber.replace(/\s/g, '').toUpperCase();
+  if (s.postCompletion.ap1ConfirmedAt && !s.registerCheckedAt && p.registration === 'ap1') add({ key: 'register_check', lane: 'registration', title: 'Check the new register: proprietors, the charges, any restriction', ...(wrongTitle ? { detail: `Registered as ${s.postCompletion.registeredTitle}; the title on the case is ${s.title.facts?.titleNumber}.` } : {}) });
   for (const r of s.postCompletion.requisitions.filter((x) => !x.respondedAt && x.deadline)) {
     if (workingDaysBetween(now, new Date(r.deadline!), EW_CALENDAR) <= 5) add({ key: `requisition_extend:${r.eventId}`, lane: 'registration', title: `Answer the requisition by ${r.deadline!.slice(0, 10)}, or ask HM Land Registry for more time`, dueDate: r.deadline!.slice(0, 10) });
   }
@@ -209,24 +235,24 @@ export function dueSteps(s: MatterState, now: Date = new Date()): DueStep[] {
   if (seller && exchanged && !completed && !anythingCharged(s) && !s.completionInfoReplied) add({ key: 'completion_information_reply', lane: 'completion', title: "Reply to the buyer's completion information (TA13)", dueDate: completionDate });
   if (buyer && exchanged && !completed && !s.completionInformation) add({ key: 'completion_information', lane: 'completion', title: "Record the seller's replies to completion information (TA13)", dueDate: completionDate });
   if (completed) for (const c of (s.otherCharges ?? []).filter((x) => x.status === 'received')) add({ key: `charge_redeemed:${c.id}`, lane: 'redemption', title: `Pay off ${c.chargee} and record it` });
-  if (completed && s.undertaking && !s.undertaking.dischargedAt && allDischarged(s)) add({ key: 'undertaking_discharge', lane: 'registration', title: "Send the discharges to the buyer's solicitor: our undertaking is then done" });
+  if (completed && s.undertaking && !s.undertaking.dischargedAt && allDischarged(s)) add({ key: 'undertaking_discharge', lane: 'registration', title: "Tell the buyer's solicitor the charges are discharged: our undertaking is then done" });
 
   // ── After completion ──
   if (seller && completed && !paid('client')) add({ key: 'balance_to_client', lane: 'completion', title: 'Authorise the balance to the client' });
   // The agent's invoice came in with its bank details: their commission is paid from the proceeds, against the client's authority (completion.md 4.12).
   if (seller && completed && Object.values(s.bankDetails).some((b) => b.payeeKind === 'estate_agent') && !paid('estate_agent')) add({ key: 'agent_commission', lane: 'completion', title: "Pay the estate agent's commission (check the invoice against the agreed fee)" });
   if (completed && (seller || remo) && s.redemption.status === 'received') add({ key: 'mortgage_redeemed', lane: 'redemption', title: 'Record the mortgage as redeemed' });
-  if (completed && p.registration === 'ap1' && (buyer || toe) && !s.postCompletion.sdltSubmittedAt && !s.sdltNotRequiredAt)
-    add({ key: 'sdlt', lane: 'registration', title: s.sdltBasis?.wales ? 'File the LTT return (Welsh Revenue Authority)' : 'File the SDLT return', dueDate: day(new Date(Date.parse(s.completion.confirmedAt!) + (s.sdltBasis?.wales ? 30 : 14) * 86_400_000)) });
+  if (completed && taxed && !s.postCompletion.sdltSubmittedAt && !s.sdltNotRequiredAt)
+    add({ key: 'sdlt', lane: 'registration', title: s.sdltBasis?.wales ? 'File the LTT return (Welsh Revenue Authority)' : staircase ? 'Stamp Duty: file the return, or record that none is due' : 'File the SDLT return', ...(staircase ? { detail: 'No return if they paid on the full value when they first bought (unless the freehold is being transferred), or if their share is still 80% or less. Otherwise a return is due for this purchase and every later one. The tax: work it out on everything paid for the shares so far, then take the part this payment is of that total.' } : {}), dueDate: day(new Date(Date.parse(s.completion.confirmedAt!) + (s.sdltBasis?.wales ? 30 : 14) * 86_400_000)) });
   // The tax goes with the return (completion.md 6.3): paid to HMRC's account, verified like any other.
-  if (completed && (buyer || toe) && s.postCompletion.sdltSubmittedAt && !s.sdltBasis?.wales && !s.postCompletion.sdltPaidOn && !paid('hmrc') && (() => { const c = chargeableConsideration(s); return !!c && computeSdlt(c, { ...(s.sdltBasis ?? { firstTimeBuyer: false, additionalProperty: false, nonUkResident: false }), company: s.shapes?.includes('company_buyer') ?? false }).totalPennies > 0; })())
+  if (completed && taxed && s.postCompletion.sdltSubmittedAt && !s.sdltBasis?.wales && !s.postCompletion.sdltPaidOn && !paid('hmrc') && (() => { const c = chargeableConsideration(s); return !!c && computeSdlt(c, { ...(s.sdltBasis ?? { firstTimeBuyer: false, additionalProperty: false, nonUkResident: false }), company: s.shapes?.includes('company_buyer') ?? false }).totalPennies > 0; })())
     add({ key: 'sdlt_payment', lane: 'registration', title: 'Pay the Stamp Duty to HMRC' });
-  const sdltDone = !(buyer || toe) || !!s.postCompletion.sdltSubmittedAt || !!s.sdltNotRequiredAt;
+  const sdltDone = !taxed || !!s.postCompletion.sdltSubmittedAt || !!s.sdltNotRequiredAt;
   if (completed && p.registration === 'ap1' && sdltDone && !s.postCompletion.ap1SubmittedAt)
-    add({ key: 'ap1', lane: 'registration', title: 'Lodge the AP1 at HM Land Registry', dueDate: s.preCompletion.prioritySearchExpiresAt ?? null });
+    add({ key: 'ap1', lane: 'registration', title: job && job.form !== 'AP1' ? (s.deedJob === 'first_registration' ? 'Apply for first registration (FR1) with the deeds' : `Lodge the application (form ${job.form}) at HM Land Registry`) : isUnregistered(s) ? 'Apply for first registration (FR1) with the deeds' : 'Lodge the AP1 at HM Land Registry', dueDate: s.preCompletion.prioritySearchExpiresAt ?? null });
   if (completed && tt === 'leasehold_purchase' && !(s.postCompletion as { noticeOfAssignmentAt?: string | null }).noticeOfAssignmentAt)
     add({ key: 'notice_of_assignment', lane: 'leasehold', title: 'Serve notice of assignment (and charge) on the landlord' });
-  if (s.stage === 'post_completion' && stageBlockers(s).every((b) => b === 'matter complete'))
+  if (s.stage === 'post_completion' && !closeProblem(s))
     add({ key: 'close_file', lane: 'registration', title: 'Close the file' });
   return out;
 }

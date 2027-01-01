@@ -241,7 +241,7 @@ export function flattenFacts(role: string, facts: unknown, raw?: unknown): Array
     plain('contract.incorporated_conditions', f.incorporatedConditions);
     plain('contract.notice_to_complete_days', f.noticeToCompleteDays);
     plain('contract.fixtures_list', f.fixturesListPresent ? 'present' : 'absent');
-    for (const c of f.specialConditions) out.push({ key: `contract.special_condition.${c.code}`, value: c.text, page: c.locator?.page ?? null, quote: c.locator?.quote ?? c.text, confidence: null });
+    for (const c of f.specialConditions ?? []) out.push({ key: `contract.special_condition.${c.code}`, value: c.text, page: c.locator?.page ?? null, quote: c.locator?.quote ?? c.text, confidence: null });
     f.indemnities.forEach((c, i) => out.push({ key: `contract.indemnity.${i + 1}`, value: c.text, page: c.locator?.page ?? null, quote: c.locator?.quote ?? c.text, confidence: null }));
     out.push(...flagRows('contract.flag', f.flags));
   } else if (role === 'lease') {

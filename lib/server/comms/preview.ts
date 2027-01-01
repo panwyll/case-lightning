@@ -61,7 +61,7 @@ export async function previewProposal(tenantId: string, matterId: string, action
   if (action === 'search_order') {
     const t = str('searchType') ?? '';
     const name = searchNameOf(t);
-    return { kind: 'action', title: `Order the ${name}${/search/i.test(name) ? '' : ' search'} from ${str('provider') ?? 'the search provider'}`, lines: ['The result comes back to the case and is read when it lands.', 'Ordering costs the firm a fee.'] };
+    return { kind: 'action', title: `Order the ${name}${/search/i.test(name) ? '' : ' search'} from ${!str('provider') || /^mock|stub/i.test(str('provider')!) ? 'the search provider' : providerName(str('provider'))}`, lines: ['The result comes back to the case and is read when it lands.', 'Ordering costs the firm a fee.'] };
   }
   if (action === 'counterparty_update') {
     // The update as it will go (edited on the task if need be).

@@ -171,6 +171,8 @@ test('full lifecycle: instruction → post_completion, with every decision cited
   assert.deepEqual(stageBlockers(r.state), ['final bill not delivered']);
   r = await svc.run(TENANT, MATTER, { type: 'final_bill_delivered', actor: USER, amountPennies: 150_000 });
   assert.deepEqual(stageBlockers(r.state), ['matter complete']);
+  assert.equal((await h.store.listActiveMatters(TENANT)).length, 1, 'still listed until the file is closed');
+  await svc.run(TENANT, MATTER, { type: 'close_matter', actor: USER });
   assert.deepEqual(await h.store.listActiveMatters(TENANT), [], 'finished matters leave the timer sweep');
 
   // ── §2.8 (2): replay audit — state is a pure function of the log ──

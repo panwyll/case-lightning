@@ -17,7 +17,7 @@ import { MockClio } from '../../../lib/server/integrations/clio/mock';
 import { ActionstepClient, actionstepOAuth } from '../../../lib/server/integrations/actionstep/client';
 import { MockActionstep } from '../../../lib/server/integrations/actionstep/mock';
 import { OAuthHttp } from '../../../lib/server/integrations/pms/http';
-import { addressFrom, isConveyancing, likelyConveyancingAreas, partyRoleOf, plainLine, postcodeIn, transactionTypeOf } from '../../../lib/server/integrations/pms/mapping';
+import { addressFrom, deedJobOf, isConveyancing, likelyConveyancingAreas, partyRoleOf, plainLine, postcodeIn, transactionTypeOf } from '../../../lib/server/integrations/pms/mapping';
 import { syncPms, type PmsMirrorRef, type PmsMirrorStore, type PmsSyncDeps } from '../../../lib/server/integrations/pms/sync';
 import { writeBackToPms, type PmsWritebackOptions, type PmsWritebackStore } from '../../../lib/server/integrations/pms/writeback';
 import { newMatterOf } from '../../../lib/server/integrations/pms/case-system';
@@ -222,6 +222,10 @@ test('mapping: what is conveyancing, which transaction, where the property is, w
   assert.equal(transactionTypeOf(m('Remortgage')), 'remortgage');
   assert.equal(transactionTypeOf(m('Conveyancing', 'Transfer of equity, 4 Ash Way')), 'transfer_of_equity');
   assert.equal(transactionTypeOf(m('Conveyancing', 'Smith')), null);
+  assert.equal(transactionTypeOf(m('Conveyancing', 'Lease extension, Flat 2, 1 High St LS1 1AA')), 'deed_registration');
+  assert.equal(deedJobOf(m('Conveyancing', 'Staircasing to 100%, 4 Ash Way')), 'staircasing');
+  assert.equal(transactionTypeOf(m('Residential Conveyancing', 'Purchase of Flat 2 with lease extension')), 'leasehold_purchase');
+  assert.ok(isConveyancing(m('', 'Lease extension, Flat 2'), []));
   assert.equal(addressFrom('Purchase of 14 Oak Street, Leeds LS6 2AB'), '14 Oak Street, Leeds LS6 2AB');
   assert.equal(addressFrom('Leasehold sale: Flat 3, 7 Mill Lane, York yo17hp'), 'Flat 3, 7 Mill Lane, York YO1 7HP');
   assert.equal(addressFrom('Smith purchase'), null, 'no postcode, no address');
@@ -237,7 +241,7 @@ test('mapping: what is conveyancing, which transaction, where the property is, w
 });
 
 test('a new case goes there as the side and address, with the client\'s name split', () => {
-  const n = newMatterOf({ matterId: 'm', reference: 'CL-1', propertyAddress: '2 Elm Road, Leeds LS6 1AA', postcode: 'LS6 1AA', side: 'sale', clientNames: ['Sam Jones'], clientEmail: 'sam@example.com', feeEarnerName: 'Alice', feeEarnerEmail: 'alice@firm.example' }, '10');
+  const n = newMatterOf({ matterId: 'm', reference: 'CL-1', propertyAddress: '2 Elm Road, Leeds LS6 1AA', postcode: 'LS6 1AA', side: 'sale', work: 'Sale', clientNames: ['Sam Jones'], clientEmail: 'sam@example.com', feeEarnerName: 'Alice', feeEarnerEmail: 'alice@firm.example' }, '10');
   assert.equal(n.description, 'Sale of 2 Elm Road, Leeds LS6 1AA');
   assert.equal(n.clientFirstName, 'Sam');
   assert.equal(n.clientLastName, 'Jones');

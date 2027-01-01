@@ -1,5 +1,7 @@
 # Eventualities: contract, exchange and chain
 
+> The **BUILT** marks below were made by whoever built each row and were never checked by anyone else. Treat them as pointers to the code, not as proof. The independent count is in [README.md](README.md).
+
 This file lists what can happen between agreeing the draft contract and the contract being performed, or failing to be performed. It covers seven junctions: negotiating the deal, the draft contract, signing, readiness and authority, the exchange itself, exchange to completion, and completion failure, plus the chain that runs across all of them. For each eventuality it gives the signal the engine sees, the correct response, and what the code does today. Written 2026-10-01 against `main` at `a00f458`. No code was changed.
 
 **Engine today**: **BUILT** means the engine handles it end to end. **PARTIAL** means part of the response exists and the gap is named. **MISSING** means nothing exists.

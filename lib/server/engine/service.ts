@@ -28,7 +28,8 @@
 import { recipientOf, unansweredFrom } from './loop-guard';
 import { deathPlaybook } from './people';
 import { pounds } from './money';
-import { chargeableConsideration } from './sdlt-facts';
+import { scenarioNote } from './case-scenarios';
+import { chargeableConsideration, knownWales } from './sdlt-facts';
 import { clientMessagesStopped } from './people';
 import { computeSdlt } from './sdlt';
 import { workingDaysBetween } from './working-days';
@@ -37,6 +38,7 @@ import { buildCompletionStatement } from './completion-statement';
 import { createHash } from 'node:crypto';
 import { clientCopy, gapsReason } from './client-copy';
 import { providerName } from './provider-name';
+import { idRequestMessage } from './id-request';
 import { OutboundHeldError } from './outbound-rules';
 import { caseBrief } from './brief';
 import { decide, assertCanSendReport, reportReady, reportDraftProblem, taxQuestionsKind, type Command } from './machine';
@@ -80,11 +82,13 @@ import { describeIdDocument, reviewIdDocument } from './id-document';
 import { declarationPdf } from './declaration-pdf';
 import { evaluateProofOfFunds, factsFromSubmission, renderDeclaration, reviewTransactions, type EvidenceDocument, type ProofOfFundsSubmission, type StatementFacts } from './proof-of-funds';
 import type { Flag as PofFlag } from './types';
-import { isUserActor, isResolved, openIssues, openPofQueries, openWaits, awayOn, awayNow, deedsToSign, deedsReadyToSign, deedSigned, SIGNED_DOCUMENT_LABEL, type SignedDocument, type SigningMethod } from './types';
+import { deedJob } from './deed-jobs';
+import { newLending, isUserActor, isResolved, openIssues, openPofQueries, openWaits, askedWaits, awayOn, awayNow, deedsToSign, deedsReadyToSign, deedSigned, signedLabel, type SignedDocument, type SigningMethod } from './types';
 import { explainSendError } from '../comms/errors';
 import { clientOverview } from './client-overview';
 import { claimText, prettyDate, AVAILABILITY_PARTY_LABEL, isAcknowledgement, documentRequests, attachmentPreference, WAIT_LABEL, DeterministicNoteReader, type NoteActionDraft } from './notes';
-import { replyFacts, templateIssueMessage, templateMessage, templateReply } from './reply';
+import { claimsEnclosure } from '@/lib/enclosure';
+import { issueSentence, replyFacts, templateIssueMessage, templateMessage, templateReply } from './reply';
 import { analyseSourceOfFunds } from './source-of-funds';
 import { counterpartyNotice, dueCounterpartyNotices, renderCounterpartyFacts, templateCounterpartyUpdate } from './counterparty-status';
 import { FOLLOW_UP_PARTY, PARTY_LABEL, whoNeedsToHear } from './recipients';
@@ -94,7 +98,7 @@ import { FOLLOW_UP_PARTY, PARTY_LABEL, whoNeedsToHear } from './recipients';
 const fileNameForClient = (doc: DocumentRef | null, id: string): string => (doc?.docType === 'REPORT_ON_TITLE_DRAFT' || doc?.docType === 'REPORT_ON_TITLE' ? 'Report on title.docx' : (doc?.fileName ?? `Document ${id.slice(0, 8)}`).replace(/\.txt$/i, '.docx'));
 const weActFor = (s: MatterState): string => { const side = profileOf(s.transactionType).side; return side === 'seller' ? 'the seller' : side === 'owner' ? 'the owner (a remortgage or transfer)' : 'the buyer'; };
 /** A party, as the client would read it in a reply. */
-const PARTY_WORDS: Record<MessageParty, string> = { client: 'you', seller_solicitor: "the other side's solicitor", estate_agent: 'the estate agent', lender: 'the lender' };
+const PARTY_WORDS: Record<MessageParty, string> = { client: 'you', seller_solicitor: "the other side's solicitor", estate_agent: 'the estate agent', lender: 'the lender', managing_agent: 'the managing agent' };
 import type { MessageOverride } from './ports';
 import { accessEnquiry, evidenceEnquiry, sortLegalPoints, surveyAdvice, surveyContext, surveyEnquiries, surveyNeedsAdvice, templateAdvice } from './survey-review';
 import type { SurveyFacts } from './types';
@@ -122,15 +126,16 @@ export interface RunResult {
 /** Source-of-funds issues still open (what a further proof-of-funds round must answer). */
 export const openFundsIssues = (s: MatterState) => Object.values(s.issues).filter((i) => i.kind === 'source_of_funds' && (i.status === 'open' || i.status === 'negotiating') && !i.title.startsWith('Money still to arrive'));
 
-export interface FirstRequest { to: 'seller_solicitor' | 'lender' | 'estate_agent' | 'client'; template: string; buyerOnly?: boolean; optional?: boolean }
+export interface FirstRequest { to: 'seller_solicitor' | 'lender' | 'estate_agent' | 'managing_agent' | 'client'; template: string; /** Who is asked when we act for the seller, when that is someone else. */ sellerTo?: 'managing_agent'; buyerOnly?: boolean; optional?: boolean }
 export const FIRST_REQUESTS: Partial<Record<EventType, FirstRequest>> = {
   contract_pack_requested: { to: 'seller_solicitor', template: 'request_contract_pack' },
   signed_transfer_requested: { to: 'seller_solicitor', template: 'request_signed_transfer', buyerOnly: true },
-  management_pack_requested: { to: 'seller_solicitor', template: 'request_management_pack', buyerOnly: true },
+  management_pack_requested: { to: 'seller_solicitor', template: 'request_management_pack', sellerTo: 'managing_agent' },
   redemption_statement_requested: { to: 'lender', template: 'request_redemption_statement' },
   lender_consent_requested: { to: 'lender', template: 'request_lender_consent' },
   property_forms_requested: { to: 'client', template: 'property_forms_request' },
   contract_approved: { to: 'client', template: 'deposit_request', buyerOnly: true },
+  undertaking_discharged: { to: 'seller_solicitor', template: 'undertaking_discharged' },
   completion_statement_generated: { to: 'client', template: 'completion_statement' },
   contracts_exchanged: { to: 'estate_agent', template: 'exchanged_agent', optional: true },
   completion_confirmed: { to: 'estate_agent', template: 'completed_agent', optional: true },
@@ -165,6 +170,14 @@ const STAGE_NEXT: Record<'buyer' | 'seller' | 'owner', Record<string, string>> =
     contract_review: 'Next we report to the lender and send you the mortgage deed to sign.',
   },
 };
+
+/** A transfer or a deed on its own has no lender's report and often no mortgage deed: what comes next, in its own words. */
+function ownerNext(s: MatterState): Record<string, string> {
+  const job = deedJob(s.deedJob);
+  const sign = job ? (job.deed ? `we send you ${job.deed} to sign` : 'we make the application') : `we send you the transfer deed${newLending(s) ? ' and the new mortgage deed' : ''} to sign`;
+  const settled = job ? `the paperwork for your ${job.word} is agreed` : s.lenderConsent.status !== 'not_required' ? 'your lender has agreed' : 'the title is checked';
+  return { instruction: `Once your checks are through and ${settled}, ${sign}.`, pre_contract: `Once ${settled}, ${sign}.`, contract_review: `Next ${sign}.` };
+}
 
 export const CLIENT_UPDATE_TEMPLATES: Partial<Record<EventType, string>> = {
   search_ordered: 'searches_ordered',
@@ -243,9 +256,11 @@ export class EngineService {
 
   async run(tenantId: string, matterId: string, cmd: Command): Promise<RunResult> {
     if (cmd.type !== 'enrol' && cmd.type !== 'record_client_names') await this.ensureClientNames(tenantId, matterId);
+    // Wales is read from the title or the address when the form did not say (Land Transaction Tax, not Stamp Duty).
+    if (cmd.type === 'record_sdlt_facts' && cmd.wales == null) cmd = { ...cmd, wales: knownWales(await this.getState(tenantId, matterId), (await this.caseRecord(tenantId, matterId).catch(() => null))?.propertyAddress) ?? undefined };
     const subflows = await this.levels(tenantId);
     // A linked sale or purchase exchanges with us: the other file must be able to exchange too, and its chain issue here clears when it can.
-    if (cmd.type === 'contracts_exchanged') await this.assertLinkedMatterReady(tenantId, matterId, cmd.actor as Actor, cmd.completionDate);
+    if (cmd.type === 'contracts_exchanged') await this.assertLinkedMatterReady(tenantId, matterId, cmd.actor as Actor, cmd.completionDate ?? undefined);
     if (cmd.type === 'completion_confirmed') await this.assertLinkedSaleCompleted(tenantId, matterId);
     if (cmd.type === 'completion_confirmed') await this.assertLinkedPurchaseReady(tenantId, matterId);
     // Money is checked against the contract: the deposit it states, and on a sale the price less that deposit from the buyer's solicitor.
@@ -256,7 +271,7 @@ export class EngineService {
     }
     const result = await this.store.withMatterLock(tenantId, matterId, async (tx) => {
       // The state as last known plus whatever was appended since, under the lock; the whole log only the first time.
-      const known = this.stateCache.get(`${tenantId}:${matterId}`);
+      const known = this.kept(tenantId, matterId);
       const state = known && tx.loadAfter ? foldOnto(known, await tx.loadAfter(known.lastSeq)) : project(tenantId, matterId, await tx.load());
       const now = this.ports.now();
       const { events } = decide(state, cmd, { now, levels: subflows });
@@ -267,6 +282,8 @@ export class EngineService {
       return { events: appended, state: next };
     });
     this.remember(tenantId, matterId, result.state);
+    // The old buyer's solicitor must not be sent the new buyer's papers: they stop being the other side before anything goes out.
+    if (cmd.type === 'replace_buyer') await this.ports.otherSideReplaced?.({ tenantId, matterId, name: cmd.buyerName });
     const followOn = async () => {
       // A case being placed from its history: what was read moves it on, but nothing goes out until a person confirms where it is.
       if (result.state.placement?.status === 'placing') return;
@@ -500,8 +517,11 @@ export class EngineService {
   }
 
   async getState(tenantId: string, matterId: string): Promise<MatterState> {
-    const known = this.stateCache.get(`${tenantId}:${matterId}`);
+    const known = this.kept(tenantId, matterId);
+    const at = known?.lastSeq;
     const state = known ? foldOnto(known, await this.store.listEvents(tenantId, matterId, { afterSeq: known.lastSeq })) : project(tenantId, matterId, await this.store.listEvents(tenantId, matterId));
+    // Nothing new since it was kept: this caller already has its own copy.
+    if (known && state.lastSeq === at) return state;
     this.remember(tenantId, matterId, state);
     // A copy: callers never share (or change) the remembered state.
     return JSON.parse(JSON.stringify(state)) as MatterState;
@@ -512,14 +532,18 @@ export class EngineService {
    * after it is the current state; this saves reading and replaying the whole log on every read
    * and every command (which made each action slower the longer the case ran). Bounded.
    */
-  private stateCache = new Map<string, MatterState>();
+  private stateCache = new Map<string, { lastSeq: number; json: string }>();
+  /** The remembered state as the caller's own copy. Kept serialised, so nothing handed out can change it. */
+  private kept(tenantId: string, matterId: string): MatterState | null {
+    const k = this.stateCache.get(`${tenantId}:${matterId}`);
+    return k ? (JSON.parse(k.json) as MatterState) : null;
+  }
   private remember(tenantId: string, matterId: string, state: MatterState): void {
     const k = `${tenantId}:${matterId}`;
     const cur = this.stateCache.get(k);
     if (cur && cur.lastSeq > state.lastSeq) return;
     this.stateCache.delete(k);
-    // Its own copy: nothing handed to a caller can change what is remembered.
-    this.stateCache.set(k, JSON.parse(JSON.stringify(state)) as MatterState);
+    this.stateCache.set(k, { lastSeq: state.lastSeq, json: JSON.stringify(state) });
     if (this.stateCache.size > 500) this.stateCache.delete(this.stateCache.keys().next().value as string);
   }
 
@@ -548,43 +572,17 @@ export class EngineService {
     // A person asked for this: their click is the approval, whatever the trust levels say.
     const { reference, link, provider } = await this.ports.idCheckProvider.requestCheck({ tenantId, matterId, party, label: pc?.label ?? null });
     const result = await this.run(tenantId, matterId, { type: 'request_id_check', actor, provider: provider ?? this.ports.idCheckProvider.name, reference, party, link: link ?? null });
-    // The client hears it from us, not only from the provider: why, and the link (or who it comes from). Other people named on the case get the provider's own link.
-    // A co-client (a joint buyer or seller) is a client too: their own link, named, to the clients' addresses.
-    const coClient = !!pc && ['buyer', 'seller', 'owner'].includes(pc.role);
-    if (!party || coClient) {
-      const { idProviderSendsLink, idProviderLabel } = this.idProviderOpts(tenantId);
-      const who = coClient ? `${pc!.label}: ` : '';
-      const idLinkLine = link ? `${who}Please start your check here: ${link}` : idProviderSendsLink ? `${who}You will receive an email from ${idProviderLabel} with a secure link to start it.` : `${who}We will send you a secure link to start it shortly.`;
-      const context = { idLinkLine, transaction: profileOf(before.transactionType ?? 'freehold_purchase').side === 'seller' ? 'sale' : 'purchase' };
-      try {
-        const sent = await this.ports.clientComms.sendStatusUpdate({ tenantId, matterId, template: 'id_check_request', context });
-        const ev = result.events.find((e) => e.type === 'id_check_requested') ?? result.events[0];
-        await this.run(tenantId, matterId, { type: 'record_client_update', update: { template: 'id_check_request', recipientRole: 'client', channel: sent.channel, messageId: sent.messageId, to: sent.address ?? null, triggeredByEventId: ev?.id ?? '' } } as never);
-      } catch (err) {
-        this.ports.log('ID check email could not be sent', err);
-        await this.recordSendFailure(tenantId, matterId, 'client_update', { template: 'id_check_request', context }, err);
-      }
-    } else if (pc) {
-      // Anyone else (a gift donor, an attorney, a director): we have no address for them, so the client, who knows them,
-      // is asked to pass on the link, or to send us their details. Something always goes: a step that asks for something sends.
-      const name = pc.label.replace(/\s*\([^)]*\)\s*$/, '');
-      const first = name.split(/\s+/)[0] || name;
-      const reason: Record<string, string> = {
-        donor: `As ${name} is giving you money towards the ${profileOf(before.transactionType ?? 'freehold_purchase').side === 'seller' ? 'sale' : 'purchase'}, we must verify ${first}'s identity too.`,
-        attorney: `As ${name} is acting for you under a power of attorney, we must verify ${first}'s identity too.`,
-        director: `As ${name} is a director or person with significant control of the company, we must verify ${first}'s identity too.`,
-        executor: `As ${name} is acting as a personal representative or trustee, we must verify ${first}'s identity too.`,
-      };
-      const partyLinkLine = link ? `Please forward ${first} this link to start the check: ${link}` : `Please send us ${first}'s email address and mobile number, and we will send ${first} a secure link to start the check.`;
-      const context = { partyName: name, partyReason: reason[pc.role] ?? `We must verify ${first}'s identity too.`, partyLinkLine, transaction: profileOf(before.transactionType ?? 'freehold_purchase').side === 'seller' ? 'sale' : 'purchase' };
-      try {
-        const sent = await this.ports.clientComms.sendStatusUpdate({ tenantId, matterId, template: 'id_check_request_party', context });
-        const ev = result.events.find((e) => e.type === 'id_check_requested') ?? result.events[0];
-        await this.run(tenantId, matterId, { type: 'record_client_update', update: { template: 'id_check_request_party', recipientRole: 'client', channel: sent.channel, messageId: sent.messageId, to: sent.address ?? null, triggeredByEventId: ev?.id ?? '' } } as never);
-      } catch (err) {
-        this.ports.log('ID check email for another party could not be sent', err);
-        await this.recordSendFailure(tenantId, matterId, 'client_update', { template: 'id_check_request_party', context }, err);
-      }
+    // The client hears it from us, not only from the provider: why, and the link (or who it comes from). For anyone else named
+    // on the case the client is asked to pass it on. Something always goes: a step that asks for something sends.
+    const { idProviderSendsLink, idProviderLabel } = this.idProviderOpts(tenantId);
+    const { template, context } = idRequestMessage(before, pc ? party : null, { link: link ?? null, providerSendsLink: !!idProviderSendsLink, providerLabel: idProviderLabel ?? '' });
+    try {
+      const sent = await this.ports.clientComms.sendStatusUpdate({ tenantId, matterId, template, context });
+      const ev = result.events.find((e) => e.type === 'id_check_requested') ?? result.events[0];
+      await this.run(tenantId, matterId, { type: 'record_client_update', update: { template, recipientRole: 'client', channel: sent.channel, messageId: sent.messageId, to: sent.address ?? null, triggeredByEventId: ev?.id ?? '' } } as never);
+    } catch (err) {
+      this.ports.log('ID check email could not be sent', err);
+      await this.recordSendFailure(tenantId, matterId, 'client_update', { template, context }, err);
     }
     return result;
   }
@@ -608,6 +606,26 @@ export class EngineService {
     const template = kind === 'sdlt' ? 'tax_questions_request' : 'tax_questions_request_cgt';
     const sent = await this.ports.clientComms.sendStatusUpdate({ tenantId, matterId, template, context: { transaction: kind === 'sdlt' ? 'purchase' : 'sale' } });
     return this.run(tenantId, matterId, { type: 'request_tax_answers', actor, channel: sent.channel, messageId: sent.messageId, to: (sent as { address?: string | null }).address ?? null });
+  }
+
+  /** Our terms to the client: the firm's client care letter, with a request to agree it in their portal. A failed send leaves the step on the list. */
+  async requestTerms(tenantId: string, matterId: string, actor: string): Promise<RunResult> {
+    const s = await this.getState(tenantId, matterId);
+    if (s.terms) throw Object.assign(new Error('Our terms are already agreed.'), { status: 409 });
+    const letter = this.ports.termsLetter ? await this.ports.termsLetter(tenantId, matterId, actor) : null;
+    if (this.ports.termsLetter && !letter) throw Object.assign(new Error('Your firm has no client care letter yet. Open Preview to use the standard one, or add your own under Doc Packs.'), { status: 409 });
+    await this.perform(tenantId, matterId, 'client_update', { template: 'terms_request', context: {}, triggeredByEventId: `terms:${actor}`, ...(letter ? { attachFileIds: [letter.id], attachFileNames: [letter.fileName] } : {}) });
+    return { state: await this.getState(tenantId, matterId), events: [] };
+  }
+
+  /** The deposit asked for again, after it was sent back. The wait opens when the message goes. */
+  async requestDeposit(tenantId: string, matterId: string, actor: string): Promise<RunResult> {
+    const s = await this.getState(tenantId, matterId);
+    if (s.deposit.received) throw Object.assign(new Error('The deposit is already in.'), { status: 409 });
+    if (s.exchange.exchangedAt || !s.readiness.contractApprovedAt) throw Object.assign(new Error('The deposit is asked for once the contract is approved and before exchange.'), { status: 409 });
+    const price = (s.purchasePricePennies ?? 0) / 100;
+    await this.perform(tenantId, matterId, 'client_update', { template: 'deposit_request', context: { depositAmount: price ? ` (normally 10% of the price: £${Math.round(price / 10).toLocaleString('en-GB')})` : '' }, triggeredByEventId: `deposit:${actor}` });
+    return { state: await this.getState(tenantId, matterId), events: [] };
   }
 
   async requestProofOfFunds(tenantId: string, matterId: string, actor: string, opts: { noteToClient?: string | null; followUpOf?: string | null } = {}): Promise<RunResult> {
@@ -881,7 +899,7 @@ export class EngineService {
     const docs = deedsReadyToSign(fresh).filter((d) => !deedSigned(fresh, d) && !fresh.signing.documents.includes(d));
     if (!docs.length) return;
     const detail = { kind: 'signing_pack', documents: docs };
-    if (!(await this.proposeUnless(tenantId, matterId, subflows, 'client_update', 'signing_pack', `signing_pack:${docs.join(',')}`, detail, `SIGNING PACK\n\nTo: the client\nTo sign: ${docs.map((d) => SIGNED_DOCUMENT_LABEL[d]).join(', ')}\nWet ink or electronic per deed as set on the case (a lender not known to take e-signed deeds is wet ink).`))) {
+    if (!(await this.proposeUnless(tenantId, matterId, subflows, 'client_update', 'signing_pack', `signing_pack:${docs.join(',')}`, detail, `SIGNING PACK\n\nTo: the client\nTo sign: ${docs.map((d) => signedLabel(d, fresh.deedJob)).join(', ')}\nWet ink or electronic per deed as set on the case (a lender not known to take e-signed deeds is wet ink).`))) {
       try { await this.perform(tenantId, matterId, 'client_update', detail); } catch (err) { this.ports.log('signing pack could not be sent', err); await this.recordSendFailure(tenantId, matterId, 'client_update', detail, err); }
     }
   }
@@ -910,7 +928,8 @@ export class EngineService {
     // Joint buyers: how they will own it, asked at the start (or when a second buyer joins).
     if ((e.type === 'matter_created' || e.type === 'clients_updated') && (side === 'buyer' || tt === 'transfer_of_equity') && s.parties > 1 && !s.clientDecisions.ownership_basis && !asked('ownership_basis_request')) await askClient('ownership_basis_request');
     // Selling a flat: the leaseholder deed of certificate is the seller's to give (Building Safety Act 2022, Sch 8).
-    if (to === 'pre_contract' && tt === 'leasehold_sale' && !Object.values(s.issues).some((i) => i.event === 'deed_of_certificate')) await safe('deed of certificate', () => this.run(tenantId, matterId, { type: 'raise_issue', actor: SYSTEM, kind: 'building_safety', title: 'Leaseholder deed of certificate from our client', detail: "Under the Building Safety Act 2022 the seller gives a leaseholder deed of certificate: whether the building is a relevant building (11 m or 5 storeys or more), whether the flat was their main home on 14 February 2022 and how many properties they owned then. The landlord needs it to apply the leaseholder protections; the buyer and the buyer's lender will ask for it. Under 11 m and 5 storeys, none is needed: record that instead.", gate: 'exchange', severity: 'warning', event: 'deed_of_certificate' } as never));
+    // England only: the leaseholder protections do not apply to a flat in Wales.
+    if (to === 'pre_contract' && tt === 'leasehold_sale' && knownWales(s, (await this.caseRecord(tenantId, matterId).catch(() => null))?.propertyAddress) !== true && !Object.values(s.issues).some((i) => i.event === 'deed_of_certificate')) await safe('deed of certificate', () => this.run(tenantId, matterId, { type: 'raise_issue', actor: SYSTEM, kind: 'building_safety', title: 'Leaseholder deed of certificate from our client', detail: "Under the Building Safety Act 2022 the seller gives a leaseholder deed of certificate: whether the building is a relevant building (11 m or 5 storeys or more), whether the flat was their main home on 14 February 2022 and how many properties they owned then. The landlord needs it to apply the leaseholder protections; the buyer and the buyer's lender will ask for it. Under 11 m and 5 storeys, none is needed: record that instead.", gate: 'exchange', severity: 'warning', event: 'deed_of_certificate' } as never));
     if (to === 'pre_contract' && tt === 'leasehold_purchase' && s.managementPack.status === 'not_started') await safe('management pack request', () => this.run(tenantId, matterId, { type: 'management_pack_requested', actor: SYSTEM, from: "the seller's solicitor" }));
     if (to === 'pre_exchange' && s.requireExchangeAuthority && s.clientDecisions.exchange_authority?.decision !== 'authorised' && !asked('exchange_authority_request')) {
       await askClient('exchange_authority_request', { completionLine: s.targetCompletionDate ? `, with completion on ${prettyDate(s.targetCompletionDate)} or the date we agree with you` : '' });
@@ -932,15 +951,16 @@ export class EngineService {
     }
     // Completion money is requested by a person (it names our verified client account: never automation); the Tasks list asks for it.
     // A remortgage's new lender needs buildings insurance confirmed: the client is asked once the case reaches pre-completion.
-    if (to === 'pre_completion' && tt === 'remortgage' && s.hasLender && !s.preCompletion.insuranceConfirmedAt && !asked('buildings_insurance_request')) await askClient('buildings_insurance_request');
+    if (to === 'pre_completion' && newLending(s) && s.hasLender && !s.preCompletion.insuranceConfirmedAt && !asked('buildings_insurance_request')) await askClient('buildings_insurance_request');
     if (e.type === 'funds_requested' && (e.payload as { fromRole?: string }).fromRole === 'client') await askClient('balance_request');
     if (e.type === 'mortgage_redeemed') await this.sendFirstRequest(tenantId, matterId, subflows, { to: 'lender', template: 'request_discharge' }, e);
   }
 
   /** A first request (or a request to the client) a step sends when it becomes due: proposed or sent per the trust level; a failure becomes a task. */
-  private async sendFirstRequest(tenantId: string, matterId: string, subflows: LevelConfig, first: FirstRequest, e: EngineEvent, extra: Record<string, unknown> = {}): Promise<void> {
+  private async sendFirstRequest(tenantId: string, matterId: string, subflows: LevelConfig, asked: FirstRequest, e: EngineEvent, extra: Record<string, unknown> = {}): Promise<void> {
     const fresh = await this.getState(tenantId, matterId);
     const side = profileOf(fresh.transactionType ?? 'freehold_purchase').side;
+    const first = side === 'seller' && asked.sellerTo ? { ...asked, to: asked.sellerTo } : asked;
     // A remortgage or transfer has no estate agent: nobody to tell about keys.
     if ((!first.buyerOnly || side === 'buyer') && !(first.to === 'estate_agent' && side === 'owner')) {
       const p = (e.payload ?? {}) as Record<string, unknown>;
@@ -959,7 +979,7 @@ export class EngineService {
         ? { template: first.template, context, triggeredByEventId: e.id, ...(e.type === 'completion_statement_generated' && typeof p.documentId === 'string' ? { attachDocumentId: p.documentId } : {}) }
         : { kind: 'request', recipientRole: first.to, template: first.template, context, triggeredByEventId: e.id, optional: !!first.optional };
       const action: EngineAction = toClient ? 'client_update' : 'chase';
-      const who = first.to === 'seller_solicitor' ? "the seller's solicitor" : first.to === 'estate_agent' ? 'the estate agent' : `the ${first.to}`;
+      const who = first.to === 'seller_solicitor' ? `the ${side === 'seller' ? 'buyer' : 'seller'}'s solicitor` : first.to === 'estate_agent' ? 'the estate agent' : first.to === 'managing_agent' ? 'the managing agent' : `the ${first.to}`;
       if (!(await this.proposeUnless(tenantId, matterId, subflows, action, first.template, `first:${first.template}:${e.id}`, detail, `${toClient ? 'CLIENT UPDATE' : 'REQUEST'}\n\nTo: ${who}\nTemplate: ${first.template}`))) {
         try { await this.perform(tenantId, matterId, action, detail); } catch (err) {
           if (first.optional && /no email address/i.test((err as Error).message)) this.ports.log(`${first.template}: nobody to tell`, err);
@@ -1298,7 +1318,7 @@ export class EngineService {
     const issue = state.issues[issueId];
     if (!issue) throw Object.assign(new Error('Issue not found.'), { status: 404 });
     const side = profileOf(state.transactionType).side;
-    const step = issueSteps(issue.kind, side === 'seller' ? 'seller' : 'buyer', issue.event).find((x) => x.id === stepId);
+    const step = issueSteps(issue.kind, side, issue.event).find((x) => x.id === stepId);
     if (!step || step.kind !== 'message') throw Object.assign(new Error('That step does not write to anyone.'), { status: 400 });
     const now = this.ports.now();
     const rec = await this.caseRecord(tenantId, matterId).catch(() => null);
@@ -1307,28 +1327,41 @@ export class EngineService {
     const firstName = clientName?.trim().split(/\s+/)[0] || null;
     // As every letter we send is headed: the property, what it is about, our reference (the other side files by it).
     const ref = rec?.matterRef ? ` (our ref ${rec.matterRef})` : '';
-    const topic = ISSUE_KIND_SPEC[issue.kind]?.label ?? 'a point on the transaction';
+    // A scenario's or a job's kind ("Other", "Contract term") says nothing to the reader: the property and our reference do.
+    const topic = issue.event && /^(sc|job):/.test(issue.event) || issue.kind === 'other' ? null : ISSUE_KIND_SPEC[issue.kind]?.label ?? null;
     const subject = step.to === 'client'
       ? `${property ? `Your ${side === 'seller' ? 'sale' : side === 'buyer' ? 'purchase' : 'property'}: ${property}` : 'Your transaction'} — an update${ref}`
-      : `${property ?? 'Our client\'s transaction'} — ${topic.charAt(0).toUpperCase()}${topic.slice(1)}${ref}`;
-    const about = `THE ISSUE ON THE CASE (DATA): ${issue.title}${issue.detail ? `\n${issue.detail}` : ''}`;
-    const drafted = this.ports.replyDrafter ? await this.ports.replyDrafter.draft({ tenantId, matterId, email: about, subject, from: null, firstName, lines: [], facts: step.to === 'seller_solicitor' || step.to === 'estate_agent' ? renderCounterpartyFacts(state, now, step.to) : replyFacts(state, now), now: now.toISOString(), to: step.to, purposes: [step.purpose], weActFor: weActFor(state) }).catch(() => null) : null;
-    if (drafted?.body) return { to: step.to, subject, body: drafted.body, drafter: this.ports.replyDrafter!.name };
-    return { to: step.to, subject, body: templateIssueMessage(state, step.to, { sentence: step.sentence, issueTitle: issue.title.replace(/\s*\[[a-z-]+:[^\]]*\]/g, ''), firstName, property }), drafter: 'case-facts' };
+      : `${property ?? 'Our client\'s transaction'}${topic ? ` — ${topic.charAt(0).toUpperCase()}${topic.slice(1)}` : ''}${ref}`;
+    // The issue's explanation is our own guidance: only a letter to the client is written from it.
+    const about = `THE ISSUE ON THE CASE (DATA): ${issue.title}${issue.detail && step.to === 'client' ? `\n${issue.detail}` : ''}`;
+    // A scenario's or a job's letter to anyone but the client goes as it is written: exact, at once, and with nothing of ours in it.
+    const asWritten = !!step.fixed || (step.to !== 'client' && /^(sc|job):/.test(issue.event ?? ''));
+    const words = { detail: issue.detail, sentence: step.sentence, issueTitle: scenarioNote(issue.event, issue.detail, side) ?? issue.title.replace(/\s*\[[a-z-]+:[^\]]*\]/g, '') };
+    // The drafter is given what the letter has to say, not only what it is for: the legal points, figures and time limits are ours, never its own.
+    const brief = `${step.purpose}. IT SAYS THIS, in words that fit the case, keeping every legal point, figure and time limit and adding none: "${issueSentence(words)}". Say something is enclosed or attached only if those words do, and say nothing twice`;
+    const drafted = this.ports.replyDrafter && !asWritten ? await this.ports.replyDrafter.draft({ tenantId, matterId, email: about, subject, from: null, firstName, lines: [], facts: step.to === 'seller_solicitor' || step.to === 'estate_agent' ? renderCounterpartyFacts(state, now, step.to, true) : replyFacts(state, now), now: now.toISOString(), to: step.to, purposes: [brief], weActFor: weActFor(state) }).catch(() => null) : null;
+    // A letter that claims an enclosure its words do not have is not used: ours is.
+    if (drafted?.body && (!claimsEnclosure(drafted.body) || claimsEnclosure(step.sentence))) return { to: step.to, subject, body: drafted.body, drafter: this.ports.replyDrafter!.name };
+    return { to: step.to, subject, body: templateIssueMessage(state, step.to, { ...words, firstName, property }), drafter: 'case-facts' };
   }
 
   /** Send a message about an issue, as the person wrote it, and log it on the issue. A failed send is said to the person there and then (nothing is logged). */
-  async sendIssueMessage(tenantId: string, matterId: string, issueId: string, input: { actor: string; to: MessageParty; subject: string; body: string }): Promise<RunResult> {
+  async sendIssueMessage(tenantId: string, matterId: string, issueId: string, input: { actor: string; to: MessageParty; subject: string; body: string; /** Case files to go with it. */ attach?: string[] }): Promise<RunResult> {
     const state = await this.getState(tenantId, matterId);
     const issue = state.issues[issueId];
     if (!issue || (issue.status !== 'open' && issue.status !== 'negotiating')) throw Object.assign(new Error('That issue is not open.'), { status: 400 });
     if (!input.body.trim()) throw Object.assign(new Error('The message is empty.'), { status: 400 });
+    const attach = [...new Set(input.attach ?? [])];
+    if (!attach.length && claimsEnclosure(input.body)) throw Object.assign(new Error('The letter says something is enclosed. Attach it, or change the words.'), { status: 400 });
+    // Every file is one of this case's own, and there now: a letter never goes without what it says it has.
+    for (const id of attach) await this.requireDoc(tenantId, matterId, id);
+    const sendHow = attach.length ? { sendHow: { attach, outlook: false } } : {};
     const trigger = `issue_message:${issueId}:${this.ports.now().toISOString()}`;
     const [action, detail] = input.to === 'client'
-      ? ['client_update' as const, { template: 'email_reply', context: { subject: input.subject }, triggeredByEventId: trigger, edited: { subject: input.subject, body: input.body } }]
-      : ['chase' as const, { kind: 'party_message', recipientRole: input.to, subject: input.subject, body: input.body, triggeredByEventId: trigger }];
+      ? ['client_update' as const, { template: 'email_reply', context: { subject: input.subject }, triggeredByEventId: trigger, edited: { subject: input.subject, body: input.body }, ...sendHow }]
+      : ['chase' as const, { kind: 'party_message', recipientRole: input.to, subject: input.subject, body: input.body, triggeredByEventId: trigger, ...sendHow }];
     await this.perform(tenantId, matterId, action, detail);
-    return this.run(tenantId, matterId, { type: 'update_issue', actor: input.actor, issueId, status: issue.status === 'negotiating' ? 'negotiating' : 'open', note: `Emailed ${PARTY_LABEL[input.to].toLowerCase()}: ${input.subject}` });
+    return this.run(tenantId, matterId, { type: 'update_issue', actor: input.actor, issueId, status: issue.status === 'negotiating' ? 'negotiating' : 'open', note: `Emailed ${PARTY_LABEL[input.to].toLowerCase()}: ${input.subject}${attach.length ? ` (${attach.length} ${attach.length === 1 ? 'file' : 'files'} attached)` : ''}` });
   }
 
   /**
@@ -1474,6 +1507,12 @@ export class EngineService {
     ].join('\n');
     const doc = await this.ports.documents.createGenerated({ tenantId, matterId, docType: 'NOTICE_TO_COMPLETE', fileName: readableName('Notice to complete', this.ports.now()), content });
     return { documentId: doc.id };
+  }
+
+  /** Our own notice, served: the record of it goes on file, and the engine watches the day it runs out. */
+  async recordNoticeServed(tenantId: string, matterId: string, cmd: { actor: string; servedBy: 'buyer' | 'seller'; servedAt?: string | null; expiresAt: string; documentId?: string | null }): Promise<RunResult> {
+    const documentId = cmd.documentId ?? (await this.ports.documents.createGenerated({ tenantId, matterId, docType: 'FILE_NOTE', fileName: readableName('Notice to complete served', this.ports.now()), content: `Notice to complete served by the ${cmd.servedBy}${cmd.servedAt ? ` on ${prettyDate(cmd.servedAt.slice(0, 10))}` : ''}. It runs out on ${prettyDate(cmd.expiresAt)}.` })).id;
+    return this.run(tenantId, matterId, { type: 'notice_to_complete_served', actor: cmd.actor, servedBy: cmd.servedBy, servedAt: cmd.servedAt ?? null, expiresAt: cmd.expiresAt, documentId } as Command);
   }
 
   /** The price and deposit the contract states, from the register (null when it has not been read). */
@@ -1875,7 +1914,7 @@ export class EngineService {
     if (!checker) return { acknowledgement: false, quiet: false, reason: 'No second check is available.' };
     const state = await this.getState(tenantId, matterId);
     const brief = caseBrief(state, this.ports.now());
-    const open = [...openWaits(state).map((w) => `${w.key.replace(/_/g, ' ')}${w.subject ? ` (${w.subject})` : ''}, asked ${w.openedAt.slice(0, 10)}`), ...openIssues(state).map((i) => `issue: ${i.title.replace(/\s*\[[a-z-]+:[^\]]*\]/g, '')}`)];
+    const open = [...askedWaits(state).map((w) => `${w.key.replace(/_/g, ' ')}${w.subject ? ` (${w.subject})` : ''}, asked ${w.openedAt.slice(0, 10)}`), ...openIssues(state).map((i) => `issue: ${i.title.replace(/\s*\[[a-z-]+:[^\]]*\]/g, '')}`)];
     const r = await checker.confirm({ tenantId, matterId, text: input.text, thread: input.thread, from: input.from, caseLine: `${brief.transactionLabel}, ${brief.lifecycleLabel.toLowerCase()}`, open }).catch(() => ({ acknowledgement: false, reason: 'The check could not run.' }));
     if (!r.acknowledgement) return { acknowledgement: false, quiet: false, reason: r.reason };
     const level = levelFor(await this.levels(tenantId), 'email_no_reply', input.from?.relation ?? null);
@@ -2038,7 +2077,7 @@ export class EngineService {
             const f = purchase?.sdltFacts as { replacing?: boolean; anyOwnsOther?: boolean } | null | undefined;
             const basis = purchase?.sdltBasis;
             const price = purchase ? chargeableConsideration(purchase) : null;
-            if (purchase && f?.replacing && f.anyOwnsOther && basis && !basis.additionalProperty && price && !purchase.completion.confirmedAt) {
+            if (purchase && f?.replacing && f.anyOwnsOther && !(f as { soldMainHome?: boolean }).soldMainHome && basis && !basis.additionalProperty && price && !purchase.completion.confirmedAt) {
               const now = computeSdlt(price, { ...basis, company: false });
               const higher = computeSdlt(price, { ...basis, additionalProperty: true, firstTimeBuyer: false, company: false });
               const extra = higher.totalPennies - now.totalPennies;
@@ -2101,7 +2140,7 @@ export class EngineService {
           await this.ports.mailFolders.archiveCase(tenantId, matterId).catch((err) => this.ports.log('case mail folders could not be archived', err));
         }
         // The deeds are ready to sign once the contract is approved (on a remortgage, the offer is cleared; on a transfer of equity, the lender consents): the pack is proposed.
-        if (e.type === 'contract_approved' || e.type === 'mortgage_offer_cleared' || e.type === 'mortgage_condition_reviewed' || e.type === 'lender_consent_received' || (e.type === 'client_decision_recorded' && (e.payload as { subject?: string }).subject === 'ownership_basis' && (await this.getState(tenantId, matterId)).signing.packSentAt)) {
+        if (e.type === 'contract_approved' || e.type === 'mortgage_offer_cleared' || e.type === 'mortgage_condition_reviewed' || e.type === 'lender_consent_received' || (e.type === 'issue_resolved' && !!(await this.getState(tenantId, matterId)).deedJob && deedsReadyToSign(await this.getState(tenantId, matterId)).includes('transfer')) || (e.type === 'client_decision_recorded' && (e.payload as { subject?: string }).subject === 'ownership_basis' && (await this.getState(tenantId, matterId)).signing.packSentAt)) {
           // (A tenants-in-common decision after the pack went adds the declaration of trust: it goes on its own.)
           await this.proposeSigningPack(tenantId, matterId, subflows);
         }
@@ -2127,7 +2166,8 @@ export class EngineService {
               try { await this.perform(tenantId, matterId, 'client_update', detail); } catch (err) { this.ports.log('survey report request could not be sent', err); await this.recordSendFailure(tenantId, matterId, 'client_update', detail, err); }
             }
           }
-          if (p.kind === 'mortgage_at_risk') {
+          // One recorded from the register brings its own letters to the client and the lender.
+          if (p.kind === 'mortgage_at_risk' && !(e.payload as { event?: string | null }).event?.startsWith('sc:')) {
             const fromLender = /^Reported by the lender or broker/.test(p.detail ?? '');
             // Reported by the broker or lender: they are asked to confirm where the offer stands, and the client is told. Otherwise the client is asked what changed.
             const detail = fromLender
@@ -2278,7 +2318,7 @@ export class EngineService {
           // What comes next, once: one sentence for the stage, the target date if there is one. Outstanding items are the "where things stand" tail every client update carries.
           const target = profileOf(fresh.transactionType).hasExchange ? brief.milestones.targetExchangeDate : fresh.targetCompletionDate ?? null;
           const targetNote = target ? ` We are working towards ${profileOf(fresh.transactionType).hasExchange ? 'exchange' : 'completion'} around ${new Date(target).toLocaleDateString('en-GB', { day: 'numeric', month: 'long' })}.` : '';
-          const stageNext = STAGE_NEXT[phaseSide];
+          const stageNext = phaseSide === 'owner' && fresh.transactionType !== 'remortgage' ? ownerNext(fresh) : STAGE_NEXT[phaseSide];
           const nextStep = `${stageNext[fresh.stage] ?? 'We will be in touch as the next piece comes in.'}${targetNote}`;
           const context = { eventType: e.type, payload: e.payload, done, doneLine, nextStep, transaction: brief.side === 'seller' ? 'sale' : 'purchase' };
           const detail = { template: 'progress_update', context, triggeredByEventId: e.id };

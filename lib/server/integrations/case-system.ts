@@ -11,6 +11,7 @@ import { query, queryOne, runAsSystem } from '../db';
 import { realEmail } from '../../contact-email';
 import { engine } from '../engine/adapters';
 import { SYSTEM } from '../engine/types';
+import { deedJob } from '../engine/deed-jobs';
 
 /** What a new case is, in the terms any case system takes. */
 export interface NewCase {
@@ -19,6 +20,8 @@ export interface NewCase {
   propertyAddress: string | null;
   postcode: string | null;
   side: 'purchase' | 'sale' | 'remortgage';
+  /** What the work is, as a person would file it: "Sale", "Transfer Of Equity", "Lease Extension". */
+  work: string;
   clientNames: string[];
   clientEmail: string | null;
   feeEarnerName: string | null;
@@ -62,16 +65,17 @@ export async function caseSystemConnected(tenantId: string): Promise<boolean> {
 }
 
 async function newCaseOf(tenantId: string, matterId: string): Promise<NewCase | null> {
-  const m = await runAsSystem(() => queryOne<{ matter_ref: string; property_address: string | null; address_parts: { postcode?: string } | null; track: string | null; buyer_names: string[] | null; seller_names: string[] | null; fe_name: string | null; fe_email: string | null; sandbox: boolean | null }>(
-    `select m.matter_ref, m.property_address, m.address_parts, m.track, m.buyer_names, m.seller_names, m.sandbox, u.display_name as fe_name, u.email as fe_email
-       from matter m left join app_user u on u.id = coalesce(m.assigned_to, m.created_by) where m.id = $1 and m.tenant_id = $2`, [matterId, tenantId]
+  const m = await runAsSystem(() => queryOne<{ matter_ref: string; property_address: string | null; address_parts: { postcode?: string } | null; track: string | null; buyer_names: string[] | null; seller_names: string[] | null; fe_name: string | null; fe_email: string | null; sandbox: boolean | null; transaction_type: string | null; deed_job: string | null }>(
+    `select m.matter_ref, m.property_address, m.address_parts, m.track, m.buyer_names, m.seller_names, m.sandbox, e.state->>'transactionType' as transaction_type, e.state->>'deedJob' as deed_job, u.display_name as fe_name, u.email as fe_email
+       from matter m left join matter_engine_state e on e.matter_id = m.id left join app_user u on u.id = coalesce(m.assigned_to, m.created_by) where m.id = $1 and m.tenant_id = $2`, [matterId, tenantId]
   ));
   if (!m || m.sandbox) return null;
   const client = await runAsSystem(() => queryOne<{ email: string }>(`select email from matter_contact where matter_id = $1 and role = 'CLIENT' order by last_seen_at desc nulls last limit 1`, [matterId])).catch(() => null);
   const side = m.track === 'SALE' ? 'sale' : m.track === 'REMORTGAGE' ? 'remortgage' : 'purchase';
+  const work = m.transaction_type === 'transfer_of_equity' ? 'Transfer Of Equity' : deedJob(m.deed_job)?.label ?? { sale: 'Sale', remortgage: 'Remortgage', purchase: 'Purchase' }[side];
   return {
     matterId, reference: m.matter_ref, propertyAddress: m.property_address, postcode: m.address_parts?.postcode ?? m.property_address?.match(/[A-Z]{1,2}\d[A-Z\d]?\s*\d[A-Z]{2}\s*$/i)?.[0]?.toUpperCase() ?? null,
-    side, clientNames: (side === 'sale' ? m.seller_names : m.buyer_names) ?? [], clientEmail: realEmail(client?.email), feeEarnerName: m.fe_name, feeEarnerEmail: m.fe_email,
+    side, work, clientNames: (side === 'sale' ? m.seller_names : m.buyer_names) ?? [], clientEmail: realEmail(client?.email), feeEarnerName: m.fe_name, feeEarnerEmail: m.fe_email,
   };
 }
 

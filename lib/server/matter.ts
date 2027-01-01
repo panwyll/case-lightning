@@ -7,6 +7,8 @@ import { matterRefFrom, fallbackMatterRef } from '../ref-name';
 import { timed } from './optrace';
 import type { SessionUser } from './types';
 import { enrolIfUntracked } from './engine/enrol';
+import type { TransactionType } from './engine/types';
+import type { DeedJobId } from './engine/deed-jobs';
 
 /**
  * Display name for a matter's Inbox subfolder, e.g. "Leaping Llama 14 Oak Street"
@@ -62,7 +64,8 @@ export interface CreateMatterInput {
   chainPosition?: string;
   track?: 'PURCHASE' | 'SALE' | 'REMORTGAGE';
   /** Said on the New Case form: a purchase with a mortgage (the lender may not be known yet) or cash; a sale or remortgage with a mortgage to pay off. */
-  funding?: { hasLender?: boolean; hasExistingMortgage?: boolean };
+  /** What the New Case form said: the money, and (where the track alone cannot say it) what kind of case it is. */
+  funding?: { hasLender?: boolean; hasExistingMortgage?: boolean; transactionType?: TransactionType; deedJob?: DeedJobId; considerationPennies?: number };
   /** Taken on part-way through (why): placed from its history before anything is sent. */
   placing?: string | null;
 }

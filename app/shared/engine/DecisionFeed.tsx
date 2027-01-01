@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { DecisionCard, DECISION_CSS } from './DecisionCard';
 import { DecisionPanel } from './DecisionPanel';
+import { PreviewSend } from './SendPreview';
 import { ChevronRight } from '@/app/shared/icons';
 import { DismissButton, dismissTask } from './Dismissed';
 import { KIND_LABEL, pretty, type Api, type DecisionRow , chipLabel , quickApprovable } from './types';
@@ -77,6 +78,14 @@ export function DecisionFeed({ api, matterId, compact = false, limit = 200, onCo
     }
   };
 
+  /** Sent (or declined) from its preview: the button says so, then the row leaves; a refusal stays in the preview with why. */
+  const previewed = async (eventId: string, option: 'approve' | 'reject') => {
+    try { await api(`/decisions/${eventId}/resolve`, { method: 'POST', body: JSON.stringify({ option }) }); }
+    catch (e: unknown) { if ((e as { status?: number })?.status !== 409) { setQuickErr({ id: eventId, text: e instanceof Error ? e.message : 'It was unsuccessful.' }); throw e; } }
+    setTimeout(() => resolved(eventId), 1600);
+    return true;
+  };
+
   useEffect(() => {
     void load();
   }, [load, reloadKey]);
@@ -130,8 +139,10 @@ export function DecisionFeed({ api, matterId, compact = false, limit = 200, onCo
               <div className="df-row">
                 <div className="what">{quickErr?.id === d.eventId && <div style={{ color: '#b91c1c', fontSize: 12, fontWeight: 500 }}>{quickErr.text}</div>}<span className={`df-chip${d.kind === 'proposal' ? ' prop' : ''}`}>{d.chip ?? chipLabel(d.kind)}</span>{d.what ?? `${KIND_LABEL[d.kind] ?? pretty(d.kind)}${subjectLabel(d.subject) ? ` · ${subjectLabel(d.subject)}` : ''}`}</div>
                 <span className="df-acts">
+                {d.preview && open !== d.eventId ? <PreviewSend api={api} matterId={d.matterId} target={{ decision: d.eventId }} sendLabel="Send" onSend={() => previewed(d.eventId, 'approve')} onEdit={() => setOpen(d.eventId)} onDecline={() => previewed(d.eventId, 'reject')} /> : <>
                 {quickApprovable(d.taskKind) && open !== d.eventId && <button type="button" className="df-btn go" onClick={() => void quickApprove(d.eventId)}>Approve</button>}
                 <button type="button" className={`df-btn${open === d.eventId ? ' on' : ''}`} aria-label={open === d.eventId ? 'Collapse' : 'Review'} onClick={() => setOpen(open === d.eventId ? null : d.eventId)}>{open === d.eventId ? null : 'Review '}<ChevronRight size={14} style={{ transform: open === d.eventId ? 'rotate(90deg)' : undefined }} /></button>
+                </>}
                 {onDismissed && <DismissButton onClick={() => void dismiss(d)} />}
                 </span>
               </div>

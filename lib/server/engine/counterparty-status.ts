@@ -85,8 +85,9 @@ export function counterpartyStatus(s: MatterState, now: Date, to: 'seller_solici
 }
 
 /** The facts for a drafter writing to the other side: only these, and what may not be said. */
-export function renderCounterpartyFacts(s: MatterState, now: Date, to: 'seller_solicitor' | 'estate_agent'): string {
-  const c = counterpartyStatus(s, now, to);
+export function renderCounterpartyFacts(s: MatterState, now: Date, to: 'seller_solicitor' | 'estate_agent', /** A letter about one point: where our side stands is not its business, so the drafter is not told. */ onlyTheIssue = false): string {
+  const full = counterpartyStatus(s, now, to);
+  const c = onlyTheIssue ? { ...full, lines: full.lines.filter((l) => /^Contracts were exchanged/.test(l)), fromThem: [] } : full;
   const side = profileOf(s.transactionType).side;
   return [
     `WHAT WE MAY TELL THEM (we act for the ${side === 'seller' ? 'seller' : side === 'owner' ? 'owner' : 'buyer'}; these facts only, nothing else about our client):`,
@@ -119,6 +120,7 @@ export type CounterpartyMilestone = (typeof COUNTERPARTY_MILESTONES)[number]['ke
 
 /** The milestones due now that have not gone to that recipient yet (sent ones are keyed `cp_<milestone>:<to>`). */
 export function dueCounterpartyNotices(s: MatterState, now: Date): Array<{ key: CounterpartyMilestone; to: 'seller_solicitor' | 'estate_agent'; title: string }> {
+  const standing: Partial<Record<'seller_solicitor' | 'estate_agent', CounterpartyStatus>> = {};
   if (!s.enrolled || s.abandoned || s.completion.confirmedAt) return [];
   const side = profileOf(s.transactionType).side;
   if (side === 'owner') return [];
@@ -127,7 +129,7 @@ export function dueCounterpartyNotices(s: MatterState, now: Date): Array<{ key: 
     if (m.side !== 'any' && m.side !== side) continue;
     for (const to of m.to) {
       if (s.clientUpdateLastSentAt[`cp_${m.key}:${to}`]) continue;
-      if (m.when(s, counterpartyStatus(s, now, to))) out.push({ key: m.key, to, title: m.title });
+      if (m.when(s, (standing[to] ??= counterpartyStatus(s, now, to)))) out.push({ key: m.key, to, title: m.title });
     }
   }
   return out;

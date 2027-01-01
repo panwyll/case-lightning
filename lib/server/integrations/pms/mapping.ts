@@ -3,10 +3,11 @@
  * tenure, where is the property, who is each party. Clio and Actionstep are used across every area of law, so a
  * firm's probate and litigation matters must never come across.
  */
+import { deedJobIn, type DeedJobId } from '../../engine/deed-jobs';
 import type { TransactionType } from '../../engine/types';
 import type { PmsMatter, PmsPartyRole, PmsPracticeArea } from './types';
 
-const CONVEYANCING = /convey|property|real\s*estate|residential|purchase|sale|remortgage|re-mortgage|transfer\s+of\s+equity|leasehold|freehold|plot/i;
+const CONVEYANCING = /convey|property|real\s*estate|residential|purchase|sale|remortgage|re-mortgage|transfer\s+of\s+equity|leasehold|freehold|plot|lease\s+(?:extension|variation)|stair\s?cas|first\s+registration|enfranchis|declaration\s+of\s+trust/i;
 const NOT_CONVEYANCING = /probate|estate\s+admin|wills?\b|litigation|family|divorce|employment|immigration|criminal|personal\s+injury|lpa|power\s+of\s+attorney|commercial\s+lease\s+dispute/i;
 
 /**
@@ -25,11 +26,15 @@ export function likelyConveyancingAreas(areas: PmsPracticeArea[]): string[] {
   return areas.filter((a) => CONVEYANCING.test(a.name) && !NOT_CONVEYANCING.test(a.name)).map((a) => a.id);
 }
 
-export type Side = 'purchase' | 'sale' | 'remortgage' | 'transfer';
+export type Side = 'purchase' | 'sale' | 'remortgage' | 'transfer' | 'deed';
+
+/** A deed or registration with no sale (a lease extension, staircasing), from the description first: the area rarely says. */
+export const deedJobOf = (m: Pick<PmsMatter, 'practiceArea' | 'description'>): DeedJobId | null => deedJobIn(m.description) ?? (/\bpurchase\b|\bsale\b|re-?mortgage|transfer/i.test(m.description) ? null : deedJobIn(m.practiceArea?.name ?? ''));
 
 /** Which side of the deal, from the practice area and the description. A sale and purchase is read as the purchase. */
 export function sideOf(m: Pick<PmsMatter, 'practiceArea' | 'description'>): Side | null {
   const t = `${m.practiceArea?.name ?? ''} ${m.description}`.toLowerCase();
+  if (deedJobOf(m)) return 'deed';
   if (/transfer\s+of\s+equity|\btoe\b/.test(t)) return 'transfer';
   if (/re-?mortgage/.test(t)) return 'remortgage';
   if (/purchase|\bbuy|acquisition/.test(t)) return 'purchase';
@@ -53,11 +58,12 @@ export function transactionTypeOf(m: Pick<PmsMatter, 'practiceArea' | 'descripti
     case 'sale': return lease ? 'leasehold_sale' : 'freehold_sale';
     case 'remortgage': return 'remortgage';
     case 'transfer': return 'transfer_of_equity';
+    case 'deed': return 'deed_registration';
     default: return null;
   }
 }
 
-export const TRACK: Record<Side, 'PURCHASE' | 'SALE' | 'REMORTGAGE'> = { purchase: 'PURCHASE', sale: 'SALE', remortgage: 'REMORTGAGE', transfer: 'PURCHASE' };
+export const TRACK: Record<Side, 'PURCHASE' | 'SALE' | 'REMORTGAGE'> = { purchase: 'PURCHASE', sale: 'SALE', remortgage: 'REMORTGAGE', transfer: 'PURCHASE', deed: 'PURCHASE' };
 
 const POSTCODE = /\b([A-Z]{1,2}\d[A-Z\d]?)\s*(\d[A-Z]{2})\b/i;
 
@@ -74,7 +80,7 @@ export function addressFrom(description: string): string | null {
   const pc = POSTCODE.exec(description);
   if (!pc) return null;
   const upto = description.slice(0, pc.index + pc[0].length);
-  const lead = /^(?:.*?\b(?:purchase|sale|remortgage|re-mortgage|transfer\s+of\s+equity)(?:\s+(?:of|at|re)\b)?\s*[:,-]?\s*)/i.exec(upto);
+  const lead = /^(?:.*?\b(?:purchase|sale|remortgage|re-mortgage|transfer\s+of\s+equity|extension|variation|staircasing|registration|trust)(?:\s+(?:of|at|re)\b)?\s*[:,-]?\s*)/i.exec(upto);
   const start = lead ? lead[0].length : 0;
   const addr = upto.slice(start).replace(/^[\s:,-]+/, '').replace(/\s+/g, ' ').trim();
   return addr.length >= 6 ? addr.replace(POSTCODE, (_, a: string, b: string) => `${a} ${b}`.toUpperCase()) : null;

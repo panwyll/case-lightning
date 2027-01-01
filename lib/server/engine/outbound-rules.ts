@@ -14,7 +14,7 @@ import { detailsMismatches, type KnownDetails } from '../comms/details-check';
 import { CLAIM_RE, canon, pointsNotInReport, type RegisterFact } from './draft-check';
 import { normName } from './crosscheck';
 import { clientMessagesStopped } from './people';
-import { profileOf } from './transactions';
+import { notLand, profileOf } from './transactions';
 import { computeSdlt } from './sdlt';
 import { chargeableConsideration } from './sdlt-facts';
 import { certificateOfTitleUnmet } from './machine';
@@ -429,7 +429,7 @@ const REPORT: OutboundRule[] = [
     return /survey/i.test(t) ? ok({ text: `${r.length} survey report${r.length === 1 ? '' : 's'} with legal points` }) : fail('The survey raised legal points and the report does not mention the survey');
   }),
   reportCovers('rot_sdlt', 'The SDLT estimate', 'The client must have the tax figure before committing.', (s, t) => {
-    if (sideOf(s) !== 'buyer') return null;
+    if (sideOf(s) !== 'buyer' || notLand(s)) return null;
     const c = chargeableConsideration(s) ?? s.purchasePricePennies;
     if (!c) return null;
     const est = computeSdlt(c, { ...(s.sdltBasis ?? { firstTimeBuyer: false, additionalProperty: false, nonUkResident: false }), company: s.shapes?.includes('company_buyer') ?? false }).totalPennies;

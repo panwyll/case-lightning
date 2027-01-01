@@ -1,5 +1,7 @@
 # Eventualities: parties and instructions
 
+> The **BUILT** marks below were made by whoever built each row and were never checked by anyone else. Treat them as pointers to the code, not as proof. The independent count is in [README.md](README.md).
+
 Who the clients are, who acts for them, and how that changes over the life of a case — at every
 junction from instruction to registration. Each row is something a competent England & Wales
 conveyancer plans for; the *Engine today* column is checked against the code on 2026-10-01

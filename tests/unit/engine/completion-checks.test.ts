@@ -45,7 +45,7 @@ test('the K16: an entry holds the certificate; one over 15 working days old or m
 
 test('insurance on the wrong terms; the seller\'s undertaking must cover every charge; an unrepresented seller gives none', () => {
   const ins = fold(exchanged(), { type: 'buildings_insurance_confirmed', insurer: 'Aviva', fromDate: '2026-10-20', insuredNames: ['Tom Lee'] });
-  assert.match(open(ins)[0].title, /not in the name of Priya Shah; cover starts 2026-10-20, after completion/);
+  assert.match(open(ins)[0].title, /not in the name of Priya Shah; cover starts Tuesday, 20 October 2026, after completion/);
   const charged = exchanged({ title: { ...base.title, facts: { titleNumber: 'AB1', tenure: 'freehold', restrictions: [], covenants: [], confidence: 0.9, charges: [{ code: 'C1', text: 'Registered charge in favour of Big Bank plc' }, { code: 'C2', text: 'Registered charge in favour of Homes England (Help to Buy)' }] } as never } });
   assert.match(open(fold(charged, { type: 'completion_information_received', undertakingToRedeem: true, chargesCovered: ['Big Bank'] }))[0].title, /Not every charge is covered/);
   assert.equal(open(fold(charged, { type: 'completion_information_received', undertakingToRedeem: true, chargesCovered: ['Big Bank', 'Homes England'] })).length, 0);

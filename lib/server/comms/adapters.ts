@@ -31,11 +31,12 @@ export function whatsappClient(): WhatsAppClient | null {
 }
 
 export async function contactInfo(tenantId: string, matterId: string): Promise<MatterContactInfo> {
-  const m = await queryOne<{ matter_ref: string; property_address: string; buyer_names: string[]; seller_names: string[] | null; transaction_type: string | null; assigned_to: string | null; created_by: string; completion_target_date: string | null; tenant_name: string; fee_name: string | null }>(
-    `select m.matter_ref, m.property_address, m.buyer_names, m.seller_names, m.transaction_type, m.assigned_to, m.created_by, m.completion_target_date::text, t.name as tenant_name,
+  const m = await queryOne<{ matter_ref: string; property_address: string; buyer_names: string[]; seller_names: string[] | null; transaction_type: string | null; assigned_to: string | null; created_by: string; completion_target_date: string | null; tenant_name: string; fee_name: string | null; deed_job: string | null }>(
+    `select es.state->>'deedJob' as deed_job, m.matter_ref, m.property_address, m.buyer_names, m.seller_names, m.transaction_type, m.assigned_to, m.created_by, m.completion_target_date::text, t.name as tenant_name,
             coalesce(u.display_name, u.email) as fee_name
        from matter m join tenant t on t.id = m.tenant_id
        left join app_user u on u.id = coalesce(m.assigned_to, m.created_by)
+       left join matter_engine_state es on es.matter_id = m.id
       where m.id = $1 and m.tenant_id = $2`,
     [matterId, tenantId]
   );
@@ -53,6 +54,7 @@ export async function contactInfo(tenantId: string, matterId: string): Promise<M
   const other = cp?.email ? { email: cp.email, name: cp.name } : contacts.find((c) => c.role === 'OTHER_SIDE') ?? null;
   const agent = contacts.find((c) => c.role === 'AGENT') ?? null;
   const lender = contacts.find((c) => c.role === 'LENDER') ?? null;
+  const managing = contacts.find((c) => c.role === 'MANAGING_AGENT') ?? null;
   const family = contacts.find((c) => c.role === 'FAMILY') ?? null;
   // Joint clients are all written to, and all greeted: "Anna and Ben".
   const clients = contacts.filter((c) => c.role === 'CLIENT' && c.email);
@@ -75,7 +77,8 @@ export async function contactInfo(tenantId: string, matterId: string): Promise<M
     clientFirstName: firstName,
     clientEmail: client?.email || null,
     clientEmails,
-    transaction: /_sale$/.test(m.transaction_type ?? '') ? 'sale' : m.transaction_type === 'remortgage' ? 'remortgage' : m.transaction_type === 'transfer_of_equity' ? 'transfer' : 'purchase',
+    transaction: /_sale$/.test(m.transaction_type ?? '') ? 'sale' : m.transaction_type === 'remortgage' ? 'remortgage' : m.transaction_type === 'transfer_of_equity' ? 'transfer' : m.transaction_type === 'deed_registration' ? 'deed' : 'purchase',
+    job: m.transaction_type === 'deed_registration' ? m.deed_job : null,
     clientPhone: client?.phone ?? null,
     clientWhatsAppOptIn: !!client?.whatsapp_opt_in,
     footer,
@@ -84,6 +87,7 @@ export async function contactInfo(tenantId: string, matterId: string): Promise<M
       ...(other ? { seller_solicitor: { email: other.email, name: other.name } } : {}),
       ...(agent ? { estate_agent: { email: agent.email, name: agent.name } } : {}),
       ...(lender ? { lender: { email: lender.email, name: lender.name } } : {}),
+      ...(managing ? { managing_agent: { email: managing.email, name: managing.name } } : {}),
       ...(family ? { family: { email: family.email, name: family.name } } : {}),
     },
     completionDate: m.completion_target_date,

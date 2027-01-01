@@ -1,4 +1,5 @@
 import { query, queryOne, runAsSystem } from '../db';
+import type { DeedJobId } from './deed-jobs';
 import { engine } from './adapters';
 import { counterpartyTypeOf } from './counterparty';
 import { SYSTEM, type TransactionType } from './types';
@@ -21,7 +22,7 @@ export function clientNamesOf(track: string | null, buyers: string[] | null, sel
 /** `funding`: what the New Case form said; otherwise a lender on the matter means a mortgage (a purchase) or one to pay off (a sale or remortgage). */
 /** `placing`: the case was taken on part-way through (why, in a few words): it is placed from its history before anything is sent. */
 /** `transactionType`: what the firm's case system says the matter is (a leasehold purchase, a transfer of equity), where the track alone cannot. */
-export async function enrolIfUntracked(tenantId: string, matterId: string, actor: string = SYSTEM, funding: { hasLender?: boolean; hasExistingMortgage?: boolean; placing?: string | null; transactionType?: TransactionType | null } = {}): Promise<boolean> {
+export async function enrolIfUntracked(tenantId: string, matterId: string, actor: string = SYSTEM, funding: { hasLender?: boolean; hasExistingMortgage?: boolean; placing?: string | null; transactionType?: TransactionType | null; deedJob?: DeedJobId | null; considerationPennies?: number | null } = {}): Promise<boolean> {
   const m = await runAsSystem(() =>
     queryOne<{ status: string | null; track: string | null; lender: string | null; exchange_target_date: string | null; completion_target_date: string | null; enrolled: string | null; buyer_names: string[] | null; seller_names: string[] | null }>(
       `select m.status, m.track, m.lender, m.buyer_names, m.seller_names, m.exchange_target_date::text, m.completion_target_date::text, s.state->>'enrolled' as enrolled
@@ -49,6 +50,8 @@ export async function enrolIfUntracked(tenantId: string, matterId: string, actor
     partyNames: clientNamesOf(m.track, m.buyer_names, m.seller_names),
     parties: Math.max(1, clientNamesOf(m.track, m.buyer_names, m.seller_names).length),
     placing: funding.placing ?? null,
+    deedJob: funding.deedJob ?? null,
+    considerationPennies: funding.considerationPennies ?? null,
   }));
   return true;
 }

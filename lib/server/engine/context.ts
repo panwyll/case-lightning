@@ -18,7 +18,7 @@ import { whyNot, gate, type GateId } from './graph';
 import { ISSUE_KIND_SPEC } from './issues';
 import { leaseFlags } from './rules';
 import { proposalBrief, enquiryRef, enquiryName } from './proposal-words';
-import { openIssues, openWaits, pendingDecisions, type DecisionState, type EngineEvent, type Flag, type ContractFacts, type EnquiryReplyFacts, type IdCheckFacts, type LeaseFacts, type MatterState, type Payloads, type SearchType } from './types';
+import { openIssues, openWaits, askedWaits, pendingDecisions, type DecisionState, type EngineEvent, type Flag, type ContractFacts, type EnquiryReplyFacts, type IdCheckFacts, type LeaseFacts, type MatterState, type Payloads, type SearchType } from './types';
 
 export interface TaskContext {
   headline: string;
@@ -89,7 +89,7 @@ export { plural };
 const n = (count: number, one: string, many = plural(one)) => `${count} ${count === 1 ? one : many}`;
 const withClock = (iso: string | null | undefined, now: Date) => {
   const d = daysUntil(iso, now);
-  return iso ? `${day(iso)}${d != null ? d < 0 ? ` (${-d} days ago)` : d === 0 ? ' (today)' : ` (${n(d, 'day')})` : ''}` : null;
+  return iso ? `${day(iso)}${d != null ? d < 0 ? ` (${n(-d, 'day')} ago)` : d === 0 ? ' (today)' : ` (${n(d, 'day')})` : ''}` : null;
 };
 
 const SEARCH_LABEL: Record<SearchType, string> = { LLC1: 'Local land charges (LLC1)', CON29: 'Local authority (CON29)', DRAINAGE_WATER: 'Drainage and water', ENVIRONMENTAL: 'Environmental', MINING: 'Coal mining (CON29M)', FLOOD: 'Flood risk', HIGHWAYS: 'Highways', PLANNING: 'Planning history', CHANCEL: 'Chancel repair' };
@@ -276,7 +276,8 @@ function taskContextOf(input: { state: MatterState; matter: MatterFacts; events:
   // ── Dates: contractual once exchanged, targets before ──
   if (s.exchange.exchangedAt) {
     add('Exchanged', day(s.exchange.exchangedAt));
-    add('Completion', withClock(s.exchange.completionDate, now));
+    // Done: the date, without a countdown.
+    add('Completion', s.completion.confirmedAt ? day(s.exchange.completionDate) : withClock(s.exchange.completionDate, now));
   } else if (p.hasExchange) {
     add('Target exchange', withClock(s.targetExchangeDate ?? m.exchangeTargetDate, now));
     add('Target completion', day(s.targetCompletionDate ?? m.completionTargetDate));
@@ -288,7 +289,8 @@ function taskContextOf(input: { state: MatterState; matter: MatterFacts; events:
     const f = s.mortgage.facts;
     add('Lender', f?.lender ?? m.lender ?? null);
     if (f?.amountPennies) add('Advance', gbp(f.amountPennies));
-    if (f?.expiryDate) add('Offer expires', withClock(f.expiryDate, now));
+    if (s.completion.confirmedAt) { /* the loan is drawn down: its offer date no longer matters */ }
+    else if (f?.expiryDate) add('Offer expires', withClock(f.expiryDate, now));
     else if (s.mortgage.status !== 'not_required') add('Mortgage offer', pretty(s.mortgage.status));
   }
   if (wantsTitle && s.title.facts?.titleNumber) add('Title', `${s.title.facts.titleNumber} · ${s.title.facts.tenure}`);
@@ -522,7 +524,7 @@ function taskContextOf(input: { state: MatterState; matter: MatterFacts; events:
     const subj = dd.subject ? dd.subject.split(':').pop() ?? '' : '';
     related.push(`Also waiting on you: ${pretty(dd.kind)}${subj && subj.length <= 16 ? ` ${subj}` : ''}`);
   }
-  for (const w of openWaits(s)) related.push(`Waiting on ${pretty(w.key)}${w.subject && !/^[0-9a-f]{8}-[0-9a-f-]{20,}$/i.test(w.subject) ? ` ${w.subject}` : ''} since ${day(w.openedAt)}${w.chasesSentAt.length ? `, chased ${w.chasesSentAt.length}×` : ''}`);
+  for (const w of askedWaits(s)) related.push(`Waiting on ${pretty(w.key)}${w.subject && !/^[0-9a-f]{8}-[0-9a-f-]{20,}$/i.test(w.subject) ? ` ${w.subject}` : ''} since ${day(w.openedAt)}${w.chasesSentAt.length ? `, chased ${w.chasesSentAt.length}×` : ''}`);
 
   // ── What this unblocks ──
   let unblocks: string | null = null;
@@ -740,7 +742,7 @@ function buildChecklistItems(s: MatterState, d: DecisionState, checks: string[],
         ...(standard ? [{ text: `${n(standard, 'standard condition')} cleared (insurance, occupancy)` }] : []),
       ]),
       item('The offer is valid to completion', daysLeft != null && daysLeft < 0 ? 'flag' : tight ? 'flag' : daysLeft == null ? 'open' : 'ok', [
-        { text: f?.expiryDate ? `Expires ${day(f.expiryDate)}${daysLeft != null ? ` (${daysLeft < 0 ? `${-daysLeft} days ago` : `in ${daysLeft} days`})` : ''}${target ? ` · target ${hasEx ? 'exchange' : 'completion'} ${day(target)}` : ` · no target ${hasEx ? 'exchange' : 'completion'} date set`}` : 'No expiry date read from the offer', warn: !!tight || (daysLeft != null && daysLeft < 0), documentId: docId },
+        { text: f?.expiryDate ? `Expires ${day(f.expiryDate)}${daysLeft != null ? ` (${daysLeft < 0 ? `${n(-daysLeft, 'day')} ago` : `in ${n(daysLeft, 'day')}`})` : ''}${target ? ` · target ${hasEx ? 'exchange' : 'completion'} ${day(target)}` : ` · no target ${hasEx ? 'exchange' : 'completion'} date set`}` : 'No expiry date read from the offer', warn: !!tight || (daysLeft != null && daysLeft < 0), documentId: docId },
       ]),
       item('Advance, lender and names match the instruction', names ? 'flag' : 'ok', [
         { text: `${f?.lender ?? 'Lender not read from the offer'}${f?.amountPennies ? ` · advance ${gbp(f.amountPennies)}` : ''}${s.purchasePricePennies && f?.amountPennies ? ` · ${pct(f.amountPennies, s.purchasePricePennies)} of the price` : ''}`, documentId: docId },

@@ -69,4 +69,4 @@ export function whoNeedsToHear(from: NoteSender | null, lines: NoteActionDraft[]
   return [...out.values()];
 }
 
-export const PARTY_LABEL: Record<MessageParty, string> = { client: 'The Client', seller_solicitor: "The Other Side's Solicitor", estate_agent: 'The Estate Agent', lender: 'The Lender Or Broker' };
+export const PARTY_LABEL: Record<MessageParty, string> = { client: 'The Client', seller_solicitor: "The Other Side's Solicitor", estate_agent: 'The Estate Agent', lender: 'The Lender Or Broker', managing_agent: 'The Managing Agent Or Landlord' };

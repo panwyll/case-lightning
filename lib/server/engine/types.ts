@@ -18,6 +18,7 @@ imports from here, so
  * v1 scope: `freehold_purchase` only. Anything else is flagged for manual handling.
  */
 
+import { deedJob, type DeedJobId } from './deed-jobs';
 import type { CaseShape } from './shapes';
 import type { IssueGate, IssueKind, IssueResolution, IssueSeverity, IssueStatus } from './issues';
 import type { PofQuery, PofRiskRating, ProofOfFundsFacts, StatementTransaction, TransactionReview } from './proof-of-funds';
@@ -54,7 +55,7 @@ export const LEGACY_STAGE: Record<Stage, string> = {
 /** Addendum: is the other side an external firm or another matter in this firm (walled off)? Stamped on correspondence events. */
 export type CounterpartyType = 'internal' | 'external';
 
-export const TRANSACTION_TYPES = ['freehold_purchase', 'leasehold_purchase', 'freehold_sale', 'leasehold_sale', 'remortgage', 'transfer_of_equity'] as const;
+export const TRANSACTION_TYPES = ['freehold_purchase', 'leasehold_purchase', 'freehold_sale', 'leasehold_sale', 'remortgage', 'transfer_of_equity', 'deed_registration'] as const;
 export type TransactionType = (typeof TRANSACTION_TYPES)[number];
 
 // ───────────────────────────── Event types (2.5) ─────────────────────────────
@@ -203,6 +204,12 @@ export const EVENT_TYPES = [
   'funds_cleared',
   'refund_due',
   'refund_paid',
+  'refund_reduced',
+  'client_money_reviewed',
+  'client_money_going_back',
+  'terms_agreed',
+  'records_destroyed',
+  'records_kept_longer',
   // charges and undertakings (docs/eventualities/completion.md §4): every charge on a sale, our undertaking, the seller's TA13
   'charge_found',
   'charge_statement_received',
@@ -230,6 +237,9 @@ export const EVENT_TYPES = [
   'formula_c_release_lapsed',
   'property_event_recorded',
   'deal_event_recorded',
+  'scenario_recorded',
+  'buyer_replaced',
+  'case_reopened',
   'retention_released',
   'redemption_figure_adjusted',
   'ap1_cancelled',
@@ -656,6 +666,11 @@ export const FIRM_ACT_LABEL: Record<FirmAct, string> = {
 export const SIGNED_DOCUMENTS = ['contract', 'transfer', 'mortgage_deed', 'deed_of_trust'] as const;
 export type SignedDocument = (typeof SIGNED_DOCUMENTS)[number];
 export type SigningMethod = 'wet' | 'electronic';
+/** What a document for signature is called on this case: a deed job signs its own deed, never a TR1 it does not have. */
+export const signedLabel = (d: SignedDocument, job?: string | null): string => {
+  const deed = d === 'transfer' ? deedJob(job)?.deed : null;
+  return deed ? deed.replace(/^the /, '').replace(/^./, (c) => c.toUpperCase()) : SIGNED_DOCUMENT_LABEL[d];
+};
 export const SIGNED_DOCUMENT_LABEL: Record<SignedDocument, string> = { contract: 'Contract', transfer: 'Transfer (TR1)', mortgage_deed: 'Mortgage deed', deed_of_trust: 'Declaration of trust' };
 export const AVAILABILITY_PARTIES = ['client', 'seller_side', 'agent', 'lender'] as const;
 export type AvailabilityParty = (typeof AVAILABILITY_PARTIES)[number];
@@ -684,7 +699,7 @@ export type NoteStatus = 'proposed' | 'applied' | 'discarded' | 'no_actions';
 /** A reply drafted to an email: every point in it answered from the case (the facts it was built from are kept with it). */
 export interface NoteReply { subject: string; body: string; drafter: string }
 /** Who an email's task can write to. `seller_solicitor` is the other side's solicitor, whichever side we act for. */
-export const MESSAGE_PARTIES = ['client', 'seller_solicitor', 'estate_agent', 'lender'] as const;
+export const MESSAGE_PARTIES = ['client', 'seller_solicitor', 'estate_agent', 'lender', 'managing_agent'] as const;
 export type MessageParty = (typeof MESSAGE_PARTIES)[number];
 /** One message an email's task would send: to whom, why, and the draft (built from the case). `reply` answers the sender. */
 export interface NoteMessage { id: string; to: MessageParty; purposes: string[]; subject: string; body: string; drafter: string; /** Ticked when the task opens (the reply and anything the rules say must go); others are offered unticked. */ on: boolean; /** Files on the case that go with it: a document the client asked for is attached to the reply, not sent separately. `what` is the request in their words. */ attach?: MessageAttachment[]; /** The files go as attachments on this email rather than a secure link. */ asAttachments?: boolean; /** …and for this client from now on. */ alwaysAttach?: boolean }
@@ -730,7 +745,7 @@ export interface ClientMoney {
   /** The balance on the approved completion statement. */
   statementBalancePennies: number | null;
   /** Money we hold that has to go back: a surplus, or everything on a file that did not proceed. */
-  refunds: Array<{ id: string; toRole: FundsRole; to: string | null; amountPennies: number | null; reason: string; dueAt: string; paidAt: string | null; reference: string | null }>;
+  refunds: Array<{ id: string; toRole: FundsRole; to: string | null; amountPennies: number | null; reason: string; dueAt: string; paidAt: string | null; reference: string | null; /** Its money no longer counts as in hand (see moneyWentBack). */ settled?: boolean }>;
 }
 
 /** A contract (draft or engrossed) as the pipeline reads it: the terms a conveyancer checks before approval and exchange. */
@@ -844,7 +859,10 @@ export interface Engagement {
 
 // ───────────────────────────── Waits / SLA (2.6) ─────────────────────────────
 
-export const WAIT_KEYS = ['id_check', 'search', 'enquiry', 'funds', 'registration', 'proof_of_funds', 'management_pack', 'property_forms', 'redemption', 'lender_consent', 'discharge', 'contract_pack', 'transfer_deed', 'signed_documents', 'mortgage_offer', 'survey', 'deposit', 'client_decision', 'insurance', 'seller_discharge', 'retention_release', 'tax_answers'] as const;
+export const TERMS_HOW = ['signed', 'email', 'portal', 'in_person'] as const;
+export type TermsHow = (typeof TERMS_HOW)[number];
+
+export const WAIT_KEYS = ['id_check', 'search', 'enquiry', 'funds', 'registration', 'proof_of_funds', 'management_pack', 'property_forms', 'redemption', 'lender_consent', 'discharge', 'contract_pack', 'transfer_deed', 'signed_documents', 'mortgage_offer', 'survey', 'deposit', 'client_decision', 'insurance', 'seller_discharge', 'retention_release', 'tax_answers', 'terms'] as const;
 /** Things the client arranges in their own time (their mortgage, their survey): opened by the timer, not by a request of ours, so they are checked on rather than left to drift. */
 export const EXPECTATION_KEYS = ['mortgage_offer', 'survey'] as const;
 export type ExpectationKey = (typeof EXPECTATION_KEYS)[number];
@@ -853,7 +871,7 @@ export type WaitKey = (typeof WAIT_KEYS)[number];
 /** The request that asks for what a wait is waiting for (its template), by wait key (or key:subject). */
 const REQUEST_FOR_WAIT: Record<string, string> = {
   request_contract_pack: 'contract_pack', request_signed_transfer: 'transfer_deed', request_management_pack: 'management_pack', request_redemption_statement: 'redemption',
-  request_lender_consent: 'lender_consent', property_forms_request: 'property_forms', deposit_request: 'deposit', buildings_insurance_request: 'insurance',
+  request_lender_consent: 'lender_consent', property_forms_request: 'property_forms', deposit_request: 'deposit', buildings_insurance_request: 'insurance', terms_request: 'terms',
   exchange_authority_request: 'client_decision:exchange_authority', balance_request: 'funds:client', request_discharge: 'discharge', id_check_request: 'id_check', proof_of_funds_request: 'proof_of_funds',
 };
 /**
@@ -870,6 +888,8 @@ export function unaskedWaits(s: MatterState): Set<string> {
   }
   return out;
 }
+/** What we are waiting for: open waits whose request has gone. One still waiting to be sent is ours to send, not theirs to answer. */
+export const askedWaits = (s: MatterState): WaitState[] => { const un = unaskedWaits(s); return openWaits(s).filter((w) => !waitUnasked(s, w, un)); };
 export const waitUnasked = (s: MatterState, w: { key: string; subject: string }, unasked = unaskedWaits(s)): boolean => unasked.has(w.key) || unasked.has(`${w.key}:${w.subject}`);
 
 /**
@@ -975,7 +995,7 @@ export type ManualChannel = (typeof MANUAL_CHANNELS)[number];
 export interface ChaseSpec {
   waitKey: WaitKey;
   subject: string;
-  recipientRole: 'seller_solicitor' | 'search_provider' | 'lender' | 'client' | 'id_provider' | 'hmlr';
+  recipientRole: 'seller_solicitor' | 'search_provider' | 'lender' | 'client' | 'id_provider' | 'hmlr' | 'managing_agent';
   template: string;
   channel: 'email' | 'whatsapp' | 'portal' | 'mock' | ManualChannel;
   messageId?: string | null;
@@ -1018,6 +1038,8 @@ export interface ClientUpdateSpec {
 export interface Payloads {
   matter_created: {
     transactionType: TransactionType;
+    /** A deed or registration on its own: which (deed-jobs.ts). */
+    deedJob?: DeedJobId | null;
     /** Case shapes chosen at enrolment (shapes.ts). Undefined on old logs = none. */
     shapes?: CaseShape[];
     hasLender: boolean;
@@ -1096,7 +1118,7 @@ export interface Payloads {
 
   deposit_received: { amountPennies?: number | null; /** The deposit the contract states, when it has been read. */ contractDepositPennies?: number | null };
   exchange_conditions_met: { conditions: string[] };
-  contracts_exchanged: { completionDate: string; exchangedAt?: string | null; /** Law Society formula, who we spoke to, and where the deposit went (exchange.md 5.1). */ formula?: 'A' | 'B' | 'C' | null; spokeWith?: string | null; depositRoute?: 'held_by_us' | 'sent_to_seller_solicitor' | 'up_the_chain' | null };
+  contracts_exchanged: { /** Null when completion is on notice (a new build): the date comes with the developer's notice. */ completionDate: string | null; onNotice?: boolean; /** The hammer made the contract. */ atHammer?: boolean; exchangedAt?: string | null; /** Law Society formula, who we spoke to, and where the deposit went (exchange.md 5.1). */ formula?: 'A' | 'B' | 'C' | null; spokeWith?: string | null; depositRoute?: 'held_by_us' | 'sent_to_seller_solicitor' | 'up_the_chain' | null };
 
   completion_statement_generated: { documentId?: string | null; /** The balance on the approved statement: due from the client on a purchase, to them on a sale. */ balancePennies?: number | null };
   funds_requested: {
@@ -1162,7 +1184,7 @@ export interface Payloads {
   auto_clear_proposed: { subFlow: SubFlow; subject: string; clearedEvent: NewEvent; reasons: string[]; decision: DecisionSpec };
   // ── eventualities ──
   /** The transaction is over without completing: the matter is closed to further commands, timers stop. */
-  matter_abandoned: { reason: AbandonReason; detail?: string | null; stage: Stage };
+  matter_abandoned: { reason: AbandonReason; detail?: string | null; stage: Stage; /** The bill for the work done is asked for (cases abandoned here since January 2027). */ askBill?: boolean; destroyAfter?: string; cddUntil?: string };
   /** Target exchange / completion dates re-planned (offers expire, chains move). */
   contract_filed: { documentId: string; points: number };
   /** A deed from the signing pack came back signed (filed): checked and recorded by a person (the deed's own command). */
@@ -1193,7 +1215,7 @@ export interface Payloads {
   /** A person (or, for lender_approval, the machine) recorded that something is wrong and the matter has to wait for it. */
   issue_raised: { /** The recorded event that raised it (a completion event): its own next steps (issues.ts STEPS_BY_EVENT). */ event?: string | null; issueId: string; kind: IssueKind; title: string; detail: string | null; gate: IssueGate; stage: Stage; sourceDocumentId: string | null; origin?: { issueId: string; resolution: IssueResolution } | null; party?: string | null; /** Severity at raise (defaults to the kind's). */ severity?: IssueSeverity | null; /** The issue whose investigation discovered this one (DISCOVERED_BY / chains of ordinary issues). */ causedBy?: string | null; resolveBy?: string | null; /** findings.ts code */ finding?: string | null };
   /** Progress on an open issue: negotiating, a note, a gate change (e.g. accepted to carry to completion), the party it concerns. */
-  issue_updated: { issueId: string; status: 'open' | 'negotiating'; note: string | null; gate?: IssueGate | null; party?: string | null; resolveBy?: string | null; /** Handed to someone in the firm (issues.ts REFER_TO). */ referredTo?: 'mlro' | 'partner' | 'colp' | null };
+  issue_updated: { issueId: string; status: 'open' | 'negotiating'; note: string | null; gate?: IssueGate | null; party?: string | null; resolveBy?: string | null; /** What the date is ("The Landlord's 8 Weeks End"): each named date is kept, and the earliest still to come is the issue's own. */ dateLabel?: string | null; /** A named date that has been dealt with. */ dateMet?: string | null; /** Handed to someone in the firm (issues.ts REFER_TO). */ referredTo?: 'mlro' | 'partner' | 'colp' | null };
   /** Resolved with one of the kind's realistic outcomes and, where money changed hands, what it cost and who paid. Side-effects (price change, lender approval) are separate events that follow it. */
   issue_resolved: { issueId: string; resolution: IssueResolution; note: string | null; costPennies?: number | null; paidBy?: IssuePaidBy | null; details?: Record<string, string | number | boolean | null> | null; documentId?: string | null };
   /** Raised in error / overtaken / the client dropped it. */
@@ -1238,6 +1260,16 @@ export interface Payloads {
   funds_cleared: { receiptId: string };
   refund_due: { refundId: string; toRole: FundsRole; to: string | null; amountPennies: number | null; reason: string };
   refund_paid: { refundId: string; reference: string };
+  /** Our bill for an abandoned case, taken from what goes back to the client once the bill is sent. */
+  refund_reduced: { refundId: string; amountPennies: number; reason: string };
+  /** Why money is still held on a case that has not moved, and when to ask again. */
+  client_money_reviewed: { reason: string; reviewOn: string };
+  /** All of it is to go back: what was in hand stops counting as received, and each part is a refund to send. */
+  client_money_going_back: { amountPennies: number };
+  /** Our terms agreed by the client: how, and when. `startNow` is their request to begin inside a 14-day cancellation period. */
+  terms_agreed: { how: TermsHow; agreedOn: string; startNow: boolean | null; documentId?: string | null };
+  records_destroyed: { what: 'cdd' | 'file' };
+  records_kept_longer: { what: 'cdd' | 'file'; until: string; reason: string };
   charge_found: { chargeId: string; chargee: string; text: string | null };
   charge_statement_received: { chargeId: string; redemptionPennies: number; validUntil: string | null };
   charge_redeemed: { chargeId: string; amountPennies: number | null };
@@ -1255,7 +1287,13 @@ export interface Payloads {
   final_bill_delivered: { amountPennies: number; documentId: string | null };
   formula_c_release_given: { until: string; givenTo: string };
   formula_c_release_lapsed: { reason: string };
-  deal_event_recorded: { event: 'contract_race' | 'lockout' | 'reservation' | 'renegotiated' | 'sitting_tenant' | 'nominee' | 'buy_out' | 'incentive' | 'deposit_direct' | 'separate_lender_solicitor'; detail: string; until: string | null; amountPennies: number | null };
+  /** Something from the register of scenarios (case-scenarios.ts) happened on the case. */
+  scenario_recorded: { scenario: string; detail: string };
+  /** A sale whose buyer pulled out goes on with a new one: what belonged to the old buyer is set aside. */
+  buyer_replaced: { buyerName: string; pricePennies: number | null };
+  /** A closed file opened again for work that came up later. */
+  case_reopened: { reason: string };
+  deal_event_recorded: { event: 'contract_race' | 'lockout' | 'reservation' | 'renegotiated' | 'sitting_tenant' | 'nominee' | 'buy_out' | 'incentive' | 'deposit_direct' | 'separate_lender_solicitor' | 'auction_result'; result?: AuctionResult; detail: string; until: string | null; amountPennies: number | null };
   property_event_recorded: { event: 'damaged' | 'not_vacant' | 'early_access' | 'seller_stays' | 'boundary_mismatch' | 'adverse_possession' | 'deeds_lost' | 'land_charge_entry' | 'searches_declined' | 'landlord_missing' | 'spray_foam' | 'non_standard_construction' | 'rights_of_light' | 'proprietor_dissolved' | 'separate_title' | 'party_wall' | 'ransom_strip' | 'cross_border' | 'lease_extension_notice' | 'freeholder_dissolved' | 'lease_breach' | 'enfranchisement_in_progress' | 'lease_plan_mismatch' | 'bsa_non_qualifying' | 'bsa_landlord_certificate' | 'bsa_remediation' | 'bsa_higher_risk' | 'ews1' | 'raac_hac' | 'mundic' | 'knotweed' | 'subsidence' | 'green_deal' | 'failed_insulation' | 'oil_tank' | 'septic_discharge' | 'care_charge' | 'short_sale'; detail: string };
   retention_released: { amountPennies: number | null };
   redemption_figure_adjusted: { redemptionPennies: number; days: number; reason: string };
@@ -1274,7 +1312,7 @@ export interface Payloads {
   party_event_recorded: { event: string; party: string; hasAttorney: boolean | null; note: string | null };
   sar_made: { noticeEnds: string };
   daml_response_recorded: { decision: 'granted' | 'refused'; moratoriumEnds: string | null };
-  sdlt_facts_recorded: { facts: { wales?: boolean; mainResidence?: boolean; anyEverOwned?: boolean; anyOwnsOther?: boolean; replacing?: boolean; replacingFirst?: boolean; anyNonResident?: boolean; mixedUse?: boolean; debtAssumedPennies?: number | null }; basis: { firstTimeBuyer: boolean; additionalProperty: boolean; nonUkResident: boolean; mixedUse?: boolean; wales?: boolean }; reasons: string[]; refundDiary: boolean };
+  sdlt_facts_recorded: { facts: { soldMainHome?: boolean; nonResidentCouple?: boolean; linkedConsiderationPennies?: number | null; linkedGroundsOnly?: boolean; wales?: boolean; mainResidence?: boolean; anyEverOwned?: boolean; anyOwnsOther?: boolean; replacing?: boolean; replacingFirst?: boolean; anyNonResident?: boolean; mixedUse?: boolean; debtAssumedPennies?: number | null }; basis: { firstTimeBuyer: boolean; additionalProperty: boolean; nonUkResident: boolean; mixedUse?: boolean; wales?: boolean; linkedConsiderationPennies?: number | null; sixOrMore?: boolean; companyRelief?: boolean; linkedGroundsOnly?: boolean; marketValuePennies?: number | null; newLeaseRentPennies?: number | null; newLeaseTermYears?: number | null }; reasons: string[]; refundDiary: boolean };
   cgt_facts_recorded: { mainResidenceThroughout: boolean; ukResident: boolean; taxRetentionPennies?: number | null };
   client_decision_recorded: { subject: ClientDecisionSubject; decision: string; /** Joint clients: whose decision this is (each must authorise exchange). */ party?: string | null; note?: string | null; evidenceDocumentId?: string | null; approvedEventId?: string | null; /** further_investigation: the investigations this applies to (issue ids); absent = all open ones. */ scope?: string[] | null };
   /** Severity moved (by a person, or by the timer as a deadline nears). */
@@ -1491,6 +1529,7 @@ export const ENGINE_ACTION_SUBJECTS: Record<EngineAction, ReadonlyArray<{ key: s
     { key: 'deposit', label: 'The deposit from the client' },
     { key: 'client_decision', label: "The client's decisions" },
     { key: 'insurance', label: 'Buildings insurance from the client' },
+    { key: 'terms', label: 'Our terms, agreed by the client' },
   ],
   client_update: [
     { key: 'id_check_request', label: 'ID / AML check request' },
@@ -1509,6 +1548,7 @@ export const ENGINE_ACTION_SUBJECTS: Record<EngineAction, ReadonlyArray<{ key: s
     { key: 'exchange_authority_request', label: 'Authority to exchange' },
     { key: 'buildings_insurance_request', label: 'Buildings insurance from exchange' },
     { key: 'balance_request', label: 'The balance for completion' },
+    { key: 'terms_request', label: 'Our terms of business' },
   ],
   search_order: [
     { key: 'LLC1', label: 'LLC1' },
@@ -1645,6 +1685,22 @@ export const isManualStep = (step: string): boolean => (MANUAL_STEPS as readonly
 /** cleared (auto), reviewed (human) and withdrawn (enquiries) all count as resolved for stage gating. */
 export const isResolved = (s: string | undefined): boolean => s === 'cleared' || s === 'reviewed' || s === 'withdrawn';
 
+/** What happened in the auction room: sold at the hammer (bound now), a modern-method reservation (bound at exchange), or not sold to or by us. */
+export const AUCTION_RESULTS = ['hammer', 'reservation', 'not_sold'] as const;
+export type AuctionResult = (typeof AUCTION_RESULTS)[number];
+
+/** How a binding contract can end before completion. Anything else is a breach by whoever walks away. */
+export const END_GROUNDS: Record<string, { label: string }> = {
+  agreed: { label: 'Ended By Agreement Between Both Sides' },
+  notice_expired: { label: 'A Notice To Complete Expired' },
+  deposit_unpaid: { label: 'The Deposit Was Not Paid Or Bounced' },
+  long_stop: { label: 'The Long-Stop Date Passed' },
+  condition_not_met: { label: 'A Condition In The Contract Was Not Met' },
+  misrepresentation: { label: 'Misrepresentation Or A Title The Seller Could Not Give' },
+  our_client_breach: { label: 'Our Client Is In Breach And Advised Of The Consequences' },
+  other_side_breach: { label: 'The Other Side Is In Breach' },
+};
+
 export const ABANDON_REASONS = ['client_withdrew', 'seller_withdrew', 'chain_collapsed', 'gazumped', 'survey', 'finance_failed', 'conflict', 'client_died', 'capacity', 'aml', 'fraud_suspected', 'rescinded', 'other'] as const;
 export type AbandonReason = (typeof ABANDON_REASONS)[number];
 
@@ -1723,6 +1779,8 @@ export interface IssueState {
   clientToldAt?: string | null;
   /** The date it should be sorted by (YYYY-MM-DD): set at raise from the kind's window (before the gate's target date), and movable. Past it, the issue is late. */
   resolveBy?: string | null;
+  /** The dates that matter on it, each by name; `resolveBy` is the earliest not yet met. */
+  dates?: Array<{ label: string; on: string; met: boolean }>;
   /** What the outcome recorded (the resolve form's fields), and the file that evidences it. */
   details?: Record<string, string | number | boolean | null> | null;
   evidenceDocumentId?: string | null;
@@ -1731,6 +1789,8 @@ export interface IssueState {
 }
 
 export interface MatterState {
+  /** An auction's outcome, once recorded. */
+  auctionResult?: AuctionResult | null;
   tenantId: string;
   matterId: string;
   enrolled: boolean;
@@ -1833,7 +1893,13 @@ export interface MatterState {
   /** After registration: the new register read against what it should say, and when (theme H). */
   registerCheckedAt?: string | null;
   /** When the file may be destroyed, and the CDD records, stamped on closing. */
-  retention?: { destroyAfter: string; cddUntil: string } | null;
+  retention?: { destroyAfter: string; cddUntil: string; cddDestroyedAt?: string | null; fileDestroyedAt?: string | null; /** The next day something here is due: what brings a finished case back to the list. */ nextOn?: string | null } | null;
+  /** Our terms of business, agreed by the client (sent as the terms_request message). */
+  terms?: { how: TermsHow; agreedOn: string; startNow: boolean | null; documentId: string | null; recordedAt: string } | null;
+  /** Client money still held on a case that is not moving: why, and when it is looked at again. */
+  moneyReview?: { reason: string; reviewOn: string; at: string } | null;
+  /** Money held too long and sent back: receipts and refunds up to here are settled. */
+  moneyWentBack?: { at: string } | null;
   /** People events (theme G): who has died, lost capacity or become bankrupt, and when. */
   partyEvents?: Array<{ event: string; party: string; at: string; hasAttorney: boolean | null }>;
   /** A suspicious activity report made with a request for consent (DAML): money and exchange wait; nothing is said to the client about it. */
@@ -1850,7 +1916,7 @@ export interface MatterState {
   completionInfoReplied?: { at: string; documentId: string | null } | null;
   /** The client's money on this file, reconciled (engine/money.ts): asked for, received and cleared by payer; what is owed back. */
   money: ClientMoney;
-  exchange: { conditionsMet: boolean; exchangedAt: string | null; completionDate: string | null; /** Formula C: our release given until a time today; while it is live we are bound to exchange if called (exchange.md 5.2). */ release?: { until: string; givenTo: string; at: string } | null; formula?: 'A' | 'B' | 'C' | null; spokeWith?: string | null; depositRoute?: 'held_by_us' | 'sent_to_seller_solicitor' | 'up_the_chain' | null };
+  exchange: { conditionsMet: boolean; exchangedAt: string | null; completionDate: string | null; /** Formula C: our release given until a time today; while it is live we are bound to exchange if called (exchange.md 5.2). */ release?: { until: string; givenTo: string; at: string } | null; formula?: 'A' | 'B' | 'C' | null; spokeWith?: string | null; depositRoute?: 'held_by_us' | 'sent_to_seller_solicitor' | 'up_the_chain' | null; atHammer?: boolean; onNotice?: boolean };
   /** Purchase side: the seller's forms as read. */
   /** The seller's forms as a set: they come as separate files (TA6, TA10, TA7), each adding forms and answers. */
   sellerForms: { receivedAt: string | null; forms: string[]; documentId: string | null; facts: PropertyFormsFacts | null; documents?: Array<{ documentId: string; forms: string[] }> };
@@ -1877,9 +1943,9 @@ export interface MatterState {
   /** Adult occupiers named at enrolment who are not buying. */
   occupiers: string[];
   /** The SDLT basis the client declared at enrolment (null = nothing declared). */
-  sdltBasis: { firstTimeBuyer: boolean; additionalProperty: boolean; nonUkResident: boolean; mixedUse?: boolean; linkedConsiderationPennies?: number | null; wales?: boolean } | null;
+  sdltBasis: { firstTimeBuyer: boolean; additionalProperty: boolean; nonUkResident: boolean; mixedUse?: boolean; linkedConsiderationPennies?: number | null; wales?: boolean; sixOrMore?: boolean; companyRelief?: boolean; linkedGroundsOnly?: boolean; marketValuePennies?: number | null; newLeaseRentPennies?: number | null; newLeaseTermYears?: number | null } | null;
   /** The buyers' answers the basis is worked out from (sdlt-facts.ts), and the reasons it gives. */
-  sdltFacts?: { wales?: boolean; mainResidence?: boolean; anyEverOwned?: boolean; anyOwnsOther?: boolean; replacing?: boolean; replacingFirst?: boolean; anyNonResident?: boolean; mixedUse?: boolean; debtAssumedPennies?: number | null; recordedAt?: string; reasons?: string[]; refundDiary?: boolean } | null;
+  sdltFacts?: { soldMainHome?: boolean; nonResidentCouple?: boolean; linkedConsiderationPennies?: number | null; linkedGroundsOnly?: boolean; wales?: boolean; mainResidence?: boolean; anyEverOwned?: boolean; anyOwnsOther?: boolean; replacing?: boolean; replacingFirst?: boolean; anyNonResident?: boolean; mixedUse?: boolean; debtAssumedPennies?: number | null; recordedAt?: string; reasons?: string[]; refundDiary?: boolean } | null;
   /** On a sale: the client's two CGT answers (a flag, never advice). */
   /** The tax questions sent to the client to answer themselves (their portal), until the answers are recorded. */
   taxAnswers?: { kind: 'sdlt' | 'cgt'; requestedAt: string; channel: string | null; sendError: string | null } | null;
@@ -1896,7 +1962,7 @@ export interface MatterState {
     /** The completion money sent to the seller's solicitor: the CHAPS reference and when. */
     paymentSent?: { reference: string; at: string } | null;
   };
-  postCompletion: { sdltSubmittedAt: string | null; /** The day the tax was paid, when recorded with the return: nothing is left to pay. */ sdltPaidOn?: string | null; ap1SubmittedAt: string | null; ap1ConfirmedAt: string | null; requisitions: Array<{ eventId: string; receivedAt: string; respondedAt: string | null; deadline: string | null }>; noticeOfAssignmentAt: string | null };
+  postCompletion: { sdltSubmittedAt: string | null; /** The day the tax was paid, when recorded with the return: nothing is left to pay. */ sdltPaidOn?: string | null; ap1SubmittedAt: string | null; ap1ConfirmedAt: string | null; /** The title number HM Land Registry registered, as recorded. */ registeredTitle?: string | null; requisitions: Array<{ eventId: string; receivedAt: string; respondedAt: string | null; deadline: string | null }>; noticeOfAssignmentAt: string | null };
   /** Proof of funds (docs/proof-of-funds.md). */
   proofOfFunds: {
     status: 'not_started' | 'requested' | 'submitted' | 'reviewed';
@@ -1942,6 +2008,8 @@ export interface MatterState {
   inboundEnquiries: Record<string, InboundEnquiryState>;
   redemption: { status: 'not_required' | 'not_started' | 'requested' | 'received' | 'redeemed' | 'discharged'; lender: string | null; redemptionPennies: number | null; validUntil: string | null; documentId: string | null; redeemedAt: string | null; dischargedAt: string | null; /** Interest a day on the figure, and the day the figure is to: moving completion moves the figure. */ dailyInterestPennies?: number | null; figureDate?: string | null };
   lenderConsent: { status: 'not_required' | 'not_started' | 'requested' | 'received'; lender: string | null; receivedAt: string | null; conditions: string | null };
+  /** A deed or registration on its own: which job (deed-jobs.ts). */
+  deedJob?: DeedJobId | null;
   deeds: { mortgageDeedAt: string | null; certificateOfTitleAt: string | null; transferDeedAt: string | null; deedOfTrustAt: string | null; /** A purchase: when the seller's signed TR1 was asked for. */ transferRequestedAt?: string | null };
   sdltNotRequiredAt: string | null;
   /** Leasehold: the LPE1 / management pack. */
@@ -1953,7 +2021,7 @@ export interface MatterState {
     decisionEventId: string | null;
   };
   /** Set once the transaction is over without completing. Nothing else moves after this. */
-  abandoned: { at: string; reason: AbandonReason; detail: string | null; stage: Stage } | null;
+  abandoned: { at: string; reason: AbandonReason; detail: string | null; stage: Stage; askBill?: boolean } | null;
   /** A served notice to complete (either side): the deadline the timers watch. */
   noticeToComplete: { servedBy: 'buyer' | 'seller'; servedAt: string; expiresAt: string; eventId: string } | null;
   /** The responsible handler as the log knows it (the matter row / LEAP is the live source; this is the audit trail). */
@@ -2228,7 +2296,24 @@ export class EngineError extends Error {
 }
 
 
+/** A new mortgage is being taken by the owner: a remortgage, or a transfer of equity done together with one. The old charge is redeemed, the new lender's checks apply. */
+export const newLending = (s: Pick<MatterState, 'transactionType' | 'hasLender'>): boolean => s.transactionType === 'remortgage' || (s.transactionType === 'transfer_of_equity' && s.hasLender);
+/** Exchange and completion are aimed at the same day: the money, the certificate and the searches have to be in hand before exchange. */
+export const sameDayCompletion = (s: MatterState): boolean => s.stage === 'pre_exchange' && !s.exchange.exchangedAt && !!s.targetExchangeDate && s.targetExchangeDate.slice(0, 10) === (s.targetCompletionDate ?? '').slice(0, 10);
+/** The land is unregistered: land charges searches (K15) in place of a priority search, first registration (FR1) in place of an AP1. */
+export const isUnregistered = (s: MatterState): boolean => !!(s.title.facts as { unregistered?: boolean | null } | null)?.unregistered;
+/** Bought or sold in the auction room: the hammer made the contract, before the steps that normally come first. */
+export const soldAtHammer = (s: MatterState): boolean => !!s.exchange.exchangedAt && !!s.exchange.atHammer;
+
 /** The deeds our client signs on this case: the transfer when they are a party to it, the mortgage deed with a lender, the declaration when they hold as tenants in common. */
+/** The job has a deed for the client to sign (a first registration or a notice of severance has none). */
+export const jobDeed = (s: Pick<MatterState, 'transactionType' | 'deedJob'>): string | null => (s.transactionType === 'deed_registration' ? deedJob(s.deedJob)?.deed ?? null : null);
+/** Money the client pays under a deed (a premium, a price), when the job has any. */
+export const jobMoney = (s: Pick<MatterState, 'transactionType' | 'deedJob' | 'considerationPennies'>): number => (s.transactionType === 'deed_registration' && deedJob(s.deedJob)?.pays ? s.considerationPennies ?? 0 : 0);
+/** The job's document is agreed: its issue is closed. */
+export const jobAgreed = (s: MatterState): boolean => !Object.values(s.issues).some((i) => i.event === `job:${s.deedJob}` && (i.status === 'open' || i.status === 'negotiating'));
+/** A transfer of equity, or a deed on its own that is a land transaction of £40,000 or more: a tax return may be due. */
+export const ownerTax = (s: MatterState): boolean => s.transactionType === 'transfer_of_equity' || (!!deedJob(s.deedJob)?.taxable && jobMoney(s) >= 4_000_000);
 export function deedsToSign(s: MatterState): SignedDocument[] {
   const tt = s.transactionType ?? 'freehold_purchase';
   const sale = tt === 'freehold_sale' || tt === 'leasehold_sale';
@@ -2237,8 +2322,8 @@ export function deedsToSign(s: MatterState): SignedDocument[] {
   // Each side signs its own part of the contract, once it is approved; it is held undated until exchange.
   if ((sale || purchase) && (s.readiness.contractApprovedAt || s.readiness.signedContractHeldAt)) out.push('contract');
   // A buyer signs the TR1 when it holds something of theirs: joint buyers declaring how they hold (panel 10). A seller always signs.
-  if (sale || tt === 'transfer_of_equity' || (purchase && (s.parties ?? 1) >= 2)) out.push('transfer');
-  if (s.hasLender && (purchase || tt === 'remortgage')) out.push('mortgage_deed');
+  if (sale || tt === 'transfer_of_equity' || jobDeed(s) || (purchase && (s.parties ?? 1) >= 2)) out.push('transfer');
+  if (s.hasLender && (purchase || newLending(s))) out.push('mortgage_deed');
   if (TENANTS_IN_COMMON.has(String(s.clientDecisions?.ownership_basis?.decision ?? ''))) out.push('deed_of_trust');
   return out;
 }
@@ -2253,9 +2338,9 @@ export function deedsReadyToSign(s: MatterState): SignedDocument[] {
   const approved = !!(s.readiness.contractApprovedAt || s.readiness.signedContractHeldAt);
   return deedsToSign(s).filter((d) =>
     d === 'mortgage_deed' ? s.mortgage.status === 'cleared' || s.mortgage.status === 'reviewed'
-    : d === 'transfer' ? (tt === 'transfer_of_equity' ? s.lenderConsent.status === 'received' || s.lenderConsent.status === 'not_required' : approved)
+    : d === 'transfer' ? (tt === 'deed_registration' ? jobAgreed(s) && (s.lenderConsent.status === 'received' || s.lenderConsent.status === 'not_required') : tt === 'transfer_of_equity' ? newLending(s) || s.lenderConsent.status === 'received' || s.lenderConsent.status === 'not_required' : approved)
     : d === 'deed_of_trust' ? true
-    : approved);
+    : approved || soldAtHammer(s));
 }
 /**
  * A point a reading raised that is already being dealt with where it arose: its document's review is open (the point is a

@@ -586,6 +586,7 @@ export const SCENARIOS: Scenario[] = [
         await c.run({ type: 'priority_search_made', expiresAt: F.completionDate(3) });
         await c.run({ type: 'buildings_insurance_confirmed', insurer: c.cast.insurer });
       }),
+      step('occupiers', 'Who else lives there is settled', async (c) => { const st = await c.svc.getState(c.tenantId, c.matterId); const i = Object.values(st.issues).find((x) => x.event === 'sc:owner_occupiers' && x.status === 'open'); if (i) await c.run({ type: 'resolve_issue', issueId: i.id, resolution: 'condition_satisfied', note: 'Nobody else aged 17 or over lives there: the client confirmed it in writing.' }); }),
       step('certificate', 'Certificate of title sent to the new lender', async (c) => { await c.run({ type: 'certificate_of_title_sent', completionDate: F.completionDate() }); }),
       step('advance', 'Advance requested and received', async (c) => { const ours = await c.verifiedDetails('firm_client_account', '99990000', 'Firm client account'); await c.run({ type: 'funds_requested', fromRole: 'lender', bankDetailsId: ours, amountPennies: 25_000_000 }); await c.run({ type: 'funds_received', fromRole: 'lender', amountPennies: 25_000_000 }); }),
       step('redeem_pay', 'Old lender paid against verified details', async (c) => { const old = await c.verifiedDetails('lender', '12121212', 'Old Lender plc'); await c.run({ type: 'payment_authorised', payeeKind: 'lender', bankDetailsId: old, amountPennies: 12_000_000, purpose: 'other' }); }),

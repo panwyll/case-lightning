@@ -13,7 +13,10 @@ import { MACRO_LABEL, macroStagesFor, type ClientPortalView, type MacroStage } f
 export interface Faq { id: string; q: string; a: string }
 export interface HelpSection { stage: MacroStage | 'general'; label: string; current: boolean; faqs: Faq[] }
 type Side = ClientPortalView['side'];
-interface StageGuide { what: string; howLong: string; more?: Array<{ id: string; q: string; a: string | ((v: ClientPortalView) => string) }> }
+/** Words that depend on the case: an owner's remortgage, transfer and deed are three different pieces of work. */
+type Words = string | ((v: ClientPortalView) => string);
+const say = (w: Words, v: ClientPortalView) => (typeof w === 'function' ? w(v) : w);
+interface StageGuide { what: Words; howLong: Words; more?: Array<{ id: string; q: string; a: string | ((v: ClientPortalView) => string) }> }
 
 const day = (iso: string | null) => (iso ? new Date(iso.length === 10 ? `${iso}T12:00:00Z` : iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Europe/London' }) : null);
 const list = (xs: string[]) => (xs.length <= 1 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`);
@@ -89,44 +92,44 @@ const GUIDE: Record<Side, Partial<Record<MacroStage, StageGuide>>> = {
       howLong: 'Usually two to six weeks. Quick answers from you keep the sale moving.',
     },
     contract: {
-      what: 'We send you the contract to sign, get a figure from your lender to pay off your mortgage, and agree a completion date. Then we exchange contracts.',
+      what: (v) => `We send you the contract to sign, ${v.owesMortgage ? 'get a figure from your lender to pay off your mortgage, ' : ''}and agree a completion date. Then we exchange contracts.`,
       howLong: 'Usually one to two weeks, once everyone in the chain is ready.',
       more: [
         { id: 'exchange', q: 'What does exchanging contracts mean?', a: 'The sale becomes legally binding on you and the buyer, and the completion date is fixed. We only exchange with your go-ahead.' },
       ],
     },
     completion: {
-      what: "On completion day the buyer's money arrives, we tell the estate agent to release the keys, pay off your mortgage and the agent, and send you the rest.",
+      what: (v) => `On completion day the buyer's money arrives, we tell the estate agent to release the keys, pay ${v.owesMortgage ? 'off your mortgage and ' : ''}the agent, and send you the rest.`,
       howLong: 'Completion is on the date agreed at exchange, usually one to four weeks after it.',
       more: [
         { id: 'move_out', q: 'When do I need to move out?', a: 'By the completion time on completion day (usually around lunchtime), leaving behind what the Fittings and Contents Form says stays, and the keys with the estate agent.' },
-        { id: 'sale_money', q: 'When do I get my money?', a: 'On completion day, after your mortgage, the estate agent and our bill are paid, to the bank account you confirmed to us in writing at the start.' },
+        { id: 'sale_money', q: 'When do I get my money?', a: (v) => `On completion day, after ${v.owesMortgage ? 'your mortgage, ' : ''}the estate agent and our bill are paid, to the bank account you confirmed to us by phone.` },
       ],
     },
     registration: {
-      what: 'We confirm to your old lender and the Land Registry that the mortgage is paid off, so the buyer can be registered.',
+      what: (v) => (v.owesMortgage ? 'We confirm with your old lender and the Land Registry that the mortgage is paid off, so the buyer can be registered.' : "The buyer's solicitor registers them as the new owner. Your part is finished."),
       howLong: 'Usually a few weeks. You do not need to do anything.',
     },
   },
   owner: {
     instruction: {
-      what: "We open your file, check your identity, and get your new lender's instructions.",
+      what: (v) => v.work === 'deed' ? `We open your file, check your identity, and start on your ${v.jobWord}.` : v.work === 'transfer' ? `We open your file, check the identity of everyone involved, and ${v.newLoan ? "get the new lender's instructions" : v.owesMortgage ? 'ask your lender to agree to the change' : 'check who owns the property now'}.` : "We open your file, check your identity, and get your new lender's instructions.",
       howLong: 'Usually about a week.',
     },
     investigation: {
-      what: 'We check your title, get a figure from your current lender to pay off the old mortgage, and prepare the new mortgage deed for you to sign.',
-      howLong: 'Usually two to four weeks, mostly waiting for the lenders.',
+      what: (v) => v.work === 'deed' ? `We check your title and settle the paperwork for your ${v.jobWord}${v.deedWord ? `, then send you ${v.deedWord} to sign` : ''}.` : v.work === 'transfer' ? 'We check your title and prepare the transfer deed for everyone to sign.' : 'We check your title, get a figure from your current lender to pay off the old mortgage, and prepare the new mortgage deed for you to sign.',
+      howLong: (v) => v.work === 'deed' ? 'It depends on the other people involved. We tell you as each step is done.' : v.work === 'transfer' ? `Usually two to six weeks${v.owesMortgage ? ', mostly waiting for the lender' : ''}.` : 'Usually two to four weeks, mostly waiting for the lenders.',
       more: [
-        { id: 'sign', q: 'What do I need to sign?', a: 'The new mortgage deed, in front of a witness who is not a family member. We send it with clear instructions.' },
+        { id: 'sign', q: 'What do I need to sign?', a: (v) => v.work === 'deed' ? (v.deedWord ? `${v.deedWord[0].toUpperCase()}${v.deedWord.slice(1)}. We send it with clear instructions, including whether it needs a witness.` : 'Nothing as a deed. If we need a form signed, we send it with clear instructions.') : v.work === 'transfer' ? `The transfer deed${v.newLoan ? ' and the new mortgage deed' : ''}, in front of a witness who is not a family member. We send it with clear instructions.` : 'The new mortgage deed, in front of a witness who is not a family member. We send it with clear instructions.' },
       ],
     },
     completion: {
-      what: 'Your new lender sends the money, we pay off your old mortgage, and send you anything left over.',
-      howLong: 'On a date we agree once the new offer and the redemption figure are in. There is nothing for you to do on the day.',
+      what: (v) => v.work === 'deed' ? (v.clientPays ? `You send us the money due, we pay it over, and your ${v.jobWord} is dated and complete.` : `We check everything is signed and in order, and your ${v.jobWord} is ready to go to the Land Registry.`) : v.work === 'transfer' ? `The transfer is dated and takes effect${v.newLoan ? ', the new mortgage starts and the old one is paid off' : ''}. Any money passing between you is paid over.` : 'Your new lender sends the money, we pay off your old mortgage, and send you anything left over.',
+      howLong: (v) => v.work === 'deed' ? 'On a date we agree once everything is signed.' : v.work === 'transfer' ? 'On a date we agree once everyone has signed.' : 'On a date we agree once the new offer and the redemption figure are in. There is nothing for you to do on the day.',
     },
     registration: {
-      what: 'We register the new mortgage at the Land Registry and remove the old one.',
-      howLong: 'Usually a few weeks. You do not need to do anything.',
+      what: (v) => v.work === 'deed' ? 'We send the application to the Land Registry and check the updated register when it comes back.' : v.work === 'transfer' ? `We register the new ownership at the Land Registry${v.newLoan ? ', with the new mortgage' : ''}.` : 'We register the new mortgage at the Land Registry and remove the old one.',
+      howLong: 'It depends on how busy the Land Registry is. You do not need to do anything.',
     },
   },
 };
@@ -167,8 +170,8 @@ export function clientHelp(v: ClientPortalView): HelpSection[] {
       label,
       current,
       faqs: [
-        { id: `${stage}:what`, q: `What happens at ${label}?`, a: g.what },
-        { id: `${stage}:how_long`, q: `How long does ${label} take?`, a: howLong(v, stage, g.howLong) },
+        { id: `${stage}:what`, q: `What happens at ${label}?`, a: say(g.what, v) },
+        { id: `${stage}:how_long`, q: `How long does ${label} take?`, a: howLong(v, stage, say(g.howLong, v)) },
         ...(current ? [{ id: `${stage}:you`, q: 'What do I need to do?', a: yourPart(v) }] : []),
         ...(g.more ?? []).map((m) => ({ id: `${stage}:${m.id}`, q: m.q, a: typeof m.a === 'function' ? m.a(v) : m.a })),
       ],

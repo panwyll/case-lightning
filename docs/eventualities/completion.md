@@ -1,5 +1,7 @@
 # Eventualities: pre-completion, completion and post-completion
 
+> The **BUILT** marks below were made by whoever built each row and were never checked by anyone else. Treat them as pointers to the code, not as proof. The independent count is in [README.md](README.md).
+
 Scope: what can happen from exchange (or, on a remortgage or transfer of equity, from the offer and consent) to file closure, on every transaction type. For each junction there is one row per reasonable eventuality: the signal that tells the engine, what the engine should do (state, issue, gate, task, wait, message, and how it recovers or ends), what the engine does today, and a priority.
 
 **Engine today** is checked against the code at commit `a00f458`:

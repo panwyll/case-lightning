@@ -134,8 +134,8 @@ export const SHAPE_SPEC: Record<CaseShape, ShapeSpec> = {
   },
   park_home: {
     id: 'park_home', label: 'Park Home', sides: ['buyer', 'seller'],
-    summary: 'A mobile home on a protected site: the home and the pitch agreement, not land; the site owner is told and takes up to 10% commission.',
-    issue: { kind: 'third_party_consent', title: 'Park home: the sale forms, the site owner and the commission', detail: "Mobile Homes Act 1983: the buyer's information form, the written statement (the pitch agreement), the notice of proposed sale to the site owner (21 days to object on limited grounds), the commission of up to 10% of the price, and the yearly pitch fee review. No legal title to register; few lenders.", gate: 'exchange' },
+    summary: 'A mobile home on a protected site: the home and the pitch agreement, not land; the site owner takes up to 10% commission.',
+    issue: { kind: 'third_party_consent', title: 'Park home: the sale forms, the site owner and the commission', detail: "Mobile Homes Act 1983: the buyer's information form, the written statement (the pitch agreement), how the site owner is told (an agreement made or assigned since 26 May 2013, 1 October 2014 in Wales: no approval needed, the owner is told within 7 days after the sale; an older one not assigned since: a notice of proposed sale first, and 21 days to object on limited grounds), the commission of up to 10% of the price, and the yearly pitch fee review. No legal title to register; few lenders.", gate: 'exchange' },
   },
   discount_sale: {
     id: 'discount_sale', label: 'First Homes Or Discount Sale', sides: ['buyer', 'seller'],
@@ -214,7 +214,7 @@ export const SHAPE_SPEC: Record<CaseShape, ShapeSpec> = {
     issue: { kind: 'right_to_buy_terms', title: 'Right to Buy: discount repayment and the right of first refusal', detail: 'Selling: within five years of the Right to Buy purchase the discount is repaid on a sliding scale (100% in year one, 80% in year two … 20% in year five) as a charge on the title; within ten years the former landlord has the right of first refusal and must be served notice before the property is marketed, and the restriction on the title needs its certificate. Buying: check the charge and the restriction are discharged or complied with, or the price allows for them; some lenders will not lend while a repayment charge subsists.', gate: 'exchange' },
   },
   flying_freehold: {
-    id: 'flying_freehold', label: 'Flying Freehold', sides: ['buyer'],
+    id: 'flying_freehold', label: 'Flying Freehold', sides: ['buyer', 'seller', 'owner'],
     summary: 'Part of the property lies over or under someone else\'s land: the lender\'s limit, rights of support and access, an indemnity policy.',
     issue: { kind: 'flying_freehold', title: 'Flying freehold: extent, rights of support and access, the lender\'s requirements', detail: 'Establish from the plans how much of the property is flying (a room over a passageway, a cellar under a neighbour). The lender\'s Part 2 usually sets a maximum proportion (often 15–25%) and requires the title to carry mutual rights of support and protection and a right of access to repair; where the title does not, an indemnity policy is the usual answer and the lender must confirm it accepts it.', gate: 'exchange' },
   },

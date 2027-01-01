@@ -46,7 +46,10 @@ test('gifts with strings, through someone else, from a high-risk country; lender
   assert.ok(codes(gift({ donorAbroad: true, donorCountry: 'Iran' })).includes('POF_HIGH_RISK_COUNTRY'));
   assert.ok(codes(gift({ donorAbroad: true }), { acceptsDonorAbroad: false }).includes('POF_LENDER_RULE'));
   assert.ok(codes(sub([{ kind: 'loan', amountPennies: 10_000_000, description: 'Loan', evidenceDocumentIds: ['e'] }]), { acceptsLoanDeposit: false }).includes('POF_LENDER_RULE'));
-  assert.ok(highRiskCountry('the Democratic Republic of the Congo') && !highRiskCountry('France'));
+  // From 30 June 2026 only the FATF call-for-action countries make enhanced due diligence mandatory; the monitored list is a risk factor.
+  assert.ok(highRiskCountry('Myanmar') && highRiskCountry('the DPRK') && !highRiskCountry('Kenya') && !highRiskCountry('France'));
+  const kenya = codes(gift({ donorAbroad: true, donorCountry: 'Kenya' }));
+  assert.ok(kenya.includes('POF_COUNTRY_RISK') && !kenya.includes('POF_HIGH_RISK_COUNTRY'));
   assert.ok(codes(sub([{ kind: 'inheritance', amountPennies: 10_000_000, description: 'Estate of my aunt', evidenceDocumentIds: ['e'], notYetReceived: true }])).includes('POF_NOT_YET_RECEIVED'));
   assert.ok(codes(sub([{ kind: 'overseas', amountPennies: 10_000_000, description: 'Savings in Spain', evidenceDocumentIds: ['e'], overseas: { country: 'Spain', alreadyInUk: false } }])).includes('POF_NOT_YET_RECEIVED'), 'money still abroad');
 });
@@ -67,8 +70,8 @@ test('a high-risk country cannot be signed off by the handler; money still to ar
   const requestId = r.state.proofOfFunds.requestId!;
   await h.svc.proofOfFundsSubmitted(TENANT, MATTER, requestId, sub([
     { kind: 'savings', amountPennies: 6_000_000, description: 'Savings', evidenceDocumentIds: ['e1'] },
-    { kind: 'overseas', amountPennies: 4_000_000, description: 'Sale of a flat in Lagos', evidenceDocumentIds: ['e2'], overseas: { country: 'Nigeria', alreadyInUk: false } },
-  ]), { e1: 'savings.pdf', e2: 'lagos.pdf' });
+    { kind: 'overseas', amountPennies: 4_000_000, description: 'Sale of a flat in Yangon', evidenceDocumentIds: ['e2'], overseas: { country: 'Myanmar', alreadyInUk: false } },
+  ]), { e1: 'savings.pdf', e2: 'yangon.pdf' });
   let s = await h.svc.getState(TENANT, MATTER);
   const d = firstDecision(s, 'proof_of_funds');
   await assert.rejects(resolve(h, d.eventId, 'approve', USER, 'Queries covered at the meeting'), /escalate this to the MLRO/);

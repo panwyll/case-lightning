@@ -12,7 +12,8 @@ import { getPolicy } from './policy';
 import { driveUserFor } from './matter-drive';
 import { config } from './config';
 import { SIGNING_PROVIDERS, SigningNotConnectedError } from './integrations/signing/providers';
-import { SIGNED_DOCUMENT_LABEL, type SignedDocument } from './engine/types';
+import { SIGNED_DOCUMENT_LABEL, signedLabel, type SignedDocument } from './engine/types';
+import { deedJob } from './engine/deed-jobs';
 import type { SigningPort } from './engine/ports';
 import { messageProblem, render, templateFor } from './comms/templates';
 
@@ -25,8 +26,10 @@ const FIND: Record<SignedDocument, { types: string[]; name: RegExp }> = {
 };
 
 /** Which file on the case is this deed (newest first), without its bytes. */
-async function findDeed(tenantId: string, matterId: string, d: SignedDocument): Promise<{ id: string; fileName: string; mime: string; graphItemId: string | null; createdBy: string | null } | null> {
-  const f = FIND[d];
+async function findDeed(tenantId: string, matterId: string, d: SignedDocument, job?: string | null): Promise<{ id: string; fileName: string; mime: string; graphItemId: string | null; createdBy: string | null } | null> {
+  // A deed job's document is its own deed (the new lease, the assent), found by its own names.
+  const own = d === 'transfer' ? deedJob(job) : null;
+  const f = own ? { types: FIND[d].types, name: own.deedFile } : FIND[d];
   const rows = await query<{ id: string; file_name: string | null; doc_type: string | null; mime_type: string | null; graph_item_id: string | null; created_by: string | null }>(
     `select d.id, d.file_name, d.doc_type, d.mime_type, d.graph_item_id, d.created_by
        from document d where d.tenant_id = $1 and d.matter_id = $2 and d.superseded_at is null and coalesce(d.doc_type, '') <> 'SIGNED_DEED'
@@ -35,11 +38,11 @@ async function findDeed(tenantId: string, matterId: string, d: SignedDocument): 
   );
   const hit = rows.find((r) => f.types.includes((r.doc_type ?? '').toUpperCase())) ?? rows.find((r) => r.file_name && f.name.test(r.file_name) && !/signed/i.test(r.file_name));
   if (!hit) return null;
-  return { id: hit.id, fileName: hit.file_name ?? `${SIGNED_DOCUMENT_LABEL[d]}.pdf`, mime: hit.mime_type ?? 'application/pdf', graphItemId: hit.graph_item_id, createdBy: hit.created_by };
+  return { id: hit.id, fileName: hit.file_name ?? `${signedLabel(d, job)}.pdf`, mime: hit.mime_type ?? 'application/pdf', graphItemId: hit.graph_item_id, createdBy: hit.created_by };
 }
 
-async function deedFile(tenantId: string, matterId: string, d: SignedDocument): Promise<{ id: string; fileName: string; bytes: Buffer; mime: string } | null> {
-  const hit = await findDeed(tenantId, matterId, d);
+async function deedFile(tenantId: string, matterId: string, d: SignedDocument, job?: string | null): Promise<{ id: string; fileName: string; bytes: Buffer; mime: string } | null> {
+  const hit = await findDeed(tenantId, matterId, d, job);
   if (!hit) return null;
   let bytes = (await queryOne<{ bytes: Buffer }>(`select bytes from document_blob where document_id = $1`, [hit.id]).catch(() => null))?.bytes ?? (await getBlob(tenantId, hit.id).catch(() => null));
   if (!bytes && hit.graphItemId) bytes = await downloadDriveItem(await driveUserFor(tenantId, matterId, hit.createdBy ?? ''), hit.graphItemId).catch(() => null);
@@ -50,15 +53,15 @@ async function deedFile(tenantId: string, matterId: string, d: SignedDocument): 
 const list = (xs: string[]) => (xs.length <= 1 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`);
 
 /** The signing letter: what to sign, how (ink: attached, witnessed, posted to the firm; electronic: the provider's email), from whom. */
-function packLetter(a: { firstName: string; property: string; inInk: SignedDocument[]; envelopes: SignedDocument[]; withProvider: SignedDocument[]; providerLabel: string | null; address: string[] | null; feeEarner: string; firmName: string; reminder: boolean }) {
+function packLetter(a: { transactionType: string | null; job?: string | null; firstName: string; property: string; inInk: SignedDocument[]; envelopes: SignedDocument[]; withProvider: SignedDocument[]; providerLabel: string | null; address: string[] | null; feeEarner: string; firmName: string; reminder: boolean }) {
   const { inInk, envelopes, withProvider, address } = a;
-  const labels = (ds: SignedDocument[]) => list(ds.map((d) => SIGNED_DOCUMENT_LABEL[d].replace('Transfer (TR1)', 'the transfer (TR1)').replace(/^Mortgage deed$/, 'the mortgage deed').replace(/^Declaration of trust$/, 'the declaration of trust').replace(/^Contract$/, 'the contract')));
+  const labels = (ds: SignedDocument[]) => list(ds.map((d) => (d === 'transfer' && deedJob(a.job)?.deed) || SIGNED_DOCUMENT_LABEL[d].replace('Transfer (TR1)', 'the transfer (TR1)').replace(/^Mortgage deed$/, 'the mortgage deed').replace(/^Declaration of trust$/, 'the declaration of trust').replace(/^Contract$/, 'the contract')));
   const t = templateFor('signing_pack');
   if (!t) throw new Error('Signing letter template missing.');
   const r = render(t, {
     firstName: a.firstName,
     property: a.property,
-    transaction: 'purchase',
+    dealOf: deedJob(a.job) ? `${deedJob(a.job)!.word} at` : a.transactionType === 'transfer_of_equity' ? 'transfer of equity in' : `${/_sale$/.test(a.transactionType ?? '') ? 'sale' : a.transactionType === 'remortgage' ? 'remortgage' : 'purchase'} of`,
     signingIntro: a.reminder
       ? `A reminder that we still need ${labels([...inInk, ...envelopes, ...withProvider])} signed. We cannot complete without ${inInk.length + envelopes.length + withProvider.length === 1 ? 'it' : 'them'}${[...inInk, ...envelopes, ...withProvider].includes('mortgage_deed') ? ', and your lender will not release the mortgage money until we hold the signed mortgage deed' : ''}. Everything is below again, so you do not have to look for our earlier email.`
       : `Here ${inInk.length + envelopes.length === 1 ? 'is the document' : 'are the documents'} you need to sign: ${labels([...inInk, ...envelopes])}.`,
@@ -77,11 +80,11 @@ function packLetter(a: { firstName: string; property: string; inInk: SignedDocum
  */
 export async function previewSigningPack(input: { tenantId: string; matterId: string; deeds: SignedDocument[]; methods: Partial<Record<SignedDocument, 'wet' | 'electronic'>>; lender: string | null }): Promise<{ to: string; address: string | null; channel: 'email' | 'none'; subject: string; body: string; files: Array<{ deed: SignedDocument; id: string | null; fileName: string | null; electronic: boolean }> }> {
   const { tenantId, matterId } = input;
-  const m = await queryOne<{ property_address: string; fee_name: string | null; client_emails: string[] | null; client_name: string | null; buyer_names: string[] | null }>(
+  const m = await queryOne<{ property_address: string; fee_name: string | null; client_emails: string[] | null; client_name: string | null; buyer_names: string[] | null; transaction_type: string | null; deed_job: string | null }>(
     `select m.property_address, coalesce(u.display_name, u.email) as fee_name,
             (select array_agg(distinct lower(c.email)) from matter_contact c where c.matter_id = m.id and c.tenant_id = m.tenant_id and c.role = 'CLIENT' and c.email is not null) as client_emails,
             (select c.name from matter_contact c where c.matter_id = m.id and c.tenant_id = m.tenant_id and c.role = 'CLIENT' order by c.last_seen_at desc limit 1) as client_name,
-            m.buyer_names
+            m.buyer_names, m.transaction_type, (select es.state->>'deedJob' from matter_engine_state es where es.matter_id = m.id) as deed_job
        from matter m left join app_user u on u.id = coalesce(m.assigned_to, m.created_by) where m.id = $1 and m.tenant_id = $2`,
     [matterId, tenantId]
   );
@@ -91,12 +94,12 @@ export async function previewSigningPack(input: { tenantId: string; matterId: st
   const def = await productionSigning.defaults(tenantId, input.lender);
   const adapter = SIGNING_PROVIDERS[def.provider] ?? null;
   const files = await Promise.all(input.deeds.map(async (deed) => {
-    const f = await findDeed(tenantId, matterId, deed).catch(() => null);
+    const f = await findDeed(tenantId, matterId, deed, m.deed_job).catch(() => null);
     const method = input.methods[deed] ?? (def.provider !== 'none' && (deed !== 'mortgage_deed' || def.lenderAcceptsDigital === true) ? 'electronic' : 'wet');
     // As sendPack: an electronic deed the provider cannot take (none connected, or no file) is signed in ink.
     return { deed, id: f?.id ?? null, fileName: f?.fileName ?? null, electronic: method === 'electronic' && !!adapter && !!f };
   }));
-  const r = packLetter({ firstName: (m.client_name ?? m.buyer_names?.[0] ?? '').split(/\s+/)[0] || 'there', property: m.property_address, inInk: files.filter((f) => !f.electronic).map((f) => f.deed), envelopes: files.filter((f) => f.electronic).map((f) => f.deed), withProvider: [], providerLabel: adapter?.label ?? null, address: postalAddress(firm), feeEarner: m.fee_name ?? firm.name, firmName: firm.name, reminder: false });
+  const r = packLetter({ transactionType: m.transaction_type, job: m.deed_job, firstName: (m.client_name ?? m.buyer_names?.[0] ?? '').split(/\s+/)[0] || 'there', property: m.property_address, inInk: files.filter((f) => !f.electronic).map((f) => f.deed), envelopes: files.filter((f) => f.electronic).map((f) => f.deed), withProvider: [], providerLabel: adapter?.label ?? null, address: postalAddress(firm), feeEarner: m.fee_name ?? firm.name, firmName: firm.name, reminder: false });
   const to = m.client_emails ?? [];
   return { to: `${m.client_name ? `${m.client_name.split(/\s+/)[0]} (the client)` : 'the client'}${to.length ? ` · ${to.join(', ')}` : ' · no address on the case'}`, address: to.join(', ') || null, channel: to.length ? 'email' : 'none', subject: r.subject, body: r.body, files };
 }
@@ -113,12 +116,12 @@ export const productionSigning: SigningPort = {
     return { provider, lenderAcceptsDigital };
   },
   async sendPack({ tenantId, matterId, wet, electronic, signers, reminder, override }) {
-    const m = await queryOne<{ matter_ref: string; property_address: string; assigned_to: string | null; created_by: string; fee_name: string | null; client_email: string | null; client_emails: string[] | null; client_name: string | null; buyer_names: string[] | null }>(
+    const m = await queryOne<{ matter_ref: string; property_address: string; assigned_to: string | null; created_by: string; fee_name: string | null; client_email: string | null; client_emails: string[] | null; client_name: string | null; buyer_names: string[] | null; transaction_type: string | null; deed_job: string | null }>(
       `select m.matter_ref, m.property_address, m.assigned_to, m.created_by, coalesce(u.display_name, u.email) as fee_name,
               (select c.email from matter_contact c where c.matter_id = m.id and c.tenant_id = m.tenant_id and c.role = 'CLIENT' order by c.last_seen_at desc limit 1) as client_email,
               (select array_agg(distinct lower(c.email)) from matter_contact c where c.matter_id = m.id and c.tenant_id = m.tenant_id and c.role = 'CLIENT' and c.email is not null) as client_emails,
               (select c.name from matter_contact c where c.matter_id = m.id and c.tenant_id = m.tenant_id and c.role = 'CLIENT' order by c.last_seen_at desc limit 1) as client_name,
-              m.buyer_names
+              m.buyer_names, m.transaction_type, (select es.state->>'deedJob' from matter_engine_state es where es.matter_id = m.id) as deed_job
          from matter m left join app_user u on u.id = coalesce(m.assigned_to, m.created_by) where m.id = $1 and m.tenant_id = $2`,
       [matterId, tenantId]
     );
@@ -138,7 +141,7 @@ export const productionSigning: SigningPort = {
     for (const d of electronic) {
       // A reminder does not open a second envelope for a deed the provider already has.
       if (withProvider.has(d)) continue;
-      const file = await deedFile(tenantId, matterId, d);
+      const file = await deedFile(tenantId, matterId, d, m.deed_job);
       if (!adapter || !file) { fellBackToWet.push(d); continue; }
       try {
         const r = await adapter.createEnvelope({ tenantId, matterId, document: d, fileName: file.fileName, bytes: file.bytes, signers, witnessRequired: true, callbackUrl: `${config.appUrl}/api/v1/integrations/${adapter.id}/signing` });
@@ -154,10 +157,10 @@ export const productionSigning: SigningPort = {
     if (inInk.length && !address) throw new Error("The firm's postal address is not set (Team page, Firm Details), so the client would not know where to send the signed originals.");
     const files: Array<{ d: SignedDocument; f: NonNullable<Awaited<ReturnType<typeof deedFile>>> }> = [];
     const missing: SignedDocument[] = [];
-    for (const d of inInk) { const f = await deedFile(tenantId, matterId, d); if (f) files.push({ d, f }); else missing.push(d); }
-    if (missing.length) throw Object.assign(new Error(`The ${list(missing.map((d) => SIGNED_DOCUMENT_LABEL[d].toLowerCase()))} ${missing.length === 1 ? 'is' : 'are'} not on the case yet. Add ${missing.length === 1 ? 'it' : 'them'} to the case (Documents), then send the pack again.`), { status: 409 });
+    for (const d of inInk) { const f = await deedFile(tenantId, matterId, d, m.deed_job); if (f) files.push({ d, f }); else missing.push(d); }
+    if (missing.length) throw Object.assign(new Error(`The ${list(missing.map((d) => signedLabel(d, m.deed_job).toLowerCase()))} ${missing.length === 1 ? 'is' : 'are'} not on the case yet. Add ${missing.length === 1 ? 'it' : 'them'} to the case (Documents), then send the pack again.`), { status: 409 });
 
-    const r = packLetter({ firstName: (m.client_name ?? m.buyer_names?.[0] ?? '').split(/\s+/)[0] || 'there', property: m.property_address, inInk, envelopes: envelopes.map((e) => e.document), withProvider: [...withProvider], providerLabel: adapter?.label ?? null, address, feeEarner: m.fee_name ?? firm.name, firmName: firm.name, reminder: !!reminder });
+    const r = packLetter({ transactionType: m.transaction_type, job: m.deed_job, firstName: (m.client_name ?? m.buyer_names?.[0] ?? '').split(/\s+/)[0] || 'there', property: m.property_address, inInk, envelopes: envelopes.map((e) => e.document), withProvider: [...withProvider], providerLabel: adapter?.label ?? null, address, feeEarner: m.fee_name ?? firm.name, firmName: firm.name, reminder: !!reminder });
     if (override?.subject?.trim()) r.subject = override.subject.trim();
     if (override?.body?.trim()) r.body = override.body.trim();
     const held = messageProblem(r);

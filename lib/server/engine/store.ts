@@ -14,6 +14,7 @@
  * It also mirrors stage moves onto the legacy `matter.stage` column + timeline so the
  * existing board keeps working.
  */
+import { finishedAt } from './ending';
 import type pg from 'pg';
 import { query as dbQuery, transaction as dbTransaction } from '../db';
 import { plainSummary, project } from './projection';
@@ -96,6 +97,8 @@ export interface QueueOptions {
   assignedTo?: string | null;
   /** Include matters that have finished (closed / abandoned) — off by default. */
   includeFinished?: boolean;
+  /** Also finished files whose records are due to be destroyed by this day (YYYY-MM-DD). */
+  recordsDue?: string | null;
   sort?: 'oldest_pending' | 'target_completion';
   includeShadow?: boolean;
   limit?: number;
@@ -261,7 +264,7 @@ export class MemoryEventStore implements EventStore {
     const out: EnrolledMatter[] = [];
     for (const [k, s] of this.states) {
       if (tenantId && !k.startsWith(`${tenantId}:`)) continue;
-      if (!s.enrolled || s.postCompletion.ap1ConfirmedAt || s.abandoned) continue;
+      if (!s.enrolled || finishedAt(s)) continue;
       out.push({ tenantId: s.tenantId, matterId: s.matterId, stage: s.stage });
     }
     return out;
@@ -306,7 +309,7 @@ export class MemoryEventStore implements EventStore {
     const out: Array<{ state: MatterState; meta: { matterRef: string | null; propertyAddress: string | null; assignedTo: string | null; buyers?: string[]; sellers?: string[] } }> = [];
     for (const s of this.states.values()) {
       if (s.tenantId !== tenantId || !s.enrolled) continue;
-      if (!opts?.includeFinished && (s.closedAt || s.abandoned)) continue;
+      if (!opts?.includeFinished && finishedAt(s) && !(opts?.recordsDue && s.retention?.nextOn && s.retention.nextOn <= opts.recordsDue)) continue;
       const meta = this.matterMeta.get(this.key(s.tenantId, s.matterId));
       if (opts?.assignedTo && meta?.assignedTo !== opts.assignedTo) continue;
       out.push({ state: s, meta: { matterRef: meta?.matterRef ?? null, propertyAddress: meta?.propertyAddress ?? null, assignedTo: meta?.assignedTo ?? null } });
@@ -523,11 +526,13 @@ export class PgEventStore implements EventStore {
       `select s.state, m.matter_ref, m.property_address, m.assigned_to, s.updated_at, m.sandbox, m.buyer_names, m.seller_names
          from matter_engine_state s
          join matter m on m.id = s.matter_id
-        where s.tenant_id = $1 and ($5::boolean or (s.finished_at is null and coalesce(m.status, 'OPEN') not in ('CLOSED', 'MERGED')))
+        where s.tenant_id = $1 and ($5::boolean
+            or (s.finished_at is null and (coalesce(m.status, 'OPEN') not in ('CLOSED', 'MERGED') or (m.status = 'CLOSED' and jsonb_typeof(s.state->'abandoned') = 'object')))
+            or ($6::text is not null and s.finished_at is not null and coalesce(m.status, 'OPEN') <> 'MERGED' and s.state->'retention'->>'nextOn' <= $6::text))
           and ($2::uuid is null or m.assigned_to = $2::uuid)
           and ($3::boolean or coalesce((s.state->>'shadowMode')::boolean, m.shadow_mode, false) = false)
         order by s.updated_at desc limit $4`,
-      [tenantId, opts?.assignedTo ?? null, !!opts?.includeShadow, opts?.limit ?? 500, !!opts?.includeFinished]
+      [tenantId, opts?.assignedTo ?? null, !!opts?.includeShadow, opts?.limit ?? 500, !!opts?.includeFinished, opts?.recordsDue ?? null]
     );
   }
 
@@ -610,7 +615,7 @@ async function refreshReadModels(client: pg.PoolClient, state: MatterState, appe
     `insert into matter_engine_state (tenant_id, matter_id, stage, last_seq, state, finished_at, updated_at)
      values ($1,$2,$3,$4,$5::jsonb,$6,now())
      on conflict (matter_id) do update set stage = excluded.stage, last_seq = excluded.last_seq, state = excluded.state, finished_at = excluded.finished_at, updated_at = now()`,
-    [state.tenantId, state.matterId, state.stage, state.lastSeq, JSON.stringify(state), state.postCompletion.ap1ConfirmedAt ?? state.abandoned?.at ?? null]
+    [state.tenantId, state.matterId, state.stage, state.lastSeq, JSON.stringify(state), finishedAt(state)]
   );
   for (const d of Object.values(state.decisions)) {
     await client.query(

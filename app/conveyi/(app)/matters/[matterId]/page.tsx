@@ -5,6 +5,7 @@ import { api } from '@/app/shared/engine/api';
 import { ENGINE_CSS } from '@/app/shared/engine/ui';
 import type { CaseHudData } from '@/app/shared/engine/CaseHud';
 import { House } from '@/app/shared/engine/CaseloadMap';
+import { deedJob } from '@/lib/server/engine/deed-jobs';
 import { HEALTH_LABEL, TRANSACTION_LABEL, pretty, stageLabel, type HealthBand, type WorkItem } from '@/app/shared/engine/types';
 import { WorkPanel, WORK_CSS } from '@/app/shared/engine/WorkPanel';
 import { DocumentsPanel } from '@/app/shared/engine/DocumentsPanel';
@@ -193,7 +194,7 @@ export default function MatterPage({ params }: { params: Promise<{ matterId: str
               <h1 className="mx-title">
                 <button type="button" className="mx-back" aria-label="Back" title="Back" onClick={goBack}><ArrowLeft size={18} /></button>
                 {band && <House band={band} size={28} />}{row.propertyAddress ?? row.matterRef}
-                {view?.state.transactionType && <span className="eg-chip muted">{TRANSACTION_LABEL[view.state.transactionType] ?? view.state.transactionType}</span>}
+                {view?.state.transactionType && <span className="eg-chip muted">{deedJob(view.state.deedJob)?.label ?? TRANSACTION_LABEL[view.state.transactionType] ?? view.state.transactionType}</span>}
                 {view?.chain && <a className="eg-chip" href={`/conveyi/matters/${view.chain.matterId}`} style={{ background: '#f3efff', color: '#5A27E0', border: '1px solid #c7b8f5', textDecoration: 'none' }} title={`The client's linked ${view.chain.relation}`}>Linked {view.chain.relation}{view.chain.propertyAddress ? ` · ${view.chain.propertyAddress.split(',')[0]}` : ''}</a>}
                 {view && enrolled && <span className="eg-chip stage">{view.state.closedAt ? 'Closed' : view.state.abandoned ? 'Abandoned' : stageLabel(view.state.stage, view.profile)}</span>}
                 {view && !enrolled && <span className="eg-chip muted">not enrolled</span>}
@@ -208,7 +209,7 @@ export default function MatterPage({ params }: { params: Promise<{ matterId: str
               )}
               {view?.matter?.sandbox && <button className="mx-sel" style={{ cursor: 'pointer' }} onClick={() => { if (window.confirm('Retire this sandbox case? It leaves every list; its log stays.')) void api(`/engine/scenarios/${matterId}`, { method: 'DELETE' }).then(() => { window.location.href = '/conveyi/engine/scenarios'; }); }}>Retire Sandbox Case</button>}
               {/* The edge cases: raise an issue on the case, or take it over by hand. */}
-              {enrolled && <CaseQuickActions api={api} matterId={matterId} onChanged={() => void eng.load()} />}
+              {enrolled && <CaseQuickActions api={api} matterId={matterId} seq={view?.state?.lastSeq} onChanged={() => void eng.load()} />}
               {band && <span className="mx-health" style={{ background: BAND[band].bg, color: BAND[band].fg }}>{BAND[band].fg === '#fff' ? <span className="mx-house-on-dark"><House band={band} size={18} /></span> : <House band={band} size={18} />}{HEALTH_LABEL[band]}</span>}
               <select className="mx-sel" value={row.assignedTo ?? ''} onChange={(e) => void setOwner(e.target.value || null)} aria-label="Handler">
                 <option value="">Unassigned</option>

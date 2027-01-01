@@ -20,6 +20,7 @@ import { stageBlockers } from '../../../lib/server/engine/machine';
 import { ISSUE_KIND_SPEC, RESOLUTION_FIELDS } from '../../../lib/server/engine/issues';
 import { SHAPE_SPEC } from '../../../lib/server/engine/shapes';
 import { profileOf } from '../../../lib/server/engine/transactions';
+import { DEED_JOBS, DEED_JOB_IDS } from '../../../lib/server/engine/deed-jobs';
 import { taskContext } from '../../../lib/server/engine/context';
 import { openIssues, openWaits, pendingDecisions, surfacedDecisions, type EngineEvent, type MatterState, type TransactionType } from '../../../lib/server/engine/types';
 import * as F from '../../../lib/server/engine/scenarios/fixtures';
@@ -46,6 +47,11 @@ const CASES: Case[] = [
   { id: 'remortgage, everything flagged', tt: 'remortgage', flagged: true, enrol: { hasLender: true, hasExistingMortgage: true } },
   // Every case shape on the transaction it belongs to.
   ...(['company_buyer', 'buy_to_let', 'new_build', 'auction', 'lifetime_isa', 'help_to_buy_isa', 'second_charge', 'shared_ownership', 'unrepresented_counterparty', 'right_to_buy', 'flying_freehold', 'commonhold'] as const).map((shape) => ({ id: `freehold purchase, ${shape.replace(/_/g, ' ')}`, tt: 'freehold_purchase' as const, enrol: { hasLender: true, requireProofOfFunds: false, requireExchangeAuthority: false, requiredSearches: ['LLC1'], shapes: [shape] } })),
+  { id: 'transfer of equity with a new mortgage', tt: 'transfer_of_equity', enrol: { hasLender: true, hasExistingMortgage: true, parties: 2, considerationPennies: 5_000_000 } },
+  { id: 'auction, sold at the hammer', tt: 'freehold_purchase', enrol: { hasLender: true, requireProofOfFunds: false, requireExchangeAuthority: false, requiredSearches: ['LLC1'], shapes: ['auction'], targetExchangeDate: null } },
+  // A deed or registration on its own: every job, with and without money, a lender and a deed to sign.
+  ...DEED_JOB_IDS.map((job) => ({ id: `deed: ${DEED_JOBS[job].label.toLowerCase()}`, tt: 'deed_registration' as const, enrol: { deedJob: job, hasLender: false, hasExistingMortgage: true, considerationPennies: DEED_JOBS[job].pays ? 6_000_000 : 0 } })),
+  { id: 'lease extension, no mortgage, under £40,000', tt: 'deed_registration', enrol: { deedJob: 'lease_extension', hasLender: false, hasExistingMortgage: false, parties: 2, considerationPennies: 1_500_000 } },
   { id: 'transfer of equity, court order', tt: 'transfer_of_equity', enrol: { hasLender: false, hasExistingMortgage: true, parties: 2, considerationPennies: 0, shapes: ['court_order_transfer'] } },
 ];
 
@@ -82,7 +88,7 @@ function lintTasks(s: MatterState, now: Date, c: Case, events: EngineEvent[] = [
       if (k) out.push(`"${x}" shows the key "${k[0]}" (${i.id})`);
       if (prof.side === 'seller' && /seller's solicitor/i.test(x)) out.push(`on a sale "${x}" names the seller's solicitor (that is us) (${i.id})`);
       if (prof.side === 'buyer' && /buyer's solicitor/i.test(x) && !/chain|linked|onward|related/i.test(x)) out.push(`on a purchase "${x}" names the buyer's solicitor (that is us) (${i.id})`);
-      if (prof.side === 'owner' && /(buyer|seller)'s solicitor/i.test(x) && c.tt !== 'transfer_of_equity') out.push(`a ${c.tt.replace(/_/g, ' ')} has no other side, but "${x}" (${i.id})`);
+      if (prof.side === 'owner' && /(buyer|seller)'s solicitor/i.test(x) && c.tt !== 'transfer_of_equity' && c.tt !== 'deed_registration') out.push(`a ${c.tt.replace(/_/g, ' ')} has no other side, but "${x}" (${i.id})`);
       if (!prof.hasExchange && /\bexchang/i.test(x)) out.push(`a ${c.tt.replace(/_/g, ' ')} has no exchange, but "${x}" (${i.id})`);
     }
     if (i.chip && i.chip.split(/\s+/).some((w) => /^[a-z]/.test(w) && !['and', 'or', 'of', 'to', 'the', 'a', 'on', 'in', 'for', 'by', 'with'].includes(w))) out.push(`chip "${i.chip}" is not Title Case (${i.id})`);
@@ -208,6 +214,11 @@ async function drive(c: Case, policy: Policy = 'approve') {
         contributions: () => run({ type: 'record_contributions', model: 'CONTRIBUTION', contributions: (s.partyNames?.length ? s.partyNames : ['A', 'B']).map((n, i) => ({ party: n, pennies: (i + 1) * 1_000_000 })) }),
         register_check: () => run({ type: 'register_checked', lenderTold: true }),
         tax_questions: () => svc.requestTaxAnswers(TENANT, MATTER, USER),
+        deposit_again: () => svc.requestDeposit(TENANT, MATTER, USER),
+        client_terms: () => svc.requestTerms(TENANT, MATTER, USER),
+        held_money: () => run({ type: 'client_money_reviewed', reason: 'The sale is still going ahead', reviewOn: F.completionDate(26) }),
+        auction_result: () => run({ type: 'auction_result', result: c.id.includes('hammer') ? 'hammer' : 'reservation', on: ports.now().toISOString().slice(0, 10), depositPennies: c.id.includes('hammer') ? PRICE / 10 : undefined }),
+        completion_notice: () => run({ type: 'change_completion_date', completionDate: F.completionDate(), reason: 'Notice' }),
         longstop_date: () => run({ type: 'longstop_date_recorded', date: F.completionDate(26) }),
         undertaking: () => run({ type: 'undertaking_given', to: "The buyer's solicitor", terms: 'To redeem every charge and send the discharges' }),
         completion_information_reply: () => run({ type: 'completion_information_replied', documentId: doc({ content: 'TA13 replies sent' }) }),
@@ -287,6 +298,7 @@ async function drive(c: Case, policy: Policy = 'approve') {
         survey: () => run({ type: 'record_survey_plan', plan: 'none' }),
         deposit: () => run({ type: 'deposit_received', amountPennies: PRICE / 10 }),
         // The client answers the tax questions in their portal (as the portal route records them).
+        terms: () => run({ type: 'terms_agreed', how: 'signed', agreedOn: ports.now().toISOString().slice(0, 10) }),
         tax_answers: () => run(w.subject === 'cgt' ? { type: 'record_cgt_facts', mainResidenceThroughout: true, ukResident: true } : { type: 'record_sdlt_facts', mainResidence: true, anyEverOwned: true }),
         client_decision: () => run({ type: 'client_decision_recorded', subject: w.subject, decision: w.subject === 'exchange_authority' ? 'authorised' : 'joint_tenants', note: 'Confirmed by the client in writing' }),
         insurance: () => run({ type: 'buildings_insurance_confirmed', insurer: 'Insurer plc', fromDate: F.exchangeDate() }),
@@ -346,8 +358,8 @@ test('every step the drives meet has its action on the Tasks list (an upload, a 
   const src = fs.readFileSync(new URL('../../../app/shared/engine/WorkPanel.tsx', import.meta.url), 'utf8');
   const start = src.indexOf('const dueAction = (key: string)');
   const body = src.slice(start, src.indexOf('\n  };\n', start));
-  const cases = new Set([...body.matchAll(/case '([a-z_:]+)'/g)].map((m) => m[1]));
-  const exact = new Set([...body.matchAll(/key === '([a-z_:]+)'/g)].map((m) => m[1]));
+  const cases = new Set([...body.matchAll(/case '([a-z0-9_:]+)'/g)].map((m) => m[1]));
+  const exact = new Set([...body.matchAll(/key === '([a-z0-9_:]+)'/g)].map((m) => m[1]));
   const prefixes = [...body.matchAll(/startsWith\('([a-z_:]+)'\)/g)].map((m) => m[1]);
   const missing = [...DUE_KEYS].filter(([k]) => !STEP_UPLOADS[k] && !STEP_UPLOADS[k.split(':')[0]] && !directStep(k) && !cases.has(k) && !cases.has(k.split(':')[0]) && !exact.has(k) && !exact.has(k.split(':')[0]) && !prefixes.some((p) => k.startsWith(p)));
   assert.ok(DUE_KEYS.size > 20, `the drives met ${DUE_KEYS.size} step kinds`);
@@ -359,7 +371,7 @@ async function dumpMessages(c: Case, policy: string, ports: ReturnType<typeof mo
   const { ProductionClientComms, ProductionChaser } = await import('../../../lib/server/comms/client-comms');
   const { runOutboundRules } = await import('../../../lib/server/engine/outbound-rules');
   const side = profileOf(c.tt).side;
-  const transaction = c.tt === 'remortgage' ? 'remortgage' : c.tt === 'transfer_of_equity' ? 'transfer' : side === 'seller' ? 'sale' : 'purchase';
+  const transaction = c.tt === 'remortgage' ? 'remortgage' : c.tt === 'transfer_of_equity' ? 'transfer' : c.tt === 'deed_registration' ? 'deed' : side === 'seller' ? 'sale' : 'purchase';
   const info = { matterRef: 'TEST-001', propertyAddress: '1 Test Street, Testtown TE1 1ST', firmName: 'Test & Co', feeEarnerName: 'Pat Lee', feeEarnerUserId: null, clientFirstName: 'Ann', clientEmail: 'ann@example.invalid', clientEmails: ['ann@example.invalid'], transaction, clientPhone: null, clientWhatsAppOptIn: false, contacts: { seller_solicitor: { email: 'other@example.invalid', name: 'Other Side LLP' }, estate_agent: { email: 'agent@example.invalid', name: 'Agents Ltd' }, lender: { email: 'lender@example.invalid', name: 'Mock Building Society' } }, completionDate: '2026-11-30', footer: '' };
   const deps = { contactInfo: async () => info, whatsapp: null, email: null, mailbox: null, log: async () => {}, routeToHuman: async () => {}, matterForAddress: async () => null, tenantForAddress: async () => null, chaseMode: 'send' } as never;
   const comms = new ProductionClientComms(deps);

@@ -155,7 +155,7 @@ export default function TaskList({ who, sort, q }: { who: string; sort: TaskSort
   const loadDismissed = useCallback(() => { api<{ dismissed: typeof dismissed }>('/tasks/dismissed').then((r) => setDismissed(r.dismissed)).catch(() => {}); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { loadDismissed(); }, [loadDismissed]);
   const dismiss = async (i: WorkItem) => {
-    const key = i.ref?.id;
+    const key = i.ref?.id ? rowOf(i) : null;
     if (!key) return;
     markDone(key);
     try { await api('/tasks/dismissed', { method: 'POST', body: JSON.stringify({ matterId: i.matterId, ref: `${i.ref.type}:${i.ref.id}`, title: sentence(i.what) }) }); loadDismissed(); window.dispatchEvent(new Event('conveyi:counts')); }
@@ -203,6 +203,8 @@ export default function TaskList({ who, sort, q }: { who: string; sort: TaskSort
   const busyOn = (id: string, on: boolean) => setApproving((cur) => { const n = new Set(cur); if (on) n.add(id); else n.delete(id); return n; });
   /** Tasks dealt with here: hidden at once, and kept hidden until a fresh list no longer has them (a slow reload cannot bring one back). */
   const [done, setDone] = useState<Map<string, number>>(new Map());
+  /** A row is its case and its step or issue: the same step ("client_terms") is on many cases at once. */
+  const rowOf = (i: { matterId: string; id: string; ref?: { id: string } | null }) => `${i.matterId}:${i.ref?.id ?? i.id}`;
   const markDone = (id: string) => setDone((cur) => new Map(cur).set(id, Date.now()));
   const loadSeq = useRef(0);
   const [quickErr, setQuickErr] = useState<{ id: string; text: string } | null>(null);
@@ -211,9 +213,9 @@ export default function TaskList({ who, sort, q }: { who: string; sort: TaskSort
     setQuickErr(null);
     try {
       await api(`/matters/${matterId}/engine`, { method: 'POST', body: JSON.stringify({ type: 'retry_issue', issueId }) });
-      setTimeout(() => { markDone(issueId); void load(); window.dispatchEvent(new Event('conveyi:counts')); }, 2000);
+      setTimeout(() => { markDone(`${matterId}:${issueId}`); void load(); window.dispatchEvent(new Event('conveyi:counts')); }, 2000);
       return true;
-    } catch (e: unknown) { setQuickErr({ id: issueId, text: e instanceof Error ? e.message : 'Could not send it again.' }); return false; }
+    } catch (e: unknown) { setQuickErr({ id: `${matterId}:${issueId}`, text: e instanceof Error ? e.message : 'Could not send it again.' }); return false; }
   };
   const [unlockingId, setUnlockingId] = useState<string | null>(null);
   const [pwd, setPwd] = useState('');
@@ -229,25 +231,25 @@ export default function TaskList({ who, sort, q }: { who: string; sort: TaskSort
       setTimeout(() => { setUnlockingId(null); setPwd(''); void load(); window.dispatchEvent(new Event('conveyi:counts')); }, 1800);
       return true;
     }
-    catch (e: unknown) { setQuickErr({ id: i.ref?.id ?? i.id, text: e instanceof Error ? e.message : 'That password does not open the file.' }); return false; }
+    catch (e: unknown) { setQuickErr({ id: rowOf(i), text: e instanceof Error ? e.message : 'That password does not open the file.' }); return false; }
   };
   /** Approve from the row: the button spins, says Approved, then the task leaves; a refusal stays on the row with why. */
-  const quickApprove = async (_key: string, eventId: string): Promise<boolean> => {
+  const quickApprove = async (row: string, eventId: string): Promise<boolean> => {
     busyOn(eventId, true);
     setQuickErr(null);
-    const gone = () => setTimeout(() => { markDone(eventId); void load(); window.dispatchEvent(new Event('conveyi:counts')); }, 1500);
+    const gone = () => setTimeout(() => { markDone(row); void load(); window.dispatchEvent(new Event('conveyi:counts')); }, 1500);
     try { await api(`/decisions/${eventId}/resolve`, { method: 'POST', body: JSON.stringify({ option: 'approve' }) }); gone(); return true; }
     catch (e: unknown) {
       // Already dealt with elsewhere: it goes the same way.
       if ((e as { status?: number }).status === 409) { gone(); return true; }
-      setQuickErr({ id: eventId, text: e instanceof Error ? e.message : 'Could not approve.' });
+      setQuickErr({ id: row, text: e instanceof Error ? e.message : 'Could not approve.' });
       return false;
     }
     finally { busyOn(eventId, false); }
   };
   /** A previewed send, sent from its preview: the button says Sent, then the task leaves; a refusal stays in the preview with why. */
   const sendPreviewed = async (i: WorkItem): Promise<boolean> => {
-    const gone = () => setTimeout(() => { markDone(i.ref.id); setOpen(null); void load(); window.dispatchEvent(new Event('conveyi:counts')); }, 1500);
+    const gone = () => setTimeout(() => { markDone(rowOf(i)); setOpen(null); void load(); window.dispatchEvent(new Event('conveyi:counts')); }, 1500);
     if (i.ref.type === 'decision') {
       try { await api(`/decisions/${i.ref.id}/resolve`, { method: 'POST', body: JSON.stringify({ option: 'approve' }) }); }
       catch (e: unknown) { if ((e as { status?: number }).status !== 409) throw e; }
@@ -258,11 +260,18 @@ export default function TaskList({ who, sort, q }: { who: string; sort: TaskSort
     await api(`/matters/${i.matterId}/engine`, { method: 'POST', body: JSON.stringify(ds.body) });
     gone(); return true;
   };
+  /** Not to be sent: the proposal is declined, as its decision view does, and the task leaves. */
+  const declinePreviewed = async (i: WorkItem): Promise<boolean> => {
+    try { await api(`/decisions/${i.ref.id}/resolve`, { method: 'POST', body: JSON.stringify({ option: 'reject' }) }); }
+    catch (e: unknown) { if ((e as { status?: number }).status !== 409) throw e; }
+    setTimeout(() => { markDone(rowOf(i)); setOpen(null); void load(); window.dispatchEvent(new Event('conveyi:counts')); }, 1500);
+    return true;
+  };
   /** Send without opening the preview: the same send; a refusal shows under the task. */
   const sendNow = async (i: WorkItem): Promise<boolean> => {
     setQuickErr(null);
     try { return await sendPreviewed(i); }
-    catch (e: unknown) { setQuickErr({ id: i.ref.id, text: e instanceof Error ? e.message : 'It was unsuccessful.' }); return false; }
+    catch (e: unknown) { setQuickErr({ id: rowOf(i), text: e instanceof Error ? e.message : 'It was unsuccessful.' }); return false; }
   };
   const load = useCallback(async () => {
     // Only the newest reload is applied: an older, slower one landing after it cannot put things back.
@@ -272,7 +281,7 @@ export default function TaskList({ who, sort, q }: { who: string; sort: TaskSort
       if (mine !== loadSeq.current) return;
       setData(fresh); setCheckedAt(new Date());
       // Forget what the server no longer lists (or after two minutes, whatever it says).
-      const ids = new Set([...fresh.do, ...fresh.escalate].map((i) => i.ref?.id).filter(Boolean) as string[]);
+      const ids = new Set([...fresh.do, ...fresh.escalate].filter((i) => i.ref?.id).map(rowOf));
       setDone((cur) => { const n = new Map([...cur].filter(([id, at]) => ids.has(id) && Date.now() - at < 120_000)); return n.size === cur.size ? cur : n; });
     } catch { /* a failed reload keeps the list as it was */ }
   }, [who]);
@@ -303,7 +312,7 @@ export default function TaskList({ who, sort, q }: { who: string; sort: TaskSort
   const now = Date.now();
   const tasks = useMemo(() => {
     if (!data) return [];
-    const all = [...data.do, ...data.escalate].filter((i) => !(i.ref?.id && done.has(i.ref.id)));
+    const all = [...data.do, ...data.escalate].filter((i) => !(i.ref?.id && done.has(rowOf(i))));
     const filtered = all.filter(matches);
     const by: Record<Sort, (a: WorkItem, b: WorkItem) => number> = {
       urgency: (a, b) => (RANK[a.urgency] ?? 9) - (RANK[b.urgency] ?? 9) || (ageDays(b, now) ?? 0) - (ageDays(a, now) ?? 0),
@@ -363,16 +372,16 @@ export default function TaskList({ who, sort, q }: { who: string; sort: TaskSort
                 <div className="tl-task">
                   <div>
                     <div className="what tl-hang">{i.kind && <span className={`tl-chip${i.bucket === 'escalate' || i.kind.startsWith('escalation') ? ` esc${due != null && due < 0 ? ' late' : ''}` : i.kind.startsWith('proposal') ? ' prop' : i.severity ? ` sev-${i.severity}` : ''}`} title={i.severity ? `${SEVERITY_LABEL[i.severity]} severity` : undefined}>{i.chip ?? chipLabel(i.kind)}</span>}<span>{sentence(i.what)}</span></div>
-                    {quickErr?.id === i.ref?.id && <div className="sub" style={{ color: '#b91c1c' }}>{quickErr.text}</div>}
+                    {quickErr?.id === rowOf(i) && <div className="sub" style={{ color: '#b91c1c' }}>{quickErr.text}</div>}
                     {stepMsg[key] && <div className={`tl-msg${stepMsg[key].ok ? ' ok' : ''}`}>{stepMsg[key].text}</div>}
                   </div>
                   <span className={`age${due != null && due < 0 ? ' over' : due != null && due <= 2 ? ' soon' : ''}`}>{due != null ? (due < 0 ? `${-due}d overdue` : due === 0 ? 'due today' : `due in ${due}d`) : i.since ? stamp(i.since) : ''}</span>
                   <span className="tl-acts">
                   {isDecision && forConveyancer(i) && <span className="tl-for">For A Conveyancer</span>}
                   {isDecision && !forConveyancer(i) && i.preview && !isOpen && <><button type="button" className={`tl-btn${isPreview ? ' on' : ''}`} aria-expanded={isPreview} onClick={() => setOpen(isPreview ? null : `${key}:send`)}>{isPreview ? 'Close Preview' : 'Preview'}</button>{!isPreview && <BusyButton className="tl-btn go" busyLabel="Sending…" doneLabel="Sent" onClick={() => sendNow(i)}>Send</BusyButton>}</>}
-                  {isDecision && !forConveyancer(i) && !i.preview && quickApprovable(i.kind) && !isOpen && <BusyButton className="tl-btn go" busyLabel="Approving…" doneLabel="Approved" onClick={() => quickApprove(key, i.ref.id)}>Approve</BusyButton>}
+                  {isDecision && !forConveyancer(i) && !i.preview && quickApprovable(i.kind) && !isOpen && <BusyButton className="tl-btn go" busyLabel="Approving…" doneLabel="Approved" onClick={() => quickApprove(rowOf(i), i.ref.id)}>Approve</BusyButton>}
                   {isStep && i.preview && directStep(i.ref.id)
-                    ? <><button type="button" className={`tl-btn${isPreview ? ' on' : ''}`} aria-expanded={isPreview} onClick={() => setOpen(isPreview ? null : `${key}:send`)}>{isPreview ? 'Close Preview' : 'Preview'}</button>{!isPreview && <BusyButton className="tl-btn go" busyLabel="Sending…" doneLabel="Sent" onClick={() => sendNow(i)}>{directStep(i.ref.id)!.label}</BusyButton>}</>
+                    ? <><button type="button" className={`tl-btn${isPreview ? ' on' : ''}`} aria-expanded={isPreview} onClick={() => setOpen(isPreview ? null : `${key}:send`)}>{isPreview ? 'Close Preview' : 'Preview'}</button>{!isPreview && <BusyButton className="tl-btn go" busyLabel="Sending…" doneLabel="Sent" onClick={() => sendNow(i)}>{directStep(i.ref.id)!.label}</BusyButton>}{i.ref.id === 'client_terms' && !isPreview && <button type="button" className={`tl-btn${isOpen ? ' on' : ''}`} aria-expanded={isOpen} onClick={() => setOpen(isOpen ? null : key)}>{isOpen ? 'Close' : 'Already Agreed'}</button>}</>
                     : isStep && STEP_UPLOADS[i.ref.id]
                     ? <UploadButton label={STEP_UPLOADS[i.ref.id].label} className="tl-btn go" onFiles={async (files, progress) => {
                         setStepMsg((m) => { const n = { ...m }; delete n[key]; return n; });
@@ -381,7 +390,7 @@ export default function TaskList({ who, sort, q }: { who: string; sort: TaskSort
                           setStepMsg((m) => ({ ...m, [key]: out }));
                           window.dispatchEvent(new Event('conveyi:counts'));
                           // Done: the row says so, then leaves; not done: it stays and says why.
-                          if (out.ok) setTimeout(() => { markDone(i.ref.id); void load(); }, 2500);
+                          if (out.ok) setTimeout(() => { markDone(rowOf(i)); void load(); }, 2500);
                           // The tick only when the step is done; a file read as something else leaves the button as it was, with the reason under the task.
                           return out.ok;
                         } catch (e: unknown) { setStepMsg((m) => ({ ...m, [key]: { ok: false, text: e instanceof Error ? e.message : 'The upload failed.' } })); return false; }
@@ -389,9 +398,11 @@ export default function TaskList({ who, sort, q }: { who: string; sort: TaskSort
                     : isStep && directStep(i.ref.id)
                     ? (() => { const ds = directStep(i.ref.id)!; return <BusyButton className="tl-btn go" busyLabel={ds.busy} doneLabel={ds.done} onClick={async () => {
                         setQuickErr(null);
-                        try { await api(`/matters/${i.matterId}/engine`, { method: 'POST', body: JSON.stringify(ds.body) }); setTimeout(() => { markDone(i.ref.id); void load(); window.dispatchEvent(new Event('conveyi:counts')); }, 1500); return true; }
-                        catch (e: unknown) { setQuickErr({ id: i.ref.id, text: e instanceof Error ? e.message : 'It was unsuccessful.' }); return false; }
+                        try { await api(`/matters/${i.matterId}/engine`, { method: 'POST', body: JSON.stringify(ds.body) }); setTimeout(() => { markDone(rowOf(i)); void load(); window.dispatchEvent(new Event('conveyi:counts')); }, 1500); return true; }
+                        catch (e: unknown) { setQuickErr({ id: rowOf(i), text: e instanceof Error ? e.message : 'It was unsuccessful.' }); return false; }
                       }}>{ds.label}</BusyButton>; })()
+                    : isDecision && i.preview && !forConveyancer(i) && !isOpen
+                    ? null // Preview is the review: what goes, with Send, Edit and Decline under it.
                     : isDecision || isStep
                     ? <button type="button" data-tour="task-open" className={`tl-btn${isOpen ? ' on' : isStep ? ' go' : ''}`} aria-label={isOpen ? 'Collapse' : isStep ? (i.ref.id.startsWith('resend:') ? 'Send It' : stepActionLabel(i.ref.id) ?? 'Open') : 'Review'} onClick={() => setOpen(isOpen ? null : key)}>{isOpen ? null : `${isStep ? (i.ref.id.startsWith('resend:') ? 'Send It' : stepActionLabel(i.ref.id) ?? 'Open') : 'Review'} `}<ChevronRight size={14} style={{ transform: isOpen ? 'rotate(90deg)' : undefined }} /></button>
                     : <>
@@ -404,29 +415,30 @@ export default function TaskList({ who, sort, q }: { who: string; sort: TaskSort
                         ? <span className="tl-pw"><PasswordInput autoFocus value={pwd} onChange={setPwd} onEnter={() => void unlock(i)} onEscape={() => setUnlockingId(null)} style={{ width: 190 }} /><BusyButton className="tl-btn go" disabled={!pwd} busyLabel="Unlocking…" doneLabel="Unlocked" onClick={() => unlock(i)}>Unlock</BusyButton></span>
                         : <button type="button" className="tl-btn go" onClick={() => { setUnlockingId(i.id); setPwd(''); }}>Enter Password</button>)}
                       {i.needsAddress
-                        ? <AddressAndSend api={api} matterId={i.matterId} issueId={i.ref.id} need={i.needsAddress} buttonClass="tl-btn go" inputClass="tl-in" onError={(text) => setQuickErr({ id: i.ref.id, text })} onDone={() => { markDone(i.ref.id); void load(); window.dispatchEvent(new Event('conveyi:counts')); }} />
+                        ? <AddressAndSend api={api} matterId={i.matterId} issueId={i.ref.id} need={i.needsAddress} buttonClass="tl-btn go" inputClass="tl-in" onError={(text) => setQuickErr({ id: rowOf(i), text })} onDone={() => { markDone(rowOf(i)); void load(); window.dispatchEvent(new Event('conveyi:counts')); }} />
                         : i.kind === 'issue:send_failed:retry' && <BusyButton className="tl-btn go" busyLabel="Sending…" doneLabel="Sent" onClick={() => retry(i.matterId, i.ref.id)}>Try Again</BusyButton>}
                       {(isIssue && (i.kind === 'issue' || i.kind?.startsWith('issue:send_failed'))) || isDeadline
                         ? <button type="button" className={`tl-btn${isOpen ? ' on' : isIssue && i.kind === 'issue' ? ' go' : ''}`} aria-label={isOpen ? 'Collapse' : i.kind?.startsWith('issue:send_failed') ? 'Sent Another Way' : isIssue ? 'Resolve' : 'Review'} onClick={() => { setOpen(isOpen ? null : key); if (isOpen) void load(); }}>{isOpen ? null : i.kind?.startsWith('issue:send_failed') ? 'Sent Another Way ' : isIssue ? 'Resolve ' : 'Review '}<ChevronRight size={14} style={{ transform: isOpen ? 'rotate(90deg)' : undefined }} /></button>
                         : isIssue || i.kind?.startsWith('aml_hold') ? null
                         : <a className="tl-btn" href={paths.matter(i.matterId)}>Open Case <ChevronRight size={14} /></a>}
                     </>}
-                  {!i.kind?.startsWith('aml_hold') && <button type="button" className="tl-x" title="Delete the task (restore it from Deleted)" onClick={() => void dismiss(i)}>Delete</button>}
+                  {(i as { stillNeeded?: boolean }).stillNeeded && <span className="tl-for">Deleted, Still Needed</span>}
+                  {!i.kind?.startsWith('aml_hold') && !(i as { stillNeeded?: boolean }).stillNeeded && <button type="button" className="tl-x" title="Delete the task (restore it from Deleted)" onClick={() => void dismiss(i)}>Delete</button>}
                   </span>
                 </div>
                 {isPreview && (
                   <div data-tour="task-panel" className="tl-open">
-                    <SendPreview api={api} matterId={i.matterId} target={isDecision ? { decision: i.ref.id } : { step: i.ref.id }} sendLabel={isDecision ? 'Send' : directStep(i.ref.id)?.label ?? 'Send'} onSend={() => sendPreviewed(i)} onCancel={() => setOpen((cur) => (cur === `${key}:send` ? null : cur))} />
+                    <SendPreview api={api} matterId={i.matterId} target={isDecision ? { decision: i.ref.id } : { step: i.ref.id }} sendLabel={isDecision ? 'Send' : directStep(i.ref.id)?.label ?? 'Send'} onSend={() => sendPreviewed(i)} {...(isDecision ? { onEdit: () => setOpen(key), onDecline: () => declinePreviewed(i) } : {})} />
                   </div>
                 )}
                 {isOpen && isDecision && (
                   <div data-tour="task-panel" className="tl-open">
-                    <DecisionPanel eventId={i.ref.id} inline onResolved={() => { markDone(i.ref.id); setOpen((cur) => (cur === key ? null : cur)); void load(); }} />
+                    <DecisionPanel eventId={i.ref.id} inline onResolved={() => { markDone(rowOf(i)); setOpen((cur) => (cur === key ? null : cur)); void load(); }} />
                   </div>
                 )}
                 {isOpen && isIssue && (
                   <div data-tour="task-panel" className="tl-open tl-step">
-                    <IssueReview api={api} matterId={i.matterId} issueId={i.ref.id} onCancel={() => setOpen((cur) => (cur === key ? null : cur))} onDone={() => { markDone(i.ref.id); setOpen((cur) => (cur === key ? null : cur)); void load(); }} />
+                    <IssueReview api={api} matterId={i.matterId} issueId={i.ref.id} onCancel={() => setOpen((cur) => (cur === key ? null : cur))} onDone={() => { markDone(rowOf(i)); setOpen((cur) => (cur === key ? null : cur)); void load(); }} />
                   </div>
                 )}
                 {open === `${key}:email` && i.emails?.[0] && (
@@ -441,7 +453,7 @@ export default function TaskList({ who, sort, q }: { who: string; sort: TaskSort
                 )}
                 {isOpen && isStep && (
                   <div data-tour="task-panel" className="tl-open tl-step">
-                    <StepReview api={api} matterId={i.matterId} stepKey={i.ref.id} onDone={() => { markDone(i.ref.id); setOpen((cur) => (cur === key ? null : cur)); void load(); }} />
+                    <StepReview api={api} matterId={i.matterId} stepKey={i.ref.id} onDone={() => { markDone(rowOf(i)); setOpen((cur) => (cur === key ? null : cur)); void load(); }} />
                   </div>
                 )}
               </div>

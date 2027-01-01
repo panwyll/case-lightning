@@ -10,7 +10,7 @@ import { requirements, workstreams, type WorkstreamStatus } from './graph';
 import { profileOf } from './transactions';
 import { DEFAULT_SLA } from './sla';
 import { ISSUE_KIND_SPEC } from './issues';
-import { isResolved, openIssues, openWaits, type MatterState, type Stage } from './types';
+import { isResolved, openIssues, askedWaits, type MatterState, type Stage } from './types';
 
 export type HudStatus = 'done' | 'waiting' | 'todo' | 'blocked' | 'at_risk' | 'not_started';
 export interface HudStep { label: string; status: HudStatus; note: string | null }
@@ -85,7 +85,7 @@ const chased = (n: number) => (n === 0 ? '' : n === 1 ? ' · chased once' : ` ·
 
 function stepsFor(s: MatterState, wsId: string, now: Date): HudStep[] {
   const out: HudStep[] = [];
-  const waits = openWaits(s).filter((w) => WAIT_KEY_WS[w.key] === wsId);
+  const waits = askedWaits(s).filter((w) => WAIT_KEY_WS[w.key] === wsId);
   const waitFor = (key: string, subject: string) => waits.find((w) => w.key === key && w.subject === subject) ?? null;
   const waitingNote = (key: string, subject: string) => {
     const w = waitFor(key, subject);

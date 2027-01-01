@@ -13,7 +13,7 @@ import { enrolIfUntracked, replayFiled } from '../../engine/enrol';
 import type { EngineEvent } from '../../engine/types';
 import { paths } from '../../../paths';
 import type { PmsTokenStore } from './http';
-import { TRACK, sideOf, transactionTypeOf } from './mapping';
+import { TRACK, deedJobOf, sideOf, transactionTypeOf } from './mapping';
 import { syncPms, type PmsMirrorRef, type PmsMirrorStore, type PmsSyncDeps } from './sync';
 import { PMS_LABEL, pmsApiWith } from './systems';
 import type { PmsApi, PmsDocument, PmsMatter, PmsParty, PmsStaff, PmsSyncSummary, PmsSystemKey, PmsTokens } from './types';
@@ -192,7 +192,8 @@ export class PgPmsMirrorStore implements PmsMirrorStore {
       // created_by is NOT NULL: the firm's first admin when the fee earner has no account here.
       const creator = extras.createdBy ?? (await queryOne<{ id: string }>(`select id from app_user where tenant_id = $1 order by (role = 'ADMIN') desc, created_at asc limit 1`, [tenantId]))?.id;
       if (!creator) throw new Error('No user in this firm to own the mirrored case.');
-      const buyers = side === 'purchase' ? extras.clientNames : [];
+      // Our clients: the sellers on a sale, otherwise the buyers (the owners on a remortgage, transfer or deed).
+      const buyers = side === 'sale' ? [] : extras.clientNames;
       const sellers = side === 'sale' ? extras.clientNames : [];
       const r = await queryOne<{ id: string }>(
         `insert into matter (tenant_id, matter_ref, property_address, buyer_names, seller_names, status, stage, track, created_by, assigned_to, firm_ref, pms_system, pms_matter_id, pms_synced_at, notes)
@@ -207,7 +208,7 @@ export class PgPmsMirrorStore implements PmsMirrorStore {
     if (res.created || !res.linked) {
       // A matter the firm has had for more than a couple of days is under way: placed from its files before anything is sent.
       const underWay = !!m.createdAt && Date.now() - Date.parse(m.createdAt) > 2 * 86_400_000;
-      const enrolled = await enrolIfUntracked(tenantId, res.matterId, extras.createdBy ?? 'system', { placing: underWay ? `Taken on from ${extras.label} part-way through` : null, transactionType: transactionTypeOf(m) });
+      const enrolled = await enrolIfUntracked(tenantId, res.matterId, extras.createdBy ?? 'system', { placing: underWay ? `Taken on from ${extras.label} part-way through` : null, transactionType: transactionTypeOf(m), deedJob: deedJobOf(m), ...(side === 'deed' ? { hasLender: false } : {}) });
       // Files that came across before it was enrolled were not read into the case: read them now.
       if (enrolled && !res.created) await replayFiled(tenantId, res.matterId);
     }

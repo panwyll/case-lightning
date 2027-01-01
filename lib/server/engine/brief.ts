@@ -18,7 +18,7 @@ import { ISSUE_KIND_SPEC, type Workstream } from './issues';
 import { activeAvailability } from './types';
 import { caseHealth, type CaseHealth, type HealthBand } from './health';
 import { lifecycle, workstreams, nextActions, LIFECYCLE_LABEL, type Lifecycle, type WorkstreamStatus } from './graph';
-import { openIssues, openWaits, pendingDecisions, type MatterState } from './types';
+import { openIssues, askedWaits, pendingDecisions, type MatterState } from './types';
 import { profileOf } from './transactions';
 import { DEFAULT_SLA } from './sla';
 import { EW_CALENDAR, workingDaysBetween, type WorkingCalendar } from './working-days';
@@ -107,7 +107,7 @@ export function caseBrief(s: MatterState, now: Date = new Date(), cal: WorkingCa
   const p = profileOf(s.transactionType);
   const health: CaseHealth = caseHealth(s, now);
   const lc = lifecycle(s);
-  const waiting: BriefWait[] = openWaits(s).map((w) => {
+  const waiting: BriefWait[] = askedWaits(s).map((w) => {
     const rule = DEFAULT_SLA[w.key];
     const chases = w.chasesSentAt.length;
     const last = chases ? w.chasesSentAt[chases - 1] : null;

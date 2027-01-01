@@ -3,6 +3,8 @@
  * seen on localhost. Live cases go through the real engine; two years of finished cases (analytics) are written as
  * stored states from the analytics demo generator. Run with DATABASE_URL pointing at localhost; refuses otherwise.
  */
+import { createMinimalDocx, EXAMPLE_TEMPLATES } from '../lib/server/doc-templates';
+import { quoteTax } from '../lib/quotes';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 
@@ -102,6 +104,20 @@ export async function run(opts: { lean?: boolean; history?: boolean } = {}): Pro
 
   await setPolicy(tenant, 'analyticsTargets', { monthlyCompletions: 24, perPerson: Object.fromEntries(ids.slice(1).map((id) => [id, 6])) }, peter);
   await setPolicy(tenant, 'feeScale', { purchase: [{ upTo: 250000, fee: 950 }, { upTo: null, fee: 1250 }], sale: [{ upTo: null, fee: 995 }], remortgage: [{ upTo: null, fee: 450 }], transfer: [{ upTo: null, fee: 650 }], extras: [{ id: 'id', label: 'ID Check', fee: 15, when: 'each_id_check', sides: [] }, { id: 'lh', label: 'Leasehold Supplement', fee: 350, when: 'leasehold', sides: [] }, { id: 'ln', label: 'Acting For Your Lender', fee: 150, when: 'mortgage', sides: ['purchase', 'remortgage'] }] }, peter);
+  // The firm's own letters and packs, as a new firm gets them.
+  for (const [n, t] of EXAMPLE_TEMPLATES.entries()) { const c = createMinimalDocx(t.paragraphs); await query(`insert into doc_template (tenant_id, name, description, file_name, file_content, file_size_bytes, has_llm_prompts, sort_order, created_by) values ($1,$2,$3,$4,$5,$6,$7,$8,$9) on conflict (tenant_id, name) do nothing`, [tenant, t.name, t.description, t.fileName, c, c.length, t.hasLlmPrompts, n, ids[0]]); }
+  // Quotes at each point: one to follow up, one just sent, one that ran out, a draft and one that went elsewhere.
+  const costs = [{ label: 'Searches', pennies: 28_500, type: 'cost', vat: true }, { label: 'Land Registry Fee', pennies: 15_000, type: 'cost', vat: false }, { label: 'Bank Transfer', pennies: 3_000, type: 'cost', vat: true }];
+  for (const [name, email, address, kind, price, fee, status, sentAgo, due, ups, why] of [
+    ['Hannah Whitlock', 'hannah.whitlock@example.com', '27 Cardigan Road, Leeds LS6 1DW', 'purchase', 285_000, 1250, 'sent', 5, 0, 0, null],
+    ['Tom Ashworth', 'tom.ashworth@example.com', '3 Mill Lane, Otley LS21 1QJ', 'sale', 410_000, 995, 'sent', 1, -2, 0, null],
+    ['Grace Okafor', 'grace.okafor@example.com', null, 'purchase', 240_000, 950, 'draft', null, null, 0, null],
+    ['Daniel Price', 'daniel.price@example.com', '88 Harrogate Road, Leeds LS7 4LA', 'remortgage', 320_000, 450, 'declined', 20, null, 2, 'Went Elsewhere'],
+  ] as const) {
+    await query(`insert into quote (tenant_id, client_name, client_email, property_address, kind, price_pennies, facts, lines, tax_pennies, status, sent_at, follow_up_on, valid_until, follow_ups, closed_reason, closed_at, created_by)
+      values ($1, $2, $3, $4, $5, $6, $7::jsonb, $8::jsonb, $9, $10, now() - make_interval(days => $11::int), current_date - $12::int, current_date - $11::int + 30, $13, $14, case when $14::text is null then null else now() end, $15)`,
+      [tenant, name, email, address, kind, price * 100, JSON.stringify({ people: 1, mortgage: kind !== 'sale' }), JSON.stringify([{ label: 'Legal Fee', pennies: fee * 100, type: 'fee', vat: true }, ...(kind === 'purchase' ? costs : costs.slice(2))]), quoteTax(kind, price * 100, {}), status, sentAgo, due, ups, why, ids[0]]);
+  }
 
   console.log(`Seeded "Anwyll & Co (Demo)": ${people.length} people, ${n} finished cases, ${live.length} live cases.`);
   console.log('Sign in:  http://localhost:3000/api/v1/dev/sign-in');

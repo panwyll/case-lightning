@@ -28,7 +28,7 @@ Waits are not tasks: they are listed under **Waiting** and chase themselves ([wa
 - **Due date**: set where one exists (a deadline we owe, an issue's resolve-by). Overdue shows red on the row and colours the case.
 - **Belongs to one person**: the case handler, or whoever it was escalated to. The badge counts the person's own.
 - **One click when there is nothing to fill in**: a step with no form (Send The Form, Send It, Draft Again, Record Lodged — `directStep`) acts on the row; only steps with a form expand, and they open straight onto it. Never a button that reveals the same button. A send that carries a form or a document (the proof-of-funds form, the report on title, a held-back signing pack or ID check) is the exception: its row says Preview and opens what goes, with Send under it ([ui.md](ui.md)).
-- **Deletable, restorable**: a red **Delete** (text, never an X that reads as collapse) takes it off the list and counts; **Deleted** restores it.
+- **Deletable, restorable**: a red **Delete** (text, never an X that reads as collapse) takes it off the list and counts; **Deleted** restores it. If that leaves a live case with no task, issue or wait on anyone, the deleted steps it still needs come back marked **Deleted, Still Needed**, without a Delete button (`lib/deleted-tasks.ts`, used by the list, the case, the badge and the caseload).
 - **Unsuccessful sends say why and fix in place**: "Chase to the seller's solicitor unsuccessful"; no address → the row takes the email and **Save And Send** (saved to the case's contacts under the role).
 - **Recorded**: every task's appearance, departure and who cleared it goes to `task_record` ([analytics](../analytics.md)); a new source of tasks is recorded by the same path because it goes through `matterWork`.
 - **Done means gone, visibly**: the row shows the success (tick, "Read as the register", "Resolved …") for ~2s, then leaves.
@@ -36,6 +36,14 @@ Waits are not tasks: they are listed under **Waiting** and chase themselves ([wa
 - **Money tasks carry their subject in the key** (`refund:RF-1`, `funds_cleared:REC-12`, `shortfall_request:<pennies>`): the label is the kind's (`stepActionLabel`). Refunds stay on the list after a file stops or completes, and the file cannot close until each is recorded sent.
 
 - **Charges have their own tasks** (charges.ts): `charge_statement:<id>` (the figure, before exchange), `charge_redeemed:<id>` (after completion), the discharge as a wait under the charge's id; on a sale `undertaking` (after exchange: the reply to the buyer's TA13 where anything is charged), `completion_information_reply` (after exchange, a sale with nothing charged: our TA13 replies, how the completion money reaches us, keys and vacant possession) and `undertaking_discharge` (once every charge is off); on a purchase `completion_information` (the seller's TA13).
+
+## After the case ends
+
+- **A case stays on the list until nothing is left to do on it** (`ending.ts finishedAt`, the `finished_at` column), not until registration or the day it was abandoned. After registration: the register checked, the final bill, money returned, the file closed.
+- **An abandoned case asks for its bill first** (`abortive_bill`: Record Bill, or No Bill), then the refunds. The bill comes out of the client's own refund, never a lender's or an ISA manager's. Cases abandoned before January 2027 are not asked.
+- **Records come back when their date passes** (`destroy_records:cdd`, `destroy_records:file`): Record Destroyed, or Keep Longer with a reason and a date. CONVEYi records it; it never deletes the file.
+- **Client money that sits** (`held_money`): six months in, on a case not yet exchanged, the list asks why it is still held and when to look again (SRA Accounts Rules 2.5).
+- **Our terms** (`client_terms`): every new case asks for the client care letter to go out, waits for the client to agree it in their portal, and chases. It never holds the case. Cases placed mid-flight are not asked.
 
 ## Adding one
 

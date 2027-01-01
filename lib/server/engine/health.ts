@@ -20,7 +20,7 @@ import { dayDate } from './notes';
 import { enquiryName } from './proposal-words';
 import { DEFAULT_SLA, DEADLINE_LEAD, deadlineActions, dueActions, type SlaConfig } from './sla';
 import { ISSUE_KIND_SPEC, isContextKind, type Workstream } from './issues';
-import { awayNow, openIssues, openWaits, pendingDecisions, type MatterState, type Stage, type WaitState } from './types';
+import { awayNow, openIssues, askedWaits, pendingDecisions, type MatterState, type Stage, type WaitState } from './types';
 import { profileOf } from './transactions';
 import { dueSteps } from './due';
 import { EW_CALENDAR, workingDaysBetween, type WorkingCalendar } from './working-days';
@@ -165,6 +165,7 @@ const PARTY_LABEL: Record<string, string> = {
   client: 'the client',
   id_provider: 'the ID provider',
   hmlr: 'HM Land Registry',
+  managing_agent: 'The managing agent',
 };
 const WAIT_WORKSTREAM: Record<string, Workstream> = {
   id_check: 'id_aml', search: 'searches', enquiry: 'enquiries', funds: 'completion', registration: 'registration',
@@ -197,7 +198,7 @@ export function caseHealth(s: MatterState, now: Date = new Date(), sla: SlaConfi
   const pace: CasePace = { stage, inStage, expected, overrun: Math.max(0, inStage - expected) };
 
   const issues = openIssues(s).filter((i) => !ISSUE_KIND_SPEC[i.kind]?.context);
-  const waits = openWaits(s);
+  const waits = askedWaits(s);
   const decisions = pendingDecisions(s).filter((d) => d.kind !== 'auto_clear');
   const deadlines = deadlineActions(s, now, cal);
   const due = dueActions(s, now, sla, cal);

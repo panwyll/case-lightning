@@ -61,9 +61,9 @@ export function lisaWindowEnds(s: MatterState, receivedAt: string | null): strin
 /** When the ISA bonus reached us: the ISA manager's funds wait closing. */
 export const isaReceivedAt = (s: MatterState): string | null => s.waits.filter((w) => w.key === 'funds' && w.subject === 'isa_provider' && w.closedAt).map((w) => w.closedAt!).sort()[0] ?? null;
 
-/** Auction contracts complete 20 working days after the auction (the Common Auction Conditions). */
+/** An auction completes on the date its conditions gave, or 20 working days after it (the Common Auction Conditions). */
 export function auctionCompletionDue(s: MatterState, cal: WorkingCalendar = EW_CALENDAR): string | null {
   if (!s.shapes?.includes('auction') || !s.exchange.exchangedAt || s.completion.confirmedAt) return null;
-  return addWorkingDays(new Date(s.exchange.exchangedAt), 20, cal).toISOString().slice(0, 10);
+  return s.exchange.completionDate?.slice(0, 10) ?? addWorkingDays(new Date(s.exchange.exchangedAt), 20, cal).toISOString().slice(0, 10);
 }
 

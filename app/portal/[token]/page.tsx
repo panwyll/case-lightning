@@ -114,7 +114,7 @@ const CSS = `
 @media (max-width:560px){.cp .bar{height:12px}}
 `;
 
-type Action = { type: 'link'; url: string; label: string } | { type: 'upload'; label: string; role: string | null } | { type: 'call'; label: string } | { type: 'reply'; label: string } | { type: 'questions'; label: string; kind: 'sdlt' | 'cgt'; questions: Array<{ key: string; q: string }> };
+type Action = { type: 'link'; url: string; label: string } | { type: 'upload'; label: string; role: string | null } | { type: 'call'; label: string } | { type: 'reply'; label: string } | { type: 'questions'; label: string; kind: 'sdlt' | 'cgt'; questions: Array<{ key: string; q: string }> } | { type: 'agree'; label: string; startNow: string };
 interface View {
   closed: boolean;
   journey: Array<{ key: string; label: string; state: 'done' | 'current' | 'next' }>;
@@ -194,7 +194,7 @@ export default function ClientPortal() {
   const [logoFailed, setLogoFailed] = useState(false);
   // The section in the address (#progress), so a refresh or a link from an email opens it.
   // #tax (the tax questions message) opens For You with the questions showing.
-  useEffect(() => { const h = window.location.hash.slice(1); if (h === 'tax') { setTab('you'); setAsking('tax:open'); } else if (h) setTab(h); }, []);
+  useEffect(() => { const h = window.location.hash.slice(1); if (h === 'tax') { setTab('you'); setAsking('tax:open'); } else if (h === 'terms') setTab('you'); else if (h) setTab(h); }, []);
   const [contact, setContact] = useState(false);
   const [msg, setMsg] = useState('');
   const [sent, setSent] = useState(false);
@@ -203,6 +203,7 @@ export default function ClientPortal() {
   const [rated, setRated] = useState<{ reviewUrl: string | null } | null>(null);
   const [asking, setAsking] = useState<string | null>(null);
   const [answers, setAnswers] = useState<Record<string, boolean>>({});
+  const [startNow, setStartNow] = useState(false);
   const [waPhone, setWaPhone] = useState('');
   const [waAgree, setWaAgree] = useState(false);
   const [wa, setWa] = useState<WhatsAppState | null>(null);
@@ -269,6 +270,13 @@ export default function ClientPortal() {
     const j = await r.json().catch(() => ({}));
     if (!r.ok) throw new Error(j?.error?.message ?? j?.error ?? 'It did not send. Please try again.');
     setAsking(null); setDone('Thank you. We have your answers.');
+    await load();
+  });
+  const agreeTerms = () => run('terms', async () => {
+    const r = await fetch(`/api/v1/portal/${token}/terms`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ startNow }) });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(j?.error?.message ?? j?.error ?? 'It did not send. Please try again.');
+    setDone('Thank you. You have agreed our terms.');
     await load();
   });
   /** Updates on WhatsApp, on (with their mobile and their agreement) or off. */
@@ -338,6 +346,12 @@ export default function ClientPortal() {
         </div>
       );
     }
+    if (a.type === 'agree') return (
+      <div className="qs">
+        <label style={{ display: 'flex', gap: 10, alignItems: 'flex-start', fontSize: 15 }}><input type="checkbox" checked={startNow} onChange={(e) => setStartNow(e.target.checked)} style={{ width: 20, height: 20, marginTop: 2, flex: 'none' }} />{a.startNow}</label>
+        <button className="btn primary" disabled={!!busy} onClick={() => void agreeTerms()}>{busy === 'terms' ? <><Loader size={18} className="spin" />Sending…</> : a.label}</button>
+      </div>
+    );
     if (a.type === 'link') return <a className="btn primary" href={a.url} target="_blank" rel="noreferrer">{a.label}</a>;
     if (a.type === 'upload') return <button className="btn primary" disabled={!!busy} onClick={() => choose(a.role, t.id)}>{busy === `up:${t.id}` ? <><Loader size={18} className="spin" />Uploading…</> : <><Upload size={18} />{a.label}</>}</button>;
     if (a.type === 'call') return phone ? <a className="btn primary" href={`tel:${phone.replace(/[^\d+]/g, '')}`}><Phone size={18} />{a.label}</a> : null;
@@ -391,7 +405,7 @@ export default function ClientPortal() {
                   <button key={n} className={`score${score === n ? ' on' : ''}`} onClick={() => setScore(n)} aria-label={`Score ${n}`}>{n}</button>
                 ))}
               </div>
-              <div className="ends"><span>{ctx.feedback.kind === 'nps' ? 'Not Likely' : 'Poor'}</span><span>{ctx.feedback.kind === 'nps' ? 'Very Likely' : 'Excellent'}</span></div>
+              <div className="ends" style={ctx.feedback.kind === 'nps' ? undefined : { maxWidth: 244 }}><span>{ctx.feedback.kind === 'nps' ? 'Not Likely' : 'Poor'}</span><span>{ctx.feedback.kind === 'nps' ? 'Very Likely' : 'Excellent'}</span></div>
               {score !== null && (
                 <>
                   <textarea placeholder="Anything you would like to tell us? (optional)" value={comment} onChange={(e) => setComment(e.target.value)} style={{ minHeight: 80, marginTop: 12 }} />

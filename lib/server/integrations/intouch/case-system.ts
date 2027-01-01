@@ -14,7 +14,7 @@ export { CREATE_FIELDS, markersReady, type CreateMarkers };
 export function matterData(c: NewCase, m: CreateMarkers): Record<string, string> {
   const value: Record<string, string | null> = {
     reference: c.reference, clientName: c.clientNames.join(' & ') || null, clientEmail: c.clientEmail, address: c.propertyAddress, postcode: c.postcode,
-    side: c.side === 'sale' ? 'Sale' : c.side === 'remortgage' ? 'Remortgage' : 'Purchase', feeEarner: c.feeEarnerEmail ?? c.feeEarnerName,
+    side: c.work, feeEarner: c.feeEarnerEmail ?? c.feeEarnerName,
   };
   const data: Record<string, string> = {};
   for (const f of CREATE_FIELDS) { const marker = m[f.key]?.trim(); const v = value[f.key]; if (marker && v) data[marker] = v; }

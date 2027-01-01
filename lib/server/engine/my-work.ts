@@ -6,6 +6,7 @@ import { caseHealth } from './health';
  */
 import { engine } from './adapters';
 import { visibleMatterIds } from '../access';
+import { finishedAt } from './ending';
 import { matterWork, type WorkItem } from './work';
 import { profileOf } from './transactions';
 import { whyNot } from './graph';
@@ -26,7 +27,7 @@ export async function workItems(user: SessionUser, opts: { all?: boolean; who?: 
   const svc = engine();
   // One person's list is their cases, plus anything escalated to them on someone else's: so every case is read, then narrowed.
   const [states, subflows] = await Promise.all([
-    svc.eventStore.listStates(user.tenantId, { assignedTo: null, limit: all ? opts.limit ?? 300 : 1000 }),
+    svc.eventStore.listStates(user.tenantId, { assignedTo: null, limit: all ? opts.limit ?? 300 : 1000, recordsDue: new Date().toISOString().slice(0, 10) }),
     svc.eventStore.loadLevels(user.tenantId),
   ]);
   const now = new Date();
@@ -40,7 +41,7 @@ export async function workItems(user: SessionUser, opts: { all?: boolean; who?: 
     // An escalation belongs to whoever it was escalated to; everything else to the case's handler.
     const theirs = (i: WorkItem) => { const to = i.ref.type === 'decision' ? state.decisions[i.ref.id]?.assignedTo : null; return to ? to === who : meta.assignedTo === who; };
     const full = matterWork(state, now, { ...meta, levels: subflows }).items;
-    seen.push({ matterId: state.matterId, items: full, ownerOf: (i) => (i.ref.type === 'decision' ? state.decisions[i.ref.id]?.assignedTo : null) ?? meta.assignedTo ?? null, finished: !!(state.postCompletion.ap1ConfirmedAt ?? state.abandoned?.at) });
+    seen.push({ matterId: state.matterId, items: full, ownerOf: (i) => (i.ref.type === 'decision' ? state.decisions[i.ref.id]?.assignedTo : null) ?? meta.assignedTo ?? null, finished: !!finishedAt(state) });
     const list = full.filter((i) => all || theirs(i));
     items.push(...list.map((i) => ({ ...i, caseBand, ownerId: (i.ref.type === 'decision' ? state.decisions[i.ref.id]?.assignedTo : null) ?? meta.assignedTo ?? null })));
   }

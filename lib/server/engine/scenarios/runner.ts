@@ -42,7 +42,7 @@ export async function runScenario(input: RunInput): Promise<RunResult> {
   const matterRef = input.matter?.ref ?? `SANDBOX-${String(Number(n?.n ?? '0') + 1).padStart(3, '0')}`;
   const address = input.matter?.address ?? ADDRESSES[Number(n?.n ?? '0') % ADDRESSES.length];
   const cast: ScenarioCast = { ...SANDBOX_CAST, ...input.cast, address: input.matter?.address ?? input.cast?.address };
-  const side = scenario.transactionType.endsWith('sale') ? 'seller' : scenario.transactionType === 'transfer_of_equity' ? 'owner' : 'buyer';
+  const side = scenario.transactionType.endsWith('sale') ? 'seller' : scenario.transactionType === 'transfer_of_equity' || scenario.transactionType === 'deed_registration' ? 'owner' : 'buyer';
   const buyers = side === 'buyer' ? [cast.buyer] : side === 'owner' ? ['Sandbox Owner A', 'Sandbox Owner B'] : [];
   const sellers = side === 'seller' ? [cast.seller] : [];
   const row = await queryOne<{ id: string }>(

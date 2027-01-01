@@ -1,5 +1,7 @@
 # Eventualities: money — source of funds, the mortgage, and completion funds
 
+> The **BUILT** marks below were made by whoever built each row and were never checked by anyone else. Treat them as pointers to the code, not as proof. The independent count is in [README.md](README.md).
+
 Every junction where money enters, changes or leaves a matter, and every reasonable way it goes
 off the happy path. For each: the signal the engine would see, what the correct response
 changes (issue + gate, state fact, client decision, task, wait, message, recalculation) and how

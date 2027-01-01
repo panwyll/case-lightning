@@ -9,9 +9,11 @@ A wait is opened by the request that asks for the thing, chased on its SLA, esca
 - **Answerable in place** from the Tasks list **Waiting** row (`WAIT_ACTIONS`):
   - a document → **Upload …** (read with the right role; the row says what it was read as, and why the wait stays if it is not what was asked for);
   - a fact → **Record …** (its completion form opens in place, with the scan where the form asks).
+- **Nothing is waited for until it has been asked for.** A request not yet sent is a to-do, not a wait: it shows under To Do with its Send button, and becomes a wait when it goes.
 - **Chase Now** from the row, with a spinner and "Sent".
 - **Overdue colours the case**: theirs late → Delayed - Others; escalations surface as tasks. Critical is the transaction in jeopardy, or ours late *and* theirs past escalation (overdue, escalated): a wait merely past its chase point beside our own lateness is Delayed - Us, not Critical (`health.ts colourOf`).
 - **A case taken on part-way through** was already waiting on things nobody here asked for: the row says "Outstanding when taken on", not "Asked", until we chase it (`waitFromBefore`).
+- **Our terms** (`client_terms`): opened when the terms go to the client, chased like any other, closed when they agree in the portal or a person records it (**Already Agreed**).
 - Client expectations (mortgage, survey) are timer-opened waits: we check in rather than let them drift.
 
 ## Adding one

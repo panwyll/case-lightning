@@ -6,8 +6,11 @@
  * apportionments (which are computed, not read) are allowed and the source figures cite.
  */
 import { chargeableConsideration } from './sdlt-facts';
+import { notLand } from './transactions';
 import { canon, type RegisterFact } from './draft-check';
 import type { MatterState } from './types';
+import { deedJob } from './deed-jobs';
+import { jobMoney, ownerTax } from './types';
 import { computeSdlt, sdltLabel } from './sdlt';
 
 export interface StatementLine { label: string; pennies: number | null; sign: 1 | -1 | 0; factId: string | null; note?: string }
@@ -91,7 +94,7 @@ export function buildCompletionStatement(input: { state: MatterState; side: 'buy
   }
 
   // SDLT on the declared basis: an estimate the person filing checks, never the figure itself.
-  if (!sale && side === 'buyer' && pricePennies != null && pricePennies > 0) {
+  if (!sale && side === 'buyer' && !notLand(state) && pricePennies != null && pricePennies > 0) {
     const basis = { ...(state.sdltBasis ?? { firstTimeBuyer: false, additionalProperty: false, nonUkResident: false }), company: state.shapes?.includes('company_buyer') ?? false };
     const est = computeSdlt(chargeableConsideration(state) ?? pricePennies, basis);
     lines.push({ label: `${basis.wales ? 'Land Transaction Tax' : 'Stamp Duty Land Tax'} (estimate, ${est.scheme}${state.sdltBasis ? '' : ', no basis declared'})`, pennies: est.totalPennies, sign: 1, factId: priceFact?.id ?? null, note: `${sdltLabel(basis)} basis` });
@@ -138,7 +141,7 @@ export function buildCompletionStatement(input: { state: MatterState; side: 'buy
   if (sale && arrears) { lines.push({ label: 'Less service charge / ground rent arrears, paid to the landlord', pennies: arrears, sign: -1, factId: null }); allowed.push(pounds(arrears)); }
   // Lines only the firm can fill.
   const sdltEstimated = lines.some((l) => l.label.startsWith('Stamp Duty Land Tax ('));
-  for (const l of sale ? ['Our fees', 'Disbursements', 'Land Registry fee for official copies'] : ['Our fees', ...(sdltEstimated ? [] : ['Stamp Duty Land Tax']), 'Land Registry registration fee', 'Searches and disbursements', 'Bank transfer fee']) {
+  for (const l of sale ? ['Our fees', 'Disbursements', 'Land Registry fee for official copies'] : ['Our fees', ...(sdltEstimated || notLand(state) ? [] : ['Stamp Duty Land Tax']), ...(notLand(state) ? [] : ['Land Registry registration fee']), 'Searches and disbursements', 'Bank transfer fee']) {
     lines.push({ label: l, pennies: null, sign: sale ? -1 : 1, factId: null });
   }
 
@@ -177,7 +180,15 @@ function ownerStatement(state: MatterState, register: RegisterFact[], address: s
     if (advancePennies != null) lines.push({ label: `New mortgage advance${state.mortgage.facts?.lender ? ` (${state.mortgage.facts.lender})` : ''}`, pennies: advancePennies, sign: 1, factId: advance?.id ?? null });
     else toConfirm.push('New mortgage advance: amount not on the file');
   }
-  if (state.considerationPennies) lines.push({ label: 'Paid by the incoming owner', pennies: state.considerationPennies, sign: 1, factId: null });
+  const job = deedJob(state.deedJob);
+  // A deed on its own: the client pays (the premium, the price), and any tax on it.
+  if (job) {
+    if (jobMoney(state)) { lines.push({ label: `Payable to ${job.otherWord.replace(/'s solicitor$/, '')}`, pennies: jobMoney(state), sign: -1, factId: null }); allowed.push(pounds(jobMoney(state))); }
+    if (ownerTax(state)) {
+      if (state.sdltBasis) { const t = computeSdlt(jobMoney(state), state.sdltBasis); lines.push({ label: `Less ${state.sdltBasis.wales ? "land transaction tax" : "stamp duty land tax"}`, pennies: t.totalPennies, sign: -1, factId: null }); allowed.push(pounds(t.totalPennies)); }
+      else toConfirm.push('Stamp Duty: the client has not answered the tax questions');
+    }
+  } else if (state.considerationPennies) lines.push({ label: 'Paid by the incoming owner', pennies: state.considerationPennies, sign: 1, factId: null });
   if (state.redemption.status !== 'not_required') {
     if (state.redemption.redemptionPennies != null) { lines.push({ label: `Less redemption of the existing mortgage${state.redemption.lender ? ` (${state.redemption.lender})` : ''}`, pennies: state.redemption.redemptionPennies, sign: -1, factId: null }); allowed.push(pounds(state.redemption.redemptionPennies)); }
     else toConfirm.push('Redemption figure: not yet received');
@@ -186,7 +197,7 @@ function ownerStatement(state: MatterState, register: RegisterFact[], address: s
     if (c.redemptionPennies != null) lines.push({ label: `Less redemption of charge (${c.chargee})`, pennies: c.redemptionPennies, sign: -1, factId: null });
     else toConfirm.push(`Redemption figure for the charge in favour of ${c.chargee}: not yet received`);
   }
-  for (const l of ['Our fees', 'Land Registry fee', 'Lender\'s fees deducted from the advance']) lines.push({ label: `Less ${l.toLowerCase()}`, pennies: null, sign: -1, factId: null });
+  for (const l of ['Our fees', 'Land Registry fee', ...(job ? job.pays ? ['The other side\'s costs'] : [] : ['Lender\'s fees deducted from the advance'])]) lines.push({ label: `Less ${l.toLowerCase()}`, pennies: null, sign: -1, factId: null });
   const known = lines.filter((l) => l.pennies != null && l.sign !== 0);
   const balancePennies = known.length ? known.reduce((acc, l) => acc + l.sign * (l.pennies as number), 0) : null;
   if (balancePennies != null) allowed.push(pounds(Math.abs(balancePennies)));

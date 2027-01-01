@@ -17,6 +17,8 @@
  * situation has become a problem for the plan — `overlaps` says what the machine already
  * covers so nothing is double-counted.
  */
+import { SCENARIO_IDS, scenarioEvent, scenarioSteps } from './case-scenarios';
+import { DEED_JOB_IDS, jobEvent, jobSteps } from './deed-jobs';
 import type { MessageParty, Stage } from './types';
 
 export const ISSUE_GROUPS = ['title', 'leasehold', 'planning_regs', 'searches', 'enquiries', 'funds_aml', 'mortgage', 'money', 'parties_chain', 'property', 'completion', 'other'] as const;
@@ -258,7 +260,7 @@ const KIND_SPECS_BASE: Array<Omit<IssueKindSpec, 'severity' | 'workstreams' | 't
   { kind: 'lease_defect', group: 'leasehold', label: 'Lease defect', arisesFrom: 'a defective lease: no forfeiture-on-insolvency protection, missing repairing or insurance provisions, no rights over common parts', gate: 'exchange', stages: ['contract_review', 'pre_exchange'], resolutions: ['deed_of_variation', 'indemnity_policy', 'lender_confirmed', 'accepted_as_is', 'other'], note: 'Lenders (UK Finance Handbook) list what a lease must contain; a deed of variation needs the landlord and every lender to sign.', overlaps: 'leasehold tenure puts the matter into manual handling in v1; the issue records the defect' },
   { kind: 'short_lease', group: 'leasehold', label: 'Short lease', arisesFrom: 'an unexpired term below the lender\'s minimum (typically 70–85 years at completion) or approaching 80 years (marriage value)', gate: 'exchange', stages: ['contract_review', 'pre_exchange'], resolutions: ['lease_extended', 'price_reduced', 'new_lender', 'lender_confirmed', 'accepted_as_is', 'other'], note: 'A statutory extension takes months; the common route is the seller serving the s.42 notice and assigning the benefit on completion.' },
   { kind: 'service_charge_issue', group: 'leasehold', label: 'Service charge issue', arisesFrom: 'arrears, a disputed demand, a large planned major works bill, an unclear reserve fund in the management pack', gate: 'exchange', stages: ['contract_review', 'pre_exchange'], resolutions: ['retention_agreed', 'price_reduced', 'evidence_provided', 'accepted_as_is', 'other'], note: 'Retention from the price for the next demand is the usual fix; arrears must be cleared before the landlord will register the assignment.' },
-  { kind: 'ground_rent_issue', group: 'leasehold', label: 'Ground rent issue', arisesFrom: 'escalating (doubling) ground rent, rent above £250 / £1,000 in London (assured tenancy risk), arrears', gate: 'exchange', stages: ['contract_review', 'pre_exchange'], resolutions: ['deed_of_variation', 'indemnity_policy', 'lender_confirmed', 'price_reduced', 'accepted_as_is', 'other'], note: 'Many lenders refuse doubling rents; a deed of variation from the freeholder or a lender-approved indemnity is the route.' },
+  { kind: 'ground_rent_issue', group: 'leasehold', label: 'Ground rent issue', arisesFrom: 'escalating (doubling) ground rent, rent above £250 / £1,000 in London (assured tenancy risk), arrears', gate: 'exchange', stages: ['contract_review', 'pre_exchange'], resolutions: ['deed_of_variation', 'indemnity_policy', 'lender_confirmed', 'retention_agreed', 'price_reduced', 'accepted_as_is', 'other'], note: 'Many lenders refuse doubling rents; a deed of variation from the freeholder or a lender-approved indemnity is the route.' },
   { kind: 'freeholder_info_outstanding', group: 'leasehold', label: 'Freeholder / managing-agent information outstanding', arisesFrom: 'the LPE1 / management pack not yet supplied (fees unpaid, agent slow), missing accounts, insurance or fire-risk assessment', gate: 'exchange', stages: ['pre_contract', 'contract_review', 'pre_exchange'], resolutions: ['received', 'accepted_as_is', 'other'], note: 'The single most-cited leasehold delay: packs take 2–8 weeks and the seller must pay for them; chase early, in writing.' },
   // ── planning & regs ──
   { kind: 'planning_permission_missing', group: 'planning_regs', label: 'Planning permission missing', arisesFrom: 'works with no decision notice (extension, conversion, change of use), a CON29 3.7 enforcement entry, a TA6 answer that contradicts the survey', gate: 'exchange', stages: PRE, resolutions: ['indemnity_policy', 'retrospective_consent', 'evidence_provided', 'works_before_exchange', 'price_reduced', 'accepted_as_is', 'other'], note: 'Enforcement is time-limited (4 years / 10 years, now 10 for most breaches) — an indemnity is available only if the authority has not been approached.' },
@@ -303,7 +305,7 @@ const KIND_SPECS_BASE: Array<Omit<IssueKindSpec, 'severity' | 'workstreams' | 't
   { kind: 'bankruptcy_insolvency', group: 'parties_chain', label: 'Bankruptcy / insolvency issue', arisesFrom: 'a K16 bankruptcy search hit against the buyer, a seller with a bankruptcy restriction on the title, a company seller in liquidation', gate: 'exchange', stages: PRE, resolutions: ['insolvency_cleared', 'evidence_provided', 'other'], note: 'A hit against a borrower stops the lender; a trustee in bankruptcy must sign for an insolvent seller.' },
   // ── the property itself ──
   { kind: 'survey_defect', group: 'property', label: 'Survey defect', arisesFrom: 'the client\'s survey (damp, roof, subsidence, electrics, asbestos, timber, knotweed, spray foam)', gate: 'exchange', stages: PRE, resolutions: ['price_reduced', 'works_before_exchange', 'retention_agreed', 'specialist_report_clear', 'accepted_as_is', 'other'], note: 'Most renegotiations settle at 1–5% off; lenders may impose a retention (knotweed, spray foam); the seller may refuse and the buyer walks.' },
-  { kind: 'environmental_risk', group: 'property', label: 'Environmental risk', arisesFrom: 'environmental / flood / mining / radon reports the client and lender must accept', gate: 'exchange', stages: PRE, resolutions: ['evidence_provided', 'lender_confirmed', 'specialist_report_clear', 'price_reduced', 'accepted_as_is', 'other'], note: 'Flood risk must be reported to the lender, who may withdraw; insurability is the practical test.' },
+  { kind: 'environmental_risk', group: 'property', label: 'Environmental risk', arisesFrom: 'environmental / flood / mining / radon reports the client and lender must accept', gate: 'exchange', stages: PRE, resolutions: ['evidence_provided', 'lender_confirmed', 'specialist_report_clear', 'retention_agreed', 'price_reduced', 'accepted_as_is', 'other'], note: 'Flood risk must be reported to the lender, who may withdraw; insurability is the practical test.' },
   { kind: 'third_party_encumbrance', group: 'property', label: 'Third-party arrangement', arisesFrom: 'a solar-panel roof lease, a septic tank (general binding rules), overage, a s.106, a rentcharge, a guarantee that must be assigned', gate: 'exchange', stages: PRE, resolutions: ['evidence_provided', 'lender_confirmed', 'works_before_exchange', 'indemnity_policy', 'accepted_as_is', 'other'], note: 'A solar lease must be assignable and lender-acceptable; a non-compliant septic tank must be replaced or the price reflect it.' },
   { kind: 'document_missing', group: 'property', label: 'Document missing', arisesFrom: 'FENSA / gas / electrical certificates, guarantees, the EPC, planning decision notices the seller cannot find', gate: 'exchange', stages: PRE, resolutions: ['received', 'evidence_provided', 'indemnity_policy', 'accepted_as_is', 'other'], note: 'Often ends in a cheap indemnity or acceptance; sometimes the first sign of a bigger regs problem.' },
   { kind: 'disclosure_concern', group: 'property', label: 'Disclosure concern', arisesFrom: 'TA6 answers that contradict the survey or searches, an undisclosed neighbour dispute, a complaint history, a death at the property', gate: 'exchange', stages: PRE, resolutions: ['evidence_provided', 'price_reduced', 'accepted_as_is', 'other'], note: 'Misrepresentation exposure after completion; further enquiries first, then advice.' },
@@ -642,7 +644,7 @@ export const ISSUE_CHIP: Record<IssueKind, string> = {
  * never just an outcome picker.
  */
 export type IssueStep =
-  | { id: string; kind: 'message'; to: MessageParty; label: string; /** What the message must do (the drafter's brief). */ purpose: string; /** The same, as a sentence, when there is no drafter; `{issue}` is the issue's title. */ sentence: string }
+  | { id: string; kind: 'message'; to: MessageParty; label: string; /** What the message must do (the drafter's brief). */ purpose: string; /** The same, as a sentence, when there is no drafter; `{issue}` is the issue's title. */ sentence: string; /** Set wording (a statutory notice): it goes as written, never redrafted. */ fixed?: boolean }
   | { id: 'dates'; kind: 'dates'; label: string }
   | { id: 'negotiating'; kind: 'negotiating'; label: string }
   | { id: 'fatal'; kind: 'fatal'; label: string }
@@ -664,7 +666,7 @@ export const REFER_LABEL: Record<ReferTo, string> = { mlro: 'The MLRO', partner:
 const msg = (to: MessageParty, label: string, purpose: string, sentence: string): IssueStep => ({ id: `msg:${to}:${label.toLowerCase().replace(/[^a-z]+/g, '_')}`, kind: 'message', to, label, purpose, sentence });
 const ASK_OTHER_SIDE = msg('seller_solicitor', 'Write To The Other Side', 'Raise the issue with the other side and ask how and when they will resolve it', 'We write regarding {issue}. Please let us know how and when your client will resolve it.');
 const UPDATE_CLIENT = msg('client', 'Update The Client', 'Tell the client about the issue plainly, what we are doing about it and when they will next hear from us', 'A point has come up on your transaction: {issue}. We are dealing with it and will update you as soon as we have more.');
-const ASK_CLIENT = msg('client', 'Ask The Client', 'Tell the client about the point the buyer\'s side has raised and ask them for what we need to answer it', 'The buyer\'s solicitor has raised a point on your sale: {issue}. Please let us have what you have on this (any documents or information) so we can answer it.');
+const ASK_CLIENT = msg('client', 'Ask The Client', 'Tell the client about the point on their sale and ask them for what we need to answer it', 'A point has come up on your sale: {issue}. Please let us have what you have on this (any documents or information) so we can answer it.');
 const TELL_OTHER_SIDE = msg('seller_solicitor', 'Update The Other Side', 'Tell the other side we are taking our client\'s instructions on the point and will come back to them', 'We write regarding {issue}. We are taking our client\'s instructions and will come back to you.');
 const DATES: IssueStep = { id: 'dates', kind: 'dates', label: 'Agree New Dates' };
 const NEGOTIATING: IssueStep = { id: 'negotiating', kind: 'negotiating', label: 'Mark Negotiating' };
@@ -676,7 +678,7 @@ const NOTE = (label = 'Why', required = true): StepField => ({ key: 'note', labe
 /** Hand it to someone in the firm: it stays on the Tasks list, chipped as theirs. */
 const refer = (to: ReferTo, label = `Refer To ${REFER_LABEL[to]}`): IssueStep => ({ id: `refer:${to}`, kind: 'action', label, icon: to === 'mlro' ? 'shield' : 'refer', command: 'update_issue', args: { issueId: '$issue', status: '$status', referredTo: to }, fields: [NOTE('What They Need To Decide')] });
 /** A date it must be dealt with by (the complaint's eight weeks, the grant expected). */
-const deadline = (label: string, days: number): IssueStep => ({ id: `deadline:${label.toLowerCase().replace(/[^a-z]+/g, '_')}`, kind: 'action', label, icon: 'calendar', command: 'update_issue', args: { issueId: '$issue', status: '$status' }, fields: [{ key: 'resolveBy', label: 'Date', type: 'date', required: true, inWorkingDays: days }, NOTE('Note', false)] });
+const deadline = (label: string, days: number | null): IssueStep => ({ id: `deadline:${label.toLowerCase().replace(/[^a-z]+/g, '_')}`, kind: 'action', label, icon: 'calendar', command: 'update_issue', args: { issueId: '$issue', status: '$status', dateLabel: label }, fields: [{ key: 'resolveBy', label: 'Date', type: 'date', required: true, ...(days ? { inWorkingDays: days } : {}) }, NOTE('Note', false)] });
 const closeCase = (reason: AbandonReasonLike, label = 'Close The Case'): IssueStep => ({ id: `close:${reason}`, kind: 'action', label, icon: 'stop', command: 'abandon_matter', args: { reason }, fields: [{ key: 'detail', label: 'Why', type: 'note', required: true }], danger: true, confirm: 'The case stops: nothing more is sent or chased, and any money held is accounted for on the Tasks list.' });
 const TAKE_OVER: IssueStep = { id: 'take_over', kind: 'action', label: 'Take Over Manually', icon: 'pause', command: 'mark_manual_handling', fields: [{ key: 'reason', label: 'Why', type: 'note', required: true }], log: 'Taken over by hand' };
 /** An ID check for the person it is about when they have their own check on the case (a co-client, a donor, an attorney); otherwise the clients'. */
@@ -725,11 +727,11 @@ const STEPS_BY_KIND: Partial<Record<IssueKind, IssueStep[]>> = {
     deadline('Exchange Deadline', 20), ACCEPTS('Client Advised In Writing'),
   ],
   auction_conditions: [
-    msg('client', 'Report On The Legal Pack', 'Report on the auction legal pack before the sale: the buyer is bound on the fall of the hammer, completion is usually 20 working days later, the special conditions, the buyer\'s premium and costs, and that the mortgage and funds must be ready', 'Before the auction: you are bound when the hammer falls, completion is usually 20 working days later, and the special conditions and buyer\'s fees apply. Your funds and any mortgage must be ready.'),
+    msg('client', 'Report On The Legal Pack', 'Report on the auction legal pack before the sale: in a traditional auction the buyer is bound on the fall of the hammer and completion is usually 20 working days later; in a modern-method auction they pay a reservation fee and are bound only when contracts are exchanged, but lose the fee if they pull out or run out of time; then the special conditions, the buyer\'s premium and costs, and that the mortgage and funds must be ready', 'Before you bid: in a traditional auction you are bound when the hammer falls and completion is usually 20 working days later. In a modern-method (online, reservation fee) auction you are bound only when contracts are exchanged, but you lose the fee if you pull out or run out of time. Either way the special conditions and buyer\'s fees apply, and your funds and any mortgage must be ready.'),
     POF, EVIDENCE('Upload The Signed Memorandum'), deadline('Completion Due', 20),
   ],
   isa_bonus: [
-    msg('client', 'Tell The Client How The Bonus Is Claimed', 'Tell the client how the ISA bonus reaches completion: for a Lifetime ISA we ask the ISA manager for the funds in good time (they can take 15 working days); for a Help to Buy ISA we send the closing statement and the bonus is claimed after completion', 'Your ISA bonus: we will ask your ISA manager for the funds in good time before completion. Please make sure the account details we hold are right.'),
+    msg('client', 'Tell The Client How The Bonus Is Claimed', 'Tell the client how the ISA bonus reaches completion: for a Lifetime ISA we ask the ISA manager for the funds in good time (they can take 15 working days); for a Help to Buy ISA we send the closing statement and we claim the bonus before completion, so it arrives in time (it cannot be used for the exchange deposit)', 'Your ISA bonus: we will ask your ISA manager for the funds in good time before completion. Please make sure the account details we hold are right.'),
     EVIDENCE('Upload The Bonus Confirmation'), deadline('Claim By', 10),
   ],
   second_charge_consent: [
@@ -738,7 +740,7 @@ const STEPS_BY_KIND: Partial<Record<IssueKind, IssueStep[]>> = {
   ],
   shared_ownership_terms: [
     ENQUIRY, EVIDENCE("Upload The Provider's Consent"),
-    msg('client', 'Explain The Shared Ownership Lease', 'Explain the shared ownership lease plainly: the share bought, the rent on the rest, staircasing, the provider\'s right to find a buyer first, repairs, and the service charge', 'We explain the shared ownership lease here: the share you own, the rent on the rest, buying more shares later, and selling.'),
+    msg('client', 'Explain The Shared Ownership Lease', 'Explain the shared ownership lease plainly: the share bought, the rent on the rest, staircasing, the provider\'s right to find a buyer first, repairs, and the service charge', "You are buying a share of the property under a shared ownership lease. You own that share and pay rent to the housing provider on the rest; the rent normally goes up each year as the lease says. You pay the service charge and, in most leases, the repairs in full, not just for your share. You can usually buy more shares later at the market value then (staircasing), and pay a valuation and legal fees each time. If you sell, the provider normally has a set time to find a buyer first. If you fall behind with the rent you can lose the home and the share you bought.\n\nPlease tell us if anything here is not what you expected."),
     ACCEPTS('Client Advised In Writing'),
   ],
   unrepresented_counterparty: [
@@ -753,7 +755,12 @@ const STEPS_BY_KIND: Partial<Record<IssueKind, IssueStep[]>> = {
     msg('client', 'Explain The Discount Repayment', 'Explain the right to buy terms: the discount repayable if the property is sold within five years (on a sliding scale), the landlord\'s right of first refusal for ten years, and any service charge estimates', 'If you sell within five years some of the discount must be repaid, and for ten years the landlord must be offered the property first.'),
     ACCEPTS('Client Advised In Writing'),
   ],
-  flying_freehold: [ENQUIRY, INDEMNITY, outcome('Record A Deed Of Easements', 'deed_or_declaration'), TELL_LENDER, LENDER_OK, ACCEPTS('Client Advised In Writing')],
+  flying_freehold: [
+    msg('seller_solicitor', 'Ask What Protects It', 'Ask how much of the property overhangs or lies under the neighbour, for the deed giving support, shelter and access for repair, and who insures each part', 'Part of the property lies over or under the neighbouring one: {issue}. Please send the deed that gives rights of support, shelter and access for repairs, with matching promises from both owners, and tell us how large the part is and how each part is insured.'),
+    done('Share Of The Floor Area Worked Out', 'Percentage, And Who Measured It', 'doc'),
+    msg('client', 'Explain A Flying Freehold', 'Explain that the part over or under the neighbour depends on them keeping theirs in repair, that some lenders refuse, and that the surveyor should look at it', 'Part of this property sits over or under the house next door: {issue}. It depends on your neighbour looking after their part, and some lenders will not accept it. Please ask your surveyor to look at it. We are checking what rights protect you.'),
+    TELL_LENDER, LENDER_OK, outcome('Record A Deed Of Easements', 'deed_or_declaration'), INDEMNITY, ACCEPTS('Client Advised In Writing'),
+  ],
   commonhold_terms: [ENQUIRY, EVIDENCE('Upload The Community Statement'), TELL_LENDER, LENDER_OK, ACCEPTS('Client Advised In Writing')],
   sdlt_basis: [
     msg('client', 'Ask The Client The Tax Questions', 'Ask the client the questions the tax basis turns on (other property owned worldwide, a home being replaced, residence, how the property is used), plainly', 'To work out the tax correctly, please tell us about any other property you or your spouse own anywhere, whether this replaces your main home, and whether you have lived in the UK for the last year.'),
@@ -772,7 +779,7 @@ const STEPS_BY_KIND: Partial<Record<IssueKind, IssueStep[]>> = {
     EVIDENCE("Upload The Evidence Of The Power Of Sale"), INDEMNITY, ACCEPTS('Client Advised In Writing'),
   ],
   equity_loan_redemption: [
-    msg('client', 'Ask The Client To Start The Redemption', 'Ask the client to book an independent RICS valuation and apply to redeem the equity loan through the redemption portal now, since the statement is needed before exchange and the valuation lasts three months', 'Your Help to Buy equity loan is repaid from the sale. Please book an independent RICS valuation and apply to redeem through the redemption portal now, and let us know when you have done so.'),
+    msg('client', 'Ask The Client To Start The Redemption', 'Ask the client to book an independent RICS valuation and apply to redeem the equity loan through the redemption portal now, since the statement is needed before exchange and the valuation lasts three months', 'Your Help to Buy equity loan is repaid when this completes, as a share of what the property is worth then rather than the sum you borrowed. Please book an independent RICS valuation and apply to redeem through the redemption portal now, and let us know when you have done so.'),
     outcome('Upload The Redemption Statement', 'received', 'money'), deadline('Valuation Expires', 60), ACCEPTS('Client Advised In Writing'),
   ],
   undervalue_transfer: [
@@ -782,7 +789,7 @@ const STEPS_BY_KIND: Partial<Record<IssueKind, IssueStep[]>> = {
   ],
   lease_defect: [ENQUIRY, outcome('Record A Deed Of Variation', 'deed_of_variation'), INDEMNITY, TELL_LENDER, LENDER_OK],
   short_lease: [
-    msg('client', 'Advise On The Short Lease', 'Advise the client plainly on the short lease: its effect on value and on mortgaging and selling later; that they can extend after two years\' ownership, or the seller can serve the statutory notice now and assign its benefit; the likely premium', 'The lease has {issue}. This affects the value and future mortgages. It can be extended: either the seller serves the notice now and passes it to you, or you can after two years.'),
+    msg('client', 'Advise On The Short Lease', 'Advise the client plainly on the short lease: its effect on value and on mortgaging and selling later; that they can claim an extension as soon as they are registered as owner (the two-year wait ended on 31 January 2025), or the seller can serve the statutory notice now and assign its benefit; the likely premium, higher under 80 years', 'The lease has {issue}. This affects the value and future mortgages. It can be extended: either the seller serves the notice now and passes it to you, or you can claim one as soon as you are registered as the owner.'),
     ENQUIRY, outcome('Record The Lease Extended', 'lease_extended'), TELL_LENDER, REDUCE, ACCEPTS('Client Advised In Writing'),
   ],
   service_charge_issue: [ENQUIRY, outcome('Record A Retention', 'retention_agreed', 'money'), REDUCE, ACCEPTS('Client Advised In Writing')],
@@ -859,7 +866,7 @@ const STEPS_BY_KIND: Partial<Record<IssueKind, IssueStep[]>> = {
   trust_client: [outcome('Upload The Trust Deed', 'evidence_provided'), ID_CHECK, refer('partner')],
   charity_terms: [outcome('Upload The Section 117 Certificate', 'evidence_provided'), refer('partner')],
   related_party: [refer('partner'), msg('lender', 'Tell The Lender', 'Tell the lender the buyer and seller are related, as the Lenders\' Handbook requires, and ask whether they still lend', 'We report that the buyer and seller are related. Please confirm you are content to proceed.'), outcome('Upload The Lender\'s Answer', 'lender_confirmed')],
-  referral_fee: [msg('client', 'Tell The Client About The Fee', 'Tell the client in writing about the referral fee: who receives it and how much, and that it does not change our advice', 'We have a referral arrangement for your matter: we explain it here so you know who is paid what. It does not affect our advice to you.'), outcome('Record It Disclosed', 'evidence_provided', 'check')],
+  referral_fee: [msg('client', 'Tell The Client About The Fee', 'Tell the client in writing about the referral fee: who receives it and how much, and that it does not change our advice', 'Your matter was referred to us by [name of the introducer]. We pay them a referral fee of [amount]. You do not pay this on top of our charges, and it does not affect the advice we give you. You are free to use another firm.'), outcome('Record It Disclosed', 'evidence_provided', 'check')],
   retention_held: [outcome('Record The Release', 'received', 'money'), deadline('Release By', 20)],
   third_party_consent: [outcome('Upload The Consent', 'consent_obtained'), ASK_OTHER_SIDE, deadline('Consent Expected By', 15)],
   occupier_consent: [outcome('Upload The Signed Consent', 'consent_obtained'), msg('client', 'Ask The Client', 'Ask the seller (through their solicitor if we act for the buyer) for the occupier to sign the occupier\'s consent form', 'Every adult living at the property must sign a form agreeing to leave on completion. Please arrange for it to be signed.'), FATAL],
@@ -939,6 +946,209 @@ const STEPS_BY_KIND: Partial<Record<IssueKind, IssueStep[]>> = {
  * handled like a missed completion, though both are completion failures). Keyed by the event (issue.event).
  */
 const STEPS_BY_EVENT: Record<string, IssueStep[]> = {
+  // ── People (record_party_event; people.ts gives each its tag) ──
+  // The other side has died, or cannot instruct: their solicitor answers, never our client.
+  died_other: [
+    msg('seller_solicitor', 'Ask Who Acts For The Estate', "Ask the other side's solicitor who the personal representatives are, whether the grant has been applied for and when it is expected, and whether the estate will proceed", 'We were sorry to hear of the death of your client. Please confirm who the personal representatives are, when the grant is expected, and whether the estate will proceed on the agreed terms.'),
+    msg('client', 'Tell The Client', 'Tell the client the other party has died, that nothing can be signed on their side until the grant of probate is issued, and that we are asking when that will be', 'We are sorry to tell you that the other party to your transaction has died. Nothing can be signed on their side until the grant of probate is issued. We have asked their solicitor when that will be and will tell you as soon as we know.'),
+    outcome('Upload The Grant', 'grant_obtained'), deadline('Grant Expected By', 40), DATES, FATAL,
+  ],
+  capacity_other: [
+    msg('seller_solicitor', 'Ask Who Can Sign', "Ask the other side's solicitor who has authority to act for their client (a registered lasting power of attorney or a deputy order), for a certified copy, and when they will be able to sign", 'We understand your client is no longer able to give instructions. Please confirm who has authority to act and send a certified copy of the registered power of attorney or the Court of Protection order.'),
+    msg('client', 'Tell The Client', 'Tell the client the other party cannot sign at present, that someone with legal authority must act for them, and that this can take time', 'The other party to your transaction cannot sign for themselves at present, so someone with legal authority must act for them. We have asked their solicitor who that is and how long it will take.'),
+    outcome('Upload Their Authority', 'attorney_verified'), deadline('Authority Expected By', 40), DATES, FATAL,
+  ],
+  insolvent_other: [
+    msg('seller_solicitor', 'Ask Who Can Deal With The Property', "Ask whether a trustee in bankruptcy, liquidator or the Crown now has their client's property or contract, and for that person's authority", 'Please confirm whether a trustee in bankruptcy or liquidator now acts for your client, and send evidence of their appointment and authority to proceed.'),
+    msg('client', 'Tell The Client', 'Tell the client the other party is insolvent, that we will not exchange or pay any money until we know who can lawfully deal, and not to commit to further costs', 'The other party to your transaction appears to be insolvent. We will not exchange contracts or pay any money until we know who can lawfully deal with the property. Please do not commit to any further costs for now.'),
+    outcome('Upload The Clear Search', 'insolvency_cleared'), EVIDENCE('Upload The Trustee Or Liquidator\'s Authority'), refer('partner'), FATAL,
+  ],
+  insolvent_ours: [
+    msg('client', 'Ask For The Trustee\'s Details', 'Ask the client for the bankruptcy order (or the appointment of the liquidator), the trustee or Official Receiver\'s contact details and their reference, and explain we can only act on the trustee\'s instructions', 'We understand a bankruptcy or insolvency order has been made. Please send us the order and the details of your trustee or the Official Receiver. We cannot exchange or pay out any money until we have heard from them.'),
+    done('Trustee Or Official Receiver Contacted', 'Who, Their Reference', 'people'),
+    outcome('Upload The Clear Search', 'insolvency_cleared'), EVIDENCE('Upload The Trustee\'s Authority'), refer('partner'), FATAL,
+  ],
+  capacity_lost: [
+    outcome('Upload The LPA Or Deputy Order', 'attorney_verified'),
+    done('Family Or Attorney Contacted', 'Who, And What They Hold', 'people'),
+    deadline('Order Expected By', 60), refer('partner'), TAKE_OVER,
+  ],
+  capacity_doubt: [
+    done('Client Seen On Their Own', 'When, And How They Understood It', 'people'),
+    EVIDENCE('Upload The Medical Evidence Of Capacity'),
+    outcome('Upload The LPA Or Deputy Order', 'attorney_verified'),
+    refer('partner'), TAKE_OVER,
+  ],
+  donor_died: [
+    done('Attorney Told The Power Has Ended', 'Who You Told And When', 'people'),
+    msg('seller_solicitor', 'Tell The Other Side', "Tell the other side our client has died, that the power of attorney has ended and the personal representatives will act once they have the grant", 'We are sorry to tell you that our client has died. The power of attorney has ended and the personal representatives will act once the grant has been issued. We will let you know the expected timing.'),
+    outcome('Upload The Grant', 'grant_obtained'), deadline('Grant Expected By', 40), TAKE_OVER,
+  ],
+  // We cannot reach our own client: try them, tell the other side only that we await instructions.
+  uncontactable: [
+    done('Every Number And Address Tried', 'What You Tried And When', 'people'),
+    msg('client', 'Write To The Client', 'Ask the client to contact us urgently, say what is waiting on them and what happens if we do not hear by a date', 'We have been trying to reach you about your transaction. We cannot go any further without hearing from you, so please call or reply as soon as you can.'),
+    msg('estate_agent', 'Ask The Agent', 'Ask the agent whether they have been in touch with our client and to ask them to call us', 'We have not been able to reach our client. If you are in touch with them, please ask them to call us today.'),
+    msg('seller_solicitor', 'Tell The Other Side We Await Instructions', "Tell the other side only that we are awaiting our client's instructions; do not say we cannot reach them", "We are awaiting our client's instructions and will come back to you as soon as we have them."),
+    deadline('Hear From Them By', 5), outcome('Client Has Been In Touch', 'proceeding_confirmed', 'check', true), FATAL,
+  ],
+  // The client's own authority first: what they tell us is confidential until they agree, and we cannot act for the lender if they refuse.
+  withhold_from_lender: [
+    msg('client', 'Explain We Must Tell The Lender', 'Explain that we also act for the lender and must tell it anything that affects its decision to lend; that we need the client\'s written agreement to do so; and that without it we must stop acting for the lender and may have to stop acting for them', 'We also act for your lender and must tell it anything that could affect its decision to lend. Please confirm in writing that we may do so. If you do not agree, we cannot continue to act for the lender and may not be able to act for you.'),
+    done('Client Agrees We Tell The Lender', 'How And When They Agreed', 'check'),
+    msg('lender', 'Report It (Once The Client Agrees)', "Report the point to the lender, now the client has agreed, and ask for its instructions", 'We report the following, with our client\'s agreement: {issue}. Please confirm your instructions.'),
+    LENDER_OK, refer('colp'), closeCase('conflict', 'Stop Acting'),
+  ],
+  sanctions_designated: [
+    refer('mlro'),
+    done('Reported To OFSI', 'Reference And When', 'shield'),
+    done('Money Held Frozen', 'Amount And Ledger', 'pause'),
+    EVIDENCE('Upload The OFSI Licence Or The Cleared Match'), TAKE_OVER, closeCase('aml', 'Stop Acting'),
+  ],
+  cash_paid_in: [
+    refer('mlro'),
+    done('Cash Refused Or Returned To The Payer', 'Amount, To Whom, How', 'money'),
+    msg('client', 'Tell The Client We Do Not Take Cash', 'Tell the client the firm does not accept cash and that the money must come by bank transfer from an account in their own name; do not say anything about a report', 'We cannot accept cash. Please send any money by bank transfer from an account in your own name.'),
+    EVIDENCE('Upload The Evidence'), closeCase('aml', 'Stop Acting'),
+  ],
+  instructing_for_client: [
+    done('Phoned The Client On A Number We Hold', 'What They Said', 'people'),
+    msg('client', 'Ask The Client To Confirm', 'Write to the client at the address we verified: someone else is giving us instructions for them; ask them to confirm in writing what they want and whether that person may speak for them', 'Someone else has been giving us instructions on your behalf. Please confirm in writing what you would like us to do, and whether you would like us to speak to them.'),
+    EVIDENCE("Upload The Client's Written Authority"), refer('mlro'), refer('partner'),
+  ],
+  third_party_payment: [
+    msg('client', 'Tell The Client Who We Can Pay', 'Explain we can only pay out what belongs to the transaction, and that the balance goes to the client\'s own account; ask why they want someone else paid', 'We can only make payments that are part of your transaction, and we send any balance to your own bank account. Please tell us why you would like someone else to be paid.'),
+    refer('mlro'), EVIDENCE('Upload The Reason And The Approval'),
+    outcome('Refused: Paid To The Client Only', 'other', 'stop', true),
+  ],
+  gift_lost: [
+    msg('client', 'Ask How The Gap Will Be Filled', 'Tell the client the gift is no longer coming, how much is now missing, and ask how they will replace it and when; say that new money needs its own evidence', 'The gift towards your purchase is no longer available, so we need to know how the gap will be filled and when. Any new money will need its own evidence of where it came from.'),
+    POF,
+    msg('lender', 'Tell The Lender', 'Tell the lender the source of the deposit has changed and ask whether the offer stands', "The source of our client's deposit has changed: {issue}. Please confirm whether the offer stands."),
+    deadline('Replacement Money By', 10), outcome('Record The Money In', 'funds_in_place', 'money'), refer('partner'),
+  ],
+  fee_dispute: [
+    msg('client', 'Reply About The Bill', 'Acknowledge that the client disputes the bill, say which part is held until it is agreed, and explain how to complain (and the Legal Ombudsman)', 'Thank you for telling us you are unhappy with our bill. We will not take the disputed amount from your money until it is agreed. We will review it and write to you; if you are not satisfied you can use our complaints procedure and then the Legal Ombudsman.'),
+    done('Disputed Amount Held Back', 'Amount', 'money'), refer('partner', 'Refer To The Complaints Partner'),
+    EVIDENCE('Record What Was Agreed'), deadline('Final Response Due', 40),
+  ],
+  // ── Selling at auction: our client's pack, and what the hammer binds them to ──
+  tax_refund_dates: [
+    msg('client', 'Tell The Client The Dates', 'Tell the client in writing exactly when and how they can claim the extra tax back, that the claim is theirs to make after our file is closed, and to put the date in their diary', 'You may be able to claim some of the tax you paid back. {dates} Our file will be closed by then, so please keep this email and put the date in your diary.'),
+    outcome('Client Has The Dates', 'other', 'check', true),
+  ],
+  no_survey: [
+    msg('client', 'Advise On Having No Survey', "Tell the client in writing that they have chosen not to have a survey, that a lender's valuation is not one, that the seller need not point out defects, and that anything a survey would have found is theirs to pay for after exchange; they can still book one before exchange", 'You have told us you do not want a survey. Please be aware that a lender\'s valuation is not a survey, that the seller does not have to tell you about defects, and that after exchange any defect is yours to put right. You can still book a survey before we exchange.'),
+    outcome('Advised: No Survey', 'accepted_as_is', 'check', true), deadline('Survey Booked For', 5),
+  ],
+  insurance_terms: [
+    msg('client', 'Ask For The Policy To Be Corrected', 'Ask the client (or their broker) to have the buildings insurance corrected: every buyer insured, the lender\'s interest noted, cover starting by completion; and to send the new schedule', 'Your buildings insurance needs a change before we can complete: {issue}. Please ask your insurer to correct it and send us the new schedule.'),
+    outcome('Policy Corrected', 'other', 'check', true), deadline('Corrected Schedule By', 3),
+  ],
+  register_wrong: [
+    done('Correction Applied For', 'The HM Land Registry reference', 'doc'),
+    msg('lender', 'Tell The Lender', 'Tell the lender what is wrong on the register, whether its charge is affected, and that we have applied to correct it', 'The register was completed with an error: {issue}. We are applying to HM Land Registry to correct it and will send you the corrected copy.'),
+    msg('client', 'Tell The Client', 'Tell the client in plain words what is wrong on the register, that they own the home all the same, and that we are having it corrected', 'HM Land Registry has registered your application, but there is a mistake to put right: {issue}. We are having it corrected and will send you the corrected copy.'),
+    deadline('Expect The Corrected Register By', 20),
+    EVIDENCE('Upload The Corrected Register'),
+  ],
+  os1_again: [
+    done('Fresh Priority Search Made', 'The OS1 result: reference and the day priority ends', 'search'),
+    EVIDENCE('Upload The New Search Result'),
+  ],
+  os1_new_entry: [
+    msg('seller_solicitor', 'Ask For It To Be Removed Or Explained', 'Raise the new entry on the register as a requisition on title: what it is, and that it must be removed or dealt with at completion', 'Our priority search shows an entry that was not on the official copies: {issue}. Please explain it and confirm it will be removed or dealt with on or before completion.'),
+    msg('lender', 'Report It To The Lender', 'Report the new register entry to the lender, what we have asked the seller to do about it, and ask whether it will still lend', 'Our priority search shows a new entry on the title: {issue}. We have asked the seller to deal with it. Please confirm whether you are content to proceed.'),
+    msg('client', 'Tell The Client', 'Tell the client something new has appeared on the title, what it means for completion, and what we have asked for', 'A new entry has appeared on the title since we first checked it: {issue}. We have asked the seller to deal with it and will not complete until it is safe to.'),
+    EVIDENCE('Removed Or Explained: Upload The Reply'),
+  ],
+  charges_uncovered: [
+    msg('seller_solicitor', 'Ask For An Undertaking On Each Charge', 'Ask the seller\'s solicitor to undertake to redeem every charge listed, or to hand over the DS1 (or the lender\'s own release) at completion', 'Your replies do not cover every charge on the register: {issue}. Please confirm in writing, charge by charge, that you undertake to redeem it and send us the discharge, or that the release will be handed over at completion.'),
+    EVIDENCE('Every Charge Covered: Upload The Reply'),
+    refer('partner'),
+  ],
+  redeem_direct: [
+    msg('seller_solicitor', 'Ask The Seller For Their Redemption Statement', 'Ask the seller, who has no solicitor, for their lender\'s redemption statement for the completion date, and explain that their mortgage is paid straight to the lender out of the price. Suggest they take independent legal advice: we act only for the buyer', 'You have no solicitor, so at completion we must pay your mortgage straight to your lender out of the price. Please send us a redemption statement from your lender worked to the completion date. We act only for the buyer, so please take your own legal advice.'),
+    msg('lender', 'Tell Our Lender How The Charges Come Off', 'Tell the lender the seller is not represented, so there is no undertaking, and that the redemption money will be paid direct to the seller\'s lender with the discharge obtained before the balance is released', 'The seller has no solicitor, so no undertaking to redeem can be given. We propose to pay the seller\'s lender directly against its redemption statement and obtain the discharge before releasing the balance. Please confirm you agree.'),
+    EVIDENCE('Upload The Redemption Statement'),
+    outcome('Agreed How It Is Redeemed', 'other', 'check', true),
+    refer('partner'),
+  ],
+  sdlt_amended_up: [
+    msg('client', 'Ask The Client For The Extra Tax', 'Ask the client for the extra Stamp Duty and interest now due, say why the return was amended, and by when it is needed', 'Your Stamp Duty return has been amended and more tax is due: {issue}. HMRC charges interest until it is paid, so please let us have the money as soon as you can. We will never send new bank details by email: call us on the number you already have to check them.'),
+    deadline('Expect The Money By', 5),
+    outcome('Paid To HMRC', 'other', 'check', true),
+    refer('partner'),
+  ],
+  client_away: [
+    msg('client', 'Have Them Sign Before They Go', 'Ask the client to sign and return the document before they go away (we hold it undated until they authorise its use), and to tell us how to reach them while away', 'You are away over an important date on your transaction: {issue}. Please sign and return the documents we have sent you before you go. We hold them, undated, until you tell us to use them.'),
+    msg('seller_solicitor', 'Propose Another Date', 'Ask the other side to agree a different date because our client is away', 'Our client is away over the proposed date. Please let us know whether your client can agree a different date.'),
+    outcome('Signed Before They Left', 'evidence_provided', 'check', true),
+    outcome('An Attorney Will Sign', 'other', 'check', true),
+  ],
+  sdlt_difference: [
+    msg('client', 'Explain The Tax Figure', 'Explain to the client why the tax filed differs from the estimate on their completion statement, and what happens to the difference (we return what was overpaid, or need the shortfall now because HMRC charges interest)', 'The Stamp Duty on your return is different from the estimate on your completion statement: {issue}. We will settle the difference with you.'),
+    outcome('Settled With The Client', 'other', 'check', true),
+  ],
+  statement_changed: [
+    msg('client', 'Send The New Figure', 'Tell the client the completion statement has changed, the new balance, why, and what they need to do and by when', 'The figure on your completion statement has changed: {issue}. We are sending the new statement with this.'),
+    outcome('Client Has The New Figure', 'other', 'check', true),
+  ],
+  long_completion: [
+    LENDER_OK,
+    msg('client', 'Confirm The Long Gap With The Client', 'Confirm to the client the completion date, that the contract binds them until then, that the building must stay insured for the whole period, and that they must not change jobs or borrow without telling us', 'Completion is some months after exchange. You are bound by the contract until then, so please keep the building insured and tell us straight away if anything about your mortgage, job or plans changes.'),
+    outcome('Everything Lasts Until Completion', 'other', 'check', true), DATES,
+  ],
+  auction_won: [
+    msg('client', 'Tell The Client They Are Bound', 'Tell the client the contract is binding from the hammer, the completion date, that the building is at their risk so insurance is needed today, and what we need from them now (the balance, the mortgage deed, their mortgage offer)', 'Your bid was accepted, so you are now bound to buy. Please insure the building today: it is at your risk from now. We will send you what to sign and the amount to pay before the completion date.'),
+    EVIDENCE('Upload The Signed Memorandum'),
+    outcome('Insured And On The Timetable', 'evidence_provided', 'check', true),
+  ],
+  auction_not_sold: [
+    msg('client', 'Ask The Client What They Want To Do', 'Ask the client what they want to do now the auction has passed: make or consider an offer, enter another auction, or stop, and what stopping costs', 'The auction has passed without a sale to or by you. Please tell us whether you want to make or consider an offer now, go to another auction, or stop here.'),
+    outcome('Going Ahead Another Way', 'proceeding_confirmed', 'check', true), closeCase('other', 'Close The Case: Nothing More To Do'),
+  ],
+  auction_sale: [
+    msg('client', 'Explain The Auction To The Seller', 'Explain that in a traditional auction the sale is binding when the hammer falls and completion is usually 20 working days later; in a modern-method auction the buyer pays a reservation fee for a period in which to exchange, and nobody is bound to the sale until contracts are exchanged; then who pays which fees, and what we need to finish the legal pack before it is published', 'In a traditional auction you are bound to sell when the hammer falls, and completion is usually 20 working days later. In a modern-method auction the buyer pays a reservation fee and the sale is binding only when contracts are exchanged. Before the auction we need to finish the legal pack, so please send us anything we have asked for as soon as you can.'),
+    done('Legal Pack Sent To The Auctioneer', 'When', 'doc'),
+    EVIDENCE('Upload The Signed Memorandum'), deadline('Completion Due', 20), outcome('Not Sold: The Lot Was Withdrawn Or Missed Its Reserve', 'other', 'stop', true),
+  ],
+  // Our own client acts as executor, or has adults at home who are not buying, or shows on the K16: ours to ask, whoever we act for.
+  executor_client: [
+    outcome('Upload The Grant', 'grant_obtained'),
+    msg('client', 'Ask The Executors For The Grant', 'Ask the executors when the grant of probate (or letters of administration) is expected and for a copy when it issues', 'Please let us know when you expect the grant of probate (or letters of administration) to issue, and send us a copy as soon as you have it.'),
+    deadline('Expected Grant Date', 40), TAKE_OVER,
+  ],
+  occupier_ours: [
+    msg('client', 'Send The Occupier Consent Form', "Tell the client their lender needs every adult who will live there and is not a borrower to sign a consent form putting the lender's rights first, and that they should take independent advice before signing", 'Your lender needs every adult who will live at the property, but is not on the mortgage, to sign a consent form. It puts the lender\'s rights before theirs, so they should take independent legal advice before signing.'),
+    done('Occupier Took Independent Advice', 'Who Advised Them And When', 'people'),
+    outcome('Upload The Signed Consent', 'consent_obtained'), TELL_LENDER,
+  ],
+  k16_entry: [
+    done('Full Entry Compared With The Client', 'Date Of Birth, Addresses, Occupation', 'search'),
+    msg('client', 'Ask The Client To Confirm It Is Not Them', 'Ask the client to confirm in writing whether the bankruptcy entry is theirs, and for their previous names and addresses', 'A routine search has shown a bankruptcy entry in a name like yours. Please confirm in writing whether it is you, and list your previous names and addresses for the last ten years.'),
+    outcome('A Different Person: Record The Evidence', 'insolvency_cleared', 'check', true),
+    msg('lender', 'Report It To The Lender', 'Report that the bankruptcy search shows an entry that is, or may be, the borrower, and ask for written instructions; do not draw the advance', 'A bankruptcy search against our client shows an entry: {issue}. Please let us have your written instructions. We will not draw the advance until we do.'),
+    refer('partner'), FATAL,
+  ],
+  acting_both_sides: [
+    refer('colp', 'Ask The COLP Whether We Can Act'),
+    msg('client', "Ask For The Client's Informed Consent", 'Explain the firm is also asked to act for the other party, what that means (separate lawyers in the firm, what we could not tell them, that we must stop if their interests conflict) and ask for their written consent or to choose another firm', 'We have also been asked to act for the other party. We can only do so if you both agree in writing, separate lawyers act for each of you and your interests do not conflict. You are free to use another firm. Please tell us what you would like to do.'),
+    outcome("Upload Both Clients' Consents", 'consent_obtained'),
+    done('Separate Lawyers And Files Set Up', 'Who Acts For Whom', 'shield'), closeCase('conflict', 'Stop Acting'),
+  ],
+  // The points the property forms raise, in one letter: of the seller's solicitor when we buy, of our client when we sell.
+  forms_points: [
+    msg('seller_solicitor', 'Send The Points As Enquiries', "Raise every numbered point from the property forms as an enquiry, each asking for the document or the answer that would settle it, keeping the numbering", 'We have reviewed the property forms and raise the following. Please answer each point and send the documents that support it.\n\n{points}'),
+    EVIDENCE('Upload Their Answers'), ENQUIRY,
+    msg('client', 'Tell The Client', 'Tell the client in plain words what the seller has disclosed on the forms, what we are asking about, and what could matter to them', 'The seller\'s forms raise some points we are asking about:\n\n{points}\n\nWe will tell you what they say and whether anything affects your decision.'),
+    REDUCE, ACCEPTS('Client Advised In Writing'),
+  ],
+  forms_points_sale: [
+    msg('client', 'Ask The Client For The Documents', 'Ask the client for the document or answer behind every numbered point on their property forms, keeping the numbering', 'Thank you for your property forms. The buyer will ask about the following, so please send us what you have on each.\n\n{points}'),
+    EVIDENCE('Upload Their Documents'), deadline('Answers Due', 5),
+    outcome('Checked: Ready To Send', 'evidence_provided', 'check', true),
+  ],
   // ── The deal (record_deal_event) ──
   // Buying a property with a tenant in it: vacant possession on the day, or the tenancy taken over properly.
   sitting_tenant: [
@@ -950,7 +1160,8 @@ const STEPS_BY_EVENT: Record<string, IssueStep[]> = {
   ],
   sitting_tenant_sale: [
     msg('client', 'Ask The Client About The Tenancy', 'Ask the client for the tenancy agreement, the deposit protection certificate, the safety certificates, and what notice the tenant has been given (if the sale is with vacant possession)', 'There is a tenant in the property. Please send us the tenancy agreement, the deposit protection certificate and the gas safety, EPC and electrical certificates, and tell us what notice the tenant has been given and when they will leave.'),
-    done('Notice Served On The Tenant', 'Which Notice, Served When'),
+    msg('client', 'Explain Selling With The Tenant Gone', 'Explain how vacant possession is obtained from an assured tenant in England since 1 May 2026: section 21 has gone; the sale ground is Ground 1A, with at least four months\' notice that cannot end in the first 12 months of the tenancy, then a court order if the tenant does not go, and a ban on re-letting or marketing to let afterwards; that we should not exchange with vacant possession until the tenant has left; and that selling with the tenant in place is the alternative', 'To sell the property empty, the tenant has to be given the right notice. In England this is now at least four months, it cannot end in the first 12 months of the tenancy, and if the tenant does not leave you need a court order, which takes longer. You also cannot re-let the property for a period afterwards. We advise not exchanging contracts until the tenant has gone. You can instead sell with the tenant in place. Please tell us which you prefer.'),
+    done('Notice Served On The Tenant', 'Which Notice, Served When'), deadline('Notice Ends', 85),
     EVIDENCE('Upload The Tenancy And Certificates'),
     msg('seller_solicitor', "Tell The Buyer's Solicitor", "Tell the buyer's solicitor whether the tenant will be gone by completion, or send the tenancy papers if it is sold subject to it", 'We write regarding the tenant in the property. We will confirm the position on vacant possession and send the tenancy papers shortly.'),
   ],
@@ -1232,8 +1443,12 @@ const STEPS_BY_EVENT: Record<string, IssueStep[]> = {
   ],
   // ── Shapes from the leasehold research ──
   'shape:park_home': [
-    msg('seller_solicitor', 'Ask For The Sale Forms', "Ask for the buyer's information form, the written statement (the pitch agreement), the pitch fee and the notice of proposed sale given to the site owner", 'Please send the buyer\'s information form, the written statement, the current pitch fee and a copy of the notice of proposed sale given to the site owner.'),
-    deadline('Site Owner Objection Period Ends (21 Days)', 15),
+    msg('seller_solicitor', 'Ask For The Sale Forms', "Ask for the buyer's information form, the written statement (the pitch agreement) with the date it was made or last assigned, the pitch fee, and, only if it has not been assigned since the 2013 rules (2014 in Wales), the notice of proposed sale", 'Please send the buyer\'s information form, the written statement showing when the agreement was made or last assigned, and the current pitch fee. If the agreement is an older one that has not been assigned since the 2013 rules (2014 in Wales), please also send the notice of proposed sale given to the site owner.'),
+    deadline('Older Agreement Only: Site Owner\'s 21 Days To Object End', 15),
+    done('Agreement Assigned', 'Date, And The Form Used', 'doc'),
+    done('Commission Paid To The Site Owner', 'Amount (Up To 10%), Date And Reference', 'money'),
+    deadline('Notice Of Assignment To The Site Owner By (7 Days After Completion)', 5),
+    done('Notice Of Assignment Given', 'Date, How, And The Site Owner\'s Receipt', 'check'),
     msg('client', 'Advise The Client', 'Advise the client a park home is a chattel on a pitch, not land: no mortgage in the usual way, 10% commission to the site owner on sale, pitch fees rise yearly', 'A park home is not bought like a house: you buy the home and the right to keep it on the pitch. The site owner takes a commission (up to 10%) when it is sold, and the pitch fee rises each year.'),
     ACCEPTS(),
   ],
@@ -1344,6 +1559,10 @@ const STEPS_BY_EVENT: Record<string, IssueStep[]> = {
   'shape:islamic_finance': [
     msg('lender', 'Ask For The Bank\'s Structure And Instructions', "Ask the bank whether it uses Ijara or diminishing musharaka, whether its own solicitors act, and for the lease or co-ownership agreement to complete with the purchase", 'Please confirm the structure of the home purchase plan (Ijara or diminishing musharaka), whether you are separately represented, and send the agreements that complete with the purchase.'),
     done('SDLT Alternative-Finance Relief Planned', 'Who Files, Which Relief', 'money'),
+    done('First Transfer: Seller To The Bank', 'Who Signs, And The Date', 'doc'),
+    done('Lease Or Co-Ownership Agreement Signed', 'Term, Rent And The Option To Buy', 'doc'),
+    done('Both Registrations Planned', 'Bank As Owner, Client\'s Lease And Notice, In Order', 'case'),
+    done('Client Had Independent Advice On The Bank\'s Papers', 'From Whom, And The Date', 'people'),
     msg('client', 'Explain The Structure', 'Explain that the bank (or its company) owns the property while the client pays rent and buys its share, and that insurance (Takaful) and SDLT follow that', 'With a home purchase plan the bank buys the property and you buy its share over time while paying rent. We will explain how this affects the paperwork, Stamp Duty and insurance.'),
     outcome("The Bank's Instructions Received", 'lender_confirmed', 'check', true),
   ],
@@ -1502,7 +1721,7 @@ const STEPS_BY_EVENT: Record<string, IssueStep[]> = {
   payment_misdirected: [
     done('Recall Requested From Our Bank', 'Who You Spoke To And The Reference', 'money'),
     done('Receiving Bank Asked To Freeze It', 'Bank And Reference', 'shield'),
-    done('Reported To Action Fraud', 'Crime Reference Number', 'shield'),
+    done('Reported To Report Fraud', 'Crime Reference Number', 'shield'),
     refer('colp', 'Report To The COLP'),
     done('Insurer Notified', 'Insurer And Reference', 'shield'),
     msg('client', 'Tell The Client', 'Tell the client calmly that completion money was sent to the wrong account, that we are recovering it, that the firm makes good any loss so their money is protected, and that we will confirm a new completion time', 'There has been a problem with the payment for your completion. We are dealing with it now, and the firm will make good any loss. We will confirm the new completion time as soon as we can.'),
@@ -1548,31 +1767,182 @@ const ENQUIRED_OF_SELLER: ReadonlySet<IssueKind> = new Set<IssueKind>(['share_of
 const CLIENT_ONLY: ReadonlySet<IssueGroup> = new Set(['funds_aml']);
 const NO_STEPS: ReadonlySet<IssueKind> = new Set(['file_locked', 'send_failed']);
 
+/** Whose lawyer we are. An owner (a remortgage, a transfer of equity) has no seller to ask. */
+export type StepSide = 'buyer' | 'seller' | 'owner';
+type Ask = [label: string, purpose: string, sentence: string];
 /**
- * The next steps offered on an issue of this kind. Acting for the buyer, a problem with the property
- * is the other side's to answer; acting for the seller, it is our client's (we ask them, and tell the
- * other side we are on it).
+ * What our own client is asked when the property is theirs: selling, the papers the buyer's steps ask the other
+ * side for are our client's to give; on a remortgage there is no other side. By event, then by kind.
  */
-export function issueSteps(kind: IssueKind, side: 'buyer' | 'seller' = 'buyer', event?: string | null): IssueStep[] {
-  if (event && STEPS_BY_EVENT[event]) return STEPS_BY_EVENT[event];
-  const own = STEPS_BY_KIND[kind];
-  // Acting for the seller we answer enquiries, we do not raise them: put it to our client, tell the other side, and keep what settles it.
-  if (own && side === 'seller' && ENQUIRED_OF_SELLER.has(kind)) {
-    const settles = own.filter((x) => x.kind === 'outcome');
-    // Nothing to record but the answer itself: the answer is ours to give, by a date.
-    return [ASK_CLIENT, TELL_OTHER_SIDE, ...(settles.length ? settles : [deadline('Answer Due', 5)]), NEGOTIATING];
-  }
-  if (own) return own;
+const OWNER_ASKS: Record<string, Ask> = {
+  adverse_possession: ['Ask The Client How Long They Have Used It', 'Ask the client how long they (and the owners before them) have used and enclosed the land, whether anyone has objected, and for photographs, so a statutory declaration can be prepared', 'Part of the property is not within your registered title. Please tell us how long you have used it, whether it has been fenced, and whether anyone has ever objected, and send any photographs. We will prepare a statutory declaration for you to sign.'],
+  deeds_lost: ['Ask The Client For The Deeds', 'Ask the client where the deeds were last held (a bank, a lender, a former solicitor), for any copies, and for how long they have owned the property', 'We need the title deeds to your property. Please tell us where they were last kept (a bank, a lender or a former solicitor) and send any copies you have. If they cannot be found you will need to sign a statutory declaration.'],
+  landlord_missing: ['Ask The Client About The Landlord', 'Ask the client when they last heard from the landlord, who they pay ground rent and service charge to, and for the last demand', 'We cannot trace the landlord of your flat. Please tell us when you last heard from them and who you pay, and send the last ground rent or service charge demand you received.'],
+  spray_foam: ['Ask The Client For The Installation Papers', 'Ask the client what foam was used, who installed it and when, for the certificate and guarantee, and whether they would remove it', 'Your roof has spray foam insulation. Please send us the installer\'s details, the certificate and any guarantee, and tell us whether you would be willing to have it removed, as many lenders will not lend against it.'],
+  non_standard_construction: ['Ask The Client How It Is Built', 'Ask the client how the property is built and for any repair certificate or structural report', 'We have been told your property may be of non-standard construction. Please send us any repair certificate or structural engineer\'s report you have.'],
+  occupancy_tie: ['Ask The Client How They Have Met The Condition', 'Ask the client how they have complied with the occupancy condition and since when, and whether they have any certificate of lawful use', 'The planning permission for your property limits who may live there. Please tell us how you have met that condition, and since when, and send any certificate or letter from the council.'],
+  ground_rent_2022: ['Tell The Client The Rent Cannot Be Charged', 'Explain that a ground rent on a lease granted after 30 June 2022 is generally prohibited, ask what they have paid and to whom, and that we will ask the landlord to vary it', 'Your lease charges a ground rent although it was granted after 30 June 2022, when new long leases were limited to a peppercorn. Please tell us what you have paid and to whom; you may be owed it back, and we will ask the landlord to put the lease right.'],
+  first_refusal: ['Ask The Client About The Tenants\' Notices', 'Explain the flat owners have a right of first refusal, that selling without serving section 5 notices is a criminal offence, and ask whether notices have been served', 'The flats in your building are let on long leases, so the flat owners must be offered the freehold first. Selling without doing so is an offence. Please tell us whether any notices have been served and send us copies; if not, we will prepare them.'],
+  rights_of_light: ['Ask The Client What They Know', 'Ask the client about any agreement, dispute or correspondence on rights of light', 'A question about rights of light affects your property. Please send us any deed, agreement or correspondence with your neighbours about it.'],
+  listed_building: ['Ask The Client For Every Listed Building Consent', 'Ask the client to list every alteration made in their ownership and before, and for the listed building consents', 'Your property is listed, so every alteration needed listed building consent. Please list the works done by you (and any you know were done before) and send us the consents.'],
+  private_drainage: ['Ask The Client About The Drainage', 'Ask the client for the type and age of the system, where it discharges, the emptying records and any permit', 'Your property has private drainage. Please tell us what the system is, how old it is and where it drains to, and send us the last emptying receipts and any permit.'],
+  rentcharge: ['Ask The Client For The Rentcharge Receipt', 'Ask the client who collects the rentcharge, the amount, and for the last receipt', 'Your property pays a rentcharge. Please tell us who you pay it to and send us the last demand and receipt.'],
+  estate_charge: ['Ask The Client For The Estate Charge Papers', 'Ask the client who the management company is and for the last demand and accounts', 'Your property pays an estate charge. Please send us the management company\'s details and the latest demand and receipt.'],
+  possessory_title: ['Tell The Client We Can Apply To Upgrade The Title', 'Explain the title is not absolute, ask how they came to own it and for any deeds, and that an upgrade can be applied for once it has been held long enough', 'Your title is registered as less than absolute. Please tell us how you came to own the property and send any old deeds; we may be able to apply to have it upgraded.'],
+  unilateral_notice: ['Ask The Client What It Protects', 'Ask the client about the agreement behind the unilateral notice and whether it has ended', 'There is a notice on your title: {issue}. Please tell us what it is about, whether that arrangement has ended, and send us any papers.'],
+  court_order: ['Ask The Client About The Order', 'Ask the client for the order or claim and where it stands; nothing can be sold until it is dealt with', 'There is a court order or claim registered against your property: {issue}. Please send us the order and tell us where the case stands. We cannot exchange until it is dealt with.'],
+  option_preemption: ['Ask The Client About The Option', 'Ask the client for the option or pre-emption agreement and whether notice has been given under it', 'Someone may have a right to buy your property first: {issue}. Please send us the agreement and tell us whether they have been offered it.'],
+  s157_resale: ['Tell The Client Who They Can Sell To', 'Explain the restriction on selling a former council home in a rural area, and that we need the council\'s consent or a qualifying buyer', 'Your home can only be sold to someone who meets the council\'s local connection rule, or with the council\'s consent. Please tell us anything you know about your buyer\'s connection to the area while we write to the council.'],
+  overage: ['Ask The Client About The Overage', 'Ask the client for the overage deed and who benefits, and whether the sale triggers a payment', 'Your title has an overage or clawback provision: {issue}. Please send us the deed and tell us who it is owed to, so we can check whether this triggers a payment.'],
+  chancel: ['Ask The Client About Chancel Repair', 'Ask the client whether they have ever been asked to contribute and for any policy', 'Your property may be liable to contribute to church repairs. Please tell us whether you have ever been asked to, and send any insurance policy you were given when you bought.'],
+  mines_minerals: ['Ask The Client What They Know', 'Ask the client whether they know of any workings or claims', 'Your title excludes the mines and minerals. Please tell us whether you know of any workings or claims, and send any insurance policy you were given.'],
+  positive_covenant: ['Ask The Client About The Payments', 'Ask the client what they pay under the covenant, to whom, and that nothing is owed', 'Your title carries obligations to maintain or contribute: {issue}. Please tell us what you pay and to whom, and send the last receipt.'],
+  common_land: ['Ask The Client How The Land Is Used', 'Ask the client how the common land affects access and use', 'Part of the land near your property is registered as common land or a village green. Please tell us how you reach the property and whether you have any consent to cross it.'],
+  right_of_way: ['Ask The Client About The Right Of Way', 'Ask the client about the public right of way and any diversion', 'A public right of way crosses or runs beside your property. Please tell us whether it is used and whether it has ever been moved or blocked.'],
+  event_fee: ['Ask The Client About The Exit Fee', 'Ask the client for the lease terms and any statement of the fee payable on this sale', 'Your lease charges a fee when the flat is sold: {issue}. Please send us any statement you have from the landlord; it is usually paid from the sale.'],
+  reversionary_lease: ['Ask The Client For Every Version Of The Lease', 'Ask the client for the original lease and any later deed', 'There is a problem with the dates in your lease. Please send us every version of it you hold, including any deed that changed it.'],
+  lease_extension_notice: ['Ask The Client For The Notice', 'Ask the client for the section 42 notice, the counter-notice and proof of the deposit, so its benefit can be assigned', 'Please send us the lease extension notice, the landlord\'s reply and proof of the deposit you paid, so that we can pass the benefit to the buyer.'],
+  freeholder_dissolved: ['Tell The Client About The Freeholder', 'Explain the freeholder (or management company) has been dissolved and its property has passed to the Crown; ask who insures and manages the building now', 'The freeholder or management company of your building has been dissolved. Please tell us who insures and looks after the building now, and send the latest insurance schedule.'],
+  lease_breach: ['Ask The Client To Settle The Breach', 'Tell the client what the landlord says, and ask for their account and any licence or consent', 'The landlord says there is a breach of your lease: {issue}. Please tell us what happened and send any consent you were given. It needs to be settled before we can exchange.'],
+  enfranchisement_in_progress: ['Ask The Client About The Freehold Purchase', 'Ask the client for the initial notice, the participation agreement and what they have paid', 'The flat owners are buying the freehold. Please send us the notice, the participation agreement and a note of what you have paid, as the buyer must decide whether to join.'],
+  lease_plan_mismatch: ['Ask The Client About The Layout', 'Ask the client whether they altered the flat and for any licence; explain a deed of rectification is needed', 'Your lease plan does not match the flat: {issue}. Please tell us whether you have changed the layout and send any licence from the landlord. A corrected plan signed by the landlord may be needed.'],
+  bsa_non_qualifying: ['Ask The Client For The Building Safety Papers', 'Ask the client for the leaseholder deed of certificate, when they bought, whether it was their main home on 14 February 2022 and how many properties they owned then', 'Your lease may not have the Building Safety Act protections. Please tell us whether the flat was your main home on 14 February 2022 and how many other properties you owned then, and send any certificate from you or the landlord.'],
+  bsa_landlord_certificate: ['Tell The Client The Certificate Is Awaited', 'Explain the landlord must give its certificate within four weeks and ask the client to chase the managing agent', 'We need the landlord\'s building safety certificate, which the landlord must give within four weeks of being asked. Please also ask your managing agent for it.'],
+  bsa_remediation: ['Ask The Client For The Works Papers', 'Ask the client for every letter about the remediation works, the funding and any demand', 'Your building is being repaired under the building safety rules. Please send us every letter you have about the works, who is paying, and any bills.'],
+  bsa_higher_risk: ['Ask The Client For The Building\'s Registration', 'Ask the client for the accountable person\'s details and the resident engagement information', 'Your building must be registered with the Building Safety Regulator. Please send us the managing agent\'s details and anything they have sent you about building safety.'],
+  ews1: ['Ask The Client For The EWS1', 'Ask the client for the EWS1 form or fire risk appraisal, or the managing agent who holds it', 'The buyer\'s lender needs evidence about the building\'s external walls. Please send us the EWS1 form if you have it, or the managing agent\'s contact details so we can ask them.'],
+  raac_hac: ['Ask The Client For The Structural Report', 'Ask the client for any structural report and repairs', 'We have been told the property may contain RAAC or high alumina cement. Please send us any engineer\'s report and details of any repairs.'],
+  mundic: ['Ask The Client For The Mundic Test', 'Ask the client for any earlier mundic test certificate', 'Properties in your area are tested for mundic block. Please send us any test certificate you were given when you bought.'],
+  knotweed: ['Ask The Client For The Treatment Plan', 'Ask the client for the knotweed management plan, the guarantee and when it was last treated; explain the TA6 question must be answered truthfully', 'Please send us the Japanese knotweed treatment plan and its insurance-backed guarantee, and tell us when it was last treated. You must answer the knotweed question on the property form fully, as a wrong answer can lead to a claim after the sale.'],
+  subsidence: ['Ask The Client For The Claim File', 'Ask the client for the subsidence claim, the certificate of structural adequacy and the current insurance', 'Please send us the papers from the subsidence claim, including the certificate of structural adequacy, and your current buildings insurance schedule.'],
+  green_deal: ['Ask The Client For The Green Deal Plan', 'Ask the client for the plan, its balance and whether they will repay it', 'Your property has a Green Deal plan. Please send us the plan and the current balance, and tell us whether you will pay it off or pass it to the buyer.'],
+  failed_insulation: ['Ask The Client For The Guarantee', 'Ask the client for the insulation guarantee and any history of damp', 'Please send us the guarantee and installer\'s details for your wall insulation, and tell us whether you have had any damp.'],
+  oil_tank: ['Ask The Client For The Tank Papers', 'Ask the client for the tank\'s certificate, age and any leak', 'Please send us the installation certificate for your oil tank, and tell us its age and whether it has ever leaked.'],
+  septic_discharge: ['Ask The Client Whether They Will Replace It', 'Explain a septic tank may not discharge to a watercourse and ask whether they will replace it or agree a price change', 'Your septic tank drains to a watercourse, which is no longer allowed. Please tell us whether you will replace or upgrade it before completion, or would rather agree a price change.'],
+  planning_enforcement: ['Ask The Client For The Notice', 'Ask the client for the enforcement notice and what has been done about it', 'The council has taken planning enforcement action on your property. Please send us the notice and tell us what has been done about it.'],
+  build_over: ['Ask The Client For The Build-Over Agreement', 'Ask the client for the water company\'s build-over agreement', 'Part of your property may be built over a public sewer. Please send us the water company\'s agreement if you have it.'],
+  unadopted_road: ['Ask The Client Who Maintains The Road', 'Ask the client who maintains the road and what they pay', 'The road to your property is not maintained by the council. Please tell us who looks after it and what you pay.'],
+  proprietor_dissolved: ['Ask The Client About The Company', 'Ask the client about the dissolved company and whether it will be restored', 'The registered owner of the property is a dissolved company, so the property has passed to the Crown. Please tell us who the directors were and whether you want the company restored to the register.'],
+  separate_title: ['Ask The Client About The Garage Or Parking', 'Ask the client for the title, lease or licence of the garage or parking space', 'Your garage or parking space is on a separate title. Please tell us how you hold it and send any lease or licence, so we can include it.'],
+  party_wall: ['Ask The Client For The Notice Or Award', 'Ask the client for the party wall notice and award and whether anything is unpaid', 'Please send us the party wall notice and award, and tell us whether the works are finished and anything is still to be paid.'],
+  ransom_strip: ['Ask The Client How They Reach The Road', 'Ask the client how access has been used and for how long, and whether anyone has claimed the strip', 'There is a strip of land between your property and the public road that is not in your title. Please tell us how long you have used it, and whether anyone has ever objected or asked you to pay.'],
+  'shape:park_home': ['Ask The Client For The Site Papers', 'Ask the client for the written statement, the pitch fee and the site owner\'s details, and explain the commission and that only an older agreement, not assigned since the 2013 rules (2014 in Wales), needs a notice to the site owner before the sale', 'Please send us your written statement, the current pitch fee and the site owner\'s details. The site owner is paid a commission of up to 10% of the price. We will check the date of your agreement, as that decides whether the site owner must be told before the sale or after it.'],
+  'shape:discount_sale': ['Tell The Client How The Sale Works', 'Explain that the discount must be passed on, that the council must approve the buyer, and ask for the section 106 papers', 'You bought at a discount, so you must sell at the same discount to a buyer the council approves. Please send us the papers from your purchase and any letter from the council about selling.'],
+  'shape:retirement': ['Ask The Client For The Scheme Papers', 'Ask the client for the scheme\'s rules, service charge and any exit fee', 'Please send us the retirement scheme\'s rules, the latest service charge statement and details of any fee payable when you sell.'],
+  'shape:hmo': ['Ask The Client For The Licence And Certificates', 'Ask the client for the HMO licence, tenancies, deposits and safety certificates', 'Please send us the licence, the tenancy agreements, the deposit certificates, the fire risk assessment and the gas and electrical certificates.'],
+  late_title_information: ['Ask The Client About The New Entry', 'Ask the client what they know about the new entry on their title', 'Something new has appeared on your title since contracts were exchanged: {issue}. Please tell us what you know about it today.'],
+};
+/** The same by kind, where the general question would not do. */
+const OWNER_KIND_ASKS: Partial<Record<IssueKind, Ask>> = {
+  flying_freehold: ['Ask The Client For The Support And Access Deed', 'Ask the client for any deed giving rights of support, shelter and access for repairs with the neighbour, how large the part over or under next door is, how it is insured, and whether the neighbour would sign a deed if there is none', 'Part of your property lies over or under the one next door: {issue}. Please send us any deed about support and access for repairs, tell us which rooms it affects and how they are insured. If there is no deed, tell us whether your neighbour would sign one: the buyer and their lender will ask.'],
+  building_regs_missing: ['Ask The Client For The Certificate', 'Ask the client for the building regulations completion certificate for the works, when they were done and by whom; tell them not to contact the council first, as that can stop an indemnity policy', 'We need the building regulations certificate for work on your property: {issue}. Please send it, or tell us when the work was done and by whom. Please do not contact the council until we have spoken, as that can prevent us arranging insurance.'],
+  planning_permission_missing: ['Ask The Client For The Permission', 'Ask the client for the planning permission, when the works were done; tell them not to contact the council first, as that can stop an indemnity policy', 'We need the planning permission for work on your property: {issue}. Please send it, or tell us when the work was done. Please do not contact the council until we have spoken, as that can prevent us arranging insurance.'],
+  restrictive_covenant: ['Ask The Client About The Covenant', 'Ask the client whether the covenant has been kept or consent given; tell them not to contact whoever benefits, as that can stop an indemnity policy', 'Your title has a covenant that may have been broken: {issue}. Please tell us what was done and when, and send any consent. Please do not contact your neighbours or the developer about it until we have spoken.'],
+  title_restriction: ['Tell The Client About The Restriction', 'Explain the restriction on the title and what or who is needed to satisfy it', 'Your title has a restriction that must be dealt with before the transfer can be registered: {issue}. Please send us anything you have about it.'],
+  occupier_consent: ['Ask For The Occupier\'s Signature', 'Explain that every adult living there who is not an owner must sign to confirm they will leave on completion, and should be able to take their own advice', 'Every adult living at the property who is not an owner must sign to confirm they will leave on completion. Please tell us their full names; they may wish to take their own legal advice first.'],
+  service_charge_issue: ['Ask The Client About The Service Charge', 'Ask the client for the last demands, proof of payment and any dispute', 'There is a question about your service charge: {issue}. Please send us the latest demand, proof you have paid, and anything about a dispute.'],
+  short_lease: ['Ask The Client About Extending The Lease', 'Explain that a short lease limits who can buy, and ask whether they have started or would start an extension to pass to the buyer', 'The term left on your lease limits which buyers can get a mortgage: {issue}. Please tell us whether you have started to extend it, or would like to start now so the buyer can take it over.'],
+  enquiry_unanswered: ['Chase The Client For Their Answer', "Ask the client again for their answers to the buyer's enquiries and say the sale is waiting on them", "We still need your answers to the buyer's questions: {issue}. The sale is waiting on these, so please let us have them as soon as you can."],
+  survey_defect: ['Ask The Client For Instructions', "Tell the client what the buyer's survey found and ask whether they will repair, reduce the price or hold firm", "The buyer's survey has raised a point: {issue}. Please tell us whether you would do the work, agree a price change, or leave things as they are."],
+};
+const ownerAsk = (a: Ask): IssueStep => msg('client', ...a);
+/** What only a buyer does. */
+const BUYER_ONLY_ACTION: ReadonlySet<string> = new Set(['raise_enquiry', 'request_proof_of_funds']);
+const BUYER_ACCEPTS = outcome('The Buyer Accepts It As It Is', 'other', 'check', true);
+
+/** A kind's steps where the buyer's own would be wrong for the seller. */
+const SELLER_STEPS: Partial<Record<IssueKind, IssueStep[]>> = {
+  freeholder_info_outstanding: [
+    msg('client', 'Ask The Client To Chase The Agent', "Ask the client whether the managing agent's fee has been paid and to chase them for the management pack", 'We are still waiting for the management pack from your managing agent. Please check their fee has been paid and ask them when it will be sent; the sale cannot go ahead without it.'),
+    done('Managing Agent Chased', 'Who You Spoke To And What They Said', 'people'),
+    msg('seller_solicitor', "Tell The Buyer's Solicitor", "Tell the buyer's solicitor the management pack has been ordered and when it is expected", 'The management pack has been ordered and we will send it as soon as it arrives.'),
+    outcome('Upload The Management Pack', 'received'), deadline('Pack Expected By', 10),
+  ],
+  deposit_issue: [
+    msg('client', 'Advise The Client About The Deposit', 'Explain what the buyer offers as a deposit, what the client risks if the buyer does not complete, and ask whether they accept it', "There is a point about the buyer's deposit: {issue}. If the buyer failed to complete, the deposit is what protects you, so please tell us whether you accept this."),
+    msg('seller_solicitor', "Write To The Buyer's Solicitor", "Put our client's position on the deposit to the buyer's solicitor", 'We write regarding the deposit: {issue}. Please confirm the amount, when it will be paid and that it will be held as the contract provides.'),
+    outcome('Record The Deposit Agreed', 'deposit_agreed'), NEGOTIATING,
+  ],
+  completion_funds_shortfall: [
+    msg('client', 'Tell The Client What Is Short', 'Tell the client the sale money will not cover everything that must be paid on completion, by how much, and ask how they will make it up', 'The sale money will not cover everything that has to be paid on completion: {issue}. Please tell us how you will make up the difference; we need it here in cleared funds before exchange.'),
+    outcome('Record The Money In', 'funds_in_place', 'money'), deadline('Funds Needed By', 3), refer('partner'),
+  ],
+  auction_conditions: [],
+  equity_loan_redemption: [],
+  client_change: [CHANGE_CLIENTS, ID_CHECK, msg('seller_solicitor', "Tell The Buyer's Solicitor", "Tell the buyer's solicitor who is now selling, so the contract can be corrected", 'The sellers on this matter have changed: {issue}. Please amend the contract and the transfer.'), EVIDENCE('Record It Settled')],
+  charity_terms: [
+    EVIDENCE('Upload The Surveyor\'s Report And Trustees\' Decision'),
+    done('Charities Act Statements In The Contract And Transfer', 'Who Drafted Them And When', 'doc'), refer('partner'),
+  ],
+};
+SELLER_STEPS.auction_conditions = STEPS_BY_EVENT.auction_sale;
+delete SELLER_STEPS.equity_loan_redemption;
+/** A charity buying needs its power to buy and the trustees' decision; the surveyor's report is for a disposal. */
+const BUYER_STEPS: Partial<Record<IssueKind, IssueStep[]>> = {
+  charity_terms: [EVIDENCE("Upload The Trustees' Resolution And Power To Buy"), ID_CHECK, done('Charity Checked On The Register', 'Number And Who Can Sign', 'search'), refer('partner')],
+  probate_issue: STEPS_BY_EVENT.died_other,
+  occupier_consent: [
+    msg('seller_solicitor', 'Ask For The Occupiers To Sign', 'Ask for every adult occupier who is not a seller to sign the contract, agreeing to leave on completion and giving up any rights in the property', 'We understand adults other than your client live at the property: {issue}. Please let us have each of them as a party to the contract, releasing any rights and agreeing to leave on completion.'),
+    outcome('Upload The Signed Consent', 'consent_obtained'), UPDATE_CLIENT, FATAL,
+  ],
+};
+
+/**
+ * The next steps offered on an issue, for whoever we act for. The steps are written as the buyer's: a problem with
+ * the property is the other side's to answer. Acting for the seller it is our client's (we ask them for the papers,
+ * and tell the buyer's solicitor we are on it). On a remortgage or a transfer there is no other side to ask.
+ */
+export function issueSteps(kind: IssueKind, side: StepSide = 'buyer', event?: string | null): IssueStep[] {
+  const job = jobSteps(event);
+  if (job) return job;
+  const scenario = scenarioSteps(event, side);
+  if (scenario) return scenario;
   if (NO_STEPS.has(kind)) return [];
+  const bare = event?.replace(/_sale$/, '') ?? null;
+  // Steps written for this side of this event come first.
+  if (bare && side !== 'buyer' && STEPS_BY_EVENT[`${bare}_sale`] && side === 'seller') return STEPS_BY_EVENT[`${bare}_sale`];
+  const own = (event && STEPS_BY_EVENT[event]) || (bare && STEPS_BY_EVENT[bare]) || null;
+  const ask = bare ? OWNER_ASKS[bare] : undefined;
+  // The same event can be raised as more than one kind (with or without a lender): an outcome the kind cannot record is not offered.
+  const can = (x: IssueStep) => event !== 'long_completion' || x.kind !== 'outcome' || (ISSUE_KIND_SPEC[kind]?.resolutions ?? []).includes(x.resolution);
+  if (own) return (side === 'buyer' || !ask ? (side === 'owner' ? withoutOtherSide(own) : own) : forOwner(own, ask, side)).filter(can);
+  if (side === 'seller' && SELLER_STEPS[kind]) return SELLER_STEPS[kind]!;
+  if (side === 'buyer' && BUYER_STEPS[kind]) return BUYER_STEPS[kind]!;
+  const byKind = STEPS_BY_KIND[kind];
+  if (byKind && side === 'seller' && ENQUIRED_OF_SELLER.has(kind)) {
+    const settles = settling(byKind);
+    // Nothing to record but the answer itself: the answer is ours to give, by a date.
+    return [OWNER_KIND_ASKS[kind] ? ownerAsk(OWNER_KIND_ASKS[kind]!) : ASK_CLIENT, TELL_OTHER_SIDE, ...(settles.length ? settles : [deadline('Answer Due', 5)]), NEGOTIATING];
+  }
+  if (byKind && side === 'owner') return withoutOtherSide(byKind, ENQUIRED_OF_SELLER.has(kind) ? OWNER_KIND_ASKS[kind] ?? ['Ask The Client', 'Ask the client for what we need to settle the point', 'A point has come up on your property: {issue}. Please send us anything you have about it.'] : undefined);
+  if (byKind) return side === 'seller' ? byKind.filter((x) => !(x.kind === 'action' && BUYER_ONLY_ACTION.has(x.command))) : byKind;
   const spec = ISSUE_KIND_SPEC[kind];
   if (!spec) return [];
   if (CLIENT_ONLY.has(spec.group)) return [UPDATE_CLIENT];
   if (spec.gate === 'none') return [UPDATE_CLIENT];
-  return side === 'seller' ? [ASK_CLIENT, TELL_OTHER_SIDE, NEGOTIATING] : [ASK_OTHER_SIDE, UPDATE_CLIENT, NEGOTIATING];
+  return side === 'seller' ? [ASK_CLIENT, TELL_OTHER_SIDE, NEGOTIATING] : side === 'owner' ? [UPDATE_CLIENT] : [ASK_OTHER_SIDE, UPDATE_CLIENT, NEGOTIATING];
+}
+/** The outcomes a seller records: the buyer's acceptance is the buyer's, and the lender asked is the buyer's. */
+const settling = (steps: IssueStep[]): IssueStep[] => {
+  const kept = steps.filter((x) => x.kind === 'outcome' && x.resolution !== 'accepted_as_is' && x.resolution !== 'lender_confirmed');
+  return steps.some((x) => x.kind === 'outcome' && x.resolution === 'accepted_as_is') ? [...kept, BUYER_ACCEPTS] : kept;
+};
+/** The buyer's steps for a point on the property, turned round: our client is asked, the other side told, what settles it kept. */
+function forOwner(steps: IssueStep[], ask: Ask, side: 'seller' | 'owner'): IssueStep[] {
+  const acts = steps.filter((x) => (x.kind === 'action' && !BUYER_ONLY_ACTION.has(x.command)) || x.kind === 'fatal');
+  const lender = side === 'owner' ? steps.filter((x) => (x.kind === 'message' && x.to === 'lender') || (x.kind === 'outcome' && x.resolution === 'lender_confirmed')) : [];
+  const settles = side === 'seller' ? settling(steps) : steps.filter((x) => x.kind === 'outcome' && x.resolution !== 'price_reduced' && x.resolution !== 'lender_confirmed');
+  return [ownerAsk(ask), ...(side === 'seller' ? [TELL_OTHER_SIDE] : []), ...acts.filter((x) => x.kind !== 'fatal'), ...settles, ...lender, ...acts.filter((x) => x.kind === 'fatal')];
+}
+/** No seller, no agent, no price: what is left of the steps, with our client asked where the other side would have been. */
+function withoutOtherSide(steps: IssueStep[], ask?: Ask): IssueStep[] {
+  const kept = steps.filter((x) => !(x.kind === 'message' && (x.to === 'seller_solicitor' || x.to === 'estate_agent')) && !(x.kind === 'action' && x.command === 'raise_enquiry') && !(x.kind === 'outcome' && x.resolution === 'price_reduced') && x.kind !== 'negotiating');
+  return ask && !kept.some((x) => x.kind === 'message' && x.to === 'client') ? [ownerAsk(ask), ...kept] : kept;
 }
 
 /** Every event with steps of its own. */
-export const EVENTS_WITH_STEPS = Object.keys(STEPS_BY_EVENT);
+/** Every event whose issue has steps of its own: recorded events, the scenario register and the deed jobs. The browser is sent the steps of exactly these. */
+export const EVENTS_WITH_STEPS = [...Object.keys(STEPS_BY_EVENT), ...SCENARIO_IDS.map(scenarioEvent), ...DEED_JOB_IDS.map(jobEvent)];
 
 /** Kinds a case has at most one of open at a time: a second report of the same thing is the same issue. */
 const ONE_PER_CASE: ReadonlySet<IssueKind> = new Set<IssueKind>(['transaction_at_risk', 'mortgage_at_risk', 'mortgage_offer_expiring', 'mortgage_offer_expired', 'mortgage_offer_expiry_unknown', 'completion_failure', 'chain_dependency', 'seller_delay', 'buyer_delay', 'lender_funds_delayed', 'completion_funds_shortfall', 'redemption_statement_expired', 'survey_report_outstanding']);

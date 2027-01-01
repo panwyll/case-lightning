@@ -21,10 +21,10 @@
  *   responsibilityOwner — the fee-earner accountable for it happening. Never null.
  */
 import { noteDecisionGroups } from './note-topics';
-import { isUserActor, issueInHand, SIGNED_DOCUMENT_LABEL } from './types';
+import { isUserActor, issueInHand, signedLabel } from './types';
 import { amlHoldActive } from './people';
 import { acknowledgementTitle, emailChip, noteTaskTitle, nothingToActTitle, replyTitle } from './notes';
-import { profileOf } from './transactions';
+import { profileOf, otherSolicitor } from './transactions';
 import { DEFAULT_SLA, dueActions, type SlaConfig } from './sla';
 import { ISSUE_KIND_SPEC } from './issues';
 import { nextActions } from './graph';
@@ -43,9 +43,12 @@ export type ActionOwner = 'conveyancer' | 'client' | 'seller_side' | 'lender' | 
 /** Who a failed send was for, as the case's contacts record them (from the task's title). */
 function addressFor(title: string): { role: string; who: string } | null {
   const t = title.toLowerCase();
-  if (/(seller'?s?|buyer'?s?|other side'?s?) solicitor/.test(t)) return { role: 'OTHER_SIDE', who: /buyer/.test(t) ? "the buyer's solicitor" : "the seller's solicitor" };
+  // Whoever they act for: the seller, the buyer, the landlord, the neighbour.
+  const sol = t.match(/the [a-z ]{3,24}'s solicitor/);
+  if (/solicitor/.test(t)) return { role: 'OTHER_SIDE', who: sol?.[0] ?? "the other side's solicitor" };
   if (/family|personal representative/.test(t)) return { role: 'FAMILY', who: "the client's family" };
   if (/lender/.test(t)) return { role: 'LENDER', who: 'the lender' };
+  if (/managing agent|landlord/.test(t)) return { role: 'MANAGING_AGENT', who: 'the managing agent' };
   if (/estate agent|agent/.test(t)) return { role: 'AGENT', who: 'the estate agent' };
   if (/client/.test(t)) return { role: 'CLIENT', who: 'the client' };
   return null;
@@ -141,9 +144,9 @@ const WAIT_ACTION: Record<string, (subject: string, s?: MatterState) => string> 
   search: (sub) => `return the ${sub ? `${SEARCH_NAME[sub] ?? sub.toLowerCase().replace(/_/g, ' ')} ` : ''}search`, enquiry: (sub, s) => `reply to ${sub ? enquiryName(sub, s) : 'our enquiries'}`, id_check: () => 'return the ID / AML result',
   funds: (sub) => ({ client: 'send the balance of the completion money', lender: 'release the mortgage advance', isa_provider: 'pay the ISA money', buyer_solicitor: 'send the completion money' } as Record<string, string>)[sub] ?? 'send the completion money', registration: () => 'complete the registration', proof_of_funds: () => 'complete the proof-of-funds form',
   management_pack: () => 'send the management pack', property_forms: () => 'return the property forms', redemption: () => 'send the redemption statement',
-  lender_consent: () => 'give their consent', discharge: () => 'confirm the mortgage is discharged', seller_discharge: () => "send the discharge of the seller's mortgage (DS1)", transfer_deed: () => 'send the signed transfer (TR1)', retention_release: () => 'release the retention', contract_pack: () => 'send the draft contract pack and official copies',
+  lender_consent: () => 'give their consent', discharge: (sub, s) => { const c = sub ? (s?.otherCharges ?? []).find((x) => x.id === sub) : null; return c ? `confirm the charge to ${c.chargee} is discharged` : 'confirm the mortgage is discharged'; }, seller_discharge: () => "send the discharge of the seller's mortgage (DS1)", transfer_deed: () => 'send the signed transfer (TR1)', retention_release: () => 'release the retention', contract_pack: () => 'send the draft contract pack and official copies',
   // What the client owes us, in words (never the wait's own key).
-  deposit: () => 'send the deposit', insurance: () => 'send the buildings insurance schedule', signed_documents: () => 'return the signed documents',
+  deposit: () => 'send the deposit', terms: () => 'agree our terms', insurance: () => 'send the buildings insurance schedule', signed_documents: () => 'return the signed documents',
   mortgage_offer: () => 'tell us when the mortgage offer is issued', survey: () => 'say whether they are having a survey', balance: () => 'send the balance of the completion money',
   client_decision: (sub) => CLIENT_DECISION_WAIT[sub] ?? `give their instruction${sub ? ` on ${sub.replace(/_/g, ' ')}` : ''}`,
 };
@@ -231,21 +234,21 @@ const DECISION_CHIP: Record<string, string> = { search: 'Document Sign-Off', enq
 const MSG_PARTY: Record<string, { chip: string; the: string }> = {
   family: { chip: 'The Family', the: "the client's family" },
   client: { chip: 'Client', the: 'the client' }, seller_solicitor: { chip: "Seller's Solicitor", the: "the seller's solicitor" }, buyer_solicitor: { chip: "Buyer's Solicitor", the: "the buyer's solicitor" },
-  lender: { chip: 'Lender', the: 'the lender' }, estate_agent: { chip: 'Agent', the: 'the estate agent' }, search_provider: { chip: 'Search Provider', the: 'the search provider' }, hmlr: { chip: 'HMLR', the: 'HM Land Registry' },
+  lender: { chip: 'Lender', the: 'the lender' }, estate_agent: { chip: 'Agent', the: 'the estate agent' }, managing_agent: { chip: 'Managing Agent', the: 'the managing agent' }, search_provider: { chip: 'Search Provider', the: 'the search provider' }, hmlr: { chip: 'HMLR', the: 'HM Land Registry' },
 };
 const partyOf = (role: unknown) => MSG_PARTY[String(role ?? 'client')] ?? { chip: 'Other Side', the: 'the other side' };
 /** Client messages that ask them to do something (a Client Request); the rest of a client's messages are updates. */
-const CLIENT_REQUESTS = new Set(['id_check_request', 'proof_of_funds_request', 'proof_of_funds_followup', 'deposit_request', 'property_forms_request', 'exchange_authority_request', 'balance_request', 'ownership_basis_request', 'buildings_insurance_request', 'request_survey_report', 'mortgage_change_query']);
+const CLIENT_REQUESTS = new Set(['id_check_request', 'proof_of_funds_request', 'proof_of_funds_followup', 'deposit_request', 'property_forms_request', 'exchange_authority_request', 'balance_request', 'ownership_basis_request', 'buildings_insurance_request', 'terms_request', 'request_survey_report', 'mortgage_change_query']);
 /** A due step's chip: whose it is, and what kind of thing. */
 /** Who sorts an issue out when it is not us: the chip says who we are chasing. */
 const WHO_FIXES: Record<string, string> = { seller_side: 'The Seller\'s Side', client: 'The Client', lender: 'The Lender', third_party: 'The Third Party' };
 
 /** A due step's chip is the kind of work (the title says what exactly); files going out are "Send <who> Documents". */
 export const DUE_CHIP: Record<string, string> = {
-  official_copies: 'Upload Documents', proof_of_funds_request: 'Client Request', proof_of_funds_followup: 'Client Request', tax_questions: 'Client Request', report_on_title_redraft: 'Draft Document', report_on_title_send: 'Send Client Documents', contract_pack: "Send Buyer's Solicitor Documents", management_pack_sale: 'Managing Agent Request',
+  deposit_again: 'Client Request', official_copies: 'Upload Documents', proof_of_funds_request: 'Client Request', proof_of_funds_followup: 'Client Request', tax_questions: 'Client Request', report_on_title_redraft: 'Draft Document', report_on_title_send: 'Send Client Documents', contract_pack: "Send Buyer's Solicitor Documents", management_pack_sale: 'Managing Agent Request',
   contract_approved_sale: 'Record Outcome', contract_approve: 'Document Sign-Off', buyer_enquiries: 'Reply To Enquiries', exchange: 'Exchange Contracts', completion_statement: 'Send Client Documents',
-  funds_cleared: 'Record Receipt', refund: 'Return Money', shortfall_request: 'Request Funds',
-  completion_information_reply: "Send Buyer's Solicitor Documents", deposit_in: 'Record Receipt', final_bill: 'Send Client Documents', completion_payment_sent: 'Record Outcome', contributions: 'Record Outcome', register_check: 'Record Outcome', requisition_extend: 'Record Outcome', sdlt_facts: 'Record Outcome', cgt_facts: 'Record Outcome', longstop_date: 'Record Outcome', charge_statement: 'Record Receipt', charge_redeemed: 'Record Outcome', undertaking: "Send Buyer's Solicitor Documents", completion_information: 'Record Receipt', undertaking_discharge: "Send Buyer's Solicitor Documents",
+  funds_cleared: 'Record Receipt', refund: 'Return Money', client_terms: 'Client Request', abortive_bill: 'Send Client Documents', held_money: 'Record Outcome', destroy_records: 'Destroy Records', shortfall_request: 'Request Funds',
+  completion_information_reply: "Send Buyer's Solicitor Documents", deposit_in: 'Record Receipt', final_bill: 'Send Client Documents', completion_payment_sent: 'Record Outcome', contributions: 'Record Outcome', register_check: 'Record Outcome', requisition_extend: 'Record Outcome', sdlt_facts: 'Record Outcome', cgt_facts: 'Record Outcome', longstop_date: 'Record Outcome', auction_result: 'Record Outcome', completion_notice: 'Record Outcome', charge_statement: 'Record Receipt', charge_redeemed: 'Record Outcome', undertaking: "Send Buyer's Solicitor Documents", completion_information: 'Record Receipt', undertaking_discharge: "Send Buyer's Solicitor Documents",
   certificate_of_title: 'Send Lender Documents', bankruptcy_search: 'Run Search', priority_search: 'Run Search', funds_request: 'Request Funds', advance_request: 'Request Funds', completion_monies: 'Record Receipt', consideration: 'Record Receipt',
   confirm_placement: 'Record Outcome', completion_payment: 'Authorise Payment', redemption_payment: 'Authorise Payment', completion: 'Confirm Completion', balance_to_client: 'Authorise Payment', death_close: 'Close Case', agent_commission: 'Authorise Payment', sdlt_payment: 'Authorise Payment', mortgage_redeemed: 'Record Outcome',
   sdlt: 'File Return', ap1: 'Submit Application', notice_of_assignment: 'Send Landlord Documents', close_file: 'Close File',
@@ -332,7 +335,7 @@ export function decisionSentence(s: MatterState, d: DecisionState): string {
           const t = String(det.template ?? '');
           if (t === 'exchanged_agent') return 'Tell the estate agent contracts are exchanged';
           if (t === 'completed_agent') return 'Tell the estate agent completion has happened';
-          if (t === 'enquiries_to_seller_solicitor') return `Send our enquiries to ${profileOf(s.transactionType).side === 'seller' ? "the buyer's solicitor" : "the seller's solicitor"}`;
+          if (t === 'enquiries_to_seller_solicitor') return `Send our enquiries to ${otherSolicitor(s)}`;
           return `Ask ${whom(det.recipientRole)} for ${low(REQUEST_TITLE[t] ?? t.replace(/^request_/, '').replace(/_/g, ' '))}`;
         }
         if (det.kind === 'party_message' && typeof det.subject === 'string' && det.subject.startsWith('Report to the lender: ')) return det.subject;
@@ -350,12 +353,12 @@ export function decisionSentence(s: MatterState, d: DecisionState): string {
           : k.startsWith('enquiry_draft:client:') ? "on the client's instruction"
           : typeof det.question === 'string' && det.question ? "from the seller's forms" : '';
         // The other side: the seller's solicitor when we act for the buyer, the buyer's when we act for the seller.
-        return `Send enquiries to ${profileOf(s.transactionType).side === 'seller' ? "the buyer's solicitor" : "the seller's solicitor"}${about ? `: ${low(about)}` : ''}`;
+        return `Send enquiries to ${otherSolicitor(s)}${about ? `: ${low(about)}` : ''}`;
       }
       case 'client_update': {
         if (det.kind === 'id_check_request') { const l = typeof det.label === 'string' ? det.label : ''; return `Send ${!l || /^the client$/i.test(l) ? 'the client' : l} the ID check`; }
         if (det.kind === 'proof_of_funds_request') return det.followUpOf ? 'Ask the client for more proof of funds' : 'Send the client the proof-of-funds form';
-        if (det.kind === 'signing_pack') { const docs = Array.isArray(det.documents) ? (det.documents as string[]).map((x) => (SIGNED_DOCUMENT_LABEL as Record<string, string>)[x]?.replace(/^./, (ch) => ch.toLowerCase())).filter(Boolean) : []; return `Send the client the signing pack${docs.length ? ` (${docs.join(', ')})` : ''}`; }
+        if (det.kind === 'signing_pack') { const docs = Array.isArray(det.documents) ? (det.documents as string[]).map((x) => signedLabel(x as never, s.deedJob)?.replace(/^./, (ch) => ch.toLowerCase())).filter(Boolean) : []; return `Send the client the signing pack${docs.length ? ` (${docs.join(', ')})` : ''}`; }
         if (det.kind === 'survey_advice') return 'Send the client your advice on the survey';
         const tpl = typeof det.template === 'string' ? det.template : '';
         const ctx = (det.context ?? {}) as Record<string, unknown>;
@@ -412,7 +415,8 @@ export function decisionSentence(s: MatterState, d: DecisionState): string {
 export function matterWork(s: MatterState, now: Date = new Date(), ctx: WorkContext = {}, sla: SlaConfig = DEFAULT_SLA, cal: WorkingCalendar = EW_CALENDAR): MatterWork {
   const health = caseHealth(s, now, sla, cal);
   const out: WorkItem[] = [];
-  if (!s.enrolled || s.closedAt) return { matterId: s.matterId, band: health.band, health: summariseHealth(health), items: out };
+  // A closed file is back only for what is due on it (its records to destroy).
+  if (!s.enrolled || (s.closedAt && !dueSteps(s, now).length)) return { matterId: s.matterId, band: health.band, health: summariseHealth(health), items: out };
   const owner = ctx.assignedTo ?? null;
   const base = { matterId: s.matterId, matterRef: ctx.matterRef ?? null, propertyAddress: ctx.propertyAddress ?? null, clients: profileOf(s.transactionType).side === 'seller' ? ctx.sellers ?? [] : ctx.buyers ?? [], responsibilityOwner: owner };
   const bandOf = (code: string): HealthBand => health.reasons.find((r) => r.ref.id === code)?.band ?? 'normal';
@@ -658,6 +662,7 @@ export function matterWork(s: MatterState, now: Date = new Date(), ctx: WorkCont
   out.sort((a, b) => rank[a.urgency] - rank[b.urgency] || (b.sinceWorkingDays ?? 0) - (a.sinceWorkingDays ?? 0));
   void bandOf;
   // A file that stopped still owes what it owes: money back, and the message telling the other side. Nothing else.
+  if (s.closedAt) return { matterId: s.matterId, band: health.band, health: summariseHealth(health), items: out.filter((x) => x.kind === 'step') };
   if (s.abandoned) return { matterId: s.matterId, band: health.band, health: summariseHealth(health), items: out.filter((x) => x.kind === 'step' || (x.ref.type === 'decision' && s.decisions[x.ref.id]?.kind === 'proposal')) };
   // Being placed: the case's one task is to confirm where it is; what was read waits behind it.
   if (s.placement?.status === 'placing') return { matterId: s.matterId, band: health.band, health: summariseHealth(health), items: out.filter((x) => x.id === 'do:step:confirm_placement') };

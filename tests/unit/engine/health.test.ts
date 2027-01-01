@@ -27,6 +27,7 @@ test('health: every transaction type says what each of its phases should take', 
 test('health is expected progress, not age: a 100-day-old case whose outstanding items are all inside their SLA is normal', async () => {
   const h = harness();
   await h.svc.run(TENANT, MATTER, { type: 'enrol', actor: USER, hasLender: false, requireProofOfFunds: false, requireExchangeAuthority: false });
+  await h.svc.run(TENANT, MATTER, { type: 'terms_agreed', actor: USER, how: 'signed' });
   await h.svc.run(TENANT, MATTER, { type: 'record_sdlt_facts', actor: USER, mainResidence: true, anyEverOwned: true });
   await h.svc.requestIdCheck(TENANT, MATTER, USER);
   // The seller's solicitor sent the pack straight away; a long instruction phase — the ID check came back on day 100.
@@ -86,6 +87,7 @@ test('health: a case sitting in one phase with nothing outstanding becomes delay
 test('health: a wait past its chase point is someone else late (yellow), and always explains itself; a slow third party is never critical', async () => {
   const h = harness();
   await h.svc.run(TENANT, MATTER, { type: 'enrol', actor: USER, hasLender: false, requiredSearches: ['CON29'], requireProofOfFunds: false, requireExchangeAuthority: false });
+  await h.svc.run(TENANT, MATTER, { type: 'terms_agreed', actor: USER, how: 'signed' });
   await h.svc.run(TENANT, MATTER, { type: 'record_sdlt_facts', actor: USER, mainResidence: true, anyEverOwned: true });
   await h.svc.requestIdCheck(TENANT, MATTER, USER);
   await h.svc.idCheckResultReceived(TENANT, MATTER, h.doc(idClear()));
@@ -306,6 +308,9 @@ test('caseload: the queue row carries the health band, the coarse lifecycle and 
   assert.equal(row.transactionType, 'freehold_purchase');
   // …and a matter that has finished drops off the caseload unless asked for.
   await h.svc.run(TENANT, MATTER, { type: 'abandon_matter', actor: USER, reason: 'client_withdrew' });
+  assert.equal((await h.store.listQueue(TENANT, {})).length, 1, 'the bill for the work done is not settled');
+  await h.svc.run(TENANT, MATTER, { type: 'final_bill_delivered', actor: USER, amountPennies: 0 });
+  for (const p of Object.values((await h.svc.getState(TENANT, MATTER)).proposals).filter((x) => x.status === 'pending')) await h.svc.resolveDecision(TENANT, MATTER, p.eventId, USER, 'reject', 'Told them by phone');
   assert.equal((await h.store.listQueue(TENANT, {})).length, 0);
   assert.equal((await h.store.listQueue(TENANT, { includeFinished: true })).length, 1);
   assert.equal((await h.store.listStates(TENANT, { includeFinished: true })).length, 1);

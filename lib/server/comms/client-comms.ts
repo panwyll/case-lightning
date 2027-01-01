@@ -21,6 +21,7 @@ import { linkify, signedHtml, signedText, type Signature } from '../signature';
 import { z } from 'zod/v4';
 import type { ClientComms, DocumentRef, ThirdPartyChaser } from '../engine/ports';
 import type { StructuredLlm } from '../engine/llm';
+import { deedJob } from '../engine/deed-jobs';
 import { ACKS, CHASES, CLIENT_UPDATES, PARTY_NOTICES, forTransaction, render, searchListOf, searchNameOf, type Template } from './templates';
 import { classifyClientQuestion, FAQ, validateFaqReply, type FaqEntry, isStatusQuestion } from './guard';
 import { clientStatusAnswer, type CaseBrief } from '../engine/brief';
@@ -31,6 +32,9 @@ import type { MatterState } from '../engine/types';
 import { sendHow } from './send-how';
 
 // ───────────────────────────── dependencies ─────────────────────────────
+
+/** What the case is, in a sentence: "purchase", "transfer of equity", "lease extension". */
+const dealWord = (i: { transaction?: string; job?: string | null }): string => (i.transaction === 'deed' ? deedJob(i.job)?.word ?? 'matter' : i.transaction === 'transfer' ? 'transfer of equity' : i.transaction ?? 'purchase');
 
 export interface MatterContactInfo {
   matterRef: string;
@@ -43,11 +47,13 @@ export interface MatterContactInfo {
   /** Every client on the case with an email address (joint buyers, co-owners): client emails go to all of them. */
   clientEmails?: string[];
   /** What kind of case, for the words: purchase, sale, remortgage or transfer (of equity). */
-  transaction?: 'purchase' | 'sale' | 'remortgage' | 'transfer';
+  transaction?: 'purchase' | 'sale' | 'remortgage' | 'transfer' | 'deed';
+  /** A deed or registration on its own: which (deed-jobs.ts). */
+  job?: string | null;
   clientPhone: string | null;
   clientWhatsAppOptIn: boolean;
   /** Third parties by role, for chases. */
-  contacts: Partial<Record<'seller_solicitor' | 'estate_agent' | 'lender' | 'family', { email: string; name: string | null }>>;
+  contacts: Partial<Record<'seller_solicitor' | 'estate_agent' | 'lender' | 'managing_agent' | 'family', { email: string; name: string | null }>>;
   completionDate: string | null;
   /** Lines under the signature: address, phone, SRA status (empty until the firm sets them). */
   footer?: string;
@@ -226,9 +232,9 @@ export class ProductionClientComms implements ClientComms {
       searchList: (() => { const codes = Array.isArray(context.searches) ? (context.searches as string[]) : Array.isArray(payload.requiredSearches) ? (payload.requiredSearches as string[]) : null; return codes?.length ? searchListOf(codes) : 'the local authority, drainage and water and environmental searches'; })(),
       completionDate: typeof payload.completionDate === 'string' ? payload.completionDate : info.completionDate ?? 'the agreed date',
       // What the case is, from the case itself (an engine context saying 'purchase' for any non-sale is not trusted over it).
-      transaction: info.transaction === 'transfer' ? 'transfer of equity' : info.transaction ?? (typeof context.transaction === 'string' ? context.transaction : 'purchase'),
+      transaction: info.transaction === 'deed' || info.transaction === 'transfer' ? dealWord(info) : info.transaction ?? (typeof context.transaction === 'string' ? context.transaction : 'purchase'),
       // "Your purchase of 14 Oak Street", "Your transfer of equity in 14 Oak Street".
-      dealOf: info.transaction === 'transfer' ? 'transfer of equity in' : `${info.transaction ?? 'purchase'} of`,
+      dealOf: info.transaction === 'transfer' ? 'transfer of equity in' : info.transaction === 'deed' ? `${dealWord(info)} at` : `${info.transaction ?? 'purchase'} of`,
       waitingOn: typeof context.waitingOn === 'string' ? context.waitingOn : '',
       waitingFor: typeof context.waitingFor === 'string' ? context.waitingFor : '',
       nextChaseNote: typeof context.nextChase === 'string' && context.nextChase ? ` and will chase again on ${context.nextChase} if we have not heard` : ' and will keep following it up',
@@ -416,9 +422,9 @@ export class ProductionChaser implements ThirdPartyChaser {
       ageWorkingDays: String(ctx.ageWorkingDays ?? ''),
       priorChaseNote: prior > 0 ? `, despite ${prior} previous reminder${prior === 1 ? '' : 's'}` : '',
       completionDate: info.completionDate ?? '',
-      transaction: info.transaction === 'transfer' ? 'transfer of equity' : info.transaction ?? (typeof ctx.transaction === 'string' ? ctx.transaction : 'purchase'),
+      transaction: info.transaction === 'deed' || info.transaction === 'transfer' ? dealWord(info) : info.transaction ?? (typeof ctx.transaction === 'string' ? ctx.transaction : 'purchase'),
       // "Your purchase of 14 Oak Street", "Your transfer of equity in 14 Oak Street".
-      dealOf: info.transaction === 'transfer' ? 'transfer of equity in' : `${info.transaction ?? 'purchase'} of`,
+      dealOf: info.transaction === 'transfer' ? 'transfer of equity in' : info.transaction === 'deed' ? `${dealWord(info)} at` : `${info.transaction ?? 'purchase'} of`,
       // The thing we asked for, again (engine/chase-content.ts): the link, the form, or what is still outstanding.
       resend: typeof ctx.resend === 'string' ? ctx.resend : '',
       // Said only when there is a lender: a cash buyer never reads about a mortgage.
@@ -430,7 +436,7 @@ export class ProductionChaser implements ThirdPartyChaser {
   /** Who a chase to this role goes to, as a line for a person, with the address the send would use. */
   private recipient(info: MatterContactInfo, role: string): { to: string; address: string | null; channel: MessagePreview['channel'] } {
     if (role === 'client' || role === 'id_provider') return { to: clientLine(info), ...clientAddress(info) };
-    const key = role === 'seller_solicitor' ? 'seller_solicitor' : role === 'lender' ? 'lender' : null;
+    const key = role === 'seller_solicitor' ? 'seller_solicitor' : role === 'lender' || role === 'managing_agent' ? role : null;
     const c = key ? info.contacts[key] : null;
     // The engine's 'seller_solicitor' is the other side's: acting for the seller, the buyer's solicitor.
     const label = role === 'seller_solicitor' ? (info.transaction === 'sale' ? "buyer's solicitor" : "seller's solicitor") : role.replace(/_/g, ' ');
@@ -457,7 +463,7 @@ export class ProductionChaser implements ThirdPartyChaser {
     return { ...who, channel: who.channel === 'draft' ? 'email' : who.channel, subject: r.subject, body: r.body };
   }
 
-  async sendChase(input: { tenantId: string; matterId: string; recipientRole: 'seller_solicitor' | 'search_provider' | 'lender' | 'client' | 'id_provider' | 'hmlr'; template: string; context: Record<string, unknown>; override?: { subject?: string | null; body?: string | null } | null }) {
+  async sendChase(input: { tenantId: string; matterId: string; recipientRole: 'seller_solicitor' | 'search_provider' | 'lender' | 'client' | 'id_provider' | 'hmlr' | 'managing_agent'; template: string; context: Record<string, unknown>; override?: { subject?: string | null; body?: string | null } | null }) {
     const info = await this.deps.contactInfo(input.tenantId, input.matterId);
     const baseChase = forTransaction(CHASES, input.template, info.transaction);
     if (!baseChase) throw new Error(`Unknown chase template ${input.template}`);
@@ -481,7 +487,7 @@ export class ProductionChaser implements ThirdPartyChaser {
       await this.deps.log({ tenantId: input.tenantId, matterId: input.matterId, direction: 'OUT', channel: 'portal', address: null, template: t.key, subject: r.subject, body: r.body, providerRef: null, status: 'TASK' });
       return { channel: 'portal' as const, messageId: null };
     }
-    const roleKey = input.recipientRole === 'seller_solicitor' ? 'seller_solicitor' : input.recipientRole === 'lender' ? 'lender' : null;
+    const roleKey = input.recipientRole === 'seller_solicitor' ? 'seller_solicitor' : input.recipientRole === 'lender' || input.recipientRole === 'managing_agent' ? input.recipientRole : null;
     const to = roleKey ? info.contacts[roleKey]?.email ?? null : null;
     if (!to) throw new Error(`No ${input.recipientRole.replace('_', ' ')} email address on the matter — add the contact to chase automatically.`);
     if (!this.deps.mailbox || !info.feeEarnerUserId) throw new Error('No fee-earner mailbox to send the chase from.');
@@ -505,7 +511,7 @@ export class ProductionChaser implements ThirdPartyChaser {
     const client = !!(CLIENT_UPDATES[input.key] ?? CLIENT_UPDATES[base]) || (CHASES[input.key] ?? CHASES[base])?.channel === 'client' || input.key === 'ack_client';
     const party = !!(PARTY_NOTICES[input.key] ?? PARTY_NOTICES[base]);
     const t: Template = { key: input.key, channel: client ? 'client' : 'chase', subject: input.subject, body: input.body, requires: [] };
-    const word = info.transaction === 'transfer' ? 'transfer of equity' : info.transaction ?? 'purchase';
+    const word = dealWord(info);
     const other = salutationFor('seller_solicitor', info.contacts.seller_solicitor?.name);
     const vars: Record<string, string> = client ? new ProductionClientComms(this.deps).vars(info, {}) : party
       ? { matterRef: info.matterRef, address: info.propertyAddress, firmName: info.firmName, feeEarner: info.feeEarnerName ?? info.firmName, recipientName: other, solicitorName: other, completionDate: info.completionDate ?? 'the agreed date', leaseholdForms: '', transaction: word, ourSide: info.transaction === 'sale' ? 'seller' : 'buyer' }
@@ -514,28 +520,28 @@ export class ProductionChaser implements ThirdPartyChaser {
   }
 
   /** A first request exactly as sendRequest would send it. */
-  async previewRequest(input: { tenantId: string; matterId: string; recipientRole: 'seller_solicitor' | 'lender' | 'estate_agent'; template: string; context: Record<string, unknown> }): Promise<MessagePreview> {
+  async previewRequest(input: { tenantId: string; matterId: string; recipientRole: 'seller_solicitor' | 'lender' | 'estate_agent' | 'managing_agent'; template: string; context: Record<string, unknown> }): Promise<MessagePreview> {
     const info = await this.deps.contactInfo(input.tenantId, input.matterId);
     const base = forTransaction(PARTY_NOTICES, input.template, info.transaction);
     if (!base) throw new Error(`Unknown request template ${input.template}`);
     const t = await resolveTemplate(this.deps, input.tenantId, base);
     const to = info.contacts[input.recipientRole];
-    const label = input.recipientRole === 'seller_solicitor' ? "The other side's solicitor" : input.recipientRole === 'estate_agent' ? 'The estate agent' : 'The lender';
+    const label = input.recipientRole === 'seller_solicitor' ? "The other side's solicitor" : input.recipientRole === 'estate_agent' ? 'The estate agent' : input.recipientRole === 'managing_agent' ? 'The managing agent' : 'The lender';
     const ctx = input.context;
-    const r = render(t, { matterRef: info.matterRef, address: info.propertyAddress, firmName: info.firmName, feeEarner: info.feeEarnerName ?? info.firmName, recipientName: salutationFor(input.recipientRole, to?.name), completionDate: typeof ctx.completionDate === 'string' && ctx.completionDate ? ctx.completionDate : info.completionDate ?? 'the agreed date', leaseholdForms: typeof ctx.leaseholdForms === 'string' ? ctx.leaseholdForms : '', transaction: info.transaction === 'transfer' ? 'transfer of equity' : info.transaction ?? 'purchase' });
+    const r = render(t, { matterRef: info.matterRef, address: info.propertyAddress, firmName: info.firmName, feeEarner: info.feeEarnerName ?? info.firmName, recipientName: salutationFor(input.recipientRole, to?.name), completionDate: typeof ctx.completionDate === 'string' && ctx.completionDate ? ctx.completionDate : info.completionDate ?? 'the agreed date', leaseholdForms: typeof ctx.leaseholdForms === 'string' ? ctx.leaseholdForms : '', transaction: dealWord(info) });
     return { to: `${label}${to?.name ? ` (${to.name})` : ''}`, address: to?.email ?? null, channel: to?.email ? 'email' : 'none', subject: r.subject, body: r.body };
   }
 
-  async sendRequest(input: { tenantId: string; matterId: string; recipientRole: 'seller_solicitor' | 'lender' | 'estate_agent'; template: string; context: Record<string, unknown> }) {
+  async sendRequest(input: { tenantId: string; matterId: string; recipientRole: 'seller_solicitor' | 'lender' | 'estate_agent' | 'managing_agent'; template: string; context: Record<string, unknown> }) {
     const info = await this.deps.contactInfo(input.tenantId, input.matterId);
     const base = forTransaction(PARTY_NOTICES, input.template, info.transaction);
     if (!base) throw new Error(`Unknown request template ${input.template}`);
     const t = await resolveTemplate(this.deps, input.tenantId, base);
     const to = info.contacts[input.recipientRole];
-    const label = input.recipientRole === 'seller_solicitor' ? "the seller's solicitor" : input.recipientRole === 'estate_agent' ? 'the estate agent' : 'the lender';
-    if (!to?.email) throw new Error(`There is no email address for ${label} on the case, so this could not be sent. Add them as a contact, then Try Again.`);
+    const label = input.recipientRole === 'seller_solicitor' ? (info.transaction === 'sale' ? "the buyer's solicitor" : info.transaction === 'purchase' ? "the seller's solicitor" : "the other side's solicitor") : input.recipientRole === 'estate_agent' ? 'the estate agent' : input.recipientRole === 'managing_agent' ? 'the managing agent' : 'the lender';
+    if (!to?.email) throw Object.assign(new Error(`There is no email address for ${label} on the case, so this was not sent.`), { status: 409 });
     const ctx = input.context;
-    const r = render(t, { matterRef: info.matterRef, address: info.propertyAddress, firmName: info.firmName, feeEarner: info.feeEarnerName ?? info.firmName, recipientName: salutationFor(input.recipientRole, to.name), completionDate: typeof ctx.completionDate === 'string' && ctx.completionDate ? ctx.completionDate : info.completionDate ?? 'the agreed date', leaseholdForms: typeof ctx.leaseholdForms === 'string' ? ctx.leaseholdForms : '', transaction: info.transaction === 'transfer' ? 'transfer of equity' : info.transaction ?? 'purchase' });
+    const r = render(t, { matterRef: info.matterRef, address: info.propertyAddress, firmName: info.firmName, feeEarner: info.feeEarnerName ?? info.firmName, recipientName: salutationFor(input.recipientRole, to.name), completionDate: typeof ctx.completionDate === 'string' && ctx.completionDate ? ctx.completionDate : info.completionDate ?? 'the agreed date', leaseholdForms: typeof ctx.leaseholdForms === 'string' ? ctx.leaseholdForms : '', transaction: dealWord(info) });
     if (r.missing.length) throw new Error(`Request template ${t.key} missing ${r.missing.join(', ')}`);
     { const why = messageProblem(r); if (why) throw new MessageHeldError(why); }
     await holdUnlessRulesPass(this.deps, input.tenantId, input.matterId, info, 'counterparty_message', r, { template: t.key, recipients: [{ role: input.recipientRole, addresses: [to.email] }] });
@@ -548,11 +554,11 @@ export class ProductionChaser implements ThirdPartyChaser {
   }
 
   /** A message a person approved on an email's task, sent as they wrote it to a party on the case (checked by the message guard first). */
-  async sendMessage(input: { tenantId: string; matterId: string; recipientRole: 'seller_solicitor' | 'estate_agent' | 'lender' | 'family'; subject: string; body: string; /** A report to the lender (outbound-rules.ts lenderReport). */ lenderReport?: boolean }) {
+  async sendMessage(input: { tenantId: string; matterId: string; recipientRole: 'seller_solicitor' | 'estate_agent' | 'lender' | 'managing_agent' | 'family'; subject: string; body: string; /** A report to the lender (outbound-rules.ts lenderReport). */ lenderReport?: boolean }) {
     const info = await this.deps.contactInfo(input.tenantId, input.matterId);
     const to = info.contacts[input.recipientRole];
-    const label = input.recipientRole === 'seller_solicitor' ? "the other side's solicitor" : input.recipientRole === 'estate_agent' ? 'the estate agent' : input.recipientRole === 'family' ? "the client's family" : 'the lender';
-    if (!to?.email) throw new Error(`There is no email address for ${label} on the case, so this could not be sent. Add them as a contact, then Try Again.`);
+    const label = input.recipientRole === 'seller_solicitor' ? "the other side's solicitor" : input.recipientRole === 'estate_agent' ? 'the estate agent' : input.recipientRole === 'family' ? "the client's family" : input.recipientRole === 'managing_agent' ? 'the managing agent' : 'the lender';
+    if (!to?.email) throw Object.assign(new Error(`There is no email address for ${label} on the case, so this was not sent.`), { status: 409 });
     const r = { subject: input.subject.trim(), body: input.body.trim(), missing: [] as string[] };
     { const why = messageProblem(r); if (why) throw new MessageHeldError(why); }
     await holdUnlessRulesPass(this.deps, input.tenantId, input.matterId, info, 'counterparty_message', r, { template: 'email_task_message', edited: true, lenderReport: input.lenderReport === true && input.recipientRole === 'lender', recipients: [{ role: input.recipientRole, addresses: [to.email] }] });

@@ -13,8 +13,8 @@
 import { chargeableConsideration } from './sdlt-facts';
 import type { MatterState, WaitKey, WaitState } from './types';
 import { auctionCompletionDue, firstRegistrationDue, isaReceivedAt, lisaWindowEnds } from './dates';
-import { profileOf } from './transactions';
-import { openIssues, openWaits, unaskedWaits, waitUnasked } from './types';
+import { notLand, priorityForm, profileOf } from './transactions';
+import { newLending, ownerTax, openIssues, openWaits, unaskedWaits, waitUnasked } from './types';
 import { duplicateIssue, ISSUE_KIND_SPEC, MORTGAGE_EXPIRY_CRITICAL_DAYS, MORTGAGE_EXPIRY_WARNING_DAYS, type IssueKind, type IssueSeverity } from './issues';
 import { openIssues as openIssuesOf } from './types';
 import { isWorkingDay, workingDaysBetween, type WorkingCalendar, EW_CALENDAR, addWorkingDays, subtractWorkingDays } from './working-days';
@@ -33,7 +33,7 @@ export interface SlaRule {
   escalateAfter: number;
   /** After an escalation is resolved, re-escalate if still waiting after this many more working days. */
   reEscalateAfter: number;
-  recipientRole: 'seller_solicitor' | 'search_provider' | 'lender' | 'client' | 'id_provider' | 'hmlr';
+  recipientRole: 'seller_solicitor' | 'search_provider' | 'lender' | 'client' | 'id_provider' | 'hmlr' | 'managing_agent';
   template: string;
 }
 
@@ -67,6 +67,7 @@ export const DEFAULT_SLA: SlaConfig = {
   deposit: { waitKey: 'deposit', chaseAfter: 3, chaseEvery: 3, escalateAfter: 8, reEscalateAfter: 3, recipientRole: 'client', template: 'chase_deposit' },
   tax_answers: { waitKey: 'tax_answers', chaseAfter: 2, chaseEvery: 3, escalateAfter: 8, reEscalateAfter: 3, recipientRole: 'client', template: 'chase_tax_answers' },
   client_decision: { waitKey: 'client_decision', chaseAfter: 3, chaseEvery: 3, escalateAfter: 8, reEscalateAfter: 3, recipientRole: 'client', template: 'chase_ownership_basis' },
+  terms: { waitKey: 'terms', chaseAfter: 3, chaseEvery: 4, escalateAfter: 10, reEscalateAfter: 5, recipientRole: 'client', template: 'chase_terms' },
   insurance: { waitKey: 'insurance', chaseAfter: 3, chaseEvery: 2, escalateAfter: 6, reEscalateAfter: 2, recipientRole: 'client', template: 'chase_buildings_insurance' },
   // A lender's retention (works, a re-inspection): released after completion, chased monthly until it is.
   retention_release: { waitKey: 'retention_release', chaseAfter: 20, chaseEvery: 20, escalateAfter: 60, reEscalateAfter: 20, recipientRole: 'lender', template: 'chase_retention_release' },
@@ -96,7 +97,8 @@ export function dueActions(state: MatterState, now: Date, sla: SlaConfig = DEFAU
     // Not asked yet (the request is waiting for a person): nothing to chase them about.
     if (waitUnasked(state, wait, unasked)) continue;
     // One wait key, several things owed: the client's balance is chased with the client, not the lender; each decision in its own words.
-    const rule: SlaRule = wait.key === 'funds' && wait.subject !== 'lender' ? { ...base, recipientRole: 'client', template: 'chase_client_funds' }
+    const rule: SlaRule = wait.key === 'management_pack' && state.transactionType === 'leasehold_sale' ? { ...base, recipientRole: 'managing_agent' }
+      : wait.key === 'funds' && wait.subject !== 'lender' ? { ...base, recipientRole: 'client', template: 'chase_client_funds' }
       : wait.key === 'client_decision' ? { ...base, template: wait.subject === 'exchange_authority' ? 'chase_exchange_authority' : 'chase_ownership_basis' }
       : base;
     const age = workingDaysBetween(new Date(wait.openedAt), now, cal);
@@ -187,15 +189,15 @@ export function deadlineActions(state: MatterState, now: Date, cal: WorkingCalen
   }
   // The certificate of title: our certificate to the lender, through its portal, so the advance arrives for completion.
   // (A remortgage has no exchange: its completion date is the one agreed with the lender and the client.)
-  const cotCompletion = state.exchange.completionDate ?? (state.transactionType === 'remortgage' ? state.targetCompletionDate : null);
-  if (state.hasLender && (state.exchange.exchangedAt || state.transactionType === 'remortgage') && cotCompletion && !state.deeds.certificateOfTitleAt && !state.completion.confirmedAt) {
+  const cotCompletion = state.exchange.completionDate ?? (newLending(state) ? state.targetCompletionDate : null);
+  if (state.hasLender && (state.exchange.exchangedAt || newLending(state)) && cotCompletion && !state.deeds.certificateOfTitleAt && !state.completion.confirmedAt) {
     // A Friday or the day before a bank holiday (completion.md 3.10): money that slips waits days, so everything goes a day earlier.
     const cd = new Date(`${cotCompletion.slice(0, 10)}T12:00:00Z`);
     const beforeBreak = !isWorkingDay(new Date(cd.getTime() + 86_400_000), cal);
     const due = subtractWorkingDays(new Date(cotCompletion), CERTIFICATE_OF_TITLE_NOTICE + (beforeBreak ? 1 : 0), cal).toISOString().slice(0, 10);
     push('certificate_of_title', due, `${beforeBreak ? `Completion is on ${cd.getUTCDay() === 5 ? 'a Friday' : 'the day before a bank holiday'}: if the money slips it waits days, so this goes a day early. ` : ''}Send the certificate of title to the lender (through its portal) by ${due}: ${CERTIFICATE_OF_TITLE_NOTICE} working days before completion on ${cotCompletion}, so the mortgage advance arrives in time. Record it under the lender's completion requirements once it has gone.`);
   }
-  if (state.completion.confirmedAt && !state.postCompletion.sdltSubmittedAt && !state.sdltNotRequiredAt) {
+  if (state.completion.confirmedAt && !notLand(state) && !state.postCompletion.sdltSubmittedAt && !state.sdltNotRequiredAt) {
     const wales = !!state.sdltBasis?.wales;
     const due = new Date(new Date(state.completion.confirmedAt).getTime() + (wales ? 30 : 14) * 86_400_000).toISOString().slice(0, 10);
     const price = chargeableConsideration(state);
@@ -210,11 +212,11 @@ export function deadlineActions(state: MatterState, now: Date, cal: WorkingCalen
     push('advance_due', dayBefore, `The mortgage advance is not in, and completion is on ${dayDate(state.exchange.completionDate)}. Ring the lender's completions team today (the certificate reference), warn the seller's solicitor and the chain, and agree a later time or date if it will not arrive.`);
   }
   // The redemption goes the same day as completion: daily interest runs and our undertaking is at risk (completion.md 4.7).
-  if (state.completion.confirmedAt && state.hasExistingMortgage && (state.transactionType === 'freehold_sale' || state.transactionType === 'leasehold_sale' || state.transactionType === 'remortgage') && state.redemption.status !== 'redeemed' && state.redemption.status !== 'discharged') {
+  if (state.completion.confirmedAt && state.hasExistingMortgage && (state.transactionType === 'freehold_sale' || state.transactionType === 'leasehold_sale' || newLending(state)) && state.redemption.status !== 'redeemed' && state.redemption.status !== 'discharged') {
     push('redemption_payment', state.completion.confirmedAt.slice(0, 10), `Completion was on ${state.completion.confirmedAt.slice(0, 10)} and the lender has not been paid off. Send the redemption today: every day adds interest, and our undertaking to the buyer's solicitor depends on it.`);
   }
   // Past the filing date: a penalty is running (completion.md 6.2).
-  if (state.completion.confirmedAt && !state.postCompletion.sdltSubmittedAt && !state.sdltNotRequiredAt && (state.transactionType === 'freehold_purchase' || state.transactionType === 'leasehold_purchase' || state.transactionType === 'transfer_of_equity')) {
+  if (state.completion.confirmedAt && !notLand(state) && !state.postCompletion.sdltSubmittedAt && !state.sdltNotRequiredAt && (state.transactionType === 'freehold_purchase' || state.transactionType === 'leasehold_purchase' || ownerTax(state))) {
     const days = state.sdltBasis?.wales ? 30 : 14;
     const late = new Date(new Date(state.completion.confirmedAt).getTime() + (days + 1) * 86_400_000).toISOString().slice(0, 10);
     push('sdlt_overdue', late, `The ${state.sdltBasis?.wales ? 'LTT' : 'SDLT'} return is late. File it now: a £100 penalty applies at once, £200 after three months, plus interest on the tax. Tell the client; if the delay is ours, tell the firm's insurer.`);
@@ -228,8 +230,8 @@ export function deadlineActions(state: MatterState, now: Date, cal: WorkingCalen
     const exp = state.preCompletion.prioritySearchExpiresAt.slice(0, 10);
     // Before completion it protects the completion; after it, the AP1 must be lodged inside it.
     push('priority_period_expiry', exp, state.completion.confirmedAt
-      ? `The OS1 priority period ends on ${exp} and the AP1 has not been lodged. Lodge it before then: an application lodged after the priority period can lose priority, and the lender's charge with it.`
-      : `The OS1 priority period ends on ${exp} and completion has not been confirmed. Complete inside it, or make a fresh priority search now: after it lapses another application could take priority and the lender's charge would not be protected.`);
+      ? `The ${priorityForm(state)} priority period ends on ${exp} and the AP1 has not been lodged. Lodge it before then: an application lodged after the priority period can lose priority, and the lender's charge with it.`
+      : `The ${priorityForm(state)} priority period ends on ${exp} and completion has not been confirmed. Complete inside it, or make a fresh priority search now: after it lapses another application could take priority and the lender's charge would not be protected.`);
   }
   if (state.noticeToComplete && !state.completion.confirmedAt) {
     const n = state.noticeToComplete;
@@ -243,7 +245,7 @@ export function deadlineActions(state: MatterState, now: Date, cal: WorkingCalen
   if (state.sdltFacts?.refundDiary && state.completion.confirmedAt) {
     const c = new Date(state.completion.confirmedAt);
     const end = new Date(Date.UTC(c.getUTCFullYear() + 3, c.getUTCMonth(), c.getUTCDate())).toISOString().slice(0, 10);
-    push('sdlt_refund', end, `The higher rates were paid on ${dayDate(state.completion.confirmedAt)} because the client's old main home had not sold. If it sells by ${dayDate(end)}, the extra 5% is refundable: ask the client whether it has sold, and claim within 12 months of that sale (or amend the return within 12 months of filing).`);
+    push('sdlt_refund', end, `The higher rates were paid on ${dayDate(state.completion.confirmedAt)} because the client's old main home had not sold. If it sells by ${dayDate(end)}, ${state.sdltBasis?.wales ? 'the difference between the higher and the main Land Transaction Tax rates can be claimed back from the Welsh Revenue Authority: ask the client whether it has sold, and check the claim window before telling them.' : 'the extra 5% is refundable: ask the client whether it has sold, and claim within 12 months of that sale (or amend the return within 12 months of filing).'}`);
   }
   // The date everyone was aiming to exchange by (exchange.md 4.11): coming up or past, a person looks at what is holding it.
   if (state.targetExchangeDate && !state.exchange.exchangedAt && profileOf(state.transactionType ?? 'freehold_purchase').hasExchange) push('target_exchange', state.targetExchangeDate.slice(0, 10), `The target exchange date is ${state.targetExchangeDate.slice(0, 10)} and contracts are not exchanged. Check what is holding it, agree a new date with the client and the other side, and update the target.`);
@@ -251,9 +253,9 @@ export function deadlineActions(state: MatterState, now: Date, cal: WorkingCalen
   const fr = firstRegistrationDue(state);
   if (fr && !state.postCompletion.ap1SubmittedAt) push('first_registration', fr, `The land was unregistered: apply for first registration (FR1) by ${fr}, two months from completion. Miss it and the legal estate reverts to the seller, holding it on trust (LRA 2002 ss.6-7); the lender's charge is unprotected.`);
   const lisa = lisaWindowEnds(state, isaReceivedAt(state));
-  if (lisa) push('lisa_window', lisa, `The Lifetime ISA bonus must be used to complete by ${lisa}, 90 days after we received it. If completion will not happen by then, the money goes back to the ISA manager (not the client), with no charge to them.`);
+  if (lisa) push('lisa_window', lisa, `The Lifetime ISA bonus must be used to complete by ${lisa}, 90 days after we received it. If completion will not happen by then, ask the ISA manager for an extension before that date; without one the money goes back to the ISA manager (not the client), with no charge to them.`);
   const auction = auctionCompletionDue(state, cal);
-  if (auction) push('auction_completion', auction, `An auction purchase completes 20 working days after the auction: by ${auction}. Late completion costs contractual interest and, after a notice to complete, the 10% deposit.`);
+  if (auction) push('auction_completion', auction, `The auction contract completes by ${dayDate(auction)}. Late completion costs contractual interest and, after a notice to complete, the 10% deposit.`);
   if (state.longStopDate && !state.completion.confirmedAt) push('longstop_date', state.longStopDate, state.shapes?.includes('new_build')
     ? `The new-build long-stop date is ${state.longStopDate}. If the developer has not served notice of completion by then, either side may rescind; advise the client and tell the lender (the offer must still be valid).`
     : `The conditional contract's long-stop date is ${state.longStopDate}. If its condition is not met by then the contract ends (or either side may rescind, as it says): check where the condition stands and advise the client.`);

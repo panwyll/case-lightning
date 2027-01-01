@@ -10,7 +10,7 @@
 import { query, queryOne } from './db';
 import { extractFirmRef } from './matching';
 
-export type ContactRole = 'CLIENT' | 'OTHER_SIDE' | 'AGENT' | 'LENDER' | 'OUR_FIRM' | 'OTHER' | 'UNKNOWN';
+export type ContactRole = 'CLIENT' | 'OTHER_SIDE' | 'AGENT' | 'LENDER' | 'MANAGING_AGENT' | 'FAMILY' | 'OUR_FIRM' | 'OTHER' | 'UNKNOWN';
 
 export interface ObservedContact {
   email: string;

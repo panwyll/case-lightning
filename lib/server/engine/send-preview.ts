@@ -5,7 +5,7 @@
  * before Send; nothing here reads a database or sends anything.
  */
 import { profileOf } from './transactions';
-import { SIGNED_DOCUMENT_LABEL, deedSigned, deedsToSign, type MatterState, type SignedDocument } from './types';
+import { signedLabel, deedSigned, deedsToSign, type MatterState, type SignedDocument } from './types';
 
 /** What a send carries besides its covering message. Resolved to something viewable by the route. */
 export type SendItem =
@@ -42,7 +42,7 @@ function itemsFor(action: string, detail: Record<string, unknown>, s: MatterStat
   if (kind === 'id_check_request') return [{ kind: 'external', label: 'ID Check', provider: typeof detail.provider === 'string' ? detail.provider : 'the ID provider' }];
   if (kind === 'signing_pack') {
     const docs = (Array.isArray(detail.documents) ? detail.documents : []) as SignedDocument[];
-    return docs.filter((d) => !s || !deedSigned(s, d)).map((d) => ({ kind: 'deed' as const, label: SIGNED_DOCUMENT_LABEL[d] ?? d, deed: d }));
+    return docs.filter((d) => !s || !deedSigned(s, d)).map((d) => ({ kind: 'deed' as const, label: signedLabel(d, s?.deedJob) ?? d, deed: d }));
   }
   const out: SendItem[] = [];
   const ids = Array.isArray(detail.attachFileIds) ? (detail.attachFileIds as string[]) : [];
@@ -70,6 +70,7 @@ export function sendPlan(s: MatterState, target: SendTarget): SendPlan | null {
     return pr ? planOf(s, pr.action, (pr.detail ?? {}) as Record<string, unknown>) : null;
   }
   if (key === 'tax_questions') return planOf(s, 'client_update', { kind: 'tax_questions', side: profileOf(s.transactionType ?? 'freehold_purchase').side === 'seller' ? 'cgt' : 'sdlt' });
+  if (key === 'client_terms') return { action: 'client_update', detail: { kind: 'terms', template: 'terms_request' }, items: [{ kind: 'client_copy', label: 'Client Care Letter', documentId: null, text: null }] };
   if (key === 'proof_of_funds_request') return planOf(s, 'client_update', { kind: 'proof_of_funds_request' });
   if (key === 'proof_of_funds_followup') return planOf(s, 'client_update', { kind: 'proof_of_funds_request', followUpOf: s.proofOfFunds.requestId ?? 'previous' });
   if (key === 'report_on_title_send') {
@@ -103,8 +104,8 @@ export type SendPreviewItem =
   /** The words of a document the engine wrote, as the client gets them. */
   | { kind: 'text'; label: string; text: string }
   /** Something that cannot be shown here, and why. */
-  | { kind: 'unavailable'; label: string; reason: string };
-export interface SendPreviewView { message: SendPreviewMessage | null; items: SendPreviewItem[]; /** What would stop the send (a deed not on file). */ problem: string | null }
+  | { kind: 'unavailable'; label: string; reason: string; /** A standard document that can be added to the firm's templates from here. */ addTemplate?: string };
+export interface SendPreviewView { message: SendPreviewMessage | null; items: SendPreviewItem[]; /** What would stop the send (a deed not on file). */ problem: string | null; /** A proposal whose words can be changed before it goes. */ editable?: boolean; /** Worth knowing before Send (the check costs the firm a fee). */ note?: string | null }
 
 /** A secure-link block with the link still to be made: the words the client gets, less the address. */
 export const LINK_PLACEHOLDER = '[secure link, made when this is sent]';

@@ -287,7 +287,9 @@ export async function generateTemplateForMatter(
   user: SessionUser,
   matterId: string,
   templateId: string,
-  isPremium: boolean
+  isPremium: boolean,
+  /** What to say where the case has no value yet (a date not agreed). */
+  whenBlank: Record<string, string> = {}
 ): Promise<{ buffer: Buffer; fileName: string }> {
   const tpl = await queryOne<{ name: string; file_content: Buffer }>(
     `select name, file_content from doc_template where id = $1 and tenant_id = $2`,
@@ -296,6 +298,7 @@ export async function generateTemplateForMatter(
   if (!tpl) throw new Error('Template not found.');
 
   const { vars } = await loadMatterVars(user, matterId);
+  for (const [k, v] of Object.entries(whenBlank)) if (!vars[k]?.trim()) vars[k] = v;
   const facts = isPremium ? await new PgDocumentRepository().loadRegister(user.tenantId, matterId).then((r) => r.facts).catch(() => []) : [];
   const buffer = await fillTemplate(Buffer.from(tpl.file_content), {
     vars,
@@ -498,12 +501,22 @@ export const EXAMPLE_TEMPLATES: ExampleTemplate[] = [
         'We are pleased to act on your behalf and write to confirm the terms of our retainer.',
       '',
       'Your case is being handled by {{assigned_to}}. ' +
-        'We aim to complete by {{completion_date}}, with exchange targeted for {{exchange_date}}.',
+        'They will keep you up to date, and you can reach them by replying to any of our messages.',
+      '',
+      'Our fee, VAT and the costs we pay out for you are as set out in the quote you accepted. If the work turns out to be more than we quoted for, we will tell you, and agree the extra cost with you, before we do it.',
       '',
       'Where we act for more than one of you, we act for you jointly. What one of you tells us about this transaction we cannot keep from the other, ' +
         'and if your instructions differ we may have to stop acting for one or both of you.',
       '',
-      'Please do not hesitate to contact us should you have any questions.',
+      'We must check who you are and where your money comes from before we can go far with your case. We hold money for you in a client account, separate from our own.',
+      '',
+      'If you are ever unhappy with our service or our bill, please tell us first, so we can put it right. If we have not settled it within eight weeks, you can ask the Legal Ombudsman to look at it (www.legalombudsman.org.uk). It normally expects you to go to it within six months of our final answer.',
+      '',
+      'If you instructed us online, by phone or by email, you can usually cancel within 14 days of agreeing these terms. If you ask us to start work in that time and then cancel, you pay a fair share for what we have done.',
+      '',
+      'To cancel, write to us or use these words: "To {{firm_name}}: I give notice that I cancel my contract for your services." Add your name, your address, the date you instructed us and today\'s date.',
+      '',
+      'If anything here is not clear, or is not what you expected, please ask us before you agree.',
       '',
       'Yours sincerely,',
       '',

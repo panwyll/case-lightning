@@ -1,3 +1,4 @@
+import { withoutDeleted } from '@/lib/deleted-tasks';
 import { assertFeature, missingFor } from '@/lib/server/config';
 import { requireUser } from '@/lib/server/session';
 import { workItems } from '@/lib/server/engine/my-work';
@@ -5,6 +6,7 @@ import { dismissedRefs } from '@/lib/server/task-dismissal';
 import { assistantMay } from '@/lib/server/engine/http';
 import { actionable } from '@/lib/server/engine/work';
 import { toFileCount } from '@/lib/server/mail/filing-queue';
+import { quotesDue } from '@/lib/server/quotes';
 import { ok, fail } from '@/lib/server/http';
 
 export const runtime = 'nodejs';
@@ -20,10 +22,10 @@ export async function GET() {
   try {
     assertFeature('auth');
     const user = await requireUser();
-    const [tasks, email] = await Promise.all([
+    const [tasks, email, quotes] = await Promise.all([
       // The badge counts the person's own tasks: cases assigned to them (an assistant, who is on no case, counts what they may do anywhere). Dismissed tasks are out.
       Promise.all([workItems(user, { all: user.role === 'ASSISTANT', who: user.userId }), dismissedRefs(user.tenantId)])
-        .then(([{ items }, gone]) => actionable(items).filter((i) => !gone.has(`${i.matterId}|${i.ref.type}:${i.ref.id}`) && (user.role !== 'ASSISTANT' || assistantMay(i.kind))).length)
+        .then(([{ items }, gone]) => actionable(withoutDeleted(items, gone)).filter((i) => (user.role !== 'ASSISTANT' || assistantMay(i.kind))).length)
         .catch(() => 0),
       missingFor('graph').length === 0
         ? toFileCount(user).catch((e) => {
@@ -33,8 +35,10 @@ export async function GET() {
             return 0;
           })
         : Promise.resolve(0),
+      // Quotes to follow up are on the Tasks page, so they are in its number.
+      quotesDue(user).then((q) => q.length).catch(() => 0),
     ]);
-    return ok({ tasks, email });
+    return ok({ tasks: tasks + quotes, email });
   } catch (error) {
     return fail(error);
   }

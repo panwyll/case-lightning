@@ -166,10 +166,12 @@ export function prettyDate(iso: string): string {
   return d.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
 }
 /** A date in a title or a line: "18 January 2027", never 2027-01-18 (and no weekday, which a title does not need). */
+/** One formatter, kept: making one is the slow part, and this runs hundreds of times for every event on a case. */
+const LONG_DAY = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
 export function dayDate(iso: string | null | undefined): string {
   if (!iso) return '';
   const d = new Date(`${String(iso).slice(0, 10)}T00:00:00Z`);
-  return Number.isNaN(d.getTime()) ? String(iso) : d.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
+  return Number.isNaN(d.getTime()) ? String(iso) : LONG_DAY.format(d);
 }
 const pad = (n: number) => String(n).padStart(2, '0');
 /**
@@ -508,6 +510,7 @@ export function validateNoteActions(text: string, drafts: NoteActionDraft[], sou
 /** What the case waits for, in a client's words. */
 export const WAIT_LABEL: Record<WaitKey, string> = {
   tax_answers: 'your answers to the tax questions',
+  terms: 'your agreement to our terms',
   seller_discharge: "the seller's discharge", retention_release: "the lender's retention", id_check: 'your ID check', search: 'the searches', enquiry: 'replies to our enquiries', funds: 'the completion money', registration: 'the registration', proof_of_funds: 'your proof of funds', management_pack: 'the management pack', property_forms: 'your property forms', redemption: 'the redemption statement', lender_consent: "the lender's consent", discharge: 'the mortgage discharge', contract_pack: 'the contract pack', transfer_deed: 'the signed transfer', signed_documents: 'your signed documents', mortgage_offer: 'your mortgage offer', survey: 'your survey', deposit: 'your deposit', client_decision: 'your decision', insurance: 'your buildings insurance',
 };
 /** What the client is sent and can ask for again: the request goes with its links and forms. */

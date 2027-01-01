@@ -16,9 +16,11 @@
  *     the matter is marked for manual handling;
  *   - every command is either automation (system/ai/external) or a human decision.
  */
+import { deedJob, jobEvent, type DeedJobId } from './deed-jobs';
+import { scenarioDetail, scenarioEvent, scenarioOf, scenarioProblem, mayBeLease, type ScenarioId } from './case-scenarios';
 import { noteTopics } from './note-topics';
 import { COMPLETION_EVENTS, completionEventConsequences, completionEventProblem, type CompletionEvent } from './completion-events';
-import { addWorkingDays, workingDaysBetween } from './working-days';
+import { addWorkingDays, workingDaysBetween, EW_CALENDAR } from './working-days';
 import { applyEvent } from './projection';
 import { assertCompletion, CompletionError, type Completion } from './completion';
 import type { DeadlineKind } from './sla';
@@ -30,7 +32,7 @@ import { SHAPE_SPEC, fundsFromFor, type CaseShape } from './shapes';
 import { buildDecision, leaseFlags, offeredOptions, evaluateEnquiryReply, evaluateIdCheck, evaluateLease, evaluateMortgageOffer, evaluateSearch, evaluateTitle, OPTIONS_FOR, optionLabel, type Verdict } from './rules';
 import { propertyFormsIssues } from './property-forms';
 import { contributionsFrom, declarationQueries, evaluateProofOfFunds, FUND_SOURCE_LABEL, gbp, holderNames, riskRating, samePerson, templateBriefing, type PofQuery, type ProofOfFundsFacts, type StatementTransaction, type TransactionReview } from './proof-of-funds';
-import { profileOf, type TransactionProfile } from './transactions';
+import { notLand, priorityForm, profileFor, profileOf, type TransactionProfile } from './transactions';
 import { accessGap, conditionalLongStop, offerFindings, contractFindings, leaseFindings, searchFindings, titleFindings, type Finding, type FindingContext } from './findings';
 import { computeSdlt } from './sdlt';
 import { chaseFor, enquiryName, searchName } from './proposal-words';
@@ -40,7 +42,8 @@ import { amlHoldActive, damlNoticeEnds, damlMoratoriumEnds, partyEventConsequenc
 import { cgtFlags, chargeableConsideration, deriveSdltBasis, type CgtFacts, type SdltFacts } from './sdlt-facts';
 import { completionDateProblem, staleAtCompletion } from './dates';
 import { allDischarged, anythingCharged, chargesToAdd, isFinancialCharge, negativeEquity, openCharges } from './charges';
-import { CLIENT_INTEREST, heldOnAbandon, interestDue, moneyOf, payersExpected, position, pounds, poundsShort, refundsDue, ROLE_LABEL } from './money';
+import { abandonedOwes, heldTooLong, recordsKept } from './ending';
+import { CLIENT_INTEREST, heldOnAbandon, interestDue, moneyOf, refundedAlready, payersExpected, position, pounds, poundsShort, refundsDue, ROLE_LABEL } from './money';
 import {
   EngineError,
   isResolved,
@@ -64,6 +67,12 @@ import {
   type SuppressedAction,
   type AbandonReason,
   ABANDON_REASONS,
+  END_GROUNDS,
+  type AuctionResult,
+  newLending,
+  sameDayCompletion,
+  isUnregistered,
+  soldAtHammer,
   SUBFLOW_OF_KIND,
   issuesGating,
   isLeasehold,
@@ -118,7 +127,11 @@ import {
   type SignedDocument,
   type SigningMethod,
   SIGNED_DOCUMENTS,
-  SIGNED_DOCUMENT_LABEL,
+  jobAgreed,
+  jobDeed,
+  jobMoney,
+  ownerTax,
+  signedLabel,
   deedSigned,
   type AvailabilityParty,
   AVAILABILITY_PARTIES,
@@ -127,7 +140,7 @@ import {
   type SupportingDocFacts,
   openIssues,
   isManualStep,
-  isReopenableStep, type ManualStepFacts, MANUAL_STEP_REQUIRED, deedsToSign, type FundsRole, type ContractFacts } from './types';
+  isReopenableStep, type ManualStepFacts, type TermsHow, MANUAL_STEP_REQUIRED, deedsToSign, type FundsRole, type ContractFacts } from './types';
 
 /** An optional AI-produced summary handed in by the service (component #3). The verdict is never AI's. */
 export interface SummaryOverride {
@@ -141,7 +154,7 @@ export const OUTSIDE_STEPS = ['contract_pack', 'report_on_title'] as const;
 export type Command = CommandBody & { completion?: Completion | null };
 
 type CommandBody =
-  | { type: 'enrol'; actor: Actor; transactionType?: TransactionType | null; attorneys?: string[] | null; officers?: string[] | null; executors?: string[] | null; occupiers?: string[] | null; sdlt?: { firstTimeBuyer: boolean; additionalProperty: boolean; nonUkResident: boolean; mixedUse?: boolean; linkedConsiderationPennies?: number | null } | null; requireProofOfFunds?: boolean | null; requireExchangeAuthority?: boolean | null; parties?: number | null; hasExistingMortgage?: boolean | null; considerationPennies?: number | null; hasLender: boolean; requiredSearches?: SearchType[]; targetExchangeDate?: string | null; targetCompletionDate?: string | null; counterpartyType?: CounterpartyType | null; shadowMode?: boolean; shapes?: CaseShape[] | null; partyNames?: string[] | null; /** Taken on part-way through: placed from its history before anything is sent. */ placing?: string | null }
+  | { type: 'enrol'; actor: Actor; /** A deed or registration on its own: which (deed-jobs.ts). */ deedJob?: DeedJobId | null; transactionType?: TransactionType | null; attorneys?: string[] | null; officers?: string[] | null; executors?: string[] | null; occupiers?: string[] | null; sdlt?: { firstTimeBuyer: boolean; additionalProperty: boolean; nonUkResident: boolean; mixedUse?: boolean; linkedConsiderationPennies?: number | null } | null; requireProofOfFunds?: boolean | null; requireExchangeAuthority?: boolean | null; parties?: number | null; hasExistingMortgage?: boolean | null; considerationPennies?: number | null; hasLender: boolean; requiredSearches?: SearchType[]; targetExchangeDate?: string | null; targetCompletionDate?: string | null; counterpartyType?: CounterpartyType | null; shadowMode?: boolean; shapes?: CaseShape[] | null; partyNames?: string[] | null; /** Taken on part-way through: placed from its history before anything is sent. */ placing?: string | null }
   | { type: 'start_placement'; actor: Actor; reason: string }
   | { type: 'confirm_placement'; actor: Actor; steps: string[]; note?: string | null; /** A purchase's funding, when the person says it (the case system does not): true = a mortgage, false = cash. */ hasLender?: boolean | null }
   /** The firm's own case system shows these steps done (a ticked InTouch task): preselected for the person who confirms where the case is. Records nothing as done. */
@@ -169,7 +182,8 @@ type CommandBody =
   | { type: 'record_suppressed'; action: SuppressedAction; reason: 'shadow_mode' | 'subflow_shadow'; subFlow: SubFlow | null; detail: Record<string, unknown> }
   | { type: 'set_shadow_mode'; actor: Actor; shadowMode: boolean; reason?: string | null }
   // ── eventualities (docs/engine-eventualities.md) ──
-  | { type: 'abandon_matter'; actor: Actor; reason: AbandonReason; detail?: string | null }
+  | { type: 'abandon_matter'; actor: Actor; reason: AbandonReason; /** After exchange: the ground the contract ended on (END_GROUNDS). */ ground?: string | null; detail?: string | null }
+  | { type: 'auction_result'; actor: Actor; result: AuctionResult; on: string; completionDate?: string | null; depositPennies?: number | null; detail?: string | null }
   /** The firm's case system (InTouch, LEAP) shows the matter cancelled: it is the record, so the case here is abandoned too. */
   | { type: 'record_cancelled_elsewhere'; actor: Actor; source: string; detail?: string | null }
   | { type: 'record_contract_filed'; documentId: string; points: number }
@@ -205,7 +219,7 @@ type CommandBody =
   | { type: 'specialist_report_received'; actor: Actor; documentId: string; facts: SurveyFacts; forIssueId?: string | null; extractor: string }
   | { type: 'client_decision_recorded'; actor: Actor; subject: ClientDecisionSubject; decision: string; party?: string | null; note?: string | null; evidenceDocumentId?: string | null; approvedEventId?: string | null; scope?: string[] | null }
   | { type: 'close_matter'; actor: Actor; reason?: string | null }
-  | { type: 'update_issue'; actor: Actor; issueId: string; status: 'open' | 'negotiating'; note?: string | null; gate?: IssueGate | null; party?: string | null; resolveBy?: string | null; referredTo?: ReferTo | null }
+  | { type: 'update_issue'; actor: Actor; issueId: string; status: 'open' | 'negotiating'; note?: string | null; gate?: IssueGate | null; party?: string | null; resolveBy?: string | null; dateLabel?: string | null; dateMet?: string | null; referredTo?: ReferTo | null }
   | { type: 'resolve_issue'; actor: Actor; issueId: string; resolution: IssueResolution; note?: string | null; newPricePennies?: number | null; costPennies?: number | null; paidBy?: IssuePaidBy | null; details?: Record<string, string | number | boolean | null> | null; documentId?: string | null }
   // ── proof of funds (docs/proof-of-funds.md) ──
   | { type: 'request_proof_of_funds'; actor: Actor; requestId: string; channel: string; messageId?: string | null; to?: string | null; formUrl?: string | null; sendError?: string | null; followUpOf?: string | null; noteToClient?: string | null; queryIds?: string[] }
@@ -217,7 +231,7 @@ type CommandBody =
   | { type: 'management_pack_received'; actor: Actor; documentId: string; facts?: ManagementPackFacts | null; summary?: SummaryOverride | null }
   | { type: 'notice_of_assignment_served'; actor: Actor; servedOn: string; reference?: string | null }
   | { type: 'withdraw_issue'; actor: Actor; issueId: string; reason: string }
-  | { type: 'mark_issue_fatal'; actor: Actor; issueId: string; reason: string; abandonReason?: AbandonReason | null }
+  | { type: 'mark_issue_fatal'; actor: Actor; issueId: string; reason: string; ground?: string | null; abandonReason?: AbandonReason | null }
   | { type: 'record_price_change'; actor: Actor; toPennies: number; reason: string }
   | { type: 'contract_approved'; actor: Actor; note?: string | null }
   | { type: 'signed_contract_held'; actor: Actor; note?: string | null }
@@ -227,7 +241,7 @@ type CommandBody =
   | { type: 'draft_report_on_title'; draftId: string; draftDocumentId: string; model: string; summary: string; citations: Citation[]; basedOn?: string[] }
   | { type: 'record_report_on_title_sent'; actor: Actor; draftId: string; channel: string; messageId?: string | null; /** The client's copy as it went (the approved clean text, filed). */ clientCopyDocumentId?: string | null }
   | { type: 'deposit_received'; actor: Actor; amountPennies?: number | null; /** Filled by the service from the contract read. */ contractDepositPennies?: number | null }
-  | { type: 'contracts_exchanged'; actor: Actor; completionDate: string; exchangedAt?: string | null; formula?: string | null; spokeWith?: string | null; depositRoute?: 'held_by_us' | 'sent_to_seller_solicitor' | 'up_the_chain' | null }
+  | { type: 'contracts_exchanged'; actor: Actor; completionDate?: string | null; onNotice?: boolean | null; exchangedAt?: string | null; formula?: string | null; spokeWith?: string | null; depositRoute?: 'held_by_us' | 'sent_to_seller_solicitor' | 'up_the_chain' | null }
   | { type: 'completion_statement_generated'; actor: Actor; documentId?: string | null; balancePennies?: number | null }
   | { type: 'funds_requested'; actor: Actor; fromRole: 'lender' | 'client' | 'isa_provider'; amountPennies?: number | null; bankDetailsId: string }
   | { type: 'funds_received'; actor: Actor; fromRole: 'lender' | 'client' | 'buyer_solicitor' | 'incoming_owner' | 'isa_provider'; amountPennies?: number | null; remitter?: string | null; uncleared?: boolean; /** Filled by the service from the contract read (a sale's expected money). */ contractPricePennies?: number | null; contractDepositPennies?: number | null }
@@ -246,6 +260,9 @@ type CommandBody =
   | { type: 'formula_c_release_given'; actor: Actor; until: string; givenTo: string }
   | { type: 'formula_c_release_lapsed'; actor: Actor; reason: string }
   | { type: 'record_deal_event'; actor: Actor; event: 'contract_race' | 'lockout' | 'reservation' | 'renegotiated' | 'sitting_tenant' | 'nominee' | 'buy_out' | 'incentive' | 'deposit_direct' | 'separate_lender_solicitor'; detail: string; until?: string | null; amountPennies?: number | null }
+  | { type: 'record_scenario'; actor: Actor; scenario: ScenarioId; detail: string; /** The day the scheme's own time runs from (the offer notice, the day they instructed us). */ from?: string | null }
+  | { type: 'replace_buyer'; actor: Actor; buyerName: string; pricePennies?: number | null }
+  | { type: 'reopen_case'; actor: Actor; reason: string }
   | { type: 'record_property_event'; actor: Actor; event: 'damaged' | 'not_vacant' | 'early_access' | 'seller_stays' | 'boundary_mismatch' | 'adverse_possession' | 'deeds_lost' | 'land_charge_entry' | 'searches_declined' | 'landlord_missing' | 'spray_foam' | 'non_standard_construction' | 'rights_of_light' | 'proprietor_dissolved' | 'separate_title' | 'party_wall' | 'ransom_strip' | 'cross_border' | 'lease_extension_notice' | 'freeholder_dissolved' | 'lease_breach' | 'enfranchisement_in_progress' | 'lease_plan_mismatch' | 'bsa_non_qualifying' | 'bsa_landlord_certificate' | 'bsa_remediation' | 'bsa_higher_risk' | 'ews1' | 'raac_hac' | 'mundic' | 'knotweed' | 'subsidence' | 'green_deal' | 'failed_insulation' | 'oil_tank' | 'septic_discharge' | 'care_charge' | 'short_sale'; detail: string }
   | { type: 'retention_released'; actor: Actor; amountPennies?: number | null }
   | { type: 'record_contributions'; actor: Actor; model: 'FIXED' | 'RING_FENCE' | 'CONTRIBUTION' | 'FLOATING'; contributions: Array<{ party: string; pennies: number }>; ratioPercent?: Record<string, number> | null }
@@ -265,6 +282,11 @@ type CommandBody =
   | { type: 'completion_information_received'; actor: Actor; undertakingToRedeem?: boolean | null; documentId?: string | null; chargesCovered?: string[] | null }
   | { type: 'completion_information_replied'; actor: Actor; documentId?: string | null }
   | { type: 'refund_paid'; actor: Actor; refundId: string; reference: string }
+  | { type: 'return_client_money'; actor: Actor }
+  | { type: 'client_money_reviewed'; actor: Actor; reason: string; reviewOn: string }
+  | { type: 'terms_agreed'; actor: Actor; how: TermsHow; agreedOn?: string | null; startNow?: boolean | null; documentId?: string | null }
+  | { type: 'records_destroyed'; actor: Actor; what: 'cdd' | 'file' }
+  | { type: 'records_kept_longer'; actor: Actor; what: 'cdd' | 'file'; until: string; reason: string }
   // ── transaction types (docs/transaction-types.md) ──
   | { type: 'request_property_forms'; actor: Actor; forms?: string[] | null }
   | { type: 'property_forms_received'; actor: Actor; forms: string[]; documentId?: string | null; facts?: PropertyFormsFacts | null }
@@ -334,8 +356,14 @@ export const USER_COMMANDS: ReadonlyArray<CommandType> = [
   'funds_received',
   'funds_cleared',
   'refund_paid',
+  'client_money_reviewed',
+  'return_client_money',
+  'terms_agreed',
+  'records_destroyed',
+  'records_kept_longer',
   'record_other_charge',
   'longstop_date_recorded',
+  'auction_result',
   'record_party_event',
   'sar_made',
   'daml_response',
@@ -346,6 +374,9 @@ export const USER_COMMANDS: ReadonlyArray<CommandType> = [
   'formula_c_release_lapsed',
   'record_property_event',
   'record_deal_event',
+  'record_scenario',
+  'replace_buyer',
+  'reopen_case',
   'add_shape',
   'record_isa',
   'record_client_names',
@@ -453,7 +484,7 @@ const isPurchase = (s: MatterState): boolean => s.transactionType === 'freehold_
  */
 export function expectationDue(s: MatterState, key: ExpectationKey): boolean {
   // The new offer on a remortgage is the client's to chase as much as a buyer's.
-  if (!s.enrolled || !(isPurchase(s) || (key === 'mortgage_offer' && s.transactionType === 'remortgage')) || s.exchange.exchangedAt || s.completion.confirmedAt || s.abandoned || s.closedAt) return false;
+  if (!s.enrolled || !(isPurchase(s) || (key === 'mortgage_offer' && newLending(s))) || (s.exchange.exchangedAt && !(key === 'mortgage_offer' && soldAtHammer(s))) || s.completion.confirmedAt || s.abandoned || s.closedAt) return false;
   if (s.waits.some((w) => w.key === key && w.closedAt === null)) return false;
   if (key === 'mortgage_offer') return !!s.hasLender && s.mortgage.status === 'awaiting' && !s.mortgage.documentId;
   return s.survey.status === 'not_started' && !s.survey.reports.length && s.survey.plan?.plan !== 'none';
@@ -488,7 +519,11 @@ const requireEnrolledEvenIfAbandoned = (s: MatterState): void => {
   if (!s.enrolled) reject('Matter is not enrolled in the engine. Enrol it first.');
 };
 
-const profile = (s: MatterState): TransactionProfile => profileOf(s.transactionType);
+const profile = (s: MatterState): TransactionProfile => profileFor(s);
+/** A notice to complete runs to the end of its last day: the contract can be ended from the day after. */
+const noticeExpired = (s: MatterState, now: Date): boolean => !!s.noticeToComplete && s.noticeToComplete.expiresAt.slice(0, 10) < now.toISOString().slice(0, 10);
+/** Dates on an issue that matter after it is settled: the law's clock on a claim, or something that only falls due after completion or signing. */
+const OUTLIVES = /last day|report it|after completion|from (completion|signing)|radon test result|second period/i;
 const requireSide = (s: MatterState, sides: Array<TransactionProfile['side']>, what: string): void => {
   const p = profile(s);
   if (!sides.includes(p.side)) reject(`${what} does not apply to a ${p.label.toLowerCase()}.`);
@@ -549,8 +584,9 @@ const contractReady = (s: MatterState): boolean => !!s.readiness.contractApprove
 export function lenderChecksUnmet(s: MatterState, now: Date): string[] {
   const out: string[] = [];
   if (!s.preCompletion.bankruptcySearchAt) out.push('The bankruptcy search (K16) against every borrower has not been recorded as clear; the lender requires it before completion.');
-  if (!s.preCompletion.prioritySearchAt) out.push('No priority search (OS1) has been made; the lender requires completion inside the priority period.');
-  else if (s.preCompletion.prioritySearchExpiresAt && Date.parse(s.preCompletion.prioritySearchExpiresAt) < now.getTime() - 86_400_000) out.push(`The priority period of the OS1 expired on ${dayDate(s.preCompletion.prioritySearchExpiresAt)}; make a fresh priority search.`);
+  else if (k16Stale(s, now)) out.push('The bankruptcy search (K16) no longer protects the lender: it is over 15 working days old or does not name every borrower. Make a fresh one before completing.');
+  if (!s.preCompletion.prioritySearchAt) out.push(isUnregistered(s) ? 'No land charges search (K15) has been made against the seller; the lender requires completion inside its protection period.' : 'No priority search (OS1) has been made; the lender requires completion inside the priority period.');
+  else if (s.preCompletion.prioritySearchExpiresAt && Date.parse(s.preCompletion.prioritySearchExpiresAt) < now.getTime() - 86_400_000) out.push(`The priority period of the ${priorityForm(s)} expired on ${dayDate(s.preCompletion.prioritySearchExpiresAt)}; make a fresh priority search.`);
   if (!s.preCompletion.insuranceConfirmedAt) out.push('Buildings insurance has not been confirmed; the lender requires cover on its terms.');
   return out;
 }
@@ -573,11 +609,27 @@ export function certificateOfTitleUnmet(s: MatterState, now: Date): string[] {
   // Nothing the lender must approve, no offer condition and no entry against a borrower may be open (completion.md 1.8, 1.15).
   const lenderOpen = Object.values(s.issues).filter((i) => (i.kind === 'lender_approval' || i.kind === 'mortgage_condition_outstanding' || i.kind === 'bankruptcy_insolvency') && (i.status === 'open' || i.status === 'negotiating'));
   if (lenderOpen.length) out.push(`these settled first: ${lenderOpen.map((i) => i.title).join('; ')}`);
-  if (!s.preCompletion.prioritySearchAt || (s.preCompletion.prioritySearchExpiresAt && Date.parse(s.preCompletion.prioritySearchExpiresAt) < now.getTime() - 86_400_000)) out.push('a live priority search (OS1)');
+  if (!s.preCompletion.prioritySearchAt || (s.preCompletion.prioritySearchExpiresAt && Date.parse(s.preCompletion.prioritySearchExpiresAt) < now.getTime() - 86_400_000)) out.push(isUnregistered(s) ? 'a live land charges search (K15) against the seller' : 'a live priority search (OS1)');
   if (!s.preCompletion.insuranceConfirmedAt) out.push('buildings insurance confirmed');
-  // On a purchase the lender relies on the buyer's own money being with us: the certificate confirms it.
-  if (profile(s).side === 'buyer' && !(s.completion.receivedFrom ?? []).some((r) => r === 'client' || r === 'isa_provider')) out.push("the client's balance received");
+  // The client's balance is not a condition: the certificate is due five working days before completion and the balance
+  // (or the sale that funds it) normally arrives the day before. Completion itself waits for both (completion_confirmed).
   return out;
+}
+
+/** Why the file cannot be closed yet, or null. The Close File task appears only when this is null (due.ts). */
+export function closeProblem(s: MatterState): string | null {
+  if (profile(s).registration === 'ap1' && !s.postCompletion.ap1ConfirmedAt) return 'Registration is not confirmed; the file cannot be closed yet.';
+  if (s.hasExistingMortgage && (profile(s).side === 'seller' || newLending(s)) && s.redemption.status !== 'discharged') return "The lender's discharge is not yet confirmed; the file cannot be closed.";
+  if (openCharges(s).length) return `Not yet discharged: ${openCharges(s).map((c) => c.chargee).join(', ')}.`;
+  if (s.undertaking && !s.undertaking.dischargedAt) return "Our undertaking to the buyer's solicitor is still open: send them the discharges first.";
+  if (isLeasehold(s) && profile(s).side === 'buyer' && !s.postCompletion.noticeOfAssignmentAt) return 'Leasehold: serve the notice of assignment before closing the file.';
+  if (Object.values(s.issues).some((i) => i.status === 'open' || i.status === 'negotiating')) return 'Open issues remain; resolve or withdraw them before closing.';
+  if (refundsDue(s).length) return `Money is still owed back: ${refundsDue(s).map((r) => `${r.amountPennies != null ? pounds(r.amountPennies) : 'an amount'} to ${ROLE_LABEL[r.toRole]}`).join(', ')}. Record the refund first.`;
+  if (profile(s).registration === 'ap1' && !s.registerCheckedAt) return 'Check the new register first (the proprietors, the charges, any restriction).';
+  if (s.waits.some((w) => w.key === 'seller_discharge' && !w.closedAt)) return "The seller's DS1 has not arrived: their solicitor's undertaking is still open.";
+  if (s.waits.some((w) => w.key === 'retention_release' && !w.closedAt)) return "The lender's retention has not been released: pass it on to the client (or the seller, under the contract) first.";
+  if (!s.finalBill) return 'Deliver the final bill first.';
+  return null;
 }
 
 export function stageBlockers(s: MatterState): string[] {
@@ -587,6 +639,13 @@ export function stageBlockers(s: MatterState): string[] {
   // Manual handling pauses the automation, not the case: the person records what is done (marking steps
   // complete by hand) and the stages move on those facts like any other.
   const p = profile(s);
+  // The hammer made the contract before the usual steps: nothing before exchange can hold the case back now. What completion
+  // needs still does (the offer, the title, the charges to redeem), and the searches and enquiries stay as tasks.
+  if (soldAtHammer(s) && ['pre_contract', 'contract_review', 'pre_exchange'].includes(s.stage)) {
+    if (s.stage === 'pre_contract' && p.side === 'buyer' && s.hasLender && !isResolved(s.mortgage.status)) return [`mortgage offer ${s.mortgage.status}`];
+    if (s.stage === 'contract_review' && !isResolved(s.title.status)) return [`title ${s.title.status}`];
+    return [];
+  }
   if (p.side === 'seller') return saleBlockers(s);
   if (p.side === 'owner') return ownerBlockers(s, p);
   const b: string[] = [];
@@ -636,7 +695,7 @@ export function stageBlockers(s: MatterState): string[] {
         if (s.hasLender && !s.deeds.mortgageDeedAt) b.push('mortgage deed not executed');
         if (s.hasLender && !s.deeds.certificateOfTitleAt) b.push('certificate of title not sent');
         if (s.hasLender && !s.preCompletion.bankruptcySearchAt) b.push('bankruptcy search (K16) not recorded');
-        if (!s.preCompletion.prioritySearchAt) b.push('priority search (OS1) not made');
+        if (!s.preCompletion.prioritySearchAt && !notLand(s)) b.push(isUnregistered(s) ? 'land charges search (K15) not made' : `priority search (${priorityForm(s)}) not made`);
         if (s.hasLender && !s.preCompletion.insuranceConfirmedAt) b.push('buildings insurance not confirmed');
         if (s.hasLender && !(s.completion.receivedFrom ?? []).includes('lender')) b.push('mortgage advance not received');
         if (!(s.completion.receivedFrom ?? []).some((r) => r === 'client' || r === 'isa_provider')) b.push("client's balance not received");
@@ -649,6 +708,7 @@ export function stageBlockers(s: MatterState): string[] {
       }
       break;
     case 'completed':
+      if (notLand(s)) { b.push(...afterRegistration(s)); break; }
       if (!s.postCompletion.sdltSubmittedAt && !s.sdltNotRequiredAt) b.push('SDLT return not filed (or recorded as not required)');
       if (!s.postCompletion.ap1SubmittedAt) b.push('AP1 not submitted');
       break;
@@ -733,7 +793,9 @@ function saleBlockers(s: MatterState): string[] {
 /** Remortgage and transfer of equity: no exchange — investigation, execution, completion, registration. */
 function ownerBlockers(s: MatterState, p: TransactionProfile): string[] {
   const b: string[] = [];
-  const remo = p.type === 'remortgage';
+  const remo = newLending(s);
+  const toe = p.type === 'transfer_of_equity';
+  const deed = jobDeed(s), premium = jobMoney(s);
   switch (s.stage) {
     case 'instruction':
       if (!isResolved(s.idCheck.status)) b.push(`ID/AML check ${s.idCheck.status.replace(/_/g, ' ')}`);
@@ -746,7 +808,8 @@ function ownerBlockers(s: MatterState, p: TransactionProfile): string[] {
       if (s.hasExistingMortgage && remo && s.redemption.status !== 'received' && s.redemption.status !== 'redeemed' && s.redemption.status !== 'discharged') b.push(`redemption statement ${s.redemption.status === 'requested' ? 'awaited' : 'not requested'}`);
       if (remo) for (const c of (s.otherCharges ?? []).filter((x) => x.status === 'to_redeem')) b.push(`redemption figure awaited from ${c.chargee}`);
       if (s.hasExistingMortgage && !remo && s.lenderConsent.status !== 'received') b.push(`lender's consent ${s.lenderConsent.status === 'requested' ? 'awaited' : 'not requested'}`);
-      if (!remo && s.parties > 1 && !s.clientDecisions.ownership_basis) b.push('basis of co-ownership not yet decided by the clients');
+      if (p.type === 'deed_registration' && !jobAgreed(s)) b.push('the document is not agreed yet');
+      if (toe && s.parties > 1 && !s.clientDecisions.ownership_basis) b.push('basis of co-ownership not yet decided by the clients');
       b.push(...issueBlockers(s, 'exchange'));
       break;
     case 'pre_completion':
@@ -759,16 +822,21 @@ function ownerBlockers(s: MatterState, p: TransactionProfile): string[] {
         if (remo && !s.preCompletion.insuranceConfirmedAt) b.push('buildings insurance not confirmed');
         if (remo && !s.completion.fundsReceivedAt) b.push('advance not received from the new lender');
         if (remo && s.hasExistingMortgage && !s.payments.some((x) => x.payeeKind === 'lender')) b.push('redemption payment not authorised against verified lender details');
-        if (!remo && !s.deeds.transferDeedAt) b.push('transfer deed not executed by every party');
-        if (!remo && deedOfTrustApplies(s) && !s.deeds.deedOfTrustAt) b.push('declaration of trust not executed (tenants in common)');
-        if (!remo && (s.considerationPennies ?? 0) > 0 && !s.completion.fundsReceivedAt) b.push('consideration not received from the incoming owner');
+        if (toe && !s.deeds.transferDeedAt) b.push('transfer deed not executed by every party');
+        if (deed && !s.deeds.transferDeedAt) b.push(`${deed.replace(/^the /, '')} not signed by every party`);
+        if (premium && !s.completion.fundsReceivedAt) b.push("the client's money not received");
+        if (premium && !s.payments.some((x) => x.payeeKind === 'seller_solicitor' && x.purpose === 'completion_monies')) b.push('payment not authorised against verified bank details');
+        if (premium && !s.completion.paymentSent && s.payments.some((x) => x.payeeKind === 'seller_solicitor' && x.purpose === 'completion_monies')) b.push('payment not yet recorded as sent');
+        if (pendingBankDetailsDecision(s, 'seller_solicitor')) b.push('bank-details change awaiting out-of-band verification (hard stop)');
+        if (toe && deedOfTrustApplies(s) && !s.deeds.deedOfTrustAt) b.push('declaration of trust not executed (tenants in common)');
+        if (toe && !remo && (s.considerationPennies ?? 0) > 0 && !s.completion.fundsReceivedAt) b.push('consideration not received from the incoming owner');
         if (pendingBankDetailsDecision(s, 'lender')) b.push('lender bank-details change awaiting out-of-band verification (hard stop)');
         if (!b.length) b.push('completion not confirmed');
       }
       break;
     case 'completed':
-      if (!remo && (s.considerationPennies ?? 0) > 0 && !s.postCompletion.sdltSubmittedAt && !s.sdltNotRequiredAt) b.push('SDLT return not filed (or recorded as not required)');
-      if (!s.postCompletion.ap1SubmittedAt) b.push('AP1 not submitted');
+      if (((toe && (s.considerationPennies ?? 0) > 0) || (p.type === 'deed_registration' && ownerTax(s))) && !s.postCompletion.sdltSubmittedAt && !s.sdltNotRequiredAt) b.push('SDLT return not filed (or recorded as not required)');
+      if (p.registration === 'ap1' && !s.postCompletion.ap1SubmittedAt) b.push('AP1 not submitted');
       break;
     case 'post_completion':
       if (s.postCompletion.requisitions.some((r) => !r.respondedAt)) b.push('HMLR requisition outstanding');
@@ -880,6 +948,7 @@ function automatic(state: MatterState, now: Date): NewEvent[] {
         ev = { type: 'stage_advanced', actor: SYSTEM, payload: { from: s.stage, to, reason: `all ${s.stage.replace('_', ' ')} gates resolved` } };
       }
     }
+    if (!ev) ev = scenarioShown(s, now);
     if (!ev) break;
     out.push(ev);
     s = applyNew(s, [ev], now);
@@ -951,7 +1020,7 @@ const SUBFLOW_FOR_KIND: Record<DecisionKind, SubFlow> = { id_check: 'id_check', 
 // ───────────────────────────── decide ─────────────────────────────
 
 /** Commands a person records from Something Happened or Raise Issue. */
-const PERSON_RECORDED = new Set(['record_party_event', 'record_deal_event', 'record_property_event', 'record_completion_event', 'add_shape', 'record_isa', 'sdlt_amended', 'raise_issue']);
+const PERSON_RECORDED = new Set(['record_party_event', 'record_deal_event', 'record_scenario', 'record_property_event', 'record_completion_event', 'add_shape', 'record_isa', 'sdlt_amended', 'raise_issue']);
 
 export function decide(state: MatterState, cmd: Command, ctx: DecideContext): Decision {
   // A milestone recorded by hand must carry what its contract asks for (completion.ts).
@@ -1001,7 +1070,7 @@ function formsIssueEvents(s: MatterState, facts: PropertyFormsFacts, side: 'buye
   const merged: PropertyFormsFacts = prev && side === 'buyer'
     ? { ...facts, forms: [...new Set([...(prev.forms ?? []), ...(facts.forms ?? [])])], answers: { ...(prev.answers ?? {}), ...Object.fromEntries(Object.entries(facts.answers ?? {}).filter(([, v]) => v !== null && v !== undefined)) }, disclosures: [...(prev.disclosures ?? []), ...(facts.disclosures ?? [])].filter((d, i, a) => a.findIndex((x) => x.code === d.code && x.description === d.description) === i) }
     : facts;
-  const points = propertyFormsIssues(merged, side, { buyToLet: s.shapes?.includes('buy_to_let') ?? false });
+  const points = propertyFormsIssues(merged, side, { buyToLet: s.shapes?.includes('buy_to_let') ?? false, wales: !!(s.sdltFacts?.wales ?? s.sdltBasis?.wales) });
   const out: NewEvent[] = [];
   const open = openIssues(s);
   // Nothing new in this file: the list stands as it is.
@@ -1019,7 +1088,7 @@ function formsIssueEvents(s: MatterState, facts: PropertyFormsFacts, side: 'buye
   const title = `${FORMS_ISSUE_PREFIX} ${points.length} point${points.length === 1 ? '' : 's'} to raise with ${who}`;
   const detail = points.map((p, n) => `${n + 1}. ${p.title}${p.page ? ` (p.${p.page})` : ''}\n   ${p.detail}`).join('\n');
   const gate: IssueGate = s.exchange.exchangedAt ? 'completion' : 'exchange';
-  out.push({ type: 'issue_raised', actor: SYSTEM, payload: { issueId: nextIssueId(s), kind: 'disclosure_concern', title, detail, gate, stage: s.stage, sourceDocumentId: documentId, origin: null, party: null, severity: worst >= 3 ? 'warning' : 'info' }, sourceDocumentId: documentId ?? undefined });
+  out.push({ type: 'issue_raised', actor: SYSTEM, payload: { issueId: nextIssueId(s), kind: 'disclosure_concern', title, detail, gate, stage: s.stage, sourceDocumentId: documentId, origin: null, party: null, severity: worst >= 3 ? 'warning' : 'info', event: side === 'seller' ? 'forms_points_sale' : 'forms_points' }, sourceDocumentId: documentId ?? undefined });
   // The register already read: shared access on the forms needs a right on it (property.md 1.12).
   const titleFacts = s.title.facts as TitleFacts | null;
   if (titleFacts && side === 'buyer') { const gap = accessGap(titleFacts, { ...findingContext(s), sharedAccess: !!merged.answers?.sharedAccessOrServices }); if (gap) out.push(...findingEvents(s, [gap], documentId, issueIds(s, out))); }
@@ -1030,6 +1099,8 @@ function decideCore(s: MatterState, cmd: Command, ctx: DecideContext): NewEvent[
   switch (cmd.type) {
     case 'enrol': {
       if (s.enrolled) reject('Matter is already enrolled.');
+      const job = cmd.transactionType === 'deed_registration' ? deedJob(cmd.deedJob) : null;
+      if (cmd.transactionType === 'deed_registration' && !job) reject('Say which deed or registration this is.', 400);
       const side = profileOf(cmd.transactionType).side;
       const shapes = [...new Set(cmd.shapes ?? [])].filter((sh) => SHAPE_SPEC[sh]);
       for (const sh of shapes) if (!SHAPE_SPEC[sh].sides.includes(side)) reject(`${SHAPE_SPEC[sh].label} does not apply to a ${profileOf(cmd.transactionType).label.toLowerCase()}.`, 400);
@@ -1049,15 +1120,15 @@ function decideCore(s: MatterState, cmd: Command, ctx: DecideContext): NewEvent[
       ];
       // What each of those brings with it is a checklist issue from day one, like a shape's.
       let issueN = shapes.length;
-      const issue = (kind: IssueKind, title: string, detail: string): NewEvent => ({ type: 'issue_raised', actor: cmd.actor, payload: { issueId: `I${++issueN}`, kind, title, detail, gate: ISSUE_KIND_SPEC[kind].gate, stage: 'instruction', sourceDocumentId: null, origin: null, party: null, severity: ISSUE_KIND_SPEC[kind].severity, causedBy: null } });
+      const issue = (kind: IssueKind, title: string, detail: string, event?: string): NewEvent => ({ type: 'issue_raised', actor: cmd.actor, payload: { issueId: `I${++issueN}`, kind, title, detail, gate: ISSUE_KIND_SPEC[kind].gate, stage: 'instruction', sourceDocumentId: null, origin: null, party: null, severity: ISSUE_KIND_SPEC[kind].severity, causedBy: null, ...(event ? { event } : {}) } });
       const conditionIssues: NewEvent[] = [];
       // An attorney who is also a co-owner, or one attorney for both owners, cannot give a valid receipt alone: a second trustee is needed (exchange.md 3.2; TDA 1999 s.7).
       const clientNames = (cmd.partyNames ?? []).map((n) => n.trim().toLowerCase());
       if (attorneys.length && (cmd.partyNames?.length ?? 0) > 1 && (attorneys.some((a) => clientNames.includes(a.toLowerCase())) || attorneys.length === 1)) conditionIssues.push(issue('title_restriction', `Attorney and co-owners: a second trustee may be needed (${attorneys.join(', ')})`, 'Where the attorney is also a co-owner, or one attorney signs for both owners, the purchase money must still be paid to two trustees: appoint a second trustee, or use a power under s.1 TDA 1999 only if its conditions are met. Check before exchange.'));
-      if (attorneys.length) conditionIssues.push(issue('power_of_attorney_issue', `Client acts through an attorney: ${attorneys.join(', ')}`, ((cmd.partyNames?.length ?? 0) > 1 && side !== 'buyer' ? 'Co-owners hold as trustees of land: a general power (Powers of Attorney Act 1971 s.10) cannot be used for trust functions. It needs a lasting power (TDA 1999 s.1, the attorney with a beneficial interest), or a Trustee Act 1925 s.25 delegation, and two trustees still receive the money. ' : '') + 'See the power (a registered LPA, or a general power with the deed): who granted it, whether it is in force, and that it covers this transaction. Written confirmation from the client that the attorney acts for them; the attorney identified like the client (LSAG 6.14.9). Tell the lender: most lenders need the power lodged and some will not lend on a power. HM Land Registry needs a certified copy with the AP1 (PG 9).'));
+      if (attorneys.length) conditionIssues.push(issue('power_of_attorney_issue', `Client acts through an attorney: ${attorneys.join(', ')}`, ((cmd.partyNames?.length ?? 0) > 1 && side !== 'buyer' ? 'Co-owners hold as trustees of land: a general power (Powers of Attorney Act 1971 s.10) is not enough on its own for trust functions. It can still be used where the client giving it has a beneficial interest in the property (TDA 1999 s.1), which HM Land Registry accepts on a statement to that effect from the attorney; otherwise a Trustee Act 1925 s.25 delegation. Two trustees still receive the money, so one attorney cannot sign alone for both owners. ' : '') + 'See the power (a registered LPA, or a general power with the deed): who granted it, whether it is in force, and that it covers this transaction. Written confirmation from the client that the attorney acts for them; the attorney identified like the client (LSAG 6.14.9). Tell the lender: most lenders need the power lodged and some will not lend on a power. HM Land Registry needs a certified copy with the AP1 (PG 9).'));
       if (officers.length) conditionIssues.push(issue('company_buyer_checks', `Company client: directors and PSCs identified — ${officers.join(', ')}`, 'Each director and person with significant control named here has an ID / AML check of their own (LSAG 6.14.11, 6.16). Check the PSC register at Companies House against the names given and report any discrepancy (reg. 30A). Board minute or resolution authorising the transaction and naming the signatories.'));
-      if (executors.length) conditionIssues.push(issue('probate_issue', `Personal representatives / trustees acting: ${executors.join(', ')}`, 'The grant of probate or letters of administration (or the trust deed) seen and a copy on file; the death certificate. At least two personal representatives verified where there are two or more (LSAG 6.14.16); all of them sign the contract and the transfer. A sale before the grant issues cannot exchange.'));
-      if (occupiers.length && side === 'buyer') conditionIssues.push(issue('occupier_consent', `Adult occupiers not buying: ${occupiers.join(', ')}`, 'The lender wants a signed consent / deed of postponement from every occupier aged 17 or over who is not a borrower, with separate advice, in our hands before the certificate of title (Lenders\' Handbook: occupiers). Tell the lender if any occupier claims an interest.'));
+      if (executors.length) conditionIssues.push(issue('probate_issue', `Personal representatives / trustees acting: ${executors.join(', ')}`, 'The grant of probate or letters of administration (or the trust deed) seen and a copy on file; the death certificate. At least two personal representatives verified where there are two or more (LSAG 6.14.16); all of them sign the contract and the transfer. A sale before the grant issues cannot exchange.', 'executor_client'));
+      if (occupiers.length && side === 'buyer') conditionIssues.push(issue('occupier_consent', `Adult occupiers not buying: ${occupiers.join(', ')}`, 'The lender wants a signed consent / deed of postponement from every occupier aged 17 or over who is not a borrower, with separate advice, in our hands before the certificate of title (Lenders\' Handbook: occupiers). Tell the lender if any occupier claims an interest.', 'occupier_ours'));
       // Only one government bonus can go towards a home (money.md 7.6).
       if (shapes.includes('lifetime_isa') && shapes.includes('help_to_buy_isa')) conditionIssues.push(issue('isa_bonus', 'Both a Lifetime ISA and a Help to Buy ISA: only one bonus can be used', 'A buyer cannot use both bonuses on the same home: the Help to Buy ISA can be transferred into the Lifetime ISA (and its bonus counts towards that ISA), or the client chooses one. Settle it with the client before any withdrawal or claim.'));
       const sdlt = cmd.sdlt ?? null;
@@ -1076,9 +1147,11 @@ function decideCore(s: MatterState, cmd: Command, ctx: DecideContext): NewEvent[
             requireProofOfFunds: side === 'buyer' ? (cmd.requireProofOfFunds ?? true) : false,
             requireExchangeAuthority: profileOf(cmd.transactionType).hasExchange && !shapes.some((sh) => SHAPE_SPEC[sh].skipExchangeAuthority) ? (cmd.requireExchangeAuthority ?? true) : false,
             parties: Math.max(1, cmd.parties ?? 1),
-            hasExistingMortgage: !!cmd.hasExistingMortgage,
+            // A lender's consent is asked for only where the job needs it.
+            hasExistingMortgage: !!cmd.hasExistingMortgage && (!job || job.consent),
+            ...(job ? { deedJob: cmd.deedJob } : {}),
             considerationPennies: cmd.considerationPennies ?? null,
-            hasLender: profileOf(cmd.transactionType).side === 'seller' ? false : cmd.hasLender,
+            hasLender: profileOf(cmd.transactionType).side === 'seller' || job ? false : cmd.hasLender,
             requiredSearches: cmd.requiredSearches?.length ? cmd.requiredSearches : profileOf(cmd.transactionType).defaultSearches,
             targetExchangeDate: cmd.targetExchangeDate ?? null,
             targetCompletionDate: cmd.targetCompletionDate ?? null,
@@ -1088,10 +1161,11 @@ function decideCore(s: MatterState, cmd: Command, ctx: DecideContext): NewEvent[
         },
         ...shapeIssues,
         // The same firm acting for the other side (parties.md 1.19): only within an SRA exception, with both clients' informed consent.
-        ...(cmd.counterpartyType === 'internal' ? [{ type: 'issue_raised', actor: cmd.actor, payload: { issueId: `I${shapes.length + 1}C`, kind: 'third_party_consent', title: 'The firm acts for the other side too', detail: 'Buyer and seller have opposing interests: act for both only under an SRA Code 6.2 exception (a substantially common interest, or competing for the same objective), with both clients\' informed written consent, and separate fee earners with an information barrier. Record the decision and the consents before going on.', gate: 'exchange', stage: 'instruction', sourceDocumentId: null, origin: null, party: null, severity: 'critical', causedBy: null } } as NewEvent] : []),
+        ...(cmd.counterpartyType === 'internal' ? [{ type: 'issue_raised', actor: cmd.actor, payload: { issueId: `I${shapes.length + 1}C`, kind: 'third_party_consent', title: 'The firm acts for the other side too', detail: 'Buyer and seller have opposing interests: act for both only under an SRA Code 6.2 exception (a substantially common interest, or competing for the same objective), with both clients\' informed written consent, and separate fee earners with an information barrier. Record the decision and the consents before going on.', gate: 'exchange', stage: 'instruction', sourceDocumentId: null, origin: null, party: null, severity: 'critical', causedBy: null, event: 'acting_both_sides' } } as NewEvent] : []),
         // A shape that always brings a charge to redeem (a Help to Buy equity loan) puts it on the case's charges.
         ...shapes.filter((sh) => SHAPE_SPEC[sh].charge && side !== 'buyer').map((sh, n): NewEvent => ({ type: 'charge_found', actor: cmd.actor, payload: { chargeId: `CH-${n + 1}`, chargee: SHAPE_SPEC[sh].charge!, text: null } })),
         ...conditionIssues,
+        ...(job ? [{ type: 'issue_raised', actor: cmd.actor, payload: { issueId: `I${shapes.length + 1}J`, kind: 'document_missing', title: job.title, detail: job.detail, gate: 'completion', stage: 'instruction', sourceDocumentId: null, origin: null, party: null, severity: 'info', event: jobEvent(cmd.deedJob!) } } as NewEvent] : []),
         ...partyEvents,
         ...extraParties,
         ...(cmd.placing?.trim() ? [{ type: 'placement_started', actor: cmd.actor, payload: { reason: cmd.placing.trim() } } as NewEvent] : []),
@@ -1138,7 +1212,7 @@ function decideCore(s: MatterState, cmd: Command, ctx: DecideContext): NewEvent[
     }
     case 'buildings_insurance_confirmed': {
       requireEnrolled(s);
-      requireType(s, ['freehold_purchase', 'leasehold_purchase', 'remortgage'], 'Buildings insurance');
+      requireType(s, ['freehold_purchase', 'leasehold_purchase', 'remortgage', 'transfer_of_equity'], 'Buildings insurance');
       if (s.preCompletion.insuranceConfirmedAt) reject('Buildings insurance is already confirmed.');
       const insOut: NewEvent[] = [{ type: 'buildings_insurance_confirmed', actor: cmd.actor, payload: { insurer: cmd.insurer?.trim() || null, fromDate: cmd.fromDate ?? null, documentId: cmd.documentId ?? null }, sourceDocumentId: cmd.documentId ?? null }];
       // The schedule against the case (completion.md 1.11): the buyers insured, the lender's interest noted, cover by completion (Lenders' Handbook 6.13).
@@ -1146,8 +1220,8 @@ function decideCore(s: MatterState, cmd: Command, ctx: DecideContext): NewEvent[
       const notInsured = insured.length ? (s.partyNames ?? []).filter((n) => !samePerson(n, insured)) : [];
       const completesOn = s.exchange.completionDate ?? s.targetCompletionDate;
       const late = cmd.fromDate && completesOn && cmd.fromDate.slice(0, 10) > completesOn.slice(0, 10) && !isLeasehold(s);
-      const wrong = [notInsured.length ? `not in the name of ${notInsured.join(', ')}` : null, s.hasLender && cmd.lenderNoted === false ? "the lender's interest is not noted" : null, late ? `cover starts ${cmd.fromDate}, after completion` : null].filter(Boolean);
-      if (wrong.length) insOut.push(issue(s, issueIds(s)(), s.hasLender ? 'lender_approval' : 'other', `Buildings insurance on the wrong terms: ${wrong.join('; ')}`, 'Ask the client (or their broker) for the policy to be corrected: every buyer insured, the lender\'s interest noted, cover from completion at the latest (from exchange is better where the buyer bears the risk). Leasehold: the block policy from the management pack, with the lender\'s interest noted.', 'completion'));
+      const wrong = [notInsured.length ? `not in the name of ${notInsured.join(', ')}` : null, s.hasLender && cmd.lenderNoted === false ? "the lender's interest is not noted" : null, late ? `cover starts ${prettyDate(cmd.fromDate!)}, after completion` : null].filter(Boolean);
+      if (wrong.length) insOut.push(withEvent('insurance_terms', issue(s, issueIds(s)(), s.hasLender ? 'lender_approval' : 'other', `Buildings insurance on the wrong terms: ${wrong.join('; ')}`, 'Ask the client (or their broker) for the policy to be corrected: every buyer insured, the lender\'s interest noted, cover from completion at the latest (from exchange is better where the buyer bears the risk). Leasehold: the block policy from the management pack, with the lender\'s interest noted.', 'completion')));
       return insOut;
     }
     case 'priority_search_made': {
@@ -1162,9 +1236,9 @@ function decideCore(s: MatterState, cmd: Command, ctx: DecideContext): NewEvent[
       const want = s.title.facts?.titleNumber?.toUpperCase().replace(/\s+/g, '');
       const applicants = (cmd.applicants ?? []).map((a) => a.trim()).filter(Boolean);
       const missing = applicants.length ? (s.partyNames ?? []).filter((n) => !applicants.some((a) => samePerson(a, [n]))) : [];
-      if ((tn && want && tn !== want) || missing.length) out.push(issue(s, next(), 'title_defect', `Priority search made wrongly: ${tn && want && tn !== want ? `title ${tn}, not ${want}` : `not in the name of ${missing.join(', ')}`}`, 'A priority search protects only the title and the applicants named on it (and the lender, on a mortgage). Make a fresh OS1 against the right title for every buyer and the lender before completion.', 'completion'));
+      if ((tn && want && tn !== want) || missing.length) out.push(withEvent('os1_again', issue(s, next(), 'title_defect', `Priority search made wrongly: ${tn && want && tn !== want ? `title ${tn}, not ${want}` : `not in the name of ${missing.join(', ')}`}`, 'A priority search protects only the title and the applicants named on it (and the lender, on a mortgage). Make a fresh OS1 against the right title for every buyer and the lender before completion.', 'completion')));
       // Something registered since the official copies (completion.md 1.6).
-      if (cmd.newEntries?.trim()) out.push(issue(s, next(), 'title_defect', `The priority search shows a new entry: ${cmd.newEntries.trim().slice(0, 80)}`, `"${cmd.newEntries.trim().slice(0, 400)}". It was not on the official copies. Raise it with the seller's solicitor as a requisition on title (it must be removed or explained at completion), and report it to the lender and the client.`, 'completion'));
+      if (cmd.newEntries?.trim()) out.push(withEvent('os1_new_entry', issue(s, next(), 'title_defect', `The priority search shows a new entry: ${cmd.newEntries.trim().slice(0, 80)}`, `"${cmd.newEntries.trim().slice(0, 400)}". It was not on the official copies. Raise it with the seller's solicitor as a requisition on title (it must be removed or explained at completion), and report it to the lender and the client.`, 'completion')));
       return out;
     }
     case 'bankruptcy_search_entry': {
@@ -1172,13 +1246,13 @@ function decideCore(s: MatterState, cmd: Command, ctx: DecideContext): NewEvent[
       requireEnrolled(s);
       if (!cmd.subject?.trim() || !cmd.entry?.trim()) reject('Who is it against, and what is the entry?', 400);
       return [{ type: 'bankruptcy_search_entry_found', actor: cmd.actor, payload: { subject: cmd.subject.trim(), entry: cmd.entry.trim() }, sourceDocumentId: cmd.documentId ?? null } as NewEvent,
-        issueWith(s, issueIds(s)(), 'bankruptcy_insolvency', `Bankruptcy search entry against ${cmd.subject.trim()}`, `"${cmd.entry.trim().slice(0, 300)}". Check it is the same person (the full entry: date of birth, addresses, occupation). A namesake: clear it with that evidence. The same person: report to the lender and act only on its written instructions; a bankrupt cannot buy free of the trustee. The certificate of title cannot be given while this is open.`, 'completion', 'critical')];
+        issueWith(s, issueIds(s)(), 'bankruptcy_insolvency', `Bankruptcy search entry against ${cmd.subject.trim()}`, `"${cmd.entry.trim().slice(0, 300)}". Check it is the same person (the full entry: date of birth, addresses, occupation). A namesake: clear it with that evidence. The same person: report to the lender and act only on its written instructions; a bankrupt cannot buy free of the trustee. The certificate of title cannot be given while this is open.`, 'completion', 'critical', null, 'k16_entry')];
     }
     case 'bankruptcy_search_clear': {
       requireEnrolled(s);
       requireType(s, ['freehold_purchase', 'leasehold_purchase', 'remortgage', 'transfer_of_equity'], 'A bankruptcy search');
       // A fresh search is allowed once the last no longer covers everyone (a borrower added) or is over 15 working days old (completion.md 1.9).
-      if (s.preCompletion.bankruptcySearchAt && !k16Stale(s, ctx.now)) reject('The bankruptcy search is already recorded as clear.');
+      if (s.preCompletion.bankruptcySearchAt && !k16Stale(s, ctx.now) && !(s.exchange.completionDate ?? s.targetCompletionDate ? k16Stale(s, new Date((s.exchange.completionDate ?? s.targetCompletionDate)!)) : false)) reject('The bankruptcy search is already recorded as clear.');
       const subjects = (cmd.subjects ?? []).map((x) => x.trim()).filter(Boolean);
       return [{ type: 'bankruptcy_search_clear', actor: cmd.actor, payload: { subjects: subjects.length ? subjects : [...(s.partyNames ?? [])], documentId: cmd.documentId ?? null }, sourceDocumentId: cmd.documentId ?? null }];
     }
@@ -1367,7 +1441,7 @@ function decideCore(s: MatterState, cmd: Command, ctx: DecideContext): NewEvent[
         const fcx = findingContext(s);
         const extra: NewEvent[] = [{ type: 'additional_title_read', actor: SYSTEM, payload: { facts: cmd.facts }, sourceDocumentId: cmd.documentId }];
         extra.push(...findingEvents(s, titleFindings(cmd.facts, fcx).map((f) => ({ ...f, code: `${cmd.facts.titleNumber}:${f.code}`, title: `${cmd.facts.titleNumber}: ${f.title}` })), cmd.documentId, issueIds(s, extra)));
-        if (fcx.side === 'seller' || profile(s).type === 'remortgage') chargesToAdd({ ...s, otherCharges: s.otherCharges } as MatterState, cmd.facts).forEach((c, n) => extra.push({ type: 'charge_found', actor: SYSTEM, payload: { chargeId: `CH-${(s.otherCharges ?? []).length + n + 1}`, chargee: c.chargee, text: c.text }, sourceDocumentId: cmd.documentId }));
+        if (fcx.side === 'seller' || newLending(s)) chargesToAdd({ ...s, otherCharges: s.otherCharges } as MatterState, cmd.facts).forEach((c, n) => extra.push({ type: 'charge_found', actor: SYSTEM, payload: { chargeId: `CH-${(s.otherCharges ?? []).length + n + 1}`, chargee: c.chargee, text: c.text }, sourceDocumentId: cmd.documentId }));
         if (cmd.facts.tenure !== 'unknown' && main.tenure !== 'unknown' && cmd.facts.tenure !== main.tenure) extra.push(issue(s, issueIds(s, extra)(), 'title_defect', `Title ${cmd.facts.titleNumber} is ${cmd.facts.tenure}, the main title ${main.tenure}`, 'Two tenures on one transaction (a share of freehold, a garage held freehold with a leasehold flat): the contract and the transfer must cover both titles, and the lender lends on both.', 'exchange'));
         return extra;
       }
@@ -1387,7 +1461,7 @@ function decideCore(s: MatterState, cmd: Command, ctx: DecideContext): NewEvent[
         ...findingEvents(s, [...titleFindings(cmd.facts, fc), ...(cmd.facts.lease && fc.side === 'buyer' ? leaseFindings(leaseFlags(cmd.facts.lease, s.lenderRequirements?.minUnexpiredYears ?? null), cmd.facts.lease, fc) : [])], cmd.documentId),
       ];
       // A sale or remortgage redeems every charge on the register, not only the mortgage it was enrolled with.
-      if ((fc.side === 'seller' || profile(s).type === 'remortgage') && !cmd.facts.planOnly) chargesToAdd(s, cmd.facts).forEach((c, n) => out.push({ type: 'charge_found', actor: SYSTEM, payload: { chargeId: `CH-${(s.otherCharges ?? []).length + n + 1}`, chargee: c.chargee, text: c.text }, sourceDocumentId: cmd.documentId }));
+      if ((fc.side === 'seller' || newLending(s)) && !cmd.facts.planOnly) chargesToAdd(s, cmd.facts).forEach((c, n) => out.push({ type: 'charge_found', actor: SYSTEM, payload: { chargeId: `CH-${(s.otherCharges ?? []).length + n + 1}`, chargee: c.chargee, text: c.text }, sourceDocumentId: cmd.documentId }));
       // Unregistered land: an epitome of title, not a register; first registration on completion. Outside what the engine reads (PG 1).
       // Its own checklist, not a halt (property.md 2.1); the two-month first-registration clock runs from completion (dates.ts).
       if (cmd.facts.unregistered && !openOf(s, 'title_defect', 'Unregistered title')) {
@@ -1500,7 +1574,7 @@ function decideCore(s: MatterState, cmd: Command, ctx: DecideContext): NewEvent[
       if (open.length) reject(`Cannot exchange: ${open.join('; ')}.`);
       // Searches are aged on the completion day, from the date each was made (theme E: dates.ts).
       const maxAge = s.lenderRequirements?.maxSearchAgeMonths ?? null;
-      if (maxAge != null && profile(s).side === 'buyer' && !Number.isNaN(Date.parse(cmd.completionDate))) {
+      if (maxAge != null && profile(s).side === 'buyer' && cmd.completionDate && !Number.isNaN(Date.parse(cmd.completionDate))) {
         const stale = staleAtCompletion(s, cmd.completionDate);
         if (stale.length) reject(`Cannot exchange: the lender requires searches under ${maxAge} months old at completion, and on ${dayDate(cmd.completionDate)} ${stale.join(', ')} will be older; re-order.`);
       }
@@ -1516,7 +1590,14 @@ function decideCore(s: MatterState, cmd: Command, ctx: DecideContext): NewEvent[
       if (!s.readiness.signedContractHeldAt) reject("Cannot exchange: our client's signed contract is not on file.");
       if (!s.exchange.conditionsMet) reject('Exchange conditions are not met (deposit received?).');
       if (s.exchange.exchangedAt) reject('Contracts already exchanged.');
-      if (Number.isNaN(Date.parse(cmd.completionDate))) reject('A valid completion date is required to exchange.', 400);
+      // A new build completes on the developer's notice: there is no date at exchange, and every clock that runs from one waits for it.
+      if (cmd.onNotice) {
+        if (!s.shapes?.includes('new_build')) reject('Completion on notice is for a new build: give the completion date.', 400);
+        if (cmd.completionDate) reject('Give the completion date, or say it is on notice, not both.', 400);
+        const f = cmd.formula?.trim().toUpperCase().replace(/^FORMULA\s*/, '') || null;
+        return [{ type: 'contracts_exchanged', actor: cmd.actor, payload: { completionDate: null, onNotice: true, exchangedAt: cmd.exchangedAt ?? null, formula: (f && ['A', 'B', 'C'].includes(f) ? f : null) as 'A' | 'B' | 'C' | null, spokeWith: cmd.spokeWith?.trim() || null, depositRoute: cmd.depositRoute ?? null } }];
+      }
+      if (!cmd.completionDate || Number.isNaN(Date.parse(cmd.completionDate))) reject('A completion date is required to exchange (on a new build, tick completion on notice instead).', 400);
       const exchangeDay = cmd.exchangedAt && !Number.isNaN(Date.parse(cmd.exchangedAt)) ? new Date(cmd.exchangedAt) : ctx.now;
       const dateWrong = completionDateProblem(s, cmd.completionDate, exchangeDay);
       if (dateWrong) reject(`Cannot exchange: ${dateWrong}`, 400);
@@ -1527,27 +1608,48 @@ function decideCore(s: MatterState, cmd: Command, ctx: DecideContext): NewEvent[
         const missing = [
           !(s.completion.receivedFrom ?? []).some((r) => r === 'client' || r === 'isa_provider') && "the client's money in",
           s.hasLender && !s.deeds.certificateOfTitleAt && 'the certificate of title sent to the lender',
-          !s.preCompletion.prioritySearchAt && 'a priority search (OS1)',
+          !s.preCompletion.prioritySearchAt && !notLand(s) && `a priority search (${priorityForm(s)})`,
           !s.deeds.transferDeedAt && "the seller's signed transfer",
         ].filter(Boolean);
         if (missing.length) reject(`Cannot exchange and complete today without ${missing.join(', ')}: once exchanged, the client is bound to complete this afternoon.`);
       }
       // A completion months away: the offer, the insurance and the searches all have to last that long (exchange.md 5.7).
       const far = (Date.parse(cmd.completionDate) - exchangeDay.getTime()) / 86_400_000 > 90;
-      const delayed = far ? [issue(s, issueIds(s)(), s.hasLender ? 'lender_approval' : 'chain_dependency', `Completion is more than three months after exchange (${prettyDate(cmd.completionDate)})`, `${s.hasLender ? `Check the mortgage offer runs past ${prettyDate(cmd.completionDate)} and the searches will not be too old for the lender at completion. ` : ''}Buildings insurance must be in place for the whole period. Consider a larger deposit if the seller asked for the delay.`, 'completion')] : [];
+      const delayed = far ? [withEvent('long_completion', issue(s, issueIds(s)(), s.hasLender ? 'lender_approval' : 'chain_dependency', `Completion is more than three months after exchange (${prettyDate(cmd.completionDate)})`, `${s.hasLender ? `Check the mortgage offer runs past ${prettyDate(cmd.completionDate)} and the searches will not be too old for the lender at completion. ` : ''}${profile(s).side === 'buyer' ? 'Buildings insurance must be in place for the whole period. Consider a larger deposit if the seller asked for the delay.' : 'Keep the property insured until completion, and check the redemption figure and any early repayment charge for the later date.'}`, 'completion'))] : [];
       return [{ type: 'contracts_exchanged', actor: cmd.actor, payload: { completionDate: cmd.completionDate, exchangedAt: cmd.exchangedAt ?? null, formula: formula as 'A' | 'B' | 'C' | null, spokeWith: cmd.spokeWith?.trim() || null, depositRoute: cmd.depositRoute ?? null } }, ...delayed];
+    }
+
+    case 'auction_result': {
+      requireEnrolled(s);
+      if (!isUserActor(cmd.actor)) reject('A person records the auction result.', 403);
+      if (!s.shapes?.includes('auction')) reject('This case is not an auction: add the Auction shape first.');
+      if (s.exchange.exchangedAt) reject('Contracts are already exchanged.');
+      if (s.auctionResult && s.auctionResult !== 'not_sold' && cmd.result !== 'not_sold' && s.auctionResult === cmd.result) reject('That result is already recorded.');
+      if (!ISO_DAY.test(cmd.on)) reject('Give the date of the auction (YYYY-MM-DD).', 400);
+      if (cmd.on > ctx.now.toISOString().slice(0, 10)) reject('The auction has not happened yet.', 400);
+      const buying = profile(s).side === 'buyer';
+      const out: NewEvent[] = [{ type: 'deal_event_recorded', actor: cmd.actor, payload: { event: 'auction_result', result: cmd.result, detail: cmd.detail?.trim() || (cmd.result === 'hammer' ? 'Sold at the hammer' : cmd.result === 'reservation' ? 'Reserved: contracts to be exchanged' : buying ? 'The client did not buy the lot' : 'The lot did not sell'), until: null, amountPennies: cmd.depositPennies ?? null } }];
+      if (cmd.result === 'hammer') {
+        const by = cmd.completionDate?.trim() || addWorkingDays(new Date(`${cmd.on}T12:00:00Z`), 20, EW_CALENDAR).toISOString().slice(0, 10);
+        if (cmd.depositPennies) out.push({ type: 'deposit_received', actor: cmd.actor, payload: { amountPennies: cmd.depositPennies, contractDepositPennies: cmd.depositPennies } });
+        out.push({ type: 'contracts_exchanged', actor: cmd.actor, payload: { completionDate: by, exchangedAt: `${cmd.on}T12:00:00.000Z`, formula: null, spokeWith: null, depositRoute: null, atHammer: true } });
+        if (buying) out.push(issueWith(s, issueIds(s, out)(), 'auction_conditions', `Bound at the hammer: complete by ${prettyDate(by)}`, `Contracts were made on ${prettyDate(cmd.on)}. Insure the building today: it is at the client's risk. Put the certificate, the searches after exchange and the money on this timetable; late completion costs interest and, after a notice to complete, the deposit.`, 'none', 'warning', null, 'auction_won'));
+      } else if (cmd.result === 'not_sold') {
+        out.push(issueWith(s, issueIds(s, out)(), 'transaction_at_risk', buying ? 'The client did not buy the lot' : 'The lot did not sell', buying ? 'Close the case and account for any money held, or keep it open if the client will make an offer after the auction.' : 'Take the client\'s instructions: accept an offer after the auction, enter it again, or stop.', 'exchange', 'warning', null, 'auction_not_sold'));
+      }
+      return out;
     }
 
     // ── Completion ──
     case 'completion_statement_generated': {
       requireEnrolled(s);
-      if (s.stage !== 'exchanged' && !(s.stage === 'pre_completion' && (profile(s).side === 'owner' || s.completion.statementGeneratedAt))) requireStage(s, 'exchanged', 'Generating the completion statement');
+      if (s.stage !== 'exchanged' && !sameDayCompletion(s) && !soldAtHammer(s) && !(s.stage === 'pre_completion' && (profile(s).side === 'owner' || s.completion.statementGeneratedAt))) requireStage(s, 'exchanged', 'Generating the completion statement');
       const st: NewEvent[] = [{ type: 'completion_statement_generated', actor: cmd.actor, payload: { documentId: cmd.documentId ?? null, balancePennies: cmd.balancePennies ?? null }, sourceDocumentId: cmd.documentId ?? null }];
       // A statement re-issued with a different balance after the client was asked for money (completion.md 2.3): tell them the new figure.
       const was = moneyOf(s).statementBalancePennies;
       if (was != null && cmd.balancePennies != null && was !== cmd.balancePennies && profile(s).side === 'buyer') {
         const diff = cmd.balancePennies - was;
-        st.push(issue(s, issueIds(s)(), diff > 0 ? 'completion_funds_shortfall' : 'other', `Completion statement changed: ${diff > 0 ? `${pounds(diff)} more` : `${pounds(-diff)} less`} from the client`, `The balance was ${pounds(was)}; the new statement says ${pounds(cmd.balancePennies)}. Send the client the new statement and say why it changed${diff > 0 ? ', and ask for the extra money in good time for completion' : ' (any overpayment comes back after completion)'}.`, diff > 0 ? 'completion' : 'none'));
+        st.push(withEvent('statement_changed', issue(s, issueIds(s)(), diff > 0 ? 'completion_funds_shortfall' : 'other', `Completion statement changed: ${diff > 0 ? `${pounds(diff)} more` : `${pounds(-diff)} less`} from the client`, `The balance was ${pounds(was)}; the new statement says ${pounds(cmd.balancePennies)}. Send the client the new statement and say why it changed${diff > 0 ? ', and ask for the extra money in good time for completion' : ' (any overpayment comes back after completion)'}.`, diff > 0 ? 'completion' : 'none')));
       }
       return st;
     }
@@ -1555,7 +1657,8 @@ function decideCore(s: MatterState, cmd: Command, ctx: DecideContext): NewEvent[
       requireEnrolled(s);
       moneyMayMove(s, ctx.now, 'No request for money');
       if (cmd.fromRole === 'isa_provider' && !s.shapes.some((sh) => SHAPE_SPEC[sh]?.fundsFrom === 'isa_provider')) reject('No ISA on this matter: enrol it with a Lifetime ISA or Help to Buy ISA shape.');
-      requireStage(s, 'pre_completion', 'Requesting funds');
+      // Exchanging and completing the same day: the money comes in first, held to the client's order until exchange (exchange.md 5.5).
+      if (!sameDayCompletion(s)) requireStage(s, 'pre_completion', 'Requesting funds');
       requireSide(s, ['buyer', 'owner'], 'Requesting completion funds');
       if (cmd.fromRole === 'lender' && !s.hasLender) reject('No lender on this matter to request funds from.');
       // The advance is requested by the certificate of title: never before it.
@@ -1606,8 +1709,59 @@ function decideCore(s: MatterState, cmd: Command, ctx: DecideContext): NewEvent[
       if (!moneyOf(s).uncleared.some((u) => u.id === cmd.receiptId)) reject('That receipt is not waiting to clear.', 404);
       return [{ type: 'funds_cleared', actor: cmd.actor, payload: { receiptId: cmd.receiptId } }];
     }
-    case 'refund_paid': {
+    case 'return_client_money': {
       requireEnrolled(s);
+      if (!isUserActor(cmd.actor)) reject('A person decides to send the money back.', 403);
+      const held = heldTooLong(s, ctx.now);
+      if (!held) reject('No client money on this case needs reviewing.');
+      if (s.payments.length) reject('Some of this money has already been authorised to go out. Say why the rest is still held.');
+      const m = moneyOf(s);
+      if (m.received.buyer_solicitor || m.received.incoming_owner) reject('Part of this money came from another party. Say why it is still held, and agree with them how it goes back.');
+      if (s.deposit.received && s.deposit.amountPennies == null) reject('The deposit has no amount on file. Record it first, so the right sum goes back.');
+      const parts = heldOnAbandon(s).filter((h) => (h.amountPennies ?? 0) > 0);
+      if (parts.reduce((a, h) => a + h.amountPennies!, 0) !== held!.pennies) reject('The receipts and refunds on file do not add up to the money held. Check the ledger, then say why it is still held.');
+      // The refunds first: the event after them settles everything up to that point.
+      return [
+        ...parts.map((h, n): NewEvent => ({ type: 'refund_due', actor: SYSTEM, payload: { refundId: `RF-${m.refunds.length + n + 1}`, toRole: h.toRole, to: null, amountPennies: h.amountPennies, reason: h.toRole === 'client' ? 'Held for over six months with no reason to keep it' : h.reason } })),
+        { type: 'client_money_going_back', actor: cmd.actor, payload: { amountPennies: held!.pennies } },
+      ];
+    }
+    case 'client_money_reviewed': {
+      requireEnrolled(s);
+      if (!isUserActor(cmd.actor)) reject('A person says why the money is still held.', 403);
+      if (!heldTooLong(s, ctx.now)) reject('No client money on this case needs reviewing.');
+      if (!cmd.reason?.trim()) reject('Say why it is still held.', 400);
+      if (!ISO_DAY.test(cmd.reviewOn) || cmd.reviewOn <= ctx.now.toISOString().slice(0, 10)) reject('Give a date after today to look again.', 400);
+      return [{ type: 'client_money_reviewed', actor: cmd.actor, payload: { reason: cmd.reason.trim(), reviewOn: cmd.reviewOn } }];
+    }
+    case 'terms_agreed': {
+      requireEnrolled(s);
+      // The client (their portal) or a person who has seen their agreement: never worked out by the engine.
+      if (!isUserActor(cmd.actor) && cmd.actor !== EXTERNAL) reject('The client agrees our terms, or a person records that they did.', 403);
+      if (s.terms) reject('Our terms are already agreed.');
+      const on = cmd.agreedOn?.trim() || ctx.now.toISOString().slice(0, 10);
+      if (!ISO_DAY.test(on)) reject('The date must be a date (YYYY-MM-DD).', 400);
+      if (on > ctx.now.toISOString().slice(0, 10)) reject('The date agreed cannot be in the future.', 400);
+      return [{ type: 'terms_agreed', actor: cmd.actor, payload: { how: cmd.how, agreedOn: on, startNow: cmd.startNow ?? null, documentId: cmd.documentId ?? null }, sourceDocumentId: cmd.documentId ?? null }];
+    }
+    case 'records_destroyed':
+    case 'records_kept_longer': {
+      requireEnrolledEvenIfAbandoned(s);
+      if (!isUserActor(cmd.actor)) reject('A person destroys a file.', 403);
+      const kept = recordsKept(s).find((r) => r.what === cmd.what);
+      if (!kept) reject(s.closedAt || s.abandoned ? 'Those records are already destroyed.' : 'The case is still open: its records are kept.');
+      const today = ctx.now.toISOString().slice(0, 10);
+      if (cmd.type === 'records_destroyed') {
+        if (kept!.on > today) reject(`These records are kept until ${dayDate(kept!.on)}.`);
+        return [{ type: 'records_destroyed', actor: cmd.actor, payload: { what: cmd.what } }];
+      }
+      if (!cmd.reason?.trim()) reject('Say why they are kept longer (a claim, a complaint, the client asked).', 400);
+      if (!ISO_DAY.test(cmd.until) || cmd.until <= today) reject('Give a date after today.', 400);
+      return [{ type: 'records_kept_longer', actor: cmd.actor, payload: { what: cmd.what, until: cmd.until, reason: cmd.reason.trim() } }];
+    }
+    case 'refund_paid': {
+      // Money held on an abandoned case still has to go back.
+      requireEnrolledEvenIfAbandoned(s);
       if (!isUserActor(cmd.actor)) reject('A person records a refund as paid.', 403);
       const r = moneyOf(s).refunds.find((x) => x.id === cmd.refundId);
       if (!r) reject('No such refund on this file.', 404);
@@ -1629,7 +1783,7 @@ function decideCore(s: MatterState, cmd: Command, ctx: DecideContext): NewEvent[
       if (holdingCompletion.length) reject(`Cannot confirm completion while an issue holds it: ${holdingCompletion.map((i) => `${ISSUE_KIND_SPEC[i.kind].label} — ${i.title}`).join('; ')}.`);
       if (profile(s).side !== 'buyer') {
         const p = profile(s);
-        const remo = p.type === 'remortgage';
+        const remo = newLending(s);
         if (p.side === 'seller' && !s.deeds.transferDeedAt) reject('The transfer deed (TR1) has not been executed by the seller.');
         if (p.side === 'seller' && !s.completion.fundsReceivedAt) reject("Completion monies have not been received from the buyer's solicitor.");
         if (remo && !s.completion.fundsReceivedAt) reject('The advance has not been received from the lender.');
@@ -1637,6 +1791,15 @@ function decideCore(s: MatterState, cmd: Command, ctx: DecideContext): NewEvent[
         // The new lender's pre-completion checks are the same as on a purchase: bankruptcy search, priority search, insurance.
         if (remo) for (const why of lenderChecksUnmet(s, ctx.now)) reject(why);
         if (p.type === 'transfer_of_equity' && !s.deeds.transferDeedAt) reject('The transfer deed has not been executed by every party.');
+        if (jobDeed(s) && !s.deeds.transferDeedAt) reject(`${signedLabel('transfer', s.deedJob)} has not been signed by every party.`);
+        if (p.type === 'deed_registration' && !jobAgreed(s)) reject('The document has not been agreed.');
+        if (jobMoney(s)) {
+          const auth = s.payments.find((x) => x.payeeKind === 'seller_solicitor' && x.purpose === 'completion_monies');
+          if (!s.completion.fundsReceivedAt) reject("The client's money has not been received.");
+          if (pendingBankDetailsDecision(s, 'seller_solicitor')) reject('HARD STOP: the bank details changed and have not been verified out-of-band.', 423);
+          if (!auth) reject('The payment has not been authorised against verified bank details.', 412);
+          if (!s.completion.paymentSent) reject('The payment has not been recorded as sent.');
+        }
         if (p.type === 'transfer_of_equity' && deedOfTrustApplies(s) && !s.deeds.deedOfTrustAt) reject('The clients hold as tenants in common: the declaration of trust must be executed before completion.');
         if (p.type === 'transfer_of_equity' && (s.considerationPennies ?? 0) > 0 && !s.completion.fundsReceivedAt) reject('The consideration has not been received from the incoming owner.');
         if (s.hasExistingMortgage && (p.side === 'seller' || remo)) {
@@ -1664,8 +1827,8 @@ function decideCore(s: MatterState, cmd: Command, ctx: DecideContext): NewEvent[
       if (deedOfTrustApplies(s) && !s.deeds.deedOfTrustAt) reject('The clients hold as tenants in common: the declaration of trust must be executed before completion.');
       // The Lenders' Handbook's pre-completion checks on a lender-funded purchase: bankruptcy search against every borrower, the priority search, insurance from exchange.
       // Every purchase completes inside a priority period, so nothing can be registered against the title before our application (cash buyers too).
-      if (!s.preCompletion.prioritySearchAt) reject('No priority search (OS1) has been made; completion must fall inside its priority period so the purchase registers first.');
-      if (s.preCompletion.prioritySearchExpiresAt && Date.parse(s.preCompletion.prioritySearchExpiresAt) < ctx.now.getTime() - 86_400_000) reject(`The priority period of the OS1 expired on ${dayDate(s.preCompletion.prioritySearchExpiresAt)}; make a fresh priority search before completing.`);
+      if (!s.preCompletion.prioritySearchAt && !notLand(s)) reject(isUnregistered(s) ? 'No land charges search (K15) has been made against the seller; completion must fall inside its 15-working-day protection.' : `No priority search (${priorityForm(s)}) has been made; completion must fall inside its priority period so the purchase registers first.`);
+      if (s.preCompletion.prioritySearchExpiresAt && Date.parse(s.preCompletion.prioritySearchExpiresAt) < ctx.now.getTime() - 86_400_000) reject(`The priority period of the ${priorityForm(s)} expired on ${dayDate(s.preCompletion.prioritySearchExpiresAt)}; make a fresh priority search before completing.`);
       if (s.hasLender) for (const why of lenderChecksUnmet(s, ctx.now)) reject(why);
       // Then the money: the advance from the lender where there is one, and the client's balance (an ISA bonus counts as the client's).
       const from = s.completion.receivedFrom ?? [];
@@ -1685,6 +1848,8 @@ function decideCore(s: MatterState, cmd: Command, ctx: DecideContext): NewEvent[
       if (!s.completionInformation) reject("The seller's solicitor's replies to completion information (TA13) are not on file.");
       if (sellerTitleCharged(s) && !s.completionInformation.undertakingToRedeem) reject("The seller's title is charged and their solicitor has not undertaken to redeem it (TA13).");
       const completed: NewEvent[] = [...settled, { type: 'completion_confirmed', actor: cmd.actor, payload: { completedAt: cmd.completedAt ?? null } }, ...lateCompletion(s, cmd.completedAt ?? null, ctx.now)];
+      // Tax the client may get back later (the old home sells, or a buyer becomes resident): the file will be closed by then, so they are told the dates now.
+      completed.push(...taxRefundNotice(s, cmd.completedAt ?? null, ctx.now, completed));
       // Leasehold: what the landlord requires on assignment (deed of covenant, certificate of compliance for a restriction) is owed after completion and before the AP1 can go in clean.
       const consents = s.managementPack.facts?.consentsRequired?.trim();
       // Each thing the landlord or management company requires is its own task (completion.md 6.19).
@@ -1714,7 +1879,7 @@ function decideCore(s: MatterState, cmd: Command, ctx: DecideContext): NewEvent[
       const est = c ? computeSdlt(c, { ...(s.sdltBasis ?? { firstTimeBuyer: false, additionalProperty: false, nonUkResident: false }), company: s.shapes?.includes('company_buyer') ?? false }).totalPennies : null;
       if (cmd.amountPennies != null && est != null && Math.abs(cmd.amountPennies - est) >= 100) {
         const diff = cmd.amountPennies - est;
-        filed.push(issue(s, issueIds(s)(), diff > 0 ? 'completion_funds_shortfall' : 'other', `SDLT filed at ${pounds(cmd.amountPennies)}, ${pounds(Math.abs(diff))} ${diff > 0 ? 'more' : 'less'} than the estimate`, diff > 0 ? 'The client was asked for less than the tax: ask them for the difference now (HMRC charges interest from the filing date), and check the return\'s basis.' : 'The client paid more than the tax: the difference goes back to them with the final statement.', 'none'));
+        filed.push(withEvent('sdlt_difference', issue(s, issueIds(s)(), diff > 0 ? 'completion_funds_shortfall' : 'other', `SDLT filed at ${pounds(cmd.amountPennies)}, ${pounds(Math.abs(diff))} ${diff > 0 ? 'more' : 'less'} than the estimate`, diff > 0 ? 'The client was asked for less than the tax: ask them for the difference now (HMRC charges interest from the filing date), and check the return\'s basis.' : 'The client paid more than the tax: the difference goes back to them with the final statement.', 'none')));
       }
       return filed;
     }
@@ -1732,7 +1897,7 @@ function decideCore(s: MatterState, cmd: Command, ctx: DecideContext): NewEvent[
       const before = s.sdltFiledPennies ?? null;
       const out: NewEvent[] = [{ type: 'sdlt_amended', actor: cmd.actor, payload: { newAmountPennies: cmd.newAmountPennies, previousPennies: before, reason: cmd.reason.trim(), route } }];
       if (before != null && cmd.newAmountPennies < before) out.push({ type: 'refund_due', actor: SYSTEM, payload: { refundId: `RF-${moneyOf(s).refunds.length + 1}`, toRole: 'client', to: null, amountPennies: before - cmd.newAmountPennies, reason: `SDLT refund from HMRC (${route}): ${cmd.reason.trim().slice(0, 80)}` } });
-      if (before != null && cmd.newAmountPennies > before) out.push(issue(s, issueIds(s)(), 'completion_funds_shortfall', `SDLT amended up by ${pounds(cmd.newAmountPennies - before)}`, 'The extra tax and interest are due to HMRC now: ask the client for the money.', 'none'));
+      if (before != null && cmd.newAmountPennies > before) out.push(withEvent('sdlt_amended_up', issue(s, issueIds(s)(), 'completion_funds_shortfall', `SDLT amended up by ${pounds(cmd.newAmountPennies - before)}`, 'The extra tax and interest are due to HMRC now: ask the client for the money.', 'none')));
       return out;
     }
     case 'ap1_submitted': {
@@ -1741,7 +1906,7 @@ function decideCore(s: MatterState, cmd: Command, ctx: DecideContext): NewEvent[
       if (profile(s).registration !== 'ap1') reject(`No application to register on a ${profile(s).label.toLowerCase()} — the buyer's solicitor registers; we discharge.`);
       if (s.postCompletion.ap1SubmittedAt) reject('AP1 already submitted.');
       // HM Land Registry needs the SDLT5 (or a return that was not required) with an application for a transfer; a remortgage has none.
-      if ((profile(s).side === 'buyer' || s.transactionType === 'transfer_of_equity') && !s.postCompletion.sdltSubmittedAt && !s.sdltNotRequiredAt) reject('The SDLT return has not been filed, nor recorded as not required; HM Land Registry needs the SDLT5 with the AP1.');
+      if ((profile(s).side === 'buyer' || ownerTax(s)) && !s.postCompletion.sdltSubmittedAt && !s.sdltNotRequiredAt) reject('The SDLT return has not been filed, nor recorded as not required; HM Land Registry needs the SDLT5 with the AP1.');
       const lodged: NewEvent[] = [{ type: 'ap1_submitted', actor: cmd.actor, payload: { reference: cmd.reference ?? null } }];
       // Lodged after the priority period ended: anything registered in between ranks ahead. Not refused (it must still go in), but a person looks now.
       const exp = s.preCompletion.prioritySearchExpiresAt;
@@ -1806,8 +1971,9 @@ function decideCore(s: MatterState, cmd: Command, ctx: DecideContext): NewEvent[
       if (cmd.amountPennies != null) {
         const inHand = Object.values(moneyOf(s).received).reduce((a, b) => a + (b ?? 0), 0) + (s.deposit.received ? s.deposit.amountPennies ?? 0 : 0);
         const out = s.payments.reduce((a, p) => a + (p.amountPennies ?? 0), 0);
-        const held = inHand - out;
-        if (Object.keys(moneyOf(s).received).length && cmd.amountPennies > held) reject(`That is more than the money held for this client (${pounds(Math.max(0, held))} after what is already authorised): another client's money cannot be used.`, 412);
+        // Refunds owed or paid are not ours to spend again.
+        const held = inHand - out - refundedAlready(s);
+        if ((Object.keys(moneyOf(s).received).length || (s.moneyWentBack && !s.completion.receivedFrom?.length)) && cmd.amountPennies > held) reject(`That is more than the money held for this client (${pounds(Math.max(0, held))} after what is already authorised): another client's money cannot be used.`, 412);
       }
       return [{ type: 'payment_authorised', actor: cmd.actor, payload: { payeeKind: cmd.payeeKind, bankDetailsId: cmd.bankDetailsId, amountPennies: cmd.amountPennies ?? null, purpose: cmd.purpose, approvedBy: cmd.actor } }];
     }
@@ -1818,11 +1984,21 @@ function decideCore(s: MatterState, cmd: Command, ctx: DecideContext): NewEvent[
       if (!isUserActor(cmd.actor)) reject('Only a person can abandon a matter.', 403);
       if (!ABANDON_REASONS.includes(cmd.reason)) reject(`Unknown abandonment reason "${cmd.reason}".`, 400);
       if (s.completion.confirmedAt) reject('The purchase has completed; it cannot be abandoned. Record a correction if the completion event was wrong.');
-      // Rescission follows an expired notice to complete (SCS 7.4 / 7.5): nothing else ends an exchanged contract this way.
-      if (cmd.reason === 'rescinded' && !(s.noticeToComplete && Date.parse(s.noticeToComplete.expiresAt) < ctx.now.getTime())) reject('Rescission follows an expired notice to complete: serve one (or record the one served) and wait for it to expire.');
+      // A binding contract ends only on a ground: a notice to complete that expired, agreement, a right the contract gives
+      // (an unpaid deposit, a long-stop date, a condition not met), or a serious breach or misrepresentation. Walking away is a breach.
+      const exchangedNow = !!s.exchange.exchangedAt;
+      if (cmd.ground && !END_GROUNDS[cmd.ground]) reject(`Unknown ground "${cmd.ground}".`, 400);
+      if (cmd.reason === 'rescinded' && !exchangedNow) reject('Contracts are not exchanged: there is nothing to rescind. Record why the matter ended instead.');
+      // We stop acting (a conflict, a money-laundering concern, a death): the contract goes on without us, so no ground is asked for.
+      const weStop = ['client_died', 'capacity', 'conflict', 'aml', 'fraud_suspected'].includes(cmd.reason);
+      const expired = noticeExpired(s, ctx.now);
+      if (exchangedNow && cmd.reason === 'rescinded' && !cmd.ground && !expired) reject(`Rescinding needs an expired notice to complete, or another ground the contract gives (${Object.values(END_GROUNDS).map((g) => g.label.toLowerCase()).join('; ')}). Say which.`, 400);
+      if (exchangedNow && !weStop && !cmd.ground && !(cmd.reason === 'rescinded' && expired)) reject(`Contracts are exchanged, so this ends a binding contract. Say on what ground (${Object.values(END_GROUNDS).map((g) => g.label.toLowerCase()).join('; ')}).`, 400);
+      if (cmd.ground === 'notice_expired' && !expired) reject('That ground needs an expired notice to complete: serve one (or record the one served) and wait for it to expire.');
+      if (exchangedNow && !weStop && !cmd.detail?.trim()) reject('Say what happened and what was agreed about the deposit: it is the record of how a binding contract ended.', 400);
       // Whatever we hold goes back where it came from (LSAG: returning money to a different account is a red flag).
       const held = heldOnAbandon(s).map((h, n): NewEvent => ({ type: 'refund_due', actor: SYSTEM, payload: { refundId: `RF-${moneyOf(s).refunds.length + n + 1}`, toRole: h.toRole, to: null, amountPennies: h.amountPennies, reason: h.reason } }));
-      return [{ type: 'matter_abandoned', actor: cmd.actor, payload: { reason: cmd.reason, detail: cmd.detail ?? null, stage: s.stage } }, ...held];
+      return [{ type: 'matter_abandoned', actor: cmd.actor, payload: { reason: cmd.reason, detail: [cmd.ground ? END_GROUNDS[cmd.ground].label : null, cmd.detail?.trim()].filter(Boolean).join(': ') || null, stage: s.stage, askBill: true, ...retentionDates(s, ctx.now) } }, ...held];
     }
     case 'record_cancelled_elsewhere': {
       requireEnrolled(s);
@@ -1832,7 +2008,7 @@ function decideCore(s: MatterState, cmd: Command, ctx: DecideContext): NewEvent[
       if (s.exchange.exchangedAt) reject('Contracts are exchanged: a cancellation in the case system is for a person to look at, not to abandon on.');
       const source = cmd.source.trim() || 'the case system';
       const held = heldOnAbandon(s).map((h, n): NewEvent => ({ type: 'refund_due', actor: SYSTEM, payload: { refundId: `RF-${moneyOf(s).refunds.length + n + 1}`, toRole: h.toRole, to: null, amountPennies: h.amountPennies, reason: h.reason } }));
-      return [{ type: 'matter_abandoned', actor: EXTERNAL, payload: { reason: 'other', detail: `Cancelled in ${source}${cmd.detail?.trim() ? `: ${cmd.detail.trim()}` : ''}`, stage: s.stage } }, ...held];
+      return [{ type: 'matter_abandoned', actor: EXTERNAL, payload: { reason: 'other', detail: `Cancelled in ${source}${cmd.detail?.trim() ? `: ${cmd.detail.trim()}` : ''}`, stage: s.stage, ...retentionDates(s, ctx.now) } }, ...held];
     }
     case 'record_signed_document': {
       requireEnrolled(s);
@@ -1886,7 +2062,7 @@ function decideCore(s: MatterState, cmd: Command, ctx: DecideContext): NewEvent[
       if (!isUserActor(cmd.actor)) reject('How a deed is signed is set by a person.', 403);
       if (!(SIGNED_DOCUMENTS as readonly string[]).includes(cmd.document)) reject(`Unknown document "${cmd.document}".`, 400);
       if (cmd.method !== 'wet' && cmd.method !== 'electronic') reject('Wet ink or electronic.', 400);
-      if (deedSigned(s, cmd.document)) reject(`The ${SIGNED_DOCUMENT_LABEL[cmd.document].toLowerCase()} is already signed.`);
+      if (deedSigned(s, cmd.document)) reject(`The ${signedLabel(cmd.document, s.deedJob).toLowerCase()} is already signed.`);
       if (s.signing.envelopes[cmd.document] && cmd.method === 'wet') reject('It is out for electronic signature already; cancel that with the provider first, then switch.');
       return [{ type: 'signing_method_set', actor: cmd.actor, payload: { document: cmd.document, method: cmd.method, reason: cmd.reason?.trim() || null } }];
     }
@@ -1935,7 +2111,7 @@ function decideCore(s: MatterState, cmd: Command, ctx: DecideContext): NewEvent[
       if (cmd.plan === 'booked' && cmd.date && !/^\d{4}-\d{2}-\d{2}$/.test(cmd.date)) reject('The date must be YYYY-MM-DD.', 400);
       const recorded: NewEvent = { type: 'survey_plan_recorded', actor: cmd.actor, payload: { plan: cmd.plan, date: cmd.plan === 'booked' ? cmd.date ?? null : null, note: cmd.note?.trim() || null } };
       // No survey: the client relies on the lender's valuation, which is not a survey; advise in writing and record it (exchange.md 4.4).
-      if (cmd.plan === 'none' && !Object.values(s.issues).some((i) => i.title.startsWith('No survey'))) return [recorded, issue(s, issueIds(s)(), 'other', 'No survey: advise the client in writing', `The client has chosen not to have a survey. Tell them in writing that ${s.hasLender ? "the lender's valuation is for the lender and is not a survey: " : ''}defects a survey would have found are theirs after exchange. Resolve as accepted as is once the advice has gone.`, 'none')];
+      if (cmd.plan === 'none' && !Object.values(s.issues).some((i) => i.title.startsWith('No survey'))) return [recorded, withEvent('no_survey', issue(s, issueIds(s)(), 'other', 'No survey: advise the client in writing', `The client has chosen not to have a survey. Tell them in writing that ${s.hasLender ? "the lender's valuation is for the lender and is not a survey: " : ''}defects a survey would have found are theirs after exchange. Resolve as accepted as is once the advice has gone.`, 'none'))];
       return [recorded];
     }
     case 'record_client_progress': {
@@ -1984,8 +2160,8 @@ function decideCore(s: MatterState, cmd: Command, ctx: DecideContext): NewEvent[
         const within = (d: string | null | undefined) => !!d && cmd.from <= d.slice(0, 10) && d.slice(0, 10) <= cmd.until;
         const exchangeDay = s.exchange.exchangedAt ? null : s.targetExchangeDate;
         const needsContract = !s.readiness.signedContractHeldAt && profile(s).hasExchange && within(exchangeDay);
-        const needsTransfer = !s.deeds.transferDeedAt && (profile(s).side === 'seller' || s.transactionType === 'transfer_of_equity') && within(s.exchange.completionDate ?? s.targetCompletionDate);
-        if (needsContract || needsTransfer) out.push(issue(s, issueIds(s)(), 'document_execution_problem', `The client is away ${dayDate(cmd.from)} to ${dayDate(cmd.until)}, over the ${needsContract ? 'exchange' : 'completion'} date`, `Their ${needsContract ? 'signed contract' : 'signed transfer'} is not in. Have them sign before they go (the document held undated), sign under a power of attorney, or agree a new date with the other side.`, s.exchange.exchangedAt ? 'completion' : 'exchange'));
+        const needsTransfer = !s.deeds.transferDeedAt && (profile(s).side === 'seller' || s.transactionType === 'transfer_of_equity' || !!jobDeed(s)) && within(s.exchange.completionDate ?? s.targetCompletionDate);
+        if (needsContract || needsTransfer) out.push(withEvent('client_away', issue(s, issueIds(s)(), 'document_execution_problem', `The client is away ${dayDate(cmd.from)} to ${dayDate(cmd.until)}, over the ${needsContract ? 'exchange' : 'completion'} date`, `Their ${needsContract ? 'signed contract' : 'signed transfer'} is not in. Have them sign before they go (the document held undated), sign under a power of attorney, or agree a new date with the other side.`, s.exchange.exchangedAt ? 'completion' : 'exchange')));
       }
       return out;
     }
@@ -2007,10 +2183,10 @@ function decideCore(s: MatterState, cmd: Command, ctx: DecideContext): NewEvent[
         if (days) moved.push({ type: 'redemption_figure_adjusted', actor: SYSTEM, payload: { redemptionPennies: red.redemptionPennies + days * red.dailyInterestPennies, days, reason: `completion moved to ${prettyDate(cmd.completionDate)}: ${days} day${Math.abs(days) === 1 ? '' : 's'} at ${pounds(red.dailyInterestPennies)} a day` } });
         if (red.validUntil && cmd.completionDate > red.validUntil) moved.push(issue(s, next(), 'redemption_statement_expired', `Redemption statement: valid until ${prettyDate(red.validUntil)}, completion now ${prettyDate(cmd.completionDate)}`, 'Ask the lender for a statement to the new completion date; the payment authorised to the lender must match it.', 'completion'));
       }
-      if (s.completion.statementGeneratedAt) moved.push(issue(s, next(), 'completion_funds_shortfall', `Completion statement: re-issue for ${prettyDate(cmd.completionDate)}`, 'Apportionments, the redemption figure\'s daily interest and any interest on the deposit were worked to the old date. Re-issue the statement and tell the client if the balance changed.', 'completion'));
+      if (s.completion.statementGeneratedAt) moved.push(withEvent('statement_changed', issue(s, next(), 'completion_funds_shortfall', `Completion statement: re-issue for ${prettyDate(cmd.completionDate)}`, 'Apportionments, the redemption figure\'s daily interest and any interest on the deposit were worked to the old date. Re-issue the statement and tell the client if the balance changed.', 'completion')));
       if (s.deeds.certificateOfTitleAt) moved.push(issue(s, next(), 'lender_funds_delayed', `Tell the lender: completion moved to ${prettyDate(cmd.completionDate)}`, (s.completion.receivedFrom ?? []).includes('lender') ? 'The advance is already with us for the old date. Most lenders want it returned if completion slips beyond their Part 2 period (often one to five working days), or interest is charged: check the lender\'s instructions and return it or get consent to hold it.' : 'The certificate of title named the old date: send the lender the new date so the advance is released for it.', 'completion'));
       // The priority period no longer covers the new date: a fresh OS1 now, not two days before (completion.md 1.4).
-      if (s.preCompletion.prioritySearchExpiresAt && cmd.completionDate.slice(0, 10) >= s.preCompletion.prioritySearchExpiresAt.slice(0, 10)) moved.push(issue(s, next(), 'title_defect', `Priority search ends ${s.preCompletion.prioritySearchExpiresAt.slice(0, 10)}, before the new completion date`, `Make a fresh OS1 now, so the priority period runs past ${cmd.completionDate} with time to lodge the AP1.`, 'completion'));
+      if (s.preCompletion.prioritySearchExpiresAt && cmd.completionDate.slice(0, 10) >= s.preCompletion.prioritySearchExpiresAt.slice(0, 10)) moved.push(withEvent('os1_again', issue(s, next(), 'title_defect', `Priority search ends ${s.preCompletion.prioritySearchExpiresAt.slice(0, 10)}, before the new completion date`, `Make a fresh OS1 now, so the priority period runs past ${cmd.completionDate} with time to lodge the AP1.`, 'completion')));
       if (s.relatedMatter) moved.push(issue(s, next(), 'chain_dependency', `Linked case: move its completion date to ${dayDate(cmd.completionDate)} too`, 'The client\'s sale and purchase complete on the same day: the other case\'s date must move with this one, with its other side\'s agreement.', 'completion'));
       return moved;
     }
@@ -2081,7 +2257,7 @@ function decideCore(s: MatterState, cmd: Command, ctx: DecideContext): NewEvent[
         summarisedBy: cmd.summary?.by ?? 'template',
       };
       assertDecisionSpec(decision);
-      // No date on it: HM Land Registry's standard period is 20 working days (PG50), so the timer still runs.
+      // No date on it: most applications now get longer, but a short period is assumed until the letter's own date is recorded, so it is never missed.
       const deadline = cmd.deadline ?? addWorkingDays(ctx.now, 20).toISOString().slice(0, 10);
       return [{ type: 'hmlr_requisition_received', actor: cmd.actor, payload: { reference: cmd.reference ?? null, deadline, decision }, sourceDocumentId: cmd.documentId }];
     }
@@ -2184,7 +2360,7 @@ function decideCore(s: MatterState, cmd: Command, ctx: DecideContext): NewEvent[
       }
       // Valued below the price (property.md 6.5): renegotiate, top up (a new source of funds), challenge, or another lender.
       const mv = cmd.facts.marketValuePennies;
-      if (mv && s.purchasePricePennies && mv < s.purchasePricePennies && profile(s).side === 'buyer' && !openOf(s, 'valuation_issue', 'Valued at')) out.push(issueWith(s, issueIds(s, out)(), 'valuation_issue', `Valued at ${pounds(mv)}, ${pounds(s.purchasePricePennies - mv)} below the price`, `The ${cmd.surveyType === 'valuation' ? 'valuation' : 'surveyor'} puts the value below the agreed price. Options: renegotiate the price, the client makes up the gap (new money: its own proof of funds), challenge it with comparables, or another lender. ${s.hasLender ? 'The lender may reduce the advance: check the offer.' : ''}`, s.exchange.exchangedAt ? 'completion' : 'exchange', 'warning'));
+      if (mv && s.purchasePricePennies && mv < s.purchasePricePennies && profile(s).side === 'buyer' && !openOf(s, 'valuation_issue', 'Valued at')) out.push(issueWith(s, issueIds(s, out)(), 'valuation_issue', `Valued at ${pounds(mv)}, ${pounds(s.purchasePricePennies - mv)} below the price`, `The ${cmd.surveyType === 'valuation' ? 'valuation' : 'surveyor'} puts the value below the agreed price. Options: renegotiate the price, the client makes up the gap (new money: its own proof of funds), challenge it with comparables, or another lender. ${s.hasLender ? 'The lender may reduce the advance: check the offer.' : ''}`, s.exchange.exchangedAt ? 'completion' : 'exchange', 'warning', null, scenarioEvent('down_valuation')));
       return out;
     }
     case 'specialist_report_received': {
@@ -2251,17 +2427,8 @@ function decideCore(s: MatterState, cmd: Command, ctx: DecideContext): NewEvent[
       requireEnrolled(s);
       if (!isUserActor(cmd.actor)) reject('Only a person closes a file.', 403);
       requireStage(s, 'post_completion', 'Closing the file');
-      if (profile(s).registration === 'ap1' && !s.postCompletion.ap1ConfirmedAt) reject('Registration is not confirmed; the file cannot be closed yet.');
-      if (s.hasExistingMortgage && (profile(s).side === 'seller' || profile(s).type === 'remortgage') && s.redemption.status !== 'discharged') reject("The lender's discharge is not yet confirmed; the file cannot be closed.");
-      if (openCharges(s).length) reject(`Not yet discharged: ${openCharges(s).map((c) => c.chargee).join(', ')}.`);
-      if (s.undertaking && !s.undertaking.dischargedAt) reject("Our undertaking to the buyer's solicitor is still open: send them the discharges first.");
-      if (isLeasehold(s) && profile(s).side === 'buyer' && !s.postCompletion.noticeOfAssignmentAt) reject('Leasehold: serve the notice of assignment before closing the file.');
-      if (Object.values(s.issues).some((i) => i.status === 'open' || i.status === 'negotiating')) reject('Open issues remain; resolve or withdraw them before closing.');
-      if (refundsDue(s).length) reject(`Money is still owed back: ${refundsDue(s).map((r) => `${r.amountPennies != null ? pounds(r.amountPennies) : 'an amount'} to ${ROLE_LABEL[r.toRole]}`).join(', ')}. Record the refund first.`);
-      if (profile(s).registration === 'ap1' && !s.registerCheckedAt) reject('Check the new register first (the proprietors, the charges, any restriction).');
-      if (s.waits.some((w) => w.key === 'seller_discharge' && !w.closedAt)) reject("The seller's DS1 has not arrived: their solicitor's undertaking is still open.");
-      if (s.waits.some((w) => w.key === 'retention_release' && !w.closedAt)) reject("The lender's retention has not been released: pass it on to the client (or the seller, under the contract) first.");
-      if (!s.finalBill) reject('Deliver the final bill first.');
+      const problem = closeProblem(s);
+      if (problem) reject(problem);
       return [{ type: 'matter_closed', actor: cmd.actor, payload: { reason: cmd.reason ?? null, ...retentionDates(s, ctx.now) } }];
     }
     case 'update_issue': {
@@ -2271,13 +2438,16 @@ function decideCore(s: MatterState, cmd: Command, ctx: DecideContext): NewEvent[
       const gate = cmd.gate && cmd.gate !== i.gate ? cmd.gate : null;
       const party = cmd.party !== undefined && (cmd.party?.trim() || null) !== i.party ? (cmd.party?.trim() || null) : undefined;
       if (cmd.resolveBy && !ISO_DAY.test(cmd.resolveBy)) reject('The resolve-by date must be a date (YYYY-MM-DD).', 400);
-      const resolveBy = cmd.resolveBy && cmd.resolveBy !== i.resolveBy ? cmd.resolveBy : null;
+      const label = cmd.dateLabel?.trim() || null;
+      const resolveBy = cmd.resolveBy && cmd.resolveBy !== (label ? i.dates?.find((d) => d.label === label && !d.met)?.on : i.resolveBy) ? cmd.resolveBy : null;
+      const dateMet = cmd.dateMet?.trim() || null;
+      if (dateMet && !i.dates?.some((d) => d.label === dateMet && !d.met)) reject('That date is not on this issue.', 400);
       const referredTo = cmd.referredTo && cmd.referredTo !== i.referredTo ? cmd.referredTo : null;
       if (referredTo && !cmd.note?.trim()) reject('Say what they need to decide.', 400);
-      if (cmd.status === i.status && !gate && party === undefined && !resolveBy && !referredTo && !cmd.note?.trim()) reject('Nothing to update: give a note, a new status, a new gate, a date or the party.', 400);
+      if (cmd.status === i.status && !gate && party === undefined && !resolveBy && !dateMet && !referredTo && !cmd.note?.trim()) reject('Nothing to update: give a note, a new status, a new gate, a date or the party.', 400);
       if (gate && i.title.startsWith(SANCTIONS_PREFIX) && i.kind === 'aml_kyc_problem') reject('A sanctions match is a hard stop: it is cleared by resolving it with the evidence, never by changing what it holds.', 400);
       if (gate === 'none' && !cmd.note?.trim()) reject('Releasing an issue\'s hold on the matter needs a note saying why (the client accepts the risk, the lender is content…).', 400);
-      return [{ type: 'issue_updated', actor: cmd.actor, payload: { issueId: i.id, status: cmd.status, note: cmd.note?.trim() || null, gate, ...(party !== undefined ? { party } : {}), ...(resolveBy ? { resolveBy } : {}), ...(referredTo ? { referredTo } : {}) } }];
+      return [{ type: 'issue_updated', actor: cmd.actor, payload: { issueId: i.id, status: cmd.status, note: cmd.note?.trim() || null, gate, ...(party !== undefined ? { party } : {}), ...(resolveBy ? { resolveBy, ...(label ? { dateLabel: label } : {}) } : {}), ...(dateMet ? { dateMet } : {}), ...(referredTo ? { referredTo } : {}) } }];
     }
     case 'resolve_issue': {
       requireEnrolled(s);
@@ -2327,6 +2497,9 @@ function decideCore(s: MatterState, cmd: Command, ctx: DecideContext): NewEvent[
       if (REOPENS_OFFER.has(cmd.resolution) && s.hasLender && !s.exchange.exchangedAt && s.mortgage.status !== 'awaiting' && s.mortgage.status !== 'not_required') {
         out.push({ type: 'mortgage_offer_withdrawn', actor: cmd.actor, payload: { reason: `${spec.label} resolved by a new lender / fresh valuation: the current offer no longer applies`, lender: s.mortgage.facts?.lender ?? null } });
       }
+      // The document is agreed but the law's own clock still runs (the last day to complete a claimed lease): it stays on the list.
+      const running = (i.dates ?? []).filter((d) => !d.met && d.on >= ctx.now.toISOString().slice(0, 10) && (i.event?.startsWith('job:') || OUTLIVES.test(d.label)));
+      running.forEach((d, n) => { const r = issue(s, `${i.id}-D${n + 1}`, 'other', `${d.label}: ${dayDate(d.on)}`, `This date still runs, though "${i.title}" is settled. Record it as dealt with once it is done or cannot matter.`, 'none'); out.push({ ...r, payload: { ...(r.payload as object), resolveBy: d.on } } as NewEvent); });
       return out;
     }
     case 'withdraw_issue': {
@@ -2342,9 +2515,14 @@ function decideCore(s: MatterState, cmd: Command, ctx: DecideContext): NewEvent[
       if (!cmd.reason?.trim()) reject('Say why the transaction cannot continue.', 400);
       if (s.completion.confirmedAt) reject('The purchase has completed; it cannot be abandoned.');
       const abandonReason: AbandonReason = cmd.abandonReason ?? fatalAbandonReason(i.kind);
+      // After exchange the same rule as abandoning: a binding contract ends on a ground (an issue alone is not one).
+      const weStop = ['client_died', 'capacity', 'conflict', 'aml', 'fraud_suspected'].includes(abandonReason);
+      if (s.exchange.exchangedAt && cmd.ground === 'notice_expired' && !noticeExpired(s, ctx.now)) reject('That ground needs an expired notice to complete: serve one (or record the one served) and wait for it to expire.');
+      if (s.exchange.exchangedAt && !weStop && !(cmd.ground && END_GROUNDS[cmd.ground])) reject(`Contracts are exchanged, so this ends a binding contract. Say on what ground (${Object.values(END_GROUNDS).map((g) => g.label.toLowerCase()).join('; ')}).`, 400);
       return [
         { type: 'issue_fatal', actor: cmd.actor, payload: { issueId: i.id, reason: cmd.reason.trim() } },
-        { type: 'matter_abandoned', actor: cmd.actor, payload: { reason: abandonReason, detail: `${ISSUE_KIND_SPEC[i.kind].label}: ${i.title} — ${cmd.reason.trim()}`, stage: s.stage } },
+        { type: 'matter_abandoned', actor: cmd.actor, payload: { reason: abandonReason, detail: `${ISSUE_KIND_SPEC[i.kind].label}: ${i.title} — ${cmd.ground ? `${END_GROUNDS[cmd.ground]?.label ?? ''}: ` : ''}${cmd.reason.trim()}`, stage: s.stage, askBill: true, ...retentionDates(s, ctx.now) } },
+        ...(heldOnAbandon(s).map((h, n): NewEvent => ({ type: 'refund_due', actor: SYSTEM, payload: { refundId: `RF-${moneyOf(s).refunds.length + n + 1}`, toRole: h.toRole, to: null, amountPennies: h.amountPennies, reason: h.reason } }))),
       ];
     }
     case 'record_price_change': {
@@ -2372,11 +2550,11 @@ function decideCore(s: MatterState, cmd: Command, ctx: DecideContext): NewEvent[
       // An approved contract names the old price: it is amended and approved again (exchange.md 1.2).
       if (s.readiness.contractApprovedAt && s.purchasePricePennies !== null) out.push(issue(s, issueIds(s, out)(), 'contract_term', `Contract to be amended to the new price (£${(cmd.toPennies / 100).toLocaleString('en-GB')})`, `The approved contract says £${((s.purchasePricePennies ?? 0) / 100).toLocaleString('en-GB')}. Get the amended contract, approve it again and have it signed again, with the client's written instruction to the new price.`, 'exchange'));
       // The tax moves with the price (tax.md E8): the client hears the new figure.
-      if (profile(s).side === 'buyer' && s.purchasePricePennies != null && !s.sdltBasis?.wales) {
+      if (profile(s).side === 'buyer' && s.purchasePricePennies != null) {
         const basis = { ...(s.sdltBasis ?? { firstTimeBuyer: false, additionalProperty: false, nonUkResident: false }), company: s.shapes?.includes('company_buyer') ?? false };
         const before = computeSdlt(chargeableConsideration(s) ?? s.purchasePricePennies, basis).totalPennies;
         const after = computeSdlt(chargeableConsideration({ ...s, purchasePricePennies: cmd.toPennies } as MatterState) ?? cmd.toPennies, basis).totalPennies;
-        if (before !== after) out.push(issue(s, issueIds(s, out)(), 'sdlt_basis', `${TAX_CHANGED}: estimate ${pounds(before)} → ${pounds(after)} at the new price`, 'Tell the client the new Stamp Duty figure with the new price, and update the statement.', 'exchange'));
+        if (before !== after) out.push(issue(s, issueIds(s, out)(), 'sdlt_basis', `${TAX_CHANGED}: estimate ${pounds(before)} → ${pounds(after)} at the new price`, `Tell the client the new ${s.sdltBasis?.wales ? 'Land Transaction Tax' : 'Stamp Duty'} figure with the new price, and update the statement.`, 'exchange'));
       }
       return out;
     }
@@ -2565,6 +2743,12 @@ function decideCore(s: MatterState, cmd: Command, ctx: DecideContext): NewEvent[
         if (facts.consentsRequired) raise('missing_consent', `Landlord's requirements on assignment: ${facts.consentsRequired.slice(0, 60)}`, `"${facts.consentsRequired.slice(0, 300)}". A licence to assign, or the deed of covenant, in agreed form before exchange (the landlord's solicitor's draft approved, their fees agreed); the rest at completion.`, 'exchange');
         if (s.lenderRequirements?.requiresEws1 && !/ews1/i.test(facts.buildingSafety?.remediation ?? '')) raise('building_safety', 'EWS1: the lender requires one', `The lender's Part 2 requires an EWS1 for this building and the pack does not show one${facts.buildingSafety?.remediation ? ` (it says: "${facts.buildingSafety.remediation.slice(0, 160)}")` : ''}. Ask the managing agent; without it the lender will not lend. Where cladding is not remediated: the remediation plan, its funding (Building Safety Fund, developer pledge) and the leaseholder cap.`, 'exchange');
       }
+      // On our own sale the same pack is the seller's problem: what they owe, and who pays for the works.
+      if (facts && profile(s).side === 'seller') {
+        const has = (sc: ScenarioId) => Object.values(s.issues).some((i) => i.event === scenarioEvent(sc));
+        if (facts.arrearsPennies && !has('service_charge_arrears')) packEvents.push({ ...scenarioIssue(s, issueIds(s, packEvents)(), 'service_charge_arrears', ctx.now, { note: `${gbp(facts.arrearsPennies)} is owed on the account, from the management pack` }), actor: SYSTEM } as NewEvent);
+        if ((facts.majorWorks || facts.section20Notice) && !s.exchange.exchangedAt && !has('major_works')) packEvents.push({ ...scenarioIssue(s, issueIds(s, packEvents)(), 'major_works', ctx.now, { note: (facts.majorWorks ?? 'A section 20 consultation is under way').slice(0, 300) }), actor: SYSTEM } as NewEvent);
+      }
       return packEvents;
     }
     case 'notice_of_assignment_served': {
@@ -2750,7 +2934,8 @@ function decideCore(s: MatterState, cmd: Command, ctx: DecideContext): NewEvent[
     case 'request_redemption_statement': {
       requireEnrolled(s);
       if (!s.hasExistingMortgage) reject('The property is not charged; there is nothing to redeem.');
-      requireType(s, ['freehold_sale', 'leasehold_sale', 'remortgage'], 'A redemption statement');
+      requireType(s, ['freehold_sale', 'leasehold_sale', 'remortgage', 'transfer_of_equity'], 'A redemption statement');
+      if (s.transactionType === 'transfer_of_equity' && !newLending(s)) reject('A redemption statement does not apply to a transfer of equity that keeps its mortgage: the lender is asked for its consent instead.');
       if (s.redemption.status === 'requested') reject('A redemption statement has already been requested.');
       if (s.redemption.status === 'redeemed' || s.redemption.status === 'discharged') reject('The mortgage has been redeemed.');
       return [{ type: 'redemption_statement_requested', actor: cmd.actor, payload: { lender: cmd.lender ?? s.redemption.lender ?? null } }];
@@ -2758,7 +2943,7 @@ function decideCore(s: MatterState, cmd: Command, ctx: DecideContext): NewEvent[
     case 'redemption_statement_received': {
       requireEnrolled(s);
       if (!s.hasExistingMortgage) reject('The property is not charged; there is nothing to redeem.');
-      requireType(s, ['freehold_sale', 'leasehold_sale', 'remortgage'], 'A redemption statement');
+      requireType(s, ['freehold_sale', 'leasehold_sale', 'remortgage', 'transfer_of_equity'], 'A redemption statement');
       if (s.redemption.status === 'redeemed' || s.redemption.status === 'discharged') reject('The mortgage has been redeemed.');
       if (cmd.validUntil && Number.isNaN(Date.parse(cmd.validUntil))) reject('validUntil must be YYYY-MM-DD.', 400);
       const received: NewEvent = { type: 'redemption_statement_received', actor: cmd.actor, payload: { lender: cmd.lender ?? s.redemption.lender ?? null, redemptionPennies: cmd.redemptionPennies ?? null, validUntil: cmd.validUntil ?? null, dailyInterestPennies: cmd.dailyInterestPennies ?? null }, sourceDocumentId: cmd.documentId ?? null };
@@ -2810,7 +2995,7 @@ function decideCore(s: MatterState, cmd: Command, ctx: DecideContext): NewEvent[
     // ── Completion day (completion.md §3) ──
     case 'completion_payment_sent': {
       requireEnrolled(s);
-      requireSide(s, ['buyer'], 'Sending the completion money');
+      if (!jobMoney(s)) requireSide(s, ['buyer'], 'Sending the completion money');
       requireStage(s, 'pre_completion', 'Sending the completion money');
       moneyMayMove(s, ctx.now, 'No payment');
       if (!isUserActor(cmd.actor)) reject('A person records the money as sent.', 403);
@@ -2897,12 +3082,41 @@ function decideCore(s: MatterState, cmd: Command, ctx: DecideContext): NewEvent[
         case 'sitting_tenant':
           raise('third_party_encumbrance', `Tenant in occupation: ${d.slice(0, 70)}`, side === 'buyer'
             ? `${d}. Sold with vacant possession: the tenant's notice, the tenant gone and the property checked on the day (completion is held until then). Sold subject to the tenancy: the tenancy agreement, the rent, the deposit protection certificate and its transfer, the gas, EPC and electrical certificates, and the lender's consent to let; rent and deposit on the completion statement.`
-            : `${d}. If the sale is with vacant possession, the tenant must be gone by completion: serve the right notice now. If it is subject to the tenancy, send the tenancy, the deposit protection and the certificates with the pack.`, s.exchange.exchangedAt ? 'completion' : 'exchange', 'warning');
+            : `${d}. If the sale is with vacant possession, the tenant must be gone before exchange, not just by completion. In England since 1 May 2026 that is a Ground 1A notice: at least four months, not ending in the tenancy's first 12 months, then a court order if they stay, and no re-letting for a period afterwards. Do not agree a completion date until the tenant has left. Wales has its own notice. If it is subject to the tenancy, send the tenancy, the deposit protection and the certificates with the pack.`, s.exchange.exchangedAt ? 'completion' : 'exchange', 'warning');
           break;
       }
       return out;
     }
     // ── The property between exchange and completion (exchange.md 6.2, 7.6) ──
+    case 'record_scenario': {
+      // The register of scenarios (case-scenarios.ts): what it means, what it holds and its steps are all declared there.
+      requireEnrolled(s);
+      const sc = scenarioOf(cmd.scenario);
+      if (!sc) reject('Unknown scenario.', 400);
+      if (!cmd.detail?.trim()) reject('Say what happened.', 400);
+      const side = profile(s).side;
+      const why = scenarioProblem(sc!, scenarioCase(s));
+      if (why) reject(why, 400);
+      if (Object.values(s.issues).some((i) => i.event === scenarioEvent(cmd.scenario) && (i.status === 'open' || i.status === 'negotiating'))) reject('This is already on the case: see the Tasks list.');
+      const note = cmd.detail.trim();
+      return [{ type: 'scenario_recorded', actor: cmd.actor, payload: { scenario: cmd.scenario, detail: note } }, scenarioIssue(s, issueIds(s)(), cmd.scenario, ctx.now, { note, from: cmd.from ?? null })];
+    }
+    case 'replace_buyer': {
+      requireEnrolled(s);
+      if (!isUserActor(cmd.actor)) reject('A person records this.', 403);
+      if (profile(s).side !== 'seller') reject('Only a sale has a buyer to replace.', 400);
+      if (s.exchange.exchangedAt) reject('Contracts are exchanged: the buyer is bound. End the contract first if they are in breach.');
+      if (!cmd.buyerName?.trim()) reject('Say who the new buyer is.', 400);
+      return [{ type: 'buyer_replaced', actor: cmd.actor, payload: { buyerName: cmd.buyerName.trim(), pricePennies: cmd.pricePennies ?? null } }];
+    }
+    case 'reopen_case': {
+      if (!s.enrolled) reject('Matter is not enrolled in the engine. Enrol it first.');
+      if (!isUserActor(cmd.actor)) reject('A person reopens a file.', 403);
+      if (s.abandoned) reject('This case was abandoned, not completed: open a new one.');
+      if (!s.closedAt) reject('The file is open.');
+      if (!cmd.reason?.trim()) reject('Say why it is being reopened.', 400);
+      return [{ type: 'case_reopened', actor: cmd.actor, payload: { reason: cmd.reason.trim() } }];
+    }
     case 'record_property_event': {
       requireEnrolled(s);
       if (!isUserActor(cmd.actor)) reject('A person records this.', 403);
@@ -2959,18 +3173,30 @@ function decideCore(s: MatterState, cmd: Command, ctx: DecideContext): NewEvent[
         return [{ type: 'property_event_recorded', actor: cmd.actor, payload: { event: cmd.event, detail: cmd.detail.trim() } }, raised];
       }
       const [title, detail] = cmd.event === 'damaged'
-        ? [`The property was damaged: ${cmd.detail.trim().slice(0, 80)}`, `${cmd.detail.trim()}. ${s.exchange.exchangedAt ? `Under the standard conditions the seller keeps the risk until completion and must hand over the property in the same state (SCS 7.1); a buyer may rescind if it is unusable for its purpose. ${buyer ? "Tell the lender (its security is affected) and the client's insurer, get the seller's proposal for repair or a price reduction, and take the client's instructions before completing." : "Tell the client's insurer at once; the buyer may claim a reduction or rescind. Get the client's instructions."}` : 'Before exchange: re-inspect or re-value, and renegotiate or withdraw on the client\'s instructions; tell the lender.'}`]
+        ? [`The property was damaged: ${cmd.detail.trim().slice(0, 80)}`, `${cmd.detail.trim()}. ${s.exchange.exchangedAt ? `Under the Standard Conditions (5th edition) the property is at the buyer's risk from exchange, so the buyer must still complete and claims on their own insurance; check the contract for a special condition that says otherwise. ${buyer ? "Tell the client's insurer today and the lender (its security is affected and it may hold the advance). If the seller caused the damage, or the contract leaves the risk with them, claim against the seller." : "Tell the buyer's solicitor and our client's insurer at once, keep the policy running, and check whether our client caused it or agreed to keep the risk."}` : 'Before exchange: re-inspect or re-value, and renegotiate or withdraw on the client\'s instructions; tell the lender.'}`]
         : [`Vacant possession not given: ${cmd.detail.trim().slice(0, 80)}`, `${cmd.detail.trim()}. ${buyer ? "Do not complete without the client's instructions: the seller must give vacant possession (an occupier still there, or goods left). Hold the money; agree a retention or a delayed completion with the seller's solicitor; tell the lender if an occupier stays." : 'Our client must give vacant possession on completion: occupiers out and the property cleared, or the buyer may refuse to complete and claim compensation.'}`];
       const raised = issue(s, issueIds(s)(), cmd.event === 'damaged' ? 'survey_defect' : 'completion_failure', title, detail, gate);
       return [{ type: 'property_event_recorded', actor: cmd.actor, payload: { event: cmd.event, detail: cmd.detail.trim() } }, { ...raised, payload: { ...(raised.payload as object), severity: 'critical' } } as NewEvent];
     }
     case 'final_bill_delivered': {
-      requireEnrolled(s);
+      requireEnrolledEvenIfAbandoned(s);
+      if (s.closedAt) reject('The file is closed.');
       if (!isUserActor(cmd.actor)) reject('A person delivers the bill.', 403);
       if (!Number.isInteger(cmd.amountPennies) || cmd.amountPennies < 0) reject('Give the bill total.', 400);
       if (s.finalBill) reject('The final bill is already delivered.');
       if (cmd.balanceLeftPennies != null && (!Number.isInteger(cmd.balanceLeftPennies) || cmd.balanceLeftPennies < 0)) reject('The balance left must be a sum in pennies.', 400);
       const out: NewEvent[] = [{ type: 'final_bill_delivered', actor: cmd.actor, payload: { amountPennies: cmd.amountPennies, documentId: cmd.documentId ?? null }, sourceDocumentId: cmd.documentId ?? null }];
+      // An abandoned case: the bill comes out of the client's own money still to go back, never a lender's or an ISA manager's.
+      if (s.abandoned) {
+        let left = cmd.amountPennies;
+        for (const r of moneyOf(s).refunds.filter((x) => !x.paidAt && x.toRole === 'client' && (x.amountPennies ?? 0) > 0)) {
+          const take = Math.min(left, r.amountPennies!);
+          if (!take) break;
+          left -= take;
+          out.push({ type: 'refund_reduced', actor: cmd.actor, payload: { refundId: r.id, amountPennies: r.amountPennies! - take, reason: `${pounds(take)} kept for our bill of ${pounds(cmd.amountPennies)}` } });
+        }
+        return out;
+      }
       // What is left once everything is paid (the SDLT came in under the estimate, a search fee refunded) goes back with the bill (money.md 10.3).
       let n = moneyOf(s).refunds.length;
       if (cmd.balanceLeftPennies) out.push({ type: 'refund_due', actor: SYSTEM, payload: { refundId: `RF-${++n}`, toRole: 'client', to: null, amountPennies: cmd.balanceLeftPennies, reason: 'The balance left on the client account after completion' } });
@@ -3025,7 +3251,7 @@ function decideCore(s: MatterState, cmd: Command, ctx: DecideContext): NewEvent[
       if (!isUserActor(cmd.actor)) reject('A person checks the register.', 403);
       const ok = !cmd.wrong;
       const out: NewEvent[] = [{ type: 'register_checked', actor: cmd.actor, payload: { ok, note: cmd.note?.trim() || null, lenderTold: !!cmd.lenderTold } }];
-      if (!ok) out.push(issue(s, issueIds(s)(), 'title_defect', 'The register is wrong after registration', `${cmd.note?.trim() || 'The new register does not say what it should.'} Apply to HM Land Registry to alter it (with the evidence), and tell the lender if its charge is affected.`, 'none'));
+      if (!ok) out.push(withEvent('register_wrong', issue(s, issueIds(s)(), 'title_defect', 'The register is wrong after registration', `${cmd.note?.trim() || 'The new register does not say what it should.'} Apply to HM Land Registry to alter it (with the evidence), and tell the lender if its charge is affected.`, 'none')));
       return out;
     }
     case 'seller_discharge_received': {
@@ -3045,7 +3271,7 @@ function decideCore(s: MatterState, cmd: Command, ctx: DecideContext): NewEvent[
       const nextId = issueIds(s);
       const note = cmd.note?.trim();
       const found = partyEventConsequences(s, { event: cmd.event, party: cmd.party.trim(), hasAttorney: cmd.hasAttorney ?? null }, profile(s).side);
-      return [ev, ...found.map((c) => { const e = issue(s, nextId(), c.kind, c.title, note ? `${c.detail} (${note})` : c.detail, c.gate); return { ...e, payload: { ...(e.payload as object), severity: c.severity, ...(EVENTS_WITH_STEPS.includes(cmd.event) ? { event: cmd.event } : {}) } } as NewEvent; })];
+      return [ev, ...found.map((c) => { const e = issue(s, nextId(), c.kind, c.title, note ? `${c.detail} (${note})` : c.detail, c.gate); return { ...e, payload: { ...(e.payload as object), severity: c.severity, ...(c.event ? { event: c.event } : {}) } } as NewEvent; })];
     }
     case 'record_completion_event': {
       requireEnrolled(s);
@@ -3130,7 +3356,7 @@ function decideCore(s: MatterState, cmd: Command, ctx: DecideContext): NewEvent[
     }
     case 'record_other_charge': {
       requireEnrolled(s);
-      requireType(s, ['freehold_sale', 'leasehold_sale', 'remortgage'], 'Another charge to redeem');
+      requireType(s, ['freehold_sale', 'leasehold_sale', 'remortgage', 'transfer_of_equity'], 'Another charge to redeem');
       if (s.completion.confirmedAt) reject('The matter has completed.');
       if (!cmd.chargee?.trim()) reject('Who is the charge in favour of?', 400);
       return [{ type: 'charge_found', actor: cmd.actor, payload: { chargeId: `CH-${(s.otherCharges ?? []).length + 1}`, chargee: cmd.chargee.trim(), text: cmd.text?.trim() || null } }];
@@ -3195,15 +3421,15 @@ function decideCore(s: MatterState, cmd: Command, ctx: DecideContext): NewEvent[
       const charges = ((s.title.facts as TitleFacts | null)?.charges ?? []).filter((c) => isFinancialCharge(c.text) || NON_LENDER_RE.test(c.text));
       const covered = (cmd.chargesCovered ?? []).map((x) => x.trim().toLowerCase()).filter(Boolean);
       const uncovered = covered.length ? charges.filter((c) => !covered.some((w) => c.text.toLowerCase().includes(w))) : charges.length > 1 && cmd.undertakingToRedeem ? charges.slice(1) : [];
-      if (uncovered.length) ta13.push(issue(s, nxt(), 'title_defect', `Not every charge is covered by the seller's undertaking (${uncovered.length})`, `${uncovered.map((c) => `${c.code}: ${c.text.slice(0, 120)}`).join(' | ')}. Each charge needs the seller's solicitor's undertaking to redeem it, a DS1 / e-DS1 handed over at completion, or the chargee's own release. Confirm in writing which they cover before completion.`, 'completion'));
+      if (uncovered.length) ta13.push(withEvent('charges_uncovered', issue(s, nxt(), 'title_defect', `Not every charge is covered by the seller's undertaking (${uncovered.length})`, `${uncovered.map((c) => `${c.code}: ${c.text.slice(0, 120)}`).join(' | ')}. Each charge needs the seller's solicitor's undertaking to redeem it, a DS1 / e-DS1 handed over at completion, or the chargee's own release. Confirm in writing which they cover before completion.`, 'completion')));
       // No undertaking can be relied on from someone who is not a solicitor on the Code (completion.md 1.18).
-      if (s.shapes?.includes('unrepresented_counterparty') && charges.length) ta13.push(issue(s, nxt(), 'title_defect', 'The seller is not represented: no undertaking to redeem', 'Nothing can be done on an undertaking. Pay the redemption money direct to the seller\'s lender against its redemption statement, and get the DS1 (or the lender\'s confirmation of the e-DS1) before releasing the balance, or complete in person. Tell our lender how the charges come off.', 'completion'));
+      if (s.shapes?.includes('unrepresented_counterparty') && charges.length) ta13.push(withEvent('redeem_direct', issue(s, nxt(), 'title_defect', 'The seller is not represented: no undertaking to redeem', 'Nothing can be done on an undertaking. Pay the redemption money direct to the seller\'s lender against its redemption statement, and get the DS1 (or the lender\'s confirmation of the e-DS1) before releasing the balance, or complete in person. Tell our lender how the charges come off.', 'completion')));
       return ta13;
     }
     case 'mortgage_redeemed': {
       requireEnrolled(s);
       if (!s.hasExistingMortgage) reject('The property is not charged; there is nothing to redeem.');
-      requireType(s, ['freehold_sale', 'leasehold_sale', 'remortgage'], 'Redemption');
+      requireType(s, ['freehold_sale', 'leasehold_sale', 'remortgage', 'transfer_of_equity'], 'Redemption');
       if (!s.completion.confirmedAt) reject('Redemption is recorded on or after completion.');
       if (s.redemption.status === 'redeemed' || s.redemption.status === 'discharged') reject('Already recorded as redeemed.');
       if (!s.payments.some((x) => x.payeeKind === 'lender')) reject('No authorised payment to the lender on file; authorise the redemption against verified details first.', 412);
@@ -3217,14 +3443,14 @@ function decideCore(s: MatterState, cmd: Command, ctx: DecideContext): NewEvent[
     case 'mortgage_deed_executed': {
       requireEnrolled(s);
       if (!s.hasLender) reject('No lender on this matter; there is no mortgage deed.');
-      requireType(s, ['freehold_purchase', 'leasehold_purchase', 'remortgage'], 'A mortgage deed');
+      requireType(s, ['freehold_purchase', 'leasehold_purchase', 'remortgage', 'transfer_of_equity'], 'A mortgage deed');
       if (s.deeds.mortgageDeedAt) reject('The mortgage deed is already executed.');
       {
         const doc = (cmd as { completion?: { documentId?: string | null; checklist?: Record<string, boolean> | null } }).completion;
         if (doc !== undefined || cmd.actor === EXTERNAL) {
           const which: SignedDocument = 'mortgage_deed';
           const method = s.signing.methods[which] ?? 'wet';
-          if (!doc?.documentId) reject(`Upload the signed ${SIGNED_DOCUMENT_LABEL[which].toLowerCase()} first: ${method === 'wet' ? 'a scan of the wet-ink original' : 'the signed copy from the signing provider'}.`, 400);
+          if (!doc?.documentId) reject(`Upload the signed ${signedLabel(which, s.deedJob).toLowerCase()} first: ${method === 'wet' ? 'a scan of the wet-ink original' : 'the signed copy from the signing provider'}.`, 400);
           if (method === 'wet' && cmd.actor !== EXTERNAL && !doc?.checklist?.original_held) reject('Confirm the wet-ink original is with us: the scan is the record, the original goes to the lender or HM Land Registry.', 400);
         }
       }
@@ -3235,7 +3461,7 @@ function decideCore(s: MatterState, cmd: Command, ctx: DecideContext): NewEvent[
     case 'certificate_of_title_sent': {
       requireEnrolled(s);
       if (!s.hasLender) reject('No lender on this matter.');
-      requireType(s, ['freehold_purchase', 'leasehold_purchase', 'remortgage'], 'A certificate of title');
+      requireType(s, ['freehold_purchase', 'leasehold_purchase', 'remortgage', 'transfer_of_equity'], 'A certificate of title');
       if (!isUserActor(cmd.actor)) reject('The certificate of title is a solicitor\'s certificate; a person sends it.', 403);
       if (!isResolved(s.mortgage.status)) reject(`The mortgage offer is ${s.mortgage.status}; the certificate follows a resolved offer.`);
       if (s.deeds.certificateOfTitleAt) reject('The certificate of title has already been sent.');
@@ -3246,7 +3472,7 @@ function decideCore(s: MatterState, cmd: Command, ctx: DecideContext): NewEvent[
     }
     case 'request_lender_consent': {
       requireEnrolled(s);
-      requireType(s, ['transfer_of_equity'], "The lender's consent to a transfer");
+      requireType(s, ['transfer_of_equity', 'deed_registration'], "The lender's consent");
       if (!s.hasExistingMortgage) reject('The property is not charged; no consent is needed.');
       if (s.lenderConsent.status === 'requested') reject('Consent has already been requested.');
       if (s.lenderConsent.status === 'received') reject('Consent is already on file.');
@@ -3254,7 +3480,7 @@ function decideCore(s: MatterState, cmd: Command, ctx: DecideContext): NewEvent[
     }
     case 'lender_consent_received': {
       requireEnrolled(s);
-      requireType(s, ['transfer_of_equity'], "The lender's consent to a transfer");
+      requireType(s, ['transfer_of_equity', 'deed_registration'], "The lender's consent");
       if (!s.hasExistingMortgage) reject('The property is not charged; no consent is needed.');
       if (s.lenderConsent.status === 'received') reject('Consent is already on file.');
       const consent: NewEvent[] = [{ type: 'lender_consent_received', actor: cmd.actor, payload: { lender: cmd.lender ?? s.lenderConsent.lender ?? null, conditions: cmd.conditions ?? null } }];
@@ -3263,19 +3489,20 @@ function decideCore(s: MatterState, cmd: Command, ctx: DecideContext): NewEvent[
       const nextId = issueIds(s);
       for (const c of conds.slice(0, 10)) consent.push(issue(s, nextId(), 'third_party_consent', `Lender's condition: ${c.slice(0, 90).replace(/^./, (x) => x.toLowerCase())}`, `"${c.slice(0, 400)}". Meet it (and keep the evidence) before completion; the lender relies on it.`, 'completion'));
       // Someone leaving the mortgage is released only by the lender (completion.md 5.7).
-      if (!conds.some((c) => /releas/i.test(c))) consent.push(issue(s, nextId(), 'third_party_consent', 'Release of the outgoing borrower', "If an owner is leaving, get the lender's deed of release (or its written confirmation that they are released) before completion. If the lender will not release them, tell them in writing that they stay liable for the whole mortgage, and advise them to take their own advice.", 'completion'));
+      if (s.transactionType === 'transfer_of_equity' && !conds.some((c) => /releas/i.test(c))) consent.push(issue(s, nextId(), 'third_party_consent', 'Release of the outgoing borrower', "If an owner is leaving, get the lender's deed of release (or its written confirmation that they are released) before completion. If the lender will not release them, tell them in writing that they stay liable for the whole mortgage, and advise them to take their own advice.", 'completion'));
       return consent;
     }
     case 'transfer_deed_executed': {
       requireEnrolled(s);
-      requireType(s, ['transfer_of_equity', 'freehold_purchase', 'leasehold_purchase', 'freehold_sale', 'leasehold_sale'], 'A transfer deed');
+      requireType(s, ['transfer_of_equity', 'deed_registration', 'freehold_purchase', 'leasehold_purchase', 'freehold_sale', 'leasehold_sale'], 'A transfer deed');
+      if (s.transactionType === 'deed_registration' && !jobDeed(s)) reject('Nothing is signed as a deed on this job.');
       if (s.deeds.transferDeedAt) reject('The transfer deed is already executed.');
       {
         const doc = (cmd as { completion?: { documentId?: string | null; checklist?: Record<string, boolean> | null } }).completion;
         if (doc !== undefined || cmd.actor === EXTERNAL) {
           const which: SignedDocument = 'transfer';
           const method = s.signing.methods[which] ?? 'wet';
-          if (!doc?.documentId) reject(`Upload the signed ${SIGNED_DOCUMENT_LABEL[which].toLowerCase()} first: ${method === 'wet' ? 'a scan of the wet-ink original' : 'the signed copy from the signing provider'}.`, 400);
+          if (!doc?.documentId) reject(`Upload the signed ${signedLabel(which, s.deedJob).toLowerCase()} first: ${method === 'wet' ? 'a scan of the wet-ink original' : 'the signed copy from the signing provider'}.`, 400);
           if (method === 'wet' && cmd.actor !== EXTERNAL && !doc?.checklist?.original_held) reject('Confirm the wet-ink original is with us: the scan is the record, the original goes to the lender or HM Land Registry.', 400);
         }
       }
@@ -3291,7 +3518,7 @@ function decideCore(s: MatterState, cmd: Command, ctx: DecideContext): NewEvent[
         if (doc !== undefined || cmd.actor === EXTERNAL) {
           const which: SignedDocument = 'deed_of_trust';
           const method = s.signing.methods[which] ?? 'wet';
-          if (!doc?.documentId) reject(`Upload the signed ${SIGNED_DOCUMENT_LABEL[which].toLowerCase()} first: ${method === 'wet' ? 'a scan of the wet-ink original' : 'the signed copy from the signing provider'}.`, 400);
+          if (!doc?.documentId) reject(`Upload the signed ${signedLabel(which, s.deedJob).toLowerCase()} first: ${method === 'wet' ? 'a scan of the wet-ink original' : 'the signed copy from the signing provider'}.`, 400);
           if (method === 'wet' && cmd.actor !== EXTERNAL && !doc?.checklist?.original_held) reject('Confirm the wet-ink original is with us: the scan is the record, the original goes to the lender or HM Land Registry.', 400);
         }
       }
@@ -3312,8 +3539,8 @@ function decideCore(s: MatterState, cmd: Command, ctx: DecideContext): NewEvent[
       if (!cmd.reason?.trim()) reject('Say why no return is due.', 400);
       // A purchase of £40,000 or more needs a return even when no tax is due (and a relief can only be claimed on one).
       const p = profile(s);
-      const consideration = p.side === 'buyer' || s.transactionType === 'transfer_of_equity' ? chargeableConsideration(s) : null;
-      if ((p.side === 'buyer' || s.transactionType === 'transfer_of_equity') && consideration != null && consideration >= 4_000_000 && !s.shapes?.includes('court_order_transfer')) reject('A return is required for a purchase of £40,000 or more, even when no tax is due or a relief brings it to nil (the relief is claimed on the return).');
+      const consideration = p.side === 'buyer' || ownerTax(s) ? chargeableConsideration(s) : null;
+      if ((p.side === 'buyer' || ownerTax(s)) && consideration != null && consideration >= 4_000_000 && !s.shapes?.includes('court_order_transfer') && s.deedJob !== 'staircasing' && s.deedJob !== 'staircasing_part') reject('A return is required for a purchase of £40,000 or more, even when no tax is due or a relief brings it to nil (the relief is claimed on the return).');
       return [{ type: 'sdlt_not_required', actor: cmd.actor, payload: { reason: cmd.reason.trim() } }];
     }
 
@@ -3512,6 +3739,51 @@ function issueIds(s: MatterState, pending: NewEvent[] = []): () => string {
   return () => { do { n += 1; } while (taken.has(`ISS-${n}`)); taken.add(`ISS-${n}`); return `ISS-${n}`; };
 }
 const issue = (s: MatterState, id: string, kind: IssueKind, title: string, detail: string, gate: IssueGate): NewEvent => ({ type: 'issue_raised', actor: SYSTEM, payload: { issueId: id, kind, title, detail, gate, stage: s.stage, sourceDocumentId: null, origin: null, party: null, severity: ISSUE_KIND_SPEC[kind].severity, causedBy: null } });
+/** The case as the register of scenarios asks about it. Work with no sale never says which it is, so it may be a lease until the title says freehold. */
+export const scenarioCase = (s: MatterState) => ({ side: profile(s).side, type: s.transactionType ?? 'freehold_purchase' as const, leasehold: mayBeLease(profile(s).side, s.transactionType ?? 'freehold_purchase', s.title.facts?.tenure), exchanged: !!s.exchange.exchangedAt, completed: !!s.completion.confirmedAt, hasExchange: profile(s).hasExchange });
+/** The issue a scenario raises, with its steps, what it holds and its date. */
+function scenarioIssue(s: MatterState, id: string, scenario: ScenarioId, now: Date, opts: { note?: string; from?: string | null } = {}): NewEvent {
+  const sc = scenarioOf(scenario)!;
+  const gate: IssueGate = s.completion.confirmedAt ? 'none' : sc.gate === 'exchange' && (s.exchange.exchangedAt || !profile(s).hasExchange) ? 'completion' : sc.gate;
+  const due = (sc.dueInDays ? new Date(Date.parse(opts.from ?? now.toISOString()) + sc.dueInDays * 86_400_000).toISOString().slice(0, 10) : null);
+  return issueWith(s, id, sc.kind, sc.title, `${opts.note ? `${opts.note.replace(/\.$/, '')}. ` : ''}${scenarioDetail(sc, profile(s).side)}`, gate, sc.severity, due, scenarioEvent(scenario));
+}
+/** A scenario the case itself shows, raised once without anybody reporting it: who else lives there on a remortgage, a loan that raises money, the clocks that start at completion. */
+function scenarioShown(s: MatterState, now: Date): NewEvent | null {
+  if (!s.enrolled || s.abandoned || s.closedAt || s.placement?.status === 'placing') return null;
+  const seen = new Set(Object.values(s.issues).map((i) => i.event));
+  const c = scenarioCase(s);
+  const at = s.completion.confirmedAt;
+  // Cases that completed before this existed are left alone.
+  const justCompleted = !!at && now.getTime() - Date.parse(at) < 14 * 86_400_000;
+  const loan = s.mortgage.facts?.amountPennies ?? null;
+  const shown: Array<[ScenarioId, boolean]> = [
+    ['owner_occupiers', c.side === 'owner' && !!s.hasLender && (s.stage === 'instruction' || s.stage === 'pre_contract')],
+    // Joint owners only: one of them may be charging their home for the other's benefit. A sole owner's extra borrowing is their own affair.
+    ['raising_money', c.side === 'owner' && !!s.hasLender && s.parties > 1 && (s.stage === 'instruction' || s.stage === 'pre_contract') && loan != null && s.redemption.redemptionPennies != null && loan > s.redemption.redemptionPennies * 1.02 + 200_000],
+    ['company_charge', justCompleted && !!s.hasLender && !!s.shapes?.includes('company_buyer')],
+    ['cgt_sixty_days', justCompleted && c.side === 'seller' && !!s.cgtFacts && (s.cgtFacts.mainResidenceThroughout === false || s.cgtFacts.ukResident === false)],
+    ['landlord_notice_owner', justCompleted && c.side === 'owner' && c.leasehold],
+    ['new_build_registration', justCompleted && c.side === 'buyer' && !!s.shapes?.includes('new_build')],
+    ['register_new_charge', justCompleted && s.deedJob === 'staircasing_part' && seen.has('sc:new_loan_to_staircase')],
+    ['plot_finished', !!s.exchange.exchangedAt && !at && c.side === 'seller' && seen.has('sc:developer_client')],
+  ];
+  const id = shown.find(([x, on]) => on && !seen.has(scenarioEvent(x)) && !scenarioProblem(scenarioOf(x)!, c))?.[0];
+  return id ? { ...scenarioIssue(s, issueIds(s)(), id, now, { from: at }), actor: SYSTEM } as NewEvent : null;
+}
+/** The refund of a higher-rate or non-resident charge runs for years after the file closes: telling the client now is what protects them. */
+function taxRefundNotice(s: MatterState, completedAt: string | null, now: Date, out: NewEvent[]): NewEvent[] {
+  const at = new Date(completedAt ?? now.toISOString());
+  const plus = (y: number) => prettyDate(new Date(Date.UTC(at.getUTCFullYear() + y, at.getUTCMonth(), at.getUTCDate())).toISOString().slice(0, 10));
+  const wales = !!s.sdltBasis?.wales;
+  const parts = [
+    s.sdltFacts?.refundDiary ? `If their old main home sells by ${plus(3)}, they can claim back the extra ${wales ? 'Land Transaction Tax from the Welsh Revenue Authority' : 'Stamp Duty from HMRC, within 12 months of that sale'}.` : null,
+    !wales && s.sdltBasis?.nonUkResident ? `If a buyer spends 183 days in the UK in any 365 days in the year after completion, they can claim back the 2% surcharge by ${plus(2)}.` : null,
+  ].filter(Boolean);
+  return parts.length ? [withEvent('tax_refund_dates', issue(s, issueIds(s, out)(), 'other', 'Tell the client when they can claim tax back', parts.join(' '), 'none'))] : [];
+}
+/** Names what happened, so the issue offers the steps written for it. */
+const withEvent = (event: string, e: NewEvent): NewEvent => ({ ...e, payload: { ...(e.payload as object), event } }) as NewEvent;
 const openOf = (s: MatterState, kind: IssueKind, prefix: string) => Object.values(s.issues).some((i) => i.kind === kind && i.title.startsWith(prefix) && (i.status === 'open' || i.status === 'negotiating'));
 /** An issue with its own severity and resolve-by date. */
 const issueWith = (s: MatterState, id: string, kind: IssueKind, title: string, detail: string, gate: IssueGate, severity: IssueSeverity, resolveBy?: string | null, event?: string | null): NewEvent => { const r = issue(s, id, kind, title, detail, gate); return { ...r, payload: { ...(r.payload as object), severity, ...(resolveBy ? { resolveBy } : {}), ...(event ? { event } : {}) } } as NewEvent; };
@@ -3532,7 +3804,7 @@ function priceCliffs(s: MatterState, price: number): Array<{ kind: IssueKind; ti
   const was = s.purchasePricePennies ?? 0;
   const crosses = (limit: number) => price > limit && was <= limit;
   if (s.sdltBasis?.firstTimeBuyer && !s.sdltBasis.wales && crosses(50_000_000)) out.push({ kind: 'sdlt_basis', title: "Over £500,000: first-time buyers' relief is lost", detail: 'Above £500,000 there is no relief at all: standard rates on the whole price. Tell the client what the Stamp Duty now is and update the statement.' });
-  if (s.shapes?.includes('lifetime_isa') && price > 45_000_000) out.push({ kind: 'isa_bonus' as IssueKind, title: 'Over £450,000: the Lifetime ISA cannot be used', detail: 'A Lifetime ISA can only buy a first home costing £450,000 or less; withdrawing for this purchase would carry the 25% charge. Tell the client before anything is withdrawn, and plan the money without it.' });
+  if (s.shapes?.includes('lifetime_isa') && price > 45_000_000) out.push({ kind: 'isa_bonus' as IssueKind, title: 'Over £450,000: the Lifetime ISA cannot be used', detail: 'A Lifetime ISA can only buy a first home costing £450,000 or less; withdrawing for this purchase would carry a 20% charge. Tell the client before anything is withdrawn, and plan the money without it.' });
   if (s.shapes?.includes('help_to_buy_isa') && crosses(25_000_000)) out.push({ kind: 'isa_bonus' as IssueKind, title: 'Help to Buy ISA: check the price cap', detail: 'The bonus is only for homes up to £250,000 (£450,000 in London). Confirm the property qualifies at the new price.' });
   return out;
 }
@@ -3561,6 +3833,7 @@ function lateCompletion(s: MatterState, completedAt: string | null, now: Date): 
 // ── After completion (theme H) ──
 /** What is left once the application is in: registration, the register read, the seller's DS1. */
 function afterRegistration(s: MatterState): string[] {
+  if (profile(s).registration === 'none') return [s.finalBill ? 'matter complete' : 'final bill not delivered'];
   if (!s.postCompletion.ap1ConfirmedAt) return ['awaiting HMLR registration'];
   const left: string[] = [];
   if (!s.registerCheckedAt) left.push('the new register not yet checked');
@@ -3569,11 +3842,11 @@ function afterRegistration(s: MatterState): string[] {
   if (!s.finalBill) left.push('final bill not delivered');
   return left.length ? left : ['matter complete'];
 }
-/** How long the file is kept (a purchase 15 years, a sale 6), and the CDD records (5 years from completion, MLR reg 40). */
+/** How long the file is kept (a purchase 15 years; a sale, or a case that never completed, 6), and the CDD records (5 years from completion, MLR reg 40). */
 function retentionDates(s: MatterState, now: Date): { destroyAfter: string; cddUntil: string } {
   const years = (from: Date, n: number) => new Date(Date.UTC(from.getUTCFullYear() + n, from.getUTCMonth(), from.getUTCDate())).toISOString().slice(0, 10);
   const completed = s.completion.confirmedAt ? new Date(s.completion.confirmedAt) : now;
-  return { destroyAfter: years(now, profile(s).side === 'seller' ? 6 : 15), cddUntil: years(completed, 5) };
+  return { destroyAfter: years(now, profile(s).side === 'seller' || !s.completion.confirmedAt ? 6 : 15), cddUntil: years(completed, 5) };
 }
 
 // ── People events (people.ts) ──
@@ -3606,8 +3879,8 @@ function findingContext(s: MatterState): FindingContext {
 /** Findings whose next steps are their own, not their kind's (acting for the buyer: a listed building is not an indemnity point). */
 const FINDING_EVENT: Record<string, string> = { LISTED_BUILDING: 'listed_building', DRAINAGE_NOT_CONNECTED: 'private_drainage', RENTCHARGE: 'rentcharge', ESTATE_CHARGE: 'estate_charge', TITLE_CLASS: 'possessory_title', AGRICULTURAL_OCCUPANCY: 'occupancy_tie', ARTICLE_4_DIRECTION: 'planning_designation', GROUND_RENT_ACT_2022: 'ground_rent_2022', LTA1987_FIRST_REFUSAL: 'first_refusal', CAUTION: 'caution', CHARGING_ORDER: 'charging_order', FORM_LL: 'form_ll', RESTRICTION_FORM_A: 'form_a', HOME_RIGHTS: 'home_rights', UNILATERAL_NOTICE: 'unilateral_notice', COURT_ORDER: 'court_order', RESTRICTION_CONSENT: 'restriction_consent', ENCUMBRANCE_RIGHT: 'option_preemption', S157: 's157_resale', OVERAGE: 'overage', CHANCEL_NOTICE: 'chancel', CHANCEL_LIABILITY: 'chancel', MINES_MANORIAL: 'mines_minerals', POSITIVE_COVENANT: 'positive_covenant', COMMON_LAND_VILLAGE_GREEN: 'common_land', PUBLIC_RIGHT_OF_WAY: 'right_of_way', COASTAL_EROSION: 'coastal_erosion', COMPULSORY_PURCHASE: 'compulsory_purchase', MINING_AREA: 'mining', CONTAMINATED_LAND: 'contaminated_land', FLOOD_RISK_HIGH: 'flood_risk', PLANNING_ENFORCEMENT: 'planning_enforcement', BREACH_OF_CONDITION: 'planning_enforcement', STOP_NOTICE: 'planning_enforcement', BUILD_OVER_AGREEMENT: 'build_over', ROAD_UNADOPTED: 'unadopted_road', EVENT_FEE: 'event_fee', REVERSIONARY_LEASE: 'reversionary_lease' };
 /** A search finding is coded `searchType:CODE`, a title one `CODE:detail`: any part may name the steps. */
-// Selling, the same entry has its own steps (`<event>_sale`) or none of its own (the kind's, put to our client).
-const findingEvent = (code: string, side: string = 'buyer'): string | null => { const e = code.split(':').map((x) => FINDING_EVENT[x]).find(Boolean); if (!e) return null; const want = side === 'buyer' ? e : `${e}_sale`; return EVENTS_WITH_STEPS.includes(want) ? want : null; };
+// Selling, the same entry has its own steps (`<event>_sale`); otherwise issueSteps turns the buyer's round for whoever we act for.
+const findingEvent = (code: string, side: string = 'buyer'): string | null => { const e = code.split(':').map((x) => FINDING_EVENT[x]).find(Boolean); if (!e) return null; const own = `${e}_sale`; return side === 'seller' && EVENTS_WITH_STEPS.includes(own) ? own : EVENTS_WITH_STEPS.includes(e) ? e : null; };
 /** Each finding once per case: a later reading of the same thing (a new edition, the lease after the register) never raises it again. */
 function findingEvents(s: MatterState, found: Finding[], documentId: string | null, nextId: () => string = issueIds(s)): NewEvent[] {
   const seen = new Set(Object.values(s.issues).filter((i) => i.status !== 'withdrawn').map((i) => i.finding).filter(Boolean));
@@ -3630,7 +3903,15 @@ function moneyConsequences(s: MatterState, received: Partial<Record<FundsRole, n
   if (pos.shortfallPennies > 0) {
     if (!open.length) out.push(issue(s, nextId(), 'completion_funds_shortfall', `${SHORT_PREFIX} by ${poundsShort(pos.shortfallPennies)}`, `${lines.join('; ')}. ${profile(s).side === 'seller' ? "Do not release the keys until the buyer's solicitor sends the rest." : 'Ask the client for the difference (a lender that deducted its fees, or a retention, leaves the client to make it up). Completion cannot go ahead short.'}`, 'completion'));
   } else for (const i of open) out.push(resolvedBy(i.id, 'The money in now matches what was asked for.'));
-  const owed = moneyOf(s).refunds.filter((r) => r.reason.startsWith('Overpaid')).reduce((a, r) => a + (r.amountPennies ?? 0), 0);
+  const owed = moneyOf(s).refunds.filter((r) => !r.settled && r.reason.startsWith('Overpaid')).reduce((a, r) => a + (r.amountPennies ?? 0), 0);
+  // A surplus that later money turns out to need (the lender pays short of its fee) is used, not sent back.
+  let needed = owed - pos.surplusPennies;
+  for (const r of moneyOf(s).refunds.filter((x) => !x.settled && !x.paidAt && x.reason.startsWith('Overpaid') && (x.amountPennies ?? 0) > 0)) {
+    const take = Math.min(needed, r.amountPennies!);
+    if (take <= 0) break;
+    needed -= take;
+    out.push({ type: 'refund_reduced', actor: SYSTEM, payload: { refundId: r.id, amountPennies: r.amountPennies! - take, reason: `${pounds(take)} used towards completion` } });
+  }
   if (pos.surplusPennies > owed) out.push({ type: 'refund_due', actor: SYSTEM, payload: { refundId: `RF-${moneyOf(s).refunds.length + 1}`, toRole: pos.surplusTo ?? 'client', to: remitter, amountPennies: pos.surplusPennies - owed, reason: `Overpaid: ${lines.join('; ')}. Return the surplus to the account it came from, or hold it against completion with the client's written agreement.` } });
   return out;
 }
@@ -3728,6 +4009,8 @@ function pofShortfallIssue(s: MatterState, newPricePennies: number): NewEvent | 
 /** How the matter is abandoned when an issue proves fatal (a person may override). */
 const fatalAbandonReason = (kind: IssueKind): AbandonReason => {
   if (kind === 'chain_dependency') return 'chain_collapsed';
+  // A money-laundering concern: we stop acting. It is not recorded as the client's money falling through.
+  if (kind === 'aml_kyc_problem') return 'aml';
   if (kind === 'probate_issue' || kind === 'seller_delay' || kind === 'bankruptcy_insolvency') return 'seller_withdrew';
   if (kind === 'buyer_delay' || kind === 'disclosure_concern') return 'client_withdrew';
   return FATAL_ABANDON_REASON_BY_GROUP[ISSUE_KIND_SPEC[kind].group];
@@ -4114,7 +4397,7 @@ export function assertCanSendReport(s: MatterState, draftId: string): void {
 /** Which tax questions the client answers: a buyer (or a transfer of equity) the Stamp Duty ones, a seller the CGT ones. */
 export function taxQuestionsKind(s: MatterState): 'sdlt' | 'cgt' | null {
   const side = profile(s).side;
-  if (side === 'buyer' || s.transactionType === 'transfer_of_equity') return 'sdlt';
+  if (side === 'buyer' || ownerTax(s)) return 'sdlt';
   if (side === 'seller') return 'cgt';
   return null;
 }

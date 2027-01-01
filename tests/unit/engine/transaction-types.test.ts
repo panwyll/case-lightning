@@ -243,6 +243,9 @@ test('remortgage end to end: no exchange — title, offer and redemption figure 
   await h.svc.run(TENANT, MATTER, { type: 'request_redemption_statement', actor: USER, lender: 'Old Lender plc' }).catch((e: Error) => { if (!/already been requested/.test(e.message)) throw e; });
   await h.svc.run(TENANT, MATTER, { type: 'redemption_statement_received', actor: USER, redemptionPennies: 12_000_000, validUntil: '2026-12-31' });
   s = await h.svc.getState(TENANT, MATTER);
+  const living = Object.values(s.issues).find((i) => i.event === 'sc:owner_occupiers')!;
+  await h.svc.run(TENANT, MATTER, { type: 'resolve_issue', actor: USER, issueId: living.id, resolution: 'condition_satisfied', note: 'Nobody else lives there.' });
+  s = await h.svc.getState(TENANT, MATTER);
   assert.equal(s.stage, 'pre_completion', 'no exchange phases: investigation → execution');
   assert.equal(lifecycle(s), 'investigating', 'the coarse view says READY TO COMPLETE only once the completion gate is clear');
   assert.deepEqual(stages(h), ['pre_contract', 'pre_completion']);

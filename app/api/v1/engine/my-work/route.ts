@@ -1,3 +1,4 @@
+import { withoutDeleted } from '@/lib/deleted-tasks';
 import { NextRequest, after } from 'next/server';
 import { dismissedRefs, seenRefs } from '@/lib/server/task-dismissal';
 import { recheckLockedDocuments } from '@/lib/server/document-unlock';
@@ -33,7 +34,7 @@ export async function GET(req: NextRequest) {
     const listed = await workItems(user, { all, who, limit: q.limit });
     // Dismissed tasks are out of the tray (restorable from Dismissed).
     const gone = await dismissedRefs(user.tenantId);
-    const items = listed.items.filter((i) => !gone.has(`${i.matterId}|${i.ref.type}:${i.ref.id}`));
+    const items = withoutDeleted(listed.items, gone);
     const matters = listed.matters;
     // A state stored before waits recorded their opener: read the opening event's actor from the log.
     const missing = items.filter((i) => !i.openedBy && i.openedBySeq != null);

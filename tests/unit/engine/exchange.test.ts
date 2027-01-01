@@ -101,7 +101,7 @@ test('damage between exchange and completion, and vacant possession not given, a
   const damaged = fold(exchanged, { type: 'record_property_event', event: 'damaged', detail: 'Burst pipe flooded the kitchen' });
   const d = Object.values(damaged.issues)[0];
   assert.equal(d.gate, 'completion');
-  assert.match(d.detail ?? '', /seller keeps the risk until completion/);
+  assert.match(d.detail ?? '', /at the buyer's risk from exchange/);
   const occupied = fold(exchanged, { type: 'record_property_event', event: 'not_vacant', detail: 'The tenant has not moved out' });
   assert.match(Object.values(occupied.issues)[0].detail ?? '', /Do not complete without the client's instructions/);
 });

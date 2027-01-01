@@ -4,12 +4,18 @@ These six catalogues list what can realistically happen at each junction of the 
 
 | Catalogue | Covers | Rows | Built (1 October 2026) |
 |---|---|---|---|
-| [parties.md](parties.md) | Who the clients are and how that changes: a co-buyer leaving, divorce, death, capacity, attorneys, insolvency, sanctions, conflicts, fraud | 77 | 100% |
-| [money.md](money.md) | Source of funds (business owners, overseas, loans, gifts), mortgage changes, ISAs, completion money, refunds | 87 | 100% |
-| [property.md](property.md) | Title, unregistered land, planning and building regulations, searches, surveys, leasehold, the Building Safety Act, new build, auctions, tenanted property | 91 | 100% |
-| [tax.md](tax.md) | SDLT edge by edge (second homes, commercial holdings, homes abroad, replacing a main residence, companies, non-residents, transfers of equity), Wales LTT, seller CGT | 83 | 100% |
-| [exchange.md](exchange.md) | The contract, the deposit, the exchange formulae, authority, chains, notice to complete, failure to complete | 61 | 100% |
-| [completion.md](completion.md) | Undertakings, charges, the day itself, delays, money, registration, discharge, file closure | 99 | 100% |
+| [parties.md](parties.md) | Who the clients are and how that changes: a co-buyer leaving, divorce, death, capacity, attorneys, insolvency, sanctions, conflicts, fraud | 77 | see below |
+| [money.md](money.md) | Source of funds (business owners, overseas, loans, gifts), mortgage changes, ISAs, completion money, refunds | 87 | see below |
+| [property.md](property.md) | Title, unregistered land, planning and building regulations, searches, surveys, leasehold, the Building Safety Act, new build, auctions, tenanted property | 91 | see below |
+| [tax.md](tax.md) | SDLT edge by edge (second homes, commercial holdings, homes abroad, replacing a main residence, companies, non-residents, transfers of equity), Wales LTT, seller CGT | 83 | see below |
+| [exchange.md](exchange.md) | The contract, the deposit, the exchange formulae, authority, chains, notice to complete, failure to complete | 61 | see below |
+| [completion.md](completion.md) | Undertakings, charges, the day itself, delays, money, registration, discharge, file closure | 99 | see below |
+
+**These catalogues were marked complete by the people who built them, against a list they wrote themselves. That measures nothing.** A second list was drawn up from outside sources (legislation, HM Land Registry practice guides, HMRC manuals, the UK Finance handbook, forums) in December 2026: 671 situations, of which 371 were handled, 120 landed on a general-purpose task, 133 were not handled and 45 were handled wrongly. Three recounts since, by readers who had not built any of it and who read the code rather than using the app, put it at 523, 615 and then 667 of 671 (January 2027). The third looked only at the 56 rows still open after the second. It is a count of what is built, not of whether the law in it is right: no conveyancer has signed that off.
+
+Changed after the last recount: a park home no longer says tax is due or late; a seller with a flying freehold is asked for the support and access deed; client money held over six months can be sent back from its task, and the deposit asked for again; refunds are taken off what may be paid out and off what is returned when a case ends.
+
+**Known not to be built:** Islamic finance purchase and lease as a structure of its own (the case runs as the client's own purchase, with the bank's two contracts as steps). **Left to the lawyer:** the tax figure on staircasing (the method is given); the Welsh relief on two to five homes is worked out for two only. What was built from it is in [`docs/spec/scenarios.md`](../spec/scenarios.md).
 
 ## Build plan
 

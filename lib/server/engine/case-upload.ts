@@ -23,6 +23,8 @@ export const UploadRoutingSchema = z.object({
   party: z.string().max(80).nullish(),
   searchType: z.enum(SEARCH_TYPES).optional(),
   enquiryId: z.string().max(60).optional(),
+  /** With 'evidence': the kind of document the step asked for, so the step accepts it. */
+  docType: z.string().regex(/^[A-Za-z0-9_]{1,40}$/).optional(),
   facts: z.unknown().optional(),
 });
 export type UploadRouting = z.infer<typeof UploadRoutingSchema>;
@@ -40,7 +42,7 @@ export async function createUploadDocument(user: SessionUser, matterId: string, 
       body.mimeType,
       bytes ? bytes.length : size,
       bytes ? crypto.createHash('sha256').update(bytes).digest('hex') : null,
-      body.role === 'auto' ? null : body.role === 'evidence' ? 'MANUAL_EVIDENCE' : body.role.toUpperCase(),
+      body.role === 'auto' ? null : body.role === 'evidence' ? body.docType ?? 'MANUAL_EVIDENCE' : body.role.toUpperCase(),
       body.facts === undefined ? null : JSON.stringify(body.facts),
       body.facts === undefined ? null : 1,
       user.userId,

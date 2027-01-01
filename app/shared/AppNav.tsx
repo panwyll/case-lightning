@@ -17,7 +17,7 @@ import { Mail, ClipboardList, Home, MailPlus, FileText, Users, Building, Scale, 
  * between pages swaps the content and leaves the shell exactly where it was. The admin
  * centre's tabs are ordinary links to ?tab=…; it reads the URL and switches in place.
  */
-export type AdminTab = 'mywork' | 'billing' | 'workload' | 'templates' | 'docpacks' | 'team' | 'firm' | 'rules' | 'policy' | 'actions' | 'audit' | 'help';
+export type AdminTab = 'mywork' | 'quotes' | 'billing' | 'workload' | 'templates' | 'docpacks' | 'team' | 'firm' | 'rules' | 'policy' | 'actions' | 'audit' | 'help';
 
 export interface Me { role: string; displayName: string | null; email: string; isDeveloper?: boolean; demo?: boolean; actor?: { displayName: string | null; email: string } | null }
 
@@ -40,6 +40,7 @@ const GROUPS: ReadonlyArray<{ label: string; items: NavItem[] }> = [
     label: 'Work',
     items: [
       { key: 'mywork', label: 'Tasks', icon: ClipboardList, href: paths.tasks, adminTab: 'mywork', match: (p) => p.startsWith(`${paths.product}/decisions/`), count: 'tasks' },
+      { key: 'quotes', label: 'Quotes', icon: FileText, href: `${paths.admin}?tab=quotes`, adminTab: 'quotes' },
       { key: 'email', label: 'Email', icon: Mail, href: paths.email, match: (p) => p.startsWith(paths.email), count: 'email' },
     ],
   },

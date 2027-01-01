@@ -16,8 +16,8 @@ import { stageBlockers } from './machine';
 import { count } from '../../plural';
 import { chaseFor, enquiryName } from './proposal-words';
 import { DEFAULT_SLA } from './sla';
-import { deedOfTrustApplies, isLeasehold, isResolved, openIssues, openPofQueries, openWaits, pendingDecisions, proofOfFundsApproved, surveyApplies, type DecisionState, type IssueState, type MatterState, type WaitState } from './types';
-import { profileOf, type TransactionProfile } from './transactions';
+import { jobDeed, jobMoney, ownerTax, signedLabel, newLending, deedOfTrustApplies, isLeasehold, isResolved, openIssues, openPofQueries, openWaits, pendingDecisions, proofOfFundsApproved, surveyApplies, type DecisionState, type IssueState, type MatterState, type WaitState } from './types';
+import { profileFor, type TransactionProfile } from './transactions';
 
 // ───────────────────────────── 1 · the coarse lifecycle ─────────────────────────────
 
@@ -32,7 +32,7 @@ export const lifecycleFor = (p: TransactionProfile): readonly Lifecycle[] => (p.
 export function lifecycle(s: MatterState): Lifecycle {
   if (s.abandoned) return 'aborted';
   if (s.closedAt) return 'closed';
-  const p = profileOf(s.transactionType);
+  const p = profileFor(s);
   if (!p.hasExchange) {
     switch (s.stage) {
       case 'instruction':
@@ -76,6 +76,8 @@ export interface WorkstreamView {
   id: Workstream;
   label: string;
   status: WorkstreamStatus;
+  /** The work itself is done, even where an open issue has since blocked it. */
+  settled: boolean;
   /** One line: what it is waiting on / what is done. */
   detail: string;
   openIssues: string[];
@@ -90,12 +92,12 @@ const WAIT_WORKSTREAM: Record<string, Workstream> = { id_check: 'id_aml', search
 const dayAge = (iso: string, now: Date) => Math.max(0, Math.floor((now.getTime() - new Date(iso).getTime()) / 86_400_000));
 
 export function workstreams(s: MatterState, now: Date = new Date()): WorkstreamView[] {
-  const p = profileOf(s.transactionType);
+  const p = profileFor(s);
   return workstreamsAll(s, now).filter((w) => p.workstreams.includes(w.id));
 }
 
 function workstreamsAll(s: MatterState, now: Date): WorkstreamView[] {
-  const p = profileOf(s.transactionType);
+  const p = profileFor(s);
   const seller = p.side === 'seller';
   const issues = openIssues(s);
   const decisions = pendingDecisions(s).filter((d) => d.kind !== 'auto_clear');
@@ -110,7 +112,7 @@ function workstreamsAll(s: MatterState, now: Date): WorkstreamView[] {
       else if (pd.length) st = 'under_review';
       else if (oi.some((i) => i.severity === 'critical')) st = 'at_risk';
     } else if (st === 'complete' && oi.some((i) => i.gate !== 'none')) st = 'blocked';
-    return { id, label: WORKSTREAM_LABEL[id], status: st, detail, openIssues: oi.map((i) => i.id), pendingDecisions: pd.map((d) => d.eventId), waits: ws.map((w) => ({ key: w.key, subject: w.subject, sinceDays: dayAge(w.openedAt, now), chases: w.chasesSentAt.length })) };
+    return { id, label: WORKSTREAM_LABEL[id], status: st, settled: status === 'complete', detail, openIssues: oi.map((i) => i.id), pendingDecisions: pd.map((d) => d.eventId), waits: ws.map((w) => ({ key: w.key, subject: w.subject, sinceDays: dayAge(w.openedAt, now), chases: w.chasesSentAt.length })) };
   };
   const out: WorkstreamView[] = [];
   // ID / AML
@@ -209,10 +211,10 @@ export interface Requirement {
 }
 
 export function requirements(s: MatterState, now: Date = new Date()): Requirement[] {
-  const p = profileOf(s.transactionType);
+  const p = profileFor(s);
   const buyer = p.side === 'buyer';
   const seller = p.side === 'seller';
-  const remo = p.type === 'remortgage';
+  const remo = newLending(s);
   const toe = p.type === 'transfer_of_equity';
   const issues = openIssues(s);
   const decisions = pendingDecisions(s).filter((d) => d.kind !== 'auto_clear');
@@ -249,12 +251,12 @@ export function requirements(s: MatterState, now: Date = new Date()): Requiremen
   out.push(R({ id: 'buyer_enquiries_replied', label: 'Buyer\'s enquiries replied to', gate: 'exchange', workstream: 'enquiries', authority: 'conveyancer', humanConfirmationRequired: true, applies: seller && Object.keys(s.inboundEnquiries).length > 0, satisfied: unreplied.length === 0, blockedBy: unreplied.map((q) => ({ type: 'fact' as const, id: q.id, label: `${q.id}: ${q.question.slice(0, 80)}` })), detail: 'replies carry the client\'s answers; a person sends them' }));
   out.push(R({ id: 'redemption_known', label: 'Redemption figure known', gate: p.hasExchange ? 'exchange' : 'completion', workstream: 'redemption', authority: 'third_party', humanConfirmationRequired: false, applies: (seller || remo) && s.hasExistingMortgage, satisfied: ['received', 'redeemed', 'discharged'].includes(s.redemption.status), blockedBy: ['received', 'redeemed', 'discharged'].includes(s.redemption.status) ? [] : [...waitBlockers(['redemption']), ...(s.redemption.status === 'not_started' ? [{ type: 'fact' as const, id: 'redemption', label: 'redemption statement not requested' }] : [])], detail: s.redemption.validUntil ? `valid to ${s.redemption.validUntil}` : '' }));
   // ── remortgage / transfer: completion gate ──
-  out.push(R({ id: 'lender_consent', label: 'Lender\'s consent to the transfer', gate: 'completion', workstream: 'lender_consent', authority: 'third_party', humanConfirmationRequired: false, applies: toe && s.hasExistingMortgage, satisfied: s.lenderConsent.status === 'received', satisfiedAt: s.lenderConsent.receivedAt, blockedBy: s.lenderConsent.status === 'received' ? [] : [...waitBlockers(['lender_consent']), ...(s.lenderConsent.status === 'not_started' ? [{ type: 'fact' as const, id: 'consent', label: 'consent not yet requested' }] : [])], detail: s.lenderConsent.conditions ?? '' }));
+  out.push(R({ id: 'lender_consent', label: 'Lender\'s consent', gate: 'completion', workstream: 'lender_consent', authority: 'third_party', humanConfirmationRequired: false, applies: (toe || p.type === 'deed_registration') && !remo && s.hasExistingMortgage, satisfied: s.lenderConsent.status === 'received', satisfiedAt: s.lenderConsent.receivedAt, blockedBy: s.lenderConsent.status === 'received' ? [] : [...waitBlockers(['lender_consent']), ...(s.lenderConsent.status === 'not_started' ? [{ type: 'fact' as const, id: 'consent', label: 'consent not yet requested' }] : [])], detail: s.lenderConsent.conditions ?? '' }));
   out.push(R({ id: 'ownership_basis_decided', label: 'Clients decided how they hold (joint tenants / tenants in common)', gate: 'completion', workstream: 'co_ownership', authority: 'client', humanConfirmationRequired: true, applies: s.parties > 1 && (buyer || toe), satisfied: !!s.clientDecisions.ownership_basis, satisfiedAt: s.clientDecisions.ownership_basis?.at ?? null, blockedBy: s.clientDecisions.ownership_basis ? [] : [{ type: 'client', id: 'ownership_basis', label: 'the clients\' decision on co-ownership has not been recorded' }], detail: 'the clients\' decision, recorded from their instruction (advised separately where their interests differ)' }));
   out.push(R({ id: 'deed_of_trust', label: 'Declaration of trust executed', gate: 'completion', workstream: 'co_ownership', authority: 'system', humanConfirmationRequired: false, applies: deedOfTrustApplies(s) && (buyer || toe), satisfied: !!s.deeds.deedOfTrustAt, satisfiedAt: s.deeds.deedOfTrustAt, blockedBy: s.deeds.deedOfTrustAt ? [] : [{ type: 'fact', id: 'dot', label: 'tenants in common: the declaration of trust is not yet executed' }], detail: '' }));
   out.push(R({ id: 'mortgage_deed', label: 'Mortgage deed executed', gate: 'completion', workstream: 'mortgage', authority: 'system', humanConfirmationRequired: false, applies: s.hasLender && (remo || buyer), satisfied: !!s.deeds.mortgageDeedAt, satisfiedAt: s.deeds.mortgageDeedAt, blockedBy: s.deeds.mortgageDeedAt ? [] : [{ type: 'fact', id: 'deed', label: 'not yet executed (witnessed)' }], detail: '' }));
   out.push(R({ id: 'certificate_of_title', label: 'Certificate of title sent to the lender', gate: 'completion', workstream: 'mortgage', authority: 'conveyancer', humanConfirmationRequired: true, applies: s.hasLender && (remo || buyer), satisfied: !!s.deeds.certificateOfTitleAt, satisfiedAt: s.deeds.certificateOfTitleAt, blockedBy: s.deeds.certificateOfTitleAt ? [] : [{ type: 'fact', id: 'cot', label: 'not yet sent' }], detail: 'the solicitor\'s certificate; the advance is released against it' }));
-  out.push(R({ id: 'transfer_deed', label: 'Transfer deed executed by every party', gate: 'completion', workstream: buyer ? 'contract' : 'co_ownership', authority: 'system', humanConfirmationRequired: false, applies: toe || buyer, satisfied: !!s.deeds.transferDeedAt || (buyer && !!s.completion.confirmedAt), satisfiedAt: s.deeds.transferDeedAt, blockedBy: s.deeds.transferDeedAt ? [] : [{ type: 'fact', id: 'tr1', label: 'not yet executed (witnessed)' }], detail: '' }));
+  out.push(R({ id: 'transfer_deed', label: jobDeed(s) ? `${signedLabel('transfer', s.deedJob)} signed by every party` : 'Transfer deed executed by every party', gate: 'completion', workstream: buyer ? 'contract' : 'co_ownership', authority: 'system', humanConfirmationRequired: false, applies: toe || buyer || !!jobDeed(s), satisfied: !!s.deeds.transferDeedAt || (buyer && !!s.completion.confirmedAt), satisfiedAt: s.deeds.transferDeedAt, blockedBy: s.deeds.transferDeedAt ? [] : [{ type: 'fact', id: 'tr1', label: 'not yet executed (witnessed)' }], detail: '' }));
   out.push(R({ id: 'redemption_authorised', label: 'Redemption payment authorised against verified lender details', gate: 'completion', workstream: 'redemption', authority: 'conveyancer', humanConfirmationRequired: true, applies: (seller || remo) && s.hasExistingMortgage, satisfied: s.payments.some((x) => x.payeeKind === 'lender') && !decisions.some((d) => d.kind === 'bank_details' && s.bankDetails[d.subject ?? '']?.payeeKind === 'lender'), blockedBy: [...decisions.filter((d) => d.kind === 'bank_details' && s.bankDetails[d.subject ?? '']?.payeeKind === 'lender').map((d) => ({ type: 'decision' as const, id: d.eventId, label: 'lender bank-details change awaiting out-of-band verification (hard stop)' })), ...(s.payments.some((x) => x.payeeKind === 'lender') ? [] : [{ type: 'fact' as const, id: 'redeem', label: Object.values(s.bankDetails).some((b) => b.payeeKind === 'lender' && b.status === 'verified') ? 'not yet authorised' : 'no verified lender bank details on file' }])], detail: 'the same hard stop as the completion payment on a purchase' }));
 
   // ── completion gate ──
@@ -272,13 +274,13 @@ export function requirements(s: MatterState, now: Date = new Date()): Requiremen
   const sellerBank = Object.values(s.bankDetails).filter((b) => b.payeeKind === 'seller_solicitor');
   const bankPending = decisions.filter((d) => d.kind === 'bank_details');
   out.push(R({ id: 'seller_bank_verified', label: 'Seller\'s solicitor\'s bank details verified out of band', gate: 'completion', workstream: 'completion', authority: 'conveyancer', humanConfirmationRequired: true, applies: buyer, satisfied: sellerBank.some((b) => b.status === 'verified') && bankPending.length === 0, blockedBy: [...bankPending.map((d) => ({ type: 'decision' as const, id: d.eventId, label: 'bank-details change awaiting out-of-band verification (hard stop)' })), ...(sellerBank.length === 0 ? [{ type: 'fact' as const, id: 'bank', label: 'no seller\'s-solicitor bank details on file' }] : [])], detail: 'addendum 2: a hard stop until verified by a named out-of-band method' }));
-  out.push(R({ id: 'funds_received', label: seller ? "Completion monies received from the buyer's solicitor" : remo ? 'Advance received from the lender' : toe ? 'Consideration received from the incoming owner' : 'Completion funds received', gate: 'completion', workstream: 'completion', authority: 'system', humanConfirmationRequired: false, applies: !toe || (s.considerationPennies ?? 0) > 0, satisfied: !!s.completion.fundsReceivedAt, satisfiedAt: s.completion.fundsReceivedAt, blockedBy: s.completion.fundsReceivedAt ? [] : [...waitBlockers(['funds']), ...(s.completion.fundsRequestedAt ? [] : [{ type: 'fact' as const, id: 'funds', label: 'funds not yet requested' }]), ...issueBlockers('completion', 'completion')], detail: '' }));
+  out.push(R({ id: 'funds_received', label: seller ? "Completion monies received from the buyer's solicitor" : remo ? 'Advance received from the lender' : toe ? 'Consideration received from the incoming owner' : p.type === 'deed_registration' ? "Client's money received" : 'Completion funds received', gate: 'completion', workstream: 'completion', authority: 'system', humanConfirmationRequired: false, applies: p.type === 'deed_registration' ? jobMoney(s) > 0 : !toe || (s.considerationPennies ?? 0) > 0, satisfied: !!s.completion.fundsReceivedAt, satisfiedAt: s.completion.fundsReceivedAt, blockedBy: s.completion.fundsReceivedAt ? [] : [...waitBlockers(['funds']), ...(s.completion.fundsRequestedAt ? [] : [{ type: 'fact' as const, id: 'funds', label: 'funds not yet requested' }]), ...issueBlockers('completion', 'completion')], detail: '' }));
   out.push(R({ id: 'payment_authorised', label: 'Completion payment authorised by a person', gate: 'completion', workstream: 'completion', authority: 'conveyancer', humanConfirmationRequired: true, applies: buyer, satisfied: s.payments.some((p) => p.payeeKind === 'seller_solicitor' && p.purpose === 'completion_monies'), blockedBy: s.payments.some((p) => p.payeeKind === 'seller_solicitor' && p.purpose === 'completion_monies') ? [] : [{ type: 'fact', id: 'payment', label: 'not yet authorised against verified details' }], detail: 'the database refuses a payment written by automation' }));
   out.push(R({ id: 'no_completion_issues', label: 'No unresolved issue holding completion', gate: 'completion', workstream: null, authority: 'conveyancer', humanConfirmationRequired: false, applies: true, satisfied: issues.every((i) => i.gate !== 'completion'), blockedBy: issues.filter((i) => i.gate === 'completion').map((i) => ({ type: 'issue' as const, id: i.id, label: `${ISSUE_KIND_SPEC[i.kind].label}: ${i.title}` })), detail: '' }));
 
   // ── registration gate ──
   out.push(R({ id: 'completed', label: 'Completed', gate: 'registration', workstream: 'completion', authority: 'system', humanConfirmationRequired: false, applies: true, satisfied: !!s.completion.confirmedAt, satisfiedAt: s.completion.confirmedAt, blockedBy: s.completion.confirmedAt ? [] : [{ type: 'fact', id: 'completion', label: 'not yet completed' }], detail: '' }));
-  out.push(R({ id: 'sdlt_filed', label: toe ? 'SDLT filed, or recorded as not required' : 'SDLT return filed (14 days)', gate: 'registration', workstream: 'registration', authority: toe ? 'conveyancer' : 'system', humanConfirmationRequired: toe, applies: buyer || (toe && (s.considerationPennies ?? 0) > 0), satisfied: !!s.postCompletion.sdltSubmittedAt || !!s.sdltNotRequiredAt, satisfiedAt: s.postCompletion.sdltSubmittedAt, blockedBy: s.postCompletion.sdltSubmittedAt ? [] : [{ type: 'fact', id: 'sdlt', label: 'not yet filed' }], detail: '' }));
+  out.push(R({ id: 'sdlt_filed', label: toe ? 'SDLT filed, or recorded as not required' : 'SDLT return filed (14 days)', gate: 'registration', workstream: 'registration', authority: toe ? 'conveyancer' : 'system', humanConfirmationRequired: toe, applies: buyer || (toe && (s.considerationPennies ?? 0) > 0) || (p.type === 'deed_registration' && ownerTax(s)), satisfied: !!s.postCompletion.sdltSubmittedAt || !!s.sdltNotRequiredAt, satisfiedAt: s.postCompletion.sdltSubmittedAt, blockedBy: s.postCompletion.sdltSubmittedAt ? [] : [{ type: 'fact', id: 'sdlt', label: 'not yet filed' }], detail: '' }));
   out.push(R({ id: 'ap1_lodged', label: remo ? 'AP1 lodged (new charge)' : 'AP1 lodged', gate: 'registration', workstream: 'registration', authority: 'system', humanConfirmationRequired: false, applies: p.registration === 'ap1', satisfied: !!s.postCompletion.ap1SubmittedAt, satisfiedAt: s.postCompletion.ap1SubmittedAt, blockedBy: s.postCompletion.ap1SubmittedAt ? [] : [{ type: 'fact', id: 'ap1', label: 'not yet lodged' }], detail: '' }));
   out.push(R({ id: 'requisitions_answered', label: 'HMLR requisitions answered', gate: 'registration', workstream: 'registration', authority: 'conveyancer', humanConfirmationRequired: true, applies: s.postCompletion.requisitions.length > 0, satisfied: s.postCompletion.requisitions.every((r) => r.respondedAt), blockedBy: [...decisionBlockers(['requisition'])], detail: '' }));
   out.push(R({ id: 'registered', label: 'Registration confirmed', gate: 'registration', workstream: 'registration', authority: 'third_party', humanConfirmationRequired: false, applies: p.registration === 'ap1', satisfied: !!s.postCompletion.ap1ConfirmedAt, satisfiedAt: s.postCompletion.ap1ConfirmedAt, blockedBy: s.postCompletion.ap1ConfirmedAt ? [] : [...waitBlockers(['registration']), ...issueBlockers(null, 'registration')], detail: 'HM Land Registry' }));
@@ -304,11 +306,11 @@ export interface GateView {
 }
 export const GATE_LABEL: Record<GateId, string> = { exchange: 'Ready to exchange', completion: 'Ready to complete', registration: 'Registered', close: 'File closed' };
 /** The registration gate reads "discharged" on the seller's side. */
-export const gateLabelFor = (s: MatterState, id: GateId): string => (id === 'registration' && profileOf(s.transactionType).registration === 'discharge_only' ? 'Redeemed, accounted and discharged' : GATE_LABEL[id]);
+export const gateLabelFor = (s: MatterState, id: GateId): string => (id === 'registration' && profileFor(s).registration === 'discharge_only' ? 'Redeemed, accounted and discharged' : GATE_LABEL[id]);
 
 const GATE_ORDER: GateId[] = ['exchange', 'completion', 'registration', 'close'];
 /** The gates this type passes through (no exchange gate on a remortgage / transfer of equity). */
-export const gatesFor = (s: MatterState): GateId[] => (profileOf(s.transactionType).hasExchange ? GATE_ORDER : GATE_ORDER.filter((g) => g !== 'exchange'));
+export const gatesFor = (s: MatterState): GateId[] => (profileFor(s).hasExchange ? GATE_ORDER : GATE_ORDER.filter((g) => g !== 'exchange'));
 export function gate(s: MatterState, id: GateId): GateView {
   const all = requirements(s);
   const reqs = all.filter((r) => r.gate === id && r.applies);
@@ -337,7 +339,7 @@ export interface NextAction {
 
 export function nextActions(s: MatterState, now: Date = new Date()): NextAction[] {
   if (s.abandoned || s.closedAt) return [];
-  const p = profileOf(s.transactionType);
+  const p = profileFor(s);
   const regDone = p.registration === 'ap1' ? !!s.postCompletion.ap1ConfirmedAt : p.registration === 'discharge_only' ? (!s.hasExistingMortgage || s.redemption.status === 'discharged') : true;
   const g: GateId = p.hasExchange && !s.exchange.exchangedAt ? 'exchange' : !s.completion.confirmedAt ? 'completion' : !regDone ? 'registration' : 'close';
   const out: NextAction[] = [];

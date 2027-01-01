@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { markersReady, matterData } from '../../../lib/server/integrations/intouch/case-system';
 
-const c = { matterId: 'm', reference: 'CL-0042', propertyAddress: '14 Oak Street, Leeds LS1 2AB', postcode: 'LS1 2AB', side: 'purchase' as const, clientNames: ['Ann Smith', 'Ben Smith'], clientEmail: 'ann@example.test', feeEarnerName: 'Pat Lee', feeEarnerEmail: 'pat@firm.test' };
+const c = { matterId: 'm', reference: 'CL-0042', propertyAddress: '14 Oak Street, Leeds LS1 2AB', postcode: 'LS1 2AB', side: 'purchase' as const, work: 'Purchase', clientNames: ['Ann Smith', 'Ben Smith'], clientEmail: 'ann@example.test', feeEarnerName: 'Pat Lee', feeEarnerEmail: 'pat@firm.test' };
 
 test('off until reference, client name and address markers are all filled in', () => {
   assert.equal(markersReady({}), false);

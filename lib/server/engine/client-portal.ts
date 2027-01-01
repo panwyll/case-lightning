@@ -9,9 +9,10 @@
 import { caseBrief, type BriefWait } from './brief';
 import { lifecycle, lifecycleFor, workstreams } from './graph';
 import type { Workstream } from './issues';
-import { profileOf } from './transactions';
+import { notLand, profileFor, profileOf } from './transactions';
 import { FORM_NAMES, unsignedDeeds } from './chase-content';
-import { isLeasehold, type MatterState } from './types';
+import { deedJob } from './deed-jobs';
+import { isLeasehold, jobMoney, newLending, ownerTax, type MatterState } from './types';
 import type { DocumentClassification } from './ports';
 
 export interface PortalStep { key: string; label: string; state: 'done' | 'current' | 'next' }
@@ -20,7 +21,8 @@ export type PortalAction =
   | { type: 'upload'; label: string; role: DocumentClassification['role'] | null }
   | { type: 'call'; label: string }
   | { type: 'reply'; label: string }
-  | { type: 'questions'; label: string; kind: 'sdlt' | 'cgt'; questions: Array<{ key: string; q: string }> };
+  | { type: 'questions'; label: string; kind: 'sdlt' | 'cgt'; questions: Array<{ key: string; q: string }> }
+  | { type: 'agree'; label: string; startNow: string };
 export interface PortalTask { id: string; title: string; detail: string; since: string; action: PortalAction }
 export interface PortalProgress {
   id: string;
@@ -48,6 +50,16 @@ export interface ClientPortalView {
   lifecycle: string;
   leasehold: boolean;
   hasLender: boolean;
+  /** An owner's case is one of three kinds of work, each explained in its own words; null on a sale or purchase. */
+  work: 'remortgage' | 'transfer' | 'deed' | null;
+  /** A deed on its own: what it is, what is signed, and whether the client pays money under it. */
+  jobWord: string | null;
+  deedWord: string | null;
+  clientPays: boolean;
+  /** There is a mortgage on the property now. */
+  owesMortgage: boolean;
+  /** A new mortgage is part of this case. */
+  newLoan: boolean;
   closed: boolean;
   journey: PortalStep[];
   /** The macro stage the case is at (the workflow's sections). */
@@ -120,6 +132,7 @@ const ABOUT_SELLER: Partial<Record<Workstream, { about: string; usually: string;
 /** A remortgage or transfer: no other side. */
 const ABOUT_OWNER: Partial<Record<Workstream, { about: string; usually: string; days?: number }>> = {
   title: { about: 'The legal ownership of the property, from HM Land Registry.', usually: 'A day or two', days: 3 },
+  registration: { about: 'The change being recorded at HM Land Registry. Nothing changes for you meanwhile.', usually: 'Several weeks to a few months', days: 120 },
 };
 const sentence = (x: string) => x.charAt(0).toUpperCase() + x.slice(1);
 
@@ -167,6 +180,8 @@ function task(s: MatterState, w: BriefWait, opts: PortalOptions): PortalTask {
       return { ...base, title: 'Buildings Insurance', detail: 'Upload the schedule for buildings insurance that starts on exchange.', action: { type: 'upload', label: 'Upload The Schedule', role: null } };
     case 'client_decision':
       return { ...base, title: 'Your Decision', detail: `We need your instructions on ${w.what}. Reply to our email or call us.`, action: { type: 'reply', label: 'Reply To Us' } };
+    case 'terms':
+      return { ...base, title: 'Our Terms', detail: 'Read the client care letter we emailed you, then agree to it here. Ask us first about anything that is not clear.', action: { type: 'agree', label: 'I Agree To The Terms', startNow: 'Please start work now. I understand that if I cancel within 14 days of agreeing these terms, I pay a fair share for what you have done.' } };
     case 'tax_answers':
       return { ...base, title: 'Tax Questions', detail: 'We still need your answers to the tax questions. Reply to our email or call us.', action: { type: 'reply', label: 'Reply To Us' } };
     default:
@@ -180,7 +195,7 @@ function taxTask(s: MatterState, side: ClientPortalView['side']): PortalTask[] {
   if (s.exchange.exchangedAt) return [];
   // Asked from the start of the case: the questions are on the page from the day it opens.
   const since = s.stageHistory[0]?.at ?? '';
-  if ((side === 'buyer' || s.transactionType === 'transfer_of_equity') && !s.sdltFacts) return [{ id: 'tax:sdlt', title: 'Tax Questions', detail: 'A few questions that decide how much Stamp Duty you pay. Answer for everyone buying.', since, action: { type: 'questions', label: 'Answer The Questions', kind: 'sdlt', questions: SDLT_QUESTIONS } }];
+  if ((side === 'buyer' || ownerTax(s)) && !notLand(s) && !s.sdltFacts) return [{ id: 'tax:sdlt', title: 'Tax Questions', detail: 'A few questions that decide how much Stamp Duty you pay. Answer for everyone buying.', since, action: { type: 'questions', label: 'Answer The Questions', kind: 'sdlt', questions: SDLT_QUESTIONS } }];
   if (side === 'seller' && !s.cgtFacts) return [{ id: 'tax:cgt', title: 'Tax Questions', detail: 'Two questions about the property, so we can tell you if you need to report the sale to HMRC.', since, action: { type: 'questions', label: 'Answer The Questions', kind: 'cgt', questions: CGT_QUESTIONS } }];
   return [];
 }
@@ -190,11 +205,12 @@ export function clientPortalView(s: MatterState, now: Date = new Date(), opts: P
   const b = caseBrief(s, now);
   const side = p.side as ClientPortalView['side'];
   const lc = lifecycle(s);
-  const stage = macroStageOf(s);
-  const steps = macroStagesFor(side);
+  const registers = profileFor(s).registration !== 'none';
+  const stage = !registers && macroStageOf(s) === 'registration' ? 'completion' : macroStageOf(s);
+  const steps = macroStagesFor(side).filter((x) => x !== 'registration' || registers);
   const here = steps.indexOf(stage);
   // Registration done (or the file closed): every step is done.
-  const finished = lc === 'closed' || !!s.postCompletion?.ap1ConfirmedAt;
+  const finished = lc === 'closed' || !!s.postCompletion?.ap1ConfirmedAt || (!registers && !!s.completion.confirmedAt);
   const journey: PortalStep[] = steps.map((k, i) => ({ key: k, label: MACRO_LABEL[k], state: finished || i < here ? 'done' : i === here ? 'current' : 'next' }));
 
   const onClient = b.waiting.filter((w) => w.role === 'client');
@@ -204,7 +220,7 @@ export function clientPortalView(s: MatterState, now: Date = new Date(), opts: P
   const progress: PortalProgress[] = workstreams(s, now)
     .filter((w) => w.status !== 'not_applicable' && CLIENT_WS[w.id])
     .map((w) => {
-      const state: PortalProgress['state'] = w.status === 'complete' ? 'done' : withYou.has(w.id) ? 'with_you' : w.status === 'not_started' ? 'not_started' : 'in_progress';
+      const state: PortalProgress['state'] = w.status === 'complete' || (w.settled && !!s.exchange.exchangedAt) /* after exchange, our own follow-ups (telling the lender a new date) do not reopen it for the client */ ? 'done' : withYou.has(w.id) ? 'with_you' : w.status === 'not_started' ? 'not_started' : 'in_progress';
       const t = (side === 'seller' ? ABOUT_SELLER[w.id] : side === 'owner' ? ABOUT_OWNER[w.id] : undefined) ?? ABOUT[w.id];
       // Who has it: the oldest thing still owed on it (the client's own first), else us while it is under way.
       const owed = b.waiting.filter((x) => WAIT_WS[x.key]?.includes(w.id)).sort((a, z) => (a.role === 'client' ? -1 : 0) - (z.role === 'client' ? -1 : 0) || z.sinceCalendarDays - a.sinceCalendarDays);
@@ -235,6 +251,12 @@ export function clientPortalView(s: MatterState, now: Date = new Date(), opts: P
     transaction: b.transactionLabel,
     lifecycle: lc,
     leasehold: isLeasehold(s),
+    work: side !== 'owner' ? null : s.transactionType === 'deed_registration' ? 'deed' : s.transactionType === 'transfer_of_equity' ? 'transfer' : 'remortgage',
+    jobWord: deedJob(s.deedJob)?.word ?? null,
+    deedWord: deedJob(s.deedJob)?.deed ?? null,
+    clientPays: jobMoney(s) > 0,
+    owesMortgage: side !== 'buyer' && (s.redemption.status !== 'not_required' || s.lenderConsent.status !== 'not_required'),
+    newLoan: newLending(s),
     hasLender: !!s.hasLender,
     closed: lc === 'aborted' || lc === 'closed',
     journey,

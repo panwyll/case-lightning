@@ -104,11 +104,15 @@ export const HIGH_RISK_SOURCES: ReadonlySet<FundSourceKind> = new Set(['crypto',
 const ONE_OFF_SOURCES: ReadonlySet<FundSourceKind> = new Set(['bonus', 'pension', 'inheritance', 'investment_sale', 'dividend', 'sale_proceeds', 'remortgage_equity']);
 export const BORROWED_SOURCES: ReadonlySet<FundSourceKind> = new Set(['loan', 'directors_loan', 'bridging_loan']);
 /**
- * High-risk third countries (MLR 2017 Sch 3ZA, which follows the FATF lists): enhanced due diligence is mandatory and the
- * MLRO signs off (money.md 3.1, 4.6). The MLRO keeps this current as the lists change.
+ * High-risk third countries (MLR 2017 reg 33 as amended from 30 June 2026): only the FATF "call for action" countries make
+ * enhanced due diligence mandatory, with the MLRO's sign-off. HM Treasury's advisory notice (October 2026) is the source.
  */
-export const HIGH_RISK_COUNTRIES = ['afghanistan', 'algeria', 'angola', 'bolivia', 'bulgaria', 'burkina faso', 'cameroon', "cote d'ivoire", 'ivory coast', 'democratic republic of the congo', 'drc', 'haiti', 'iran', 'kenya', 'laos', 'lebanon', 'monaco', 'mozambique', 'myanmar', 'burma', 'namibia', 'nepal', 'nigeria', 'north korea', 'dprk', 'south sudan', 'syria', 'venezuela', 'vietnam', 'british virgin islands', 'virgin islands', 'yemen', 'russia', 'belarus'];
-export const highRiskCountry = (country: string | null | undefined): boolean => { const c = (country ?? '').trim().toLowerCase().replace(/[’']/g, "'").replace(/^the\s+/, ''); return !!c && HIGH_RISK_COUNTRIES.some((h) => c === h || c.includes(h)); };
+export const HIGH_RISK_COUNTRIES = ['iran', 'north korea', "democratic people's republic of korea", 'dprk', 'myanmar', 'burma'];
+/** Under FATF increased monitoring, or heavily sanctioned (Russia, Belarus): a geographic risk factor to weigh (reg 33(6)(c)), not mandatory enhanced due diligence. The MLRO keeps both lists current. */
+export const ELEVATED_RISK_COUNTRIES = ['angola', 'bolivia', 'bosnia', 'british virgin islands', 'cameroon', 'haiti', 'iraq', 'kenya', 'kuwait', 'laos', 'lao pdr', 'lebanon', 'nepal', 'papua new guinea', 'south sudan', 'syria', 'venezuela', 'vietnam', 'yemen', 'russia', 'belarus'];
+const countryIn = (list: string[], country: string | null | undefined): boolean => { const c = (country ?? '').trim().toLowerCase().replace(/[’']/g, "'").replace(/^the\s+/, ''); return !!c && list.some((h) => c === h || c.includes(h)); };
+export const highRiskCountry = (country: string | null | undefined): boolean => countryIn(HIGH_RISK_COUNTRIES, country);
+export const elevatedRiskCountry = (country: string | null | undefined): boolean => !highRiskCountry(country) && countryIn(ELEVATED_RISK_COUNTRIES, country);
 
 /** One row of the client's declaration. */
 export interface FundSource {
@@ -266,6 +270,7 @@ export function evaluateProofOfFunds(f: ProofOfFundsFacts, m: PofMatterContext =
         if (g.forBuyer?.trim() && (m.coBuyers ?? []).length) flags.push({ code: 'POF_GIFT_ONE_BUYER', severity: 'medium', description: `The gift is for ${g.forBuyer.trim()} only: it is their contribution, the gift letter names them, and the declaration of trust should ring-fence it.`, locator: where });
         if (g.donorAbroad && m.acceptsDonorAbroad === false) flags.push({ code: 'POF_LENDER_RULE', severity: 'high', description: `The lender does not accept a gift from a donor abroad: report it and wait for the lender's written instructions.`, locator: where });
         if (highRiskCountry(g.donorCountry)) flags.push({ code: 'POF_HIGH_RISK_COUNTRY', severity: 'high', description: `The donor is in ${g.donorCountry}, a high-risk third country: enhanced due diligence is mandatory and the MLRO signs off.`, locator: where });
+        if (elevatedRiskCountry(g.donorCountry)) flags.push({ code: 'POF_COUNTRY_RISK', severity: 'medium', description: `The donor is in ${g.donorCountry}, which is under FATF increased monitoring or UK sanctions: weigh it as a risk factor, check the sender against the sanctions list, and ask for more on where the money came from.`, locator: where });
         if (g.repayable) flags.push({ code: 'POF_GIFT_REPAYABLE', severity: 'high', description: `The "gift" from ${g.donorName} is stated to be repayable: it is a loan, which the lender must approve and which may affect affordability. Record its terms; if ${g.donorName} wants it secured on the property it is a second charge (the main lender's consent), and if they want a share in return it is a declaration of trust, not a loan or a gift.`, locator: where });
         if (g.donorAbroad) flags.push({ code: 'POF_GIFT_DONOR_ABROAD', severity: 'medium', description: `The donor (${g.donorName}) is outside the UK: identity and source of the donor's funds need extra care.`, locator: where });
         if (!FAMILY_RE.test(g.donorRelationship) && m.acceptsNonFamilyGift !== true) flags.push({ code: 'POF_GIFT_NON_FAMILY', severity: 'high', description: `The donor (${g.donorName}) is described as "${g.donorRelationship}", not a close family member. Most lenders accept gifted deposits only from family (spouse or partner, parent, grandparent, sibling, child, aunt or uncle, in-law or step relation) and refuse gifts from friends or employers: report it to the lender and wait for written instructions.`, locator: where });
@@ -284,6 +289,7 @@ export function evaluateProofOfFunds(f: ProofOfFundsFacts, m: PofMatterContext =
     if (s.kind === 'other') flags.push({ code: 'POF_SOURCE_UNCLEAR', severity: 'medium', description: `"${s.description}" (${gbp(s.amountPennies)}) is not a source the rules can classify: ask what it is and for the evidence.`, locator: where });
     if (BORROWED_SOURCES.has(s.kind) && m.acceptsLoanDeposit === false) flags.push({ code: 'POF_LENDER_RULE', severity: 'high', description: `The lender does not accept borrowed money towards the deposit: ${FUND_SOURCE_LABEL[s.kind].toLowerCase()} of ${gbp(s.amountPennies)} needs its written agreement or other funds.`, locator: where });
     if (s.overseas && highRiskCountry(s.overseas.country)) flags.push({ code: 'POF_HIGH_RISK_COUNTRY', severity: 'high', description: `Money from ${s.overseas.country}, a high-risk third country: enhanced due diligence is mandatory and the MLRO signs off.`, locator: where });
+    if (s.overseas && elevatedRiskCountry(s.overseas.country)) flags.push({ code: 'POF_COUNTRY_RISK', severity: 'medium', description: `Money from ${s.overseas.country}, which is under FATF increased monitoring or UK sanctions: weigh it as a risk factor, check the sender against the sanctions list, and ask for more on where the money came from.`, locator: where });
     if (s.notYetReceived) flags.push({ code: 'POF_NOT_YET_RECEIVED', severity: 'medium', description: `${FUND_SOURCE_LABEL[s.kind]} of ${gbp(s.amountPennies)} is not in the client's account yet${s.kind === 'overseas' ? ' (still abroad: allow for the exchange rate and the receiving bank\'s checks)' : ''}: exchange waits until it is.`, locator: where });
   });
   if (flags.length) return { outcome: 'flag', flags, reasons: flags.map((x) => x.code) };
@@ -745,6 +751,7 @@ export const FLAG_GUIDANCE: Record<string, string> = {
   PAYSLIPS_NOT_STATEMENTS: 'Payslips evidence the income, not the money: ask for the statements of the account the salary is paid into and the account the funds are held in.',
   PAYSLIP_NAME_MISMATCH: 'Income in another name is a third party\'s money until explained: whose, and how it reaches the deposit account.',
   COVERAGE_SHORT: 'Three months is the usual minimum; less may be acceptable with a reason, and the MLRO decides.',
+  POF_COUNTRY_RISK: 'A country under increased monitoring is a geographic risk factor (MLR 2017 reg 33(6)(c)): it does not by itself require enhanced due diligence, but the file should show it was weighed.',
   POF_HIGH_RISK_COUNTRY: 'A high-risk third country makes enhanced due diligence mandatory (MLR 2017 reg 33): source of wealth, the purpose of the money, and the MLRO\'s approval before sign-off. Escalate the decision to the MLRO.',
   POF_NOT_YET_RECEIVED: 'Money still to arrive (an estate, a share sale, a remortgage, money abroad) is not money in hand: the estate\'s or lender\'s letter with the expected date, and exchange held until it is in client account or the other solicitor undertakes to send it.',
   POF_GIFT_NOT_A_GIFT: 'Money given in return for a share, or to someone who will live there, is not a gift: a declaration of trust, or the occupier\'s consent after independent advice, and the lender told.',

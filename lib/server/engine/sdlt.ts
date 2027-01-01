@@ -5,8 +5,7 @@
  *
  * Deterministic and dated. The rates are those in force from 1 April 2025 (the temporary
  * thresholds of 2022–25 having ended). It is an ESTIMATE: reliefs the form does not ask about
- * (multiple dwellings relief was abolished in 2024; mixed use; linked transactions; a replaced
- * main residence exception to the higher rates) are for the person to apply, and the note says so.
+ * (multiple dwellings relief was abolished in 2024; chattels) are for the person to apply, and the note says so.
  */
 export interface SdltBasis {
   firstTimeBuyer: boolean;
@@ -18,8 +17,12 @@ export interface SdltBasis {
   mixedUse?: boolean;
   /** A company claiming a relief from the 17% rate (property rental business, development, trading): the higher rates instead. */
   companyRelief?: boolean;
+  /** Six or more dwellings in this one purchase: the non-residential rates, not the higher rates (FA 2003 s.116(7)). */
+  sixOrMore?: boolean;
   /** Linked transactions: the other consideration between the same parties; the rate is set on the total and this purchase pays its share. */
   linkedConsiderationPennies?: number | null;
+  /** The linked purchase is only garden, grounds or rights for this home: first-time buyers' relief survives the link (SDLTM29835). */
+  linkedGroundsOnly?: boolean;
   /** The property is in Wales: Land Transaction Tax to the Welsh Revenue Authority, not SDLT (ltt below). */
   wales?: boolean;
   /** Shared ownership paying in stages: first-time buyers' relief is tested on the full market value (tax.md B7). */
@@ -66,19 +69,21 @@ const COMPANY_FLAT_RATE = 0.17;
 const SURCHARGE_FLOOR = 40_000;
 
 export function computeSdlt(pricePennies: number, basis: SdltBasis): SdltEstimate {
-  if (basis.wales) return computeLtt(pricePennies, basis);
   const linked = basis.linkedConsiderationPennies ?? 0;
   if (linked > 0) {
-    // The rate is set on the aggregate; this transaction bears its proportion (FA 2003 s.55(4)).
-    const whole = computeSdlt(pricePennies + linked, { ...basis, linkedConsiderationPennies: null });
+    // The rate is set on the aggregate; this transaction bears its proportion (FA 2003 s.55(4); in Wales LTTA/3030).
+    const reliefLost = basis.firstTimeBuyer && !basis.linkedGroundsOnly && !basis.wales;
+    const whole = computeSdlt(pricePennies + linked, { ...basis, firstTimeBuyer: basis.firstTimeBuyer && !reliefLost, linkedConsiderationPennies: null });
+    if (reliefLost) whole.notes.unshift("First-time buyers' relief cannot be claimed on a linked purchase, unless the other purchase is only garden, grounds or rights for this home.");
     const share = pricePennies / (pricePennies + linked);
     const tax = Math.round(whole.totalPennies * share);
     return { totalPennies: tax, bands: whole.bands.map((b) => ({ ...b, taxPennies: Math.round(b.taxPennies * share) })), scheme: `${whole.scheme}, linked transactions`, notes: [`Linked with other consideration of £${(linked / 100).toLocaleString('en-GB')} between the same parties: the rates are set on the aggregate £${((pricePennies + linked) / 100).toLocaleString('en-GB')} and this purchase bears ${(share * 100).toFixed(1)}% of the tax.`, ...whole.notes], ratesFrom: whole.ratesFrom };
   }
+  if (basis.wales) return computeLtt(pricePennies, basis);
   const price = pricePennies / 100;
   const notes: string[] = [];
   if (basis.effectiveDate && basis.effectiveDate.slice(0, 10) < RATES_FROM) notes.push(`The effective date (${basis.effectiveDate.slice(0, 10)}) is before these rates (from ${RATES_FROM}): the rates in force on that date apply. Check HMRC's calculator for it.`);
-  if (basis.mixedUse) {
+  if (basis.mixedUse || basis.sixOrMore) {
     const bands: SdltBand[] = [];
     let total = 0;
     for (const [from, to, rate] of NON_RESIDENTIAL) {
@@ -88,8 +93,9 @@ export function computeSdlt(pricePennies: number, basis: SdltBasis): SdltEstimat
       bands.push({ fromPennies: from * 100, toPennies: to == null ? null : to * 100, rate, taxPennies: tax });
       total += tax;
     }
-    notes.push('Mixed use: the non-residential rates on the whole price; no higher-rates surcharge, no non-resident surcharge and no first-time buyer relief. HMRC looks hard at "mixed use" claims: the non-residential part must be genuine (a working farm, a shop), not a paddock or a strip of woodland.');
-    return { totalPennies: total, bands, scheme: 'non-residential / mixed-use rates', notes, ratesFrom: RATES_FROM };
+    if (basis.sixOrMore) notes.push('Six or more dwellings in one purchase: the non-residential rates on the whole price; no higher rates, no non-resident surcharge and no first-time buyer relief. A company buying any one dwelling for more than £500,000 must check the 17% rate on that dwelling.');
+    else notes.push('Mixed use: the non-residential rates on the whole price; no higher-rates surcharge, no non-resident surcharge and no first-time buyer relief. HMRC looks hard at "mixed use" claims: the non-residential part must be genuine (a working farm, a shop), not a paddock or a strip of woodland.');
+    return { totalPennies: total, bands, scheme: basis.sixOrMore ? 'non-residential rates, six or more dwellings' : 'non-residential / mixed-use rates', notes, ratesFrom: RATES_FROM };
   }
   const belowFloor = price < SURCHARGE_FLOOR;
   const surcharge = belowFloor ? 0 : (basis.additionalProperty || basis.company ? ADDITIONAL_SURCHARGE : 0) + (basis.nonUkResident ? NON_RESIDENT_SURCHARGE : 0);
@@ -133,7 +139,7 @@ export function computeSdlt(pricePennies: number, basis: SdltBasis): SdltEstimat
   return { totalPennies: total, bands, scheme, notes, ratesFrom: RATES_FROM };
 }
 
-export const sdltLabel = (b: SdltBasis): string => [b.wales && 'Wales (LTT)', b.mixedUse && 'mixed use', b.company && 'company', b.firstTimeBuyer && 'first-time buyer', b.additionalProperty && 'additional property', b.nonUkResident && 'non-UK resident', (b.linkedConsiderationPennies ?? 0) > 0 && 'linked transactions'].filter(Boolean).join(', ') || 'standard';
+export const sdltLabel = (b: SdltBasis): string => [b.wales && 'Wales (LTT)', b.mixedUse && 'mixed use', b.sixOrMore && 'six or more dwellings', b.company && 'company', b.firstTimeBuyer && 'first-time buyer', b.additionalProperty && 'additional property', b.nonUkResident && 'non-UK resident', (b.linkedConsiderationPennies ?? 0) > 0 && 'linked transactions'].filter(Boolean).join(', ') || 'standard';
 
 // ───────────────────────────── Wales: Land Transaction Tax ─────────────────────────────
 
@@ -149,12 +155,15 @@ const LTT_NON_RESIDENTIAL: Array<[number, number | null, number]> = [[0, 225_000
  * Land Transaction Tax (Wales): no first-time buyer relief and no non-resident surcharge; the higher rates are their
  * own table (companies always pay them); the return goes to the Welsh Revenue Authority within 30 days.
  */
-export function computeLtt(pricePennies: number, basis: SdltBasis): SdltEstimate {
+export function computeLtt(pricePennies: number, basis: SdltBasis, noMdrNote = false): SdltEstimate {
   const price = pricePennies / 100;
   const notes: string[] = ['Wales: Land Transaction Tax, returned to the Welsh Revenue Authority within 30 days of completion.'];
-  const higher = !basis.mixedUse && price >= 40_000 && (basis.additionalProperty || basis.company);
-  const table = basis.mixedUse ? LTT_NON_RESIDENTIAL : higher ? LTT_HIGHER : LTT_MAIN;
+  const nonResidential = !!(basis.mixedUse || basis.sixOrMore);
+  const higher = !nonResidential && price >= 40_000 && (basis.additionalProperty || basis.company);
+  const table = nonResidential ? LTT_NON_RESIDENTIAL : higher ? LTT_HIGHER : LTT_MAIN;
   if (basis.firstTimeBuyer) notes.push("LTT has no first-time buyer relief: the main rates apply.");
+  if (basis.sixOrMore) notes.push('Six or more dwellings in one purchase: the non-residential rates. The buyer can choose the higher rates with multiple dwellings relief instead: work out both.');
+  if (higher && !noMdrNote) { const half = computeLtt(Math.round(pricePennies / 2), basis, true).totalPennies, mdr = Math.max(half * 2, Math.round(pricePennies * 0.03)); notes.push(`If this is two to five homes, multiple dwellings relief can be claimed in Wales and this figure is too high. The tax is then worked out on the average price, times the number of homes, and is at least 3% of the price. For two homes: £${(mdr / 100).toLocaleString('en-GB')}.`); }
   if (basis.nonUkResident) notes.push('LTT has no non-resident surcharge.');
   const bands: SdltBand[] = [];
   let total = 0;
@@ -165,5 +174,5 @@ export function computeLtt(pricePennies: number, basis: SdltBasis): SdltEstimate
     bands.push({ fromPennies: from * 100, toPennies: to == null ? null : to * 100, rate, taxPennies: tax });
     total += tax;
   }
-  return { totalPennies: total, bands, scheme: basis.mixedUse ? 'LTT non-residential rates' : higher ? 'LTT higher residential rates' : 'LTT main residential rates', notes, ratesFrom: LTT_FROM };
+  return { totalPennies: total, bands, scheme: nonResidential ? 'LTT non-residential rates' : higher ? 'LTT higher residential rates' : 'LTT main residential rates', notes, ratesFrom: LTT_FROM };
 }

@@ -1,3 +1,4 @@
+import { withoutDeleted } from '@/lib/deleted-tasks';
 import { NextRequest } from 'next/server';
 import { z } from 'zod';
 import { assertFeature } from '@/lib/server/config';
@@ -84,8 +85,8 @@ export async function GET(req: NextRequest) {
     if (canCover(user)) {
       const [{ items }, gone] = await Promise.all([workItems(user, { all: true }), dismissedRefs(user.tenantId)]).catch((): [{ items: Awaited<ReturnType<typeof workItems>>['items'] }, Set<string>] => [{ items: [] }, new Set<string>()]);
       const listed = new Set(rows.map((r) => r.matterId));
-      for (const i of actionable(items)) {
-        if (!listed.has(i.matterId) || gone.has(`${i.matterId}|${i.ref.type}:${i.ref.id}`)) continue;
+      for (const i of actionable(withoutDeleted(items, gone))) {
+        if (!listed.has(i.matterId)) continue;
         // Escalated to someone with no column of their own: not counted under anyone else's name.
         if (i.ownerId && !nameOf.has(i.ownerId)) continue;
         const who = i.ownerId ? nameOf.get(i.ownerId)! : 'Unassigned';

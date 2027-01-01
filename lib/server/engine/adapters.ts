@@ -190,6 +190,10 @@ export function productionPorts(): EnginePorts {
     const be = backend();
     _ports = sandboxGuard({
       asApprover: runOutsideAutomation,
+      otherSideReplaced: async ({ tenantId, matterId, name }) => {
+        await query(`update matter_contact set role = 'OTHER' where tenant_id = $1 and matter_id = $2 and role = 'OTHER_SIDE'`, [tenantId, matterId]);
+        await query(`update matter set buyer_names = $3, counterparty_ref = null, counterparty_solicitor = null, updated_at = now() where tenant_id = $1 and id = $2`, [tenantId, matterId, name.split(/\s*(?:,| and | & )\s*/).filter(Boolean)]);
+      },
       linked: new PgLinkedMatterNotifier(),
       lenderDirectory: new PgLenderDirectory(),
       documents: be.documents,
@@ -235,6 +239,7 @@ export function productionPorts(): EnginePorts {
       outsideAutomation: runOutsideAutomation,
       messagePreview: previewProposal,
       files: { find: findFiles, bytes: fileBytes },
+      termsLetter: async (tenantId, matterId, userId) => (await import('../doc-generate')).termsLetter(tenantId, matterId, userId),
       // Loaded when a link is made, not when the ports are built: at build time it sits in an import
       // cycle (file-shares → comms/adapters → …), and constructing it then broke every engine route.
       fileShares: {

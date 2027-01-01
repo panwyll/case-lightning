@@ -1,6 +1,6 @@
 /**
  * Seed example document templates into the tenant's library.
- * POST /api/v1/admin/doc-templates/examples
+ * POST /api/v1/admin/doc-templates/examples { only?: name }
  */
 import { assertFeature } from '@/lib/server/config';
 import { requireRole } from '@/lib/server/session';
@@ -11,14 +11,17 @@ import { EXAMPLE_TEMPLATES, createMinimalDocx } from '@/lib/server/doc-templates
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
-export async function POST() {
+export async function POST(req: Request) {
   try {
     assertFeature('auth');
     const user = await requireRole(['ADMIN']);
 
+    // One by name, or all of them.
+    const { only } = (await req.json().catch(() => ({}))) as { only?: string };
     const inserted: string[] = [];
     const have = new Set((await query<{ name: string }>(`select name from doc_template where tenant_id = $1`, [user.tenantId])).map((r) => r.name));
     for (const tpl of EXAMPLE_TEMPLATES) {
+      if (only && tpl.name !== only) continue;
       if (have.has(tpl.name)) continue; // already in the library, whether the standard one or the firm's own replacement
       const content = createMinimalDocx(tpl.paragraphs);
       await query(

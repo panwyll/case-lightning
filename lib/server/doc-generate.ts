@@ -185,3 +185,32 @@ export async function generateForCase(user: SessionUser, templateId: string, mat
   }
   return { matterId, name: tpl.name, documentId: doc!.id, fileName, preview: docxText(buffer), webUrl, decisionEventId: null, capped };
 }
+
+const DOCX = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+const NOT_SET_YET = { completion_date: 'a date to be agreed', exchange_date: 'a date to be agreed', assigned_to: 'our conveyancing team', matter_ref: 'to follow' };
+
+/** The firm's client care letter as this case's client will get it: shown in the preview, and sent as their terms. Null when the firm has no such template. */
+async function careLetter(tenantId: string, matterId: string, userId: string): Promise<{ templateId: string; fileName: string; buffer: Buffer } | null> {
+  const tpl = await queryOne<{ id: string }>(`select id from doc_template where tenant_id = $1 and (name ilike '%client care%' or name ilike '%terms of business%') order by (name ilike '%client care%') desc, sort_order, created_at limit 1`, [tenantId]);
+  if (!tpl) return null;
+  const { buffer, fileName } = await generateTemplateForMatter({ tenantId, userId } as SessionUser, matterId, tpl.id, false, NOT_SET_YET);
+  return { templateId: tpl.id, fileName, buffer };
+}
+
+export async function termsLetterText(tenantId: string, matterId: string, userId: string): Promise<string | null> {
+  const l = await careLetter(tenantId, matterId, userId);
+  return l ? docxText(l.buffer) : null;
+}
+
+/** Filed on the case as what the client was asked to agree. */
+export async function termsLetter(tenantId: string, matterId: string, userId: string): Promise<{ id: string; fileName: string } | null> {
+  const l = await careLetter(tenantId, matterId, userId);
+  if (!l) return null;
+  const doc = await queryOne<{ id: string }>(
+    `insert into document (tenant_id, matter_id, source_type, storage_path, file_name, mime_type, size_bytes, hash_sha256, doc_type, created_by)
+     values ($1,$2,'GENERATED',$3,$4,$5,$6,$7,'GENERATED_DOCUMENT',(select id from app_user where id::text = $8)) returning id`,
+    [tenantId, matterId, `generated://${l.templateId}`, l.fileName, DOCX, l.buffer.length, crypto.createHash('sha256').update(l.buffer).digest('hex'), userId]
+  );
+  await putBlob(tenantId, doc!.id, l.buffer, { mime: DOCX });
+  return { id: doc!.id, fileName: l.fileName };
+}

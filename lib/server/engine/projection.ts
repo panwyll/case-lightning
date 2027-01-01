@@ -1,3 +1,4 @@
+import { deedJob } from './deed-jobs';
 import { addWorkingDays, subtractWorkingDays } from './working-days';
 import { SHAPE_SPEC, type CaseShape } from './shapes';
 import { resolveWithinWorkingDays, type IssueGate, type IssueKind } from './issues';
@@ -15,7 +16,7 @@ import { profileOf } from './transactions';
  * Keep the reducer dumb: it records what happened. Deciding what happens NEXT is the
  * machine's job (machine.ts).
  */
-import { INTOUCH_PROVIDER, deedSigned, isResolved, partyId, type SearchType } from './types';
+import { newLending, INTOUCH_PROVIDER, deedSigned, isResolved, partyId, type SearchType } from './types';
 import {
   DECISION_EVENT_TYPES,
   initialState,
@@ -29,6 +30,11 @@ import {
   type WaitKey,
   type WaitState,
 } from './types';
+
+/** The next day any of a finished file's records are due to go. */
+function keepUntil(r: NonNullable<MatterState['retention']>): NonNullable<MatterState['retention']> {
+  return { ...r, nextOn: [r.cddDestroyedAt ? null : r.cddUntil, r.fileDestroyedAt ? null : r.destroyAfter].filter((x): x is string => !!x).sort()[0] ?? null };
+}
 
 /** Fold a whole log (must be ordered by seq). */
 export function project(tenantId: string, matterId: string, events: EngineEvent[]): MatterState {
@@ -136,11 +142,15 @@ function applyInPlace(s: MatterState, e: EngineEvent): MatterState {
       s.requireExchangeAuthority = !!p.requireExchangeAuthority;
       s.parties = p.parties ?? 1;
       s.hasExistingMortgage = !!p.hasExistingMortgage;
+      s.hasLender = p.hasLender;
       s.considerationPennies = p.considerationPennies ?? null;
-      const side = p.transactionType === 'freehold_sale' || p.transactionType === 'leasehold_sale' ? 'seller' : p.transactionType === 'remortgage' || p.transactionType === 'transfer_of_equity' ? 'owner' : 'buyer';
+      const side = p.transactionType === 'freehold_sale' || p.transactionType === 'leasehold_sale' ? 'seller' : p.transactionType === 'remortgage' || p.transactionType === 'transfer_of_equity' || p.transactionType === 'deed_registration' ? 'owner' : 'buyer';
       if (side === 'seller') s.propertyForms.status = 'not_started';
-      if (p.hasExistingMortgage && (side === 'seller' || p.transactionType === 'remortgage')) s.redemption.status = 'not_started';
-      if (p.hasExistingMortgage && p.transactionType === 'transfer_of_equity') s.lenderConsent.status = 'not_started';
+      if (p.hasExistingMortgage && (side === 'seller' || newLending(s))) s.redemption.status = 'not_started';
+      s.deedJob = p.deedJob ?? null;
+      // Advice or a tax claim: there is no title to read.
+      if (deedJob(s.deedJob)?.noTitle) s.title.status = 'reviewed';
+      if (p.hasExistingMortgage && (p.transactionType === 'transfer_of_equity' || p.transactionType === 'deed_registration') && !newLending(s)) s.lenderConsent.status = 'not_started';
       if (p.transactionType === 'leasehold_sale') s.managementPack.status = 'not_started';
       s.hasLender = p.hasLender;
       s.shapes = [...(p.shapes ?? [])];
@@ -471,7 +481,9 @@ function applyInPlace(s: MatterState, e: EngineEvent): MatterState {
     case 'contracts_exchanged': {
       const p = e.payload as Payloads['contracts_exchanged'];
       s.exchange.exchangedAt = p.exchangedAt ?? e.createdAt;
-      s.exchange.completionDate = p.completionDate;
+      s.exchange.completionDate = p.completionDate || null;
+      if (p.atHammer) s.exchange.atHammer = true;
+      if (p.onNotice) s.exchange.onNotice = true;
       s.exchange.formula = p.formula ?? null;
       s.exchange.release = null;
       s.exchange.spokeWith = p.spokeWith ?? null;
@@ -522,8 +534,31 @@ function applyInPlace(s: MatterState, e: EngineEvent): MatterState {
       break;
     case 'property_event_recorded':
       break;
+    case 'scenario_recorded':
+      break;
+    case 'case_reopened':
+      s.closedAt = null;
+      break;
+    case 'buyer_replaced': {
+      // Kept: our client's ID, the title, the forms, the management pack, the redemption figure. Set aside: everything that was the old buyer's.
+      const p = e.payload as Payloads['buyer_replaced'];
+      for (const q of Object.values(s.inboundEnquiries)) q.repliedAt = q.repliedAt ?? e.createdAt;
+      s.readiness = { contractApprovedAt: null, signedContractHeldAt: null };
+      delete s.clientDecisions.exchange_authority;
+      s.authorityByParty = {};
+      s.contractPack.sentAt = null;
+      s.exchange.conditionsMet = false;
+      s.deposit = { ...s.deposit, received: false };
+      s.targetExchangeDate = null;
+      s.targetCompletionDate = null;
+      if (p.pricePennies) s.purchasePricePennies = p.pricePennies;
+      for (const w of s.waits) if (w.closedAt === null && ['contract_pack', 'exchange_authority', 'funds'].includes(w.key)) w.closedAt = e.createdAt;
+      if (['contract_review', 'pre_exchange'].includes(s.stage)) { s.stage = 'pre_contract'; s.stageHistory.push({ stage: 'pre_contract', at: e.createdAt, seq: e.seq }); }
+      break;
+    }
     case 'deal_event_recorded': {
       const p = e.payload as Payloads['deal_event_recorded'];
+      if (p.event === 'auction_result') s.auctionResult = p.result ?? null;
       if (p.event === 'reservation' && p.amountPennies) s.reservationFeePennies = p.amountPennies;
       break;
     }
@@ -613,7 +648,7 @@ function applyInPlace(s: MatterState, e: EngineEvent): MatterState {
       closeWait(s, 'tax_answers', 'sdlt', e);
       const p = e.payload as Payloads['sdlt_facts_recorded'];
       s.sdltFacts = { ...p.facts, recordedAt: e.createdAt, reasons: p.reasons, refundDiary: p.refundDiary };
-      s.sdltBasis = { firstTimeBuyer: p.basis.firstTimeBuyer, additionalProperty: p.basis.additionalProperty, nonUkResident: p.basis.nonUkResident, mixedUse: p.basis.mixedUse, wales: p.basis.wales };
+      s.sdltBasis = { firstTimeBuyer: p.basis.firstTimeBuyer, additionalProperty: p.basis.additionalProperty, nonUkResident: p.basis.nonUkResident, mixedUse: p.basis.mixedUse, wales: p.basis.wales, sixOrMore: p.basis.sixOrMore, companyRelief: p.basis.companyRelief, linkedConsiderationPennies: p.basis.linkedConsiderationPennies, linkedGroundsOnly: p.basis.linkedGroundsOnly, marketValuePennies: p.basis.marketValuePennies, newLeaseRentPennies: p.basis.newLeaseRentPennies, newLeaseTermYears: p.basis.newLeaseTermYears };
       break;
     }
     case 'cgt_facts_recorded': {
@@ -675,6 +710,40 @@ function applyInPlace(s: MatterState, e: EngineEvent): MatterState {
       s.money = { ...moneyOf(s), refunds: [...moneyOf(s).refunds, { id: p.refundId, toRole: p.toRole, to: p.to, amountPennies: p.amountPennies, reason: p.reason, dueAt: e.createdAt, paidAt: null, reference: null }] };
       break;
     }
+    case 'refund_reduced': {
+      const p = e.payload as Payloads['refund_reduced'];
+      // Nothing left to send once the bill is taken: the refund is settled.
+      s.money = { ...moneyOf(s), refunds: moneyOf(s).refunds.map((r) => (r.id === p.refundId ? { ...r, amountPennies: p.amountPennies, reason: `${r.reason} (${p.reason})`, ...(p.amountPennies <= 0 ? { paidAt: e.createdAt, reference: /towards completion/.test(p.reason) ? 'Used towards completion' : 'Kept for our bill' } : {}) } : r)) };
+      break;
+    }
+    case 'client_money_going_back': {
+      s.moneyWentBack = { at: e.createdAt };
+      s.money = { ...moneyOf(s), requested: {}, received: {}, uncleared: [], refunds: moneyOf(s).refunds.map((r) => ({ ...r, settled: true })) };
+      s.completion = { ...s.completion, receivedFrom: [], fundsRequestedAt: null, fundsReceivedAt: null };
+      s.deposit = { ...s.deposit, received: false, at: null, amountPennies: null };
+      break;
+    }
+    case 'client_money_reviewed': {
+      const p = e.payload as Payloads['client_money_reviewed'];
+      s.moneyReview = { reason: p.reason, reviewOn: p.reviewOn, at: e.createdAt };
+      break;
+    }
+    case 'terms_agreed': {
+      const p = e.payload as Payloads['terms_agreed'];
+      s.terms = { how: p.how, agreedOn: p.agreedOn, startNow: p.startNow ?? null, documentId: p.documentId ?? null, recordedAt: e.createdAt };
+      closeWait(s, 'terms', null, e);
+      break;
+    }
+    case 'records_destroyed': {
+      const p = e.payload as Payloads['records_destroyed'];
+      if (s.retention) s.retention = keepUntil({ ...s.retention, ...(p.what === 'cdd' ? { cddDestroyedAt: e.createdAt } : { fileDestroyedAt: e.createdAt, cddDestroyedAt: s.retention.cddDestroyedAt ?? e.createdAt }) });
+      break;
+    }
+    case 'records_kept_longer': {
+      const p = e.payload as Payloads['records_kept_longer'];
+      if (s.retention) s.retention = keepUntil({ ...s.retention, ...(p.what === 'cdd' ? { cddUntil: p.until } : { destroyAfter: p.until }) });
+      break;
+    }
     case 'refund_paid': {
       const p = e.payload as Payloads['refund_paid'];
       s.money = { ...moneyOf(s), refunds: moneyOf(s).refunds.map((r) => (r.id === p.refundId ? { ...r, paidAt: e.createdAt, reference: p.reference } : r)) };
@@ -705,6 +774,7 @@ function applyInPlace(s: MatterState, e: EngineEvent): MatterState {
       break;
     case 'ap1_confirmed':
       s.postCompletion.ap1ConfirmedAt = e.createdAt;
+      s.postCompletion.registeredTitle = (e.payload as { titleNumber?: string | null }).titleNumber?.trim().toUpperCase() || null;
       closeWait(s, 'registration', null, e);
       break;
 
@@ -775,6 +845,7 @@ function applyInPlace(s: MatterState, e: EngineEvent): MatterState {
       if (p.template === 'deposit_request' && !s.deposit.received) openWait(s, 'deposit', '', e);
       if (p.template === 'ownership_basis_request' && !s.clientDecisions.ownership_basis) openWait(s, 'client_decision', 'ownership_basis', e);
       if (p.template === 'exchange_authority_request' && s.clientDecisions.exchange_authority?.decision !== 'authorised') openWait(s, 'client_decision', 'exchange_authority', e);
+      if (p.template === 'terms_request' && !s.terms) openWait(s, 'terms', '', e);
       if (p.template === 'buildings_insurance_request' && !s.preCompletion.insuranceConfirmedAt) openWait(s, 'insurance', '', e);
       break;
     }
@@ -871,7 +942,8 @@ function applyInPlace(s: MatterState, e: EngineEvent): MatterState {
     // ── eventualities ──
     case 'matter_abandoned': {
       const p = e.payload as Payloads['matter_abandoned'];
-      s.abandoned = { at: e.createdAt, reason: p.reason, detail: p.detail ?? null, stage: p.stage };
+      s.abandoned = { at: e.createdAt, reason: p.reason, detail: p.detail ?? null, stage: p.stage, ...(p.askBill ? { askBill: true } : {}) };
+      if (p.destroyAfter && p.cddUntil) s.retention = keepUntil({ destroyAfter: p.destroyAfter, cddUntil: p.cddUntil });
       for (const w of s.waits) if (w.closedAt === null) w.closedAt = e.createdAt;
       break;
     }
@@ -1050,11 +1122,18 @@ function applyInPlace(s: MatterState, e: EngineEvent): MatterState {
       i.status = p.status;
       if (p.gate) i.gate = p.gate === 'exchange' && !profileOf(s.transactionType).hasExchange ? 'completion' : p.gate;
       if (p.party !== undefined) i.party = p.party;
-      if (p.resolveBy) i.resolveBy = p.resolveBy;
+      if (p.resolveBy || p.dateMet) {
+        // A date moved without naming it is the one the issue shows now.
+        const label = p.dateLabel ?? i.dates?.find((d) => !d.met && d.on === i.resolveBy)?.label ?? null;
+        const rest = (i.dates ?? []).filter((d) => d.label !== label || !p.resolveBy).map((d) => (d.label === p.dateMet ? { ...d, met: true } : d));
+        if (p.resolveBy && label) rest.push({ label, on: p.resolveBy, met: false });
+        if (rest.length) i.dates = rest.sort((a, b) => a.on.localeCompare(b.on));
+        i.resolveBy = (rest.length && (label || p.dateMet) ? rest.find((d) => !d.met)?.on : p.resolveBy) ?? defaultResolveBy(s, i.kind, i.gate, e.createdAt);
+      }
       if (p.referredTo) i.referredTo = p.referredTo;
       if (p.note && /^Emailed the client\b/.test(p.note)) i.clientToldAt = e.createdAt;
       i.updatedAt = e.createdAt;
-      i.history.push({ at: e.createdAt, by: e.actor, what: `${p.status}${p.referredTo ? ` (referred to ${({ mlro: 'the MLRO', partner: 'a partner', colp: 'the COLP' } as const)[p.referredTo]})` : ''}${p.gate ? ` (now holds ${p.gate === 'none' ? 'nothing' : p.gate})` : ''}${p.resolveBy ? ` (resolve by ${p.resolveBy})` : ''}${p.note ? `: ${p.note}` : ''}` });
+      i.history.push({ at: e.createdAt, by: e.actor, what: `${p.status}${p.referredTo ? ` (referred to ${({ mlro: 'the MLRO', partner: 'a partner', colp: 'the COLP' } as const)[p.referredTo]})` : ''}${p.gate ? ` (now holds ${p.gate === 'none' ? 'nothing' : p.gate})` : ''}${p.resolveBy ? ` (${p.dateLabel ? `${p.dateLabel}: ` : 'resolve by '}${new Date(`${p.resolveBy}T12:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' })})` : ''}${p.dateMet ? ` (dealt with: ${p.dateMet})` : ''}${p.note ? `: ${p.note}` : ''}` });
       break;
     }
     case 'issue_resolved': {
@@ -1264,7 +1343,7 @@ function applyInPlace(s: MatterState, e: EngineEvent): MatterState {
     }
     case 'matter_closed': {
       s.closedAt = e.createdAt;
-      { const p = e.payload as Payloads['matter_closed']; if (p.destroyAfter && p.cddUntil) s.retention = { destroyAfter: p.destroyAfter, cddUntil: p.cddUntil }; }
+      { const p = e.payload as Payloads['matter_closed']; if (p.destroyAfter && p.cddUntil) s.retention = keepUntil({ destroyAfter: p.destroyAfter, cddUntil: p.cddUntil }); }
       for (const w of s.waits) if (w.closedAt === null) w.closedAt = e.createdAt;
       break;
     }

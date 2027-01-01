@@ -24,6 +24,8 @@ export interface DecisionRow {
   what?: string | null;
   /** `proposal:<what it would send>` or the decision kind; and the chip in words (present when scoped to one case). */
   taskKind?: string;
+  /** The send carries a form or a document: the row previews it (Preview, Send) instead of Approve and Review. */
+  preview?: boolean;
   chip?: string;
   openedBy: string[];
   resolvedBy?: string | null;
@@ -153,7 +155,7 @@ export interface DraftCheckView {
   summary: { sentences: number; claims: number; matched: number; struck: number; cited: number };
 }
 
-export interface WaitRow { /** Outstanding when the case was taken on; nothing sent from here yet. */ fromBefore?: boolean; key: string; subject: string; openedAt: string; openedBy?: string; closedAt: string | null; chasesSentAt: string[]; lastChasedBy?: string | null; escalations: Array<{ eventId: string; raisedAt: string; resolvedAt: string | null }>; /** When the timer chases next; null when no further chase is due. */ chase?: { dueDate: string; dueInWorkingDays: number; recipientRole: string; template: string; priorChases: number } | null }
+export interface WaitRow { /** Its request is still on the list to send: nothing has been asked yet. */ unasked?: boolean; /** Outstanding when the case was taken on; nothing sent from here yet. */ fromBefore?: boolean; key: string; subject: string; openedAt: string; openedBy?: string; closedAt: string | null; chasesSentAt: string[]; lastChasedBy?: string | null; escalations: Array<{ eventId: string; raisedAt: string; resolvedAt: string | null }>; /** When the timer chases next; null when no further chase is due. */ chase?: { dueDate: string; dueInWorkingDays: number; recipientRole: string; template: string; priorChases: number } | null }
 
 export interface PofQueryRow {
   id: string;
@@ -200,6 +202,7 @@ export interface IssueRow {
   history: Array<{ at: string; by: string; what: string }>;
   /** When it should be sorted by (YYYY-MM-DD). */
   resolveBy?: string | null;
+  dates?: Array<{ label: string; on: string; met: boolean }>;
   details?: Record<string, string | number | boolean | null> | null;
   evidenceDocumentId?: string | null;
 }
@@ -224,11 +227,15 @@ export interface IssueCatalogue {
   sellerSteps?: IssueCatalogue['steps'];
   /** Steps of issues raised by an event with its own (IssueRow.event). */
   eventSteps?: IssueCatalogue['steps'];
+  /** Acting for the owner (a remortgage, a transfer), and each side's steps by event: only where they differ. */
+  ownerSteps?: IssueCatalogue['steps'];
+  sellerEventSteps?: IssueCatalogue['steps'];
+  ownerEventSteps?: IssueCatalogue['steps'];
 }
 
-export type TransactionType = 'freehold_purchase' | 'leasehold_purchase' | 'freehold_sale' | 'leasehold_sale' | 'remortgage' | 'transfer_of_equity';
+export type TransactionType = 'freehold_purchase' | 'leasehold_purchase' | 'freehold_sale' | 'leasehold_sale' | 'remortgage' | 'transfer_of_equity' | 'deed_registration';
 export const TRANSACTION_TYPES: TransactionType[] = ['freehold_purchase', 'leasehold_purchase', 'freehold_sale', 'leasehold_sale', 'remortgage', 'transfer_of_equity'];
-export const TRANSACTION_LABEL: Record<TransactionType, string> = { freehold_purchase: 'Freehold Purchase', leasehold_purchase: 'Leasehold Purchase', freehold_sale: 'Freehold Sale', leasehold_sale: 'Leasehold Sale', remortgage: 'Remortgage', transfer_of_equity: 'Transfer Of Equity' };
+export const TRANSACTION_LABEL: Record<TransactionType, string> = { freehold_purchase: 'Freehold Purchase', leasehold_purchase: 'Leasehold Purchase', freehold_sale: 'Freehold Sale', leasehold_sale: 'Leasehold Sale', remortgage: 'Remortgage', transfer_of_equity: 'Transfer Of Equity', deed_registration: 'Deed Or Registration' };
 
 /** The transaction profile as the engine route returns it (docs/transaction-types.md). */
 export interface ProfileView {
@@ -273,6 +280,8 @@ export interface EngineState {
   inboundEnquiries?: Record<string, { id: string; question: string; round: number; receivedAt: string; repliedAt: string | null }>;
   redemption?: { status: 'not_applicable' | 'not_started' | 'requested' | 'received' | 'redeemed' | 'discharged'; lender: string | null; redemptionPennies: number | null; validUntil: string | null; dailyInterestPennies: number | null; requestedAt: string | null; receivedAt: string | null; redeemedAt: string | null; dischargedAt: string | null };
   lenderConsent?: { status: 'not_applicable' | 'not_started' | 'requested' | 'received'; lender: string | null; conditions: string | null; requestedAt: string | null; receivedAt: string | null };
+  /** A deed or registration on its own: which one. */
+  deedJob?: string | null;
   deeds?: { mortgageDeedAt: string | null; certificateOfTitleAt: string | null; transferDeedAt: string | null; deedOfTrustAt: string | null };
   signing?: { packSentAt: string | null; documents: string[]; methods: Record<string, 'wet' | 'electronic'>; envelopes: Record<string, { provider: string; envelopeId: string; sentAt: string }> };
   partyNames?: string[];
@@ -344,7 +353,7 @@ export interface NoteRow {
   refusedActions: Array<{ id: string; reason: string }>;
 }
 
-export interface CompletionField { key: string; label: string; kind: 'money' | 'date' | 'datetime' | 'text' | 'names' | 'flag' | 'number' | 'choice'; required?: boolean; hint?: string; options?: Array<{ value: string; label: string }> }
+export interface CompletionField { key: string; label: string; kind: 'money' | 'date' | 'datetime' | 'text' | 'names' | 'flag' | 'number' | 'choice'; required?: boolean; hint?: string; pattern?: string; patternSays?: string; options?: Array<{ value: string; label: string }> }
 export interface CompletionContract { label: string; documentRoles?: string[]; documentLabel?: string; documentRequired?: boolean; fields?: CompletionField[]; checklist?: Array<{ key: string; label: string }>; party?: { label: string }; effect: string }
 export interface DocumentReviewSummary { pages: number; read: number; withFacts: number; unreadable: number; unattested: number; complete: boolean; facts: number; verified: number }
 export interface CaseDocument {
@@ -353,7 +362,7 @@ export interface CaseDocument {
 export interface ChainView { matterId: string; relation: 'sale' | 'purchase'; matterRef: string | null; propertyAddress: string | null; readable: boolean; stage: string | null; exchangedAt: string | null; exchangeReady: boolean; holding: string[]; completionDate: string | null; targetCompletion: string | null; completedAt: string | null; abandoned: boolean }
 
 /** A step waiting on us (lib/server/engine/due.ts). */
-export interface DueStepRow { key: string; lane: string; title: string; detail?: string; dueDate?: string | null }
+export interface DueStepRow { key: string; lane: string; title: string; detail?: string; dueDate?: string | null; /** Deleted, but the case has nothing else moving (lib/deleted-tasks.ts). */ stillNeeded?: boolean }
 export interface EngineView { chain?: ChainView | null; sdlt?: { estimatePennies: number; scheme: string; basis: string; declared: boolean } | null; contracts?: Record<string, CompletionContract>; state: EngineState; profile?: ProfileView; lifecycle?: { id: string; label: string }; blockers: string[]; waits: WaitRow[]; pendingDecisions: DecisionRow[]; due?: DueStepRow[]; people?: Record<string, string>; documentCount?: number; surfacedDecisions?: DecisionRow[]; levels?: Record<string, TrustLevel>; matter?: MatterMeta | null }
 
 export interface EngineEvent { id: string; seq: number; type: string; actor: string; payload: Record<string, unknown>; sourceDocumentId: string | null; confidenceScore: number | null; createdAt: string }
@@ -537,3 +546,11 @@ export const ago = (iso: string | null | undefined) => {
 export const actorKind = (a: string) => (a === 'system' || a === 'ai' || a === 'external' ? a : 'person');
 export const fmtWhen = (iso: string | null | undefined) => (iso ? new Date(iso).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '—');
 export const fmtDay = (iso: string | null | undefined) => (iso ? new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : '—');
+
+/** How a binding contract ended (the engine's END_GROUNDS): asked whenever a case is closed after exchange. */
+export const HOW_CONTRACT_ENDED: Array<[string, string]> = [
+  ['agreed', 'By Agreement Between Both Sides'], ['notice_expired', 'A Notice To Complete Expired'], ['deposit_unpaid', 'The Deposit Was Not Paid Or Bounced'], ['long_stop', 'The Long-Stop Date Passed'],
+  ['condition_not_met', 'A Condition Was Not Met'], ['misrepresentation', 'Misrepresentation Or Bad Title'], ['our_client_breach', 'Our Client Is In Breach And Advised'], ['other_side_breach', 'The Other Side Is In Breach'],
+];
+/** We stop acting and the contract goes on without us: no ground to ask for. */
+export const WE_STOP_ACTING = ['client_died', 'capacity', 'conflict', 'aml', 'fraud_suspected'];

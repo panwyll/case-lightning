@@ -24,6 +24,7 @@ type Thread = { matterId: string | null; ref: string | null; address: string | n
 const TOP = 56;
 const NONE = 'none';
 const CSS = `
+@media (min-width:821px){.sh-main{padding-right:54px!important}}
 .dm-tab{position:fixed;right:0;z-index:40;display:flex;flex-direction:column;align-items:center;gap:8px;padding:12px 7px;border:0;border-radius:10px 0 0 10px;background:#5A27E0;color:#fff;font:800 12.5px/1 var(--font-manrope),system-ui,sans-serif;cursor:pointer;box-shadow:-2px 2px 12px rgba(28,21,48,.25)}
 .dm-tab.email{top:${TOP + 96}px}
 .dm-tab.wa{top:${TOP + 96 + 112}px;background:#075e54}

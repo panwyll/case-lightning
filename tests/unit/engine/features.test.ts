@@ -69,3 +69,15 @@ test('a remortgage has its own stages, and a seller at completion is asked about
   assert.deepEqual(seller[0].faqs.map((f) => f.id), ['completion:what', 'completion:how_long', 'completion:you', 'completion:move_out', 'completion:sale_money']);
   assert.match(seller[0].faqs[1].a, /29 October 2026/);
 });
+
+test('help speaks to the work in hand: a deed, a transfer and an unmortgaged sale are not told about a lender they do not have', () => {
+  const base = { transaction: '', lifecycle: 'investigating', leasehold: false, hasLender: false, closed: false, journey: [], progress: [], tasks: [], waitingOnOthers: [], stage: 'investigation', stageLabel: 'Investigation', jobWord: null, deedWord: null, clientPays: false, owesMortgage: false, newLoan: false, dates: { targetExchange: null, exchanged: null, completion: null, targetCompletion: null, completed: null } };
+  const words = (v: object) => clientHelp({ ...base, ...v } as never).filter((x) => x.stage !== 'general').flatMap((x) => x.faqs).map((f) => f.a).join(' ');
+  const deed = words({ side: 'owner', work: 'deed', jobWord: 'lease extension', deedWord: 'the new lease', clientPays: true });
+  assert.match(deed, /your lease extension/);
+  assert.doesNotMatch(deed, /lender|mortgage/i);
+  assert.doesNotMatch(words({ side: 'owner', work: 'transfer' }), /lender|mortgage/i);
+  assert.match(words({ side: 'owner', work: 'transfer', newLoan: true }), /new mortgage/);
+  assert.doesNotMatch(words({ side: 'seller', work: null }), /your mortgage|old lender/i);
+  assert.match(words({ side: 'seller', work: null, owesMortgage: true }), /pay off your mortgage/);
+});

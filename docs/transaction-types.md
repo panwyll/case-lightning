@@ -1,6 +1,6 @@
-# Transaction types — one machine, six profiles
+# Transaction types — one machine, seven profiles
 
-The engine runs six residential transaction types through **one** state machine. Nothing is
+The engine runs seven residential transaction types through **one** state machine. Nothing is
 duplicated per type: a *profile* (`lib/server/engine/transactions.ts`) tells the machine which
 phases the type passes through, which workstreams and sub-flows apply, who pays us, and what
 follows completion. Commands, gates, the automatic follow-ons and the two read-only projections
@@ -15,6 +15,7 @@ from the same profiles; `tests/unit/engine/transaction-types.test.ts` runs each 
 | Leasehold sale | seller | yes | as above | Plus the TA7 and obtaining the management pack from the freeholder / agent for the buyer. |
 | Remortgage | owner | **none** | instruction → investigation → ready to complete → completed → registration | Title and the new offer investigated, redemption figure from the old lender, mortgage deed executed (witnessed), certificate of title sent, the advance in, the old lender redeemed against verified details, the new charge registered by AP1, the old one discharged. |
 | Transfer of equity | owner | **none** | instruction → investigation & consent → execution → completed → registration | Every party identified, the lender's consent where charged, the clients decide how they hold (declaration of trust for tenants in common), the transfer deed executed by every party, any consideration in, SDLT where there is chargeable consideration (or a person records that none is due), AP1. |
+| Deed or registration | owner | **none** | instruction → title & document agreed → signed and completed → registration | Work with no sale: a lease extension, staircasing, an assent, first registration, a declaration of trust and the rest. The job (`deed-jobs.ts`) decides what is signed, whether the client pays, whether a lender consents and what is lodged. |
 
 ## What the profile carries
 
@@ -136,3 +137,6 @@ table.
   kinds; a linked sale-and-purchase is two matters.
 - A remortgage's lender may want searches or indemnity; the profile defaults to none and the
   handler adds them at enrolment.
+- Staircasing is two jobs: **Staircasing To 100%** (the freehold or the lease transferred, registered) and **Staircasing (Not The Last Share)** (a memorandum, nothing registered). Both ask for the tax return to be filed or recorded as not due.
+- **Estate set-up** for a developer is one job; each plot sale is its own case.
+- A **park home** is not land: no priority search, no tax return, no registration. It still has a title step, worded as who owns the home and the pitch agreement.

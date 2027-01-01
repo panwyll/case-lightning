@@ -12,7 +12,8 @@ import { getPolicy } from '../policy';
 import { localOnly } from '../local-demo';
 import { clientBase } from '../portal-domain';
 import { LINK_PLACEHOLDER, sendPlan, type SendPreviewItem, type SendPreviewMessage, type SendPreviewView, type SendTarget } from '../engine/send-preview';
-import { SIGNED_DOCUMENT_LABEL, type MatterState, type SignedDocument } from '../engine/types';
+import { signedLabel, type MatterState, type SignedDocument } from '../engine/types';
+import { idRequestMessage } from '../engine/id-request';
 import { commsDeps } from './adapters';
 import { PORTAL_LINE, ProductionClientComms, SURVEY_LINE, fileLinkBlock, withPortal } from './client-comms';
 import { previewProposal } from './preview';
@@ -75,7 +76,9 @@ export async function sendPreview(tenantId: string, matterId: string, target: Se
       items.push(doc ? { kind: 'document', label: name ?? it.label, fileName: name, url: raw(doc.id) } : { kind: 'unavailable', label: name ?? it.label, reason: 'No longer on the case.' });
     } else if (it.kind === 'client_copy') {
       const doc = it.documentId ? await svc.getDocument(tenantId, matterId, it.documentId).catch(() => null) : null;
-      const text = it.text?.trim() || clientCopy(contentOf(doc));
+      const terms = detail.template === 'terms_request' ? await (await import('../doc-generate')).termsLetterText(tenantId, matterId, '') : undefined;
+      if (terms === null) { problem = 'There is no client care letter to send yet.'; items.push({ kind: 'unavailable', label: it.label, reason: 'Your firm has no client care letter yet. Add your own under Doc Packs, or use the standard one.', addTemplate: 'Client care letter' }); continue; }
+      const text = terms !== undefined ? terms : it.text?.trim() || clientCopy(contentOf(doc));
       fileNames.push(plan.action === 'report_on_title' ? 'Report on title.docx' : `${it.label}`);
       items.push(text.trim() ? { kind: 'text', label: it.label, text } : { kind: 'unavailable', label: it.label, reason: 'The draft has no words yet.' });
     }
@@ -91,10 +94,10 @@ export async function sendPreview(tenantId: string, matterId: string, target: Se
     const pack = await previewSigningPack({ tenantId, matterId, deeds, methods: s.signing.methods as Partial<Record<SignedDocument, 'wet' | 'electronic'>>, lender: s.mortgage?.facts?.lender ?? null });
     message = { kind: 'message', to: pack.to, address: pack.address, channel: pack.channel, subject: pack.subject, body: pack.body };
     for (const f of pack.files) {
-      const label = `${SIGNED_DOCUMENT_LABEL[f.deed]}${f.electronic ? ' (Signed Electronically)' : ''}`;
+      const label = `${signedLabel(f.deed, s.deedJob)}${f.electronic ? ' (Signed Electronically)' : ''}`;
       items.push(f.id ? { kind: 'document', label, fileName: f.fileName, url: raw(f.id) } : { kind: 'unavailable', label, reason: 'Not on the case yet. Add it under Documents.' });
     }
-    const missing = pack.files.filter((f) => !f.id).map((f) => SIGNED_DOCUMENT_LABEL[f.deed].toLowerCase());
+    const missing = pack.files.filter((f) => !f.id).map((f) => signedLabel(f.deed, s.deedJob).toLowerCase());
     if (missing.length) problem = `The ${missing.join(' and ')} ${missing.length === 1 ? 'is' : 'are'} not on the case yet, so the pack cannot go.`;
   } else if (detail.kind === 'tax_questions') {
     const cgt = detail.side === 'cgt';
@@ -102,20 +105,11 @@ export async function sendPreview(tenantId: string, matterId: string, target: Se
     message = { kind: 'message', ...m };
   } else if (detail.kind === 'id_check_request') {
     const party = typeof detail.party === 'string' ? detail.party : null;
-    const pc = party ? s.partyChecks[party] : null;
-    const coClient = !!pc && ['buyer', 'seller', 'owner'].includes(pc.role);
-    if (!party || coClient) {
-      // As requestIdCheck words it; the link itself is made when the check is asked for.
-      const { idProviderSendsLink, idProviderLabel } = svc.idProviderOpts(tenantId);
-      const who = coClient ? `${pc!.label}: ` : '';
-      // A demo server's stand-in check has a working page: the preview links to it as the sent message will.
-      const demoLink = !idProviderSendsLink && localOnly() ? `${(await clientBase(tenantId)).replace(/\/$/, '')}/id-check/preview` : null;
-      const idLinkLine = idProviderSendsLink ? `${who}You will receive an email from ${idProviderLabel} with a secure link to start it.` : `${who}Please start your check here: ${demoLink ?? LINK_PLACEHOLDER.replace('secure link', 'the check link')}`;
-      const m = await comms.previewStatusUpdate({ tenantId, matterId, template: 'id_check_request', context: { idLinkLine, transaction: profileOf(s.transactionType ?? 'freehold_purchase').side === 'seller' ? 'sale' : 'purchase' } });
-      message = { kind: 'message', ...m };
-    } else {
-      message = await previewProposal(tenantId, matterId, plan.action, detail).catch(() => null);
-    }
+    // The link itself is made when the check is asked for; a demo server's stand-in check has a working page to link to.
+    const { idProviderSendsLink, idProviderLabel } = svc.idProviderOpts(tenantId);
+    const link = idProviderSendsLink ? null : localOnly() ? `${(await clientBase(tenantId)).replace(/\/$/, '')}/id-check/preview` : LINK_PLACEHOLDER.replace('secure link', 'the check link');
+    const { template, context } = idRequestMessage(s, party, { link, providerSendsLink: !!idProviderSendsLink, providerLabel: idProviderLabel ?? '' });
+    message = { kind: 'message', ...(await comms.previewStatusUpdate({ tenantId, matterId, template, context })) };
   } else {
     const reminderHours = await getPolicy(tenantId, 'clientReminderHours').catch(() => undefined);
     const pv = await previewProposal(tenantId, matterId, plan.action, detail, { overview: clientOverview(s, new Date(), { ...svc.idProviderOpts(tenantId), reminderHours }).text }).catch((e: unknown) => { problem = e instanceof Error ? e.message : 'The message could not be built.'; return null; });
@@ -127,7 +121,8 @@ export async function sendPreview(tenantId: string, matterId: string, target: Se
     const formPage = `${base}${APP_BASE}/form-preview/pof?m=${matterId}&src=${encodeURIComponent(src)}`;
     message = { ...message, body: message.body.replace(/\[the form link, (?:made|created) when this is sent\]/g, formPage) };
   }
-  return { message, items, problem };
+  const editable = 'decision' in target && message?.kind === 'message' && !['proof_of_funds_request', 'tax_questions', 'id_check_request', 'signing_pack'].includes(String(detail.kind ?? ''));
+  return { message, items, problem, editable, note: detail.kind === 'id_check_request' ? 'The check costs the firm a fee.' : null };
 }
 
 /** What the proof-of-funds form shows the client, for its preview: the same fields the form's own GET returns, from the case. */

@@ -34,7 +34,7 @@ test('acting for the seller, a property problem is put to our client, not the ot
   assert.deepEqual(buyer, ['client']);
   assert.equal(issueSteps('building_regs_missing', 'buyer')[0].id, 'enquiry');
   assert.deepEqual(seller, ['client', 'seller_solicitor']);
-  assert.equal(issueSteps('building_regs_missing', 'seller')[0].label, 'Ask The Client');
+  assert.equal(issueSteps('building_regs_missing', 'seller')[0].label, 'Ask The Client For The Certificate');
   assert.ok(!issueSteps('building_regs_missing', 'seller').some((x) => x.id === 'enquiry'), 'the seller does not raise enquiries');
   assert.ok(issueSteps('building_regs_missing', 'seller').some((x) => x.kind === 'outcome' && x.resolution === 'indemnity_policy'));
 });

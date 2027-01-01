@@ -11,11 +11,10 @@ import type { PmsNewMatter, PmsSystemKey } from './types';
 
 /** What the system is sent for a new case. */
 export function newMatterOf(c: NewCase, practiceAreaId: string | null): PmsNewMatter {
-  const side = c.side === 'sale' ? 'Sale' : c.side === 'remortgage' ? 'Remortgage' : 'Purchase';
   const client = splitName(c.clientNames[0] ?? '');
   return {
     reference: c.reference,
-    description: c.propertyAddress ? `${side} of ${c.propertyAddress}` : `${side}: ${c.reference}`,
+    description: c.propertyAddress ? `${c.work}${/^(Sale|Purchase|Remortgage|Transfer Of Equity)$/.test(c.work) ? ' of' : ','} ${c.propertyAddress}` : `${c.work}: ${c.reference}`,
     practiceAreaId,
     clientFirstName: client.first,
     clientLastName: c.clientNames[0] ? client.last : 'Client',

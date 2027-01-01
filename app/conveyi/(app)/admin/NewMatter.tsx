@@ -1,4 +1,5 @@
 'use client';
+import { DEED_JOBS, DEED_JOB_IDS, type DeedJobId } from '@/lib/server/engine/deed-jobs';
 import { Spin } from '@/app/shared/engine/BusyButton';
 import { useEffect, useState } from 'react';
 import { matterRefFrom, fallbackMatterRef } from '@/lib/ref-name';
@@ -26,6 +27,8 @@ const TRACKS: Array<[string, string]> = [
   ['PURCHASE', 'Purchase (acting for the buyer)'],
   ['SALE', 'Sale (acting for the seller)'],
   ['REMORTGAGE', 'Remortgage'],
+  ['TRANSFER', 'Transfer Of Equity'],
+  ['DEED', 'Deed Or Registration'],
 ];
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 const PHONE_RE = /^\+?[0-9 ()-]{7,20}$/;
@@ -40,14 +43,31 @@ const blank = (): Person => ({ name: '', email: '', phone: '' });
  * every update go to them), the other side's solicitor with an email (the contract pack
  * request and the chases go there), the agent and the lender when known.
  */
-export default function NewMatter({ onClose, onCreated }: { onClose: () => void; onCreated: (id: string) => void }) {
-  const [addr, setAddr] = useState<AddrParts>({ ...EMPTY_ADDR, country: 'England' });
+/** What an accepted quote already knows, filled in. */
+export interface NewMatterStart { kind: 'purchase' | 'sale' | 'remortgage' | 'transfer'; name: string; email: string; phone: string | null; address: string | null; pricePennies: number | null; mortgage: boolean; wales: boolean }
+const startAddress = (s?: NewMatterStart): AddrParts => {
+  const blankAddr = { ...EMPTY_ADDR, country: s?.wales ? 'Wales' : 'England' };
+  if (!s?.address) return blankAddr;
+  const pc = s.address.match(/[A-Z]{1,2}\d[A-Z\d]?\s*\d[A-Z]{2}/i)?.[0] ?? '';
+  const bits = s.address.replace(pc, '').split(',').map((x) => x.trim()).filter(Boolean);
+  const first = bits[0]?.match(/^(\d+\w*)\s+(.+)$/);
+  return { ...blankAddr, postcode: pc.toUpperCase(), building: first ? first[1] : bits.length > 2 ? bits[0] : '', street: first ? first[2] : bits.length > 2 ? bits[1] : bits[0] ?? '', town: bits.length > 1 ? bits[bits.length - 1] : '' };
+};
+
+export default function NewMatter({ onClose, onCreated, initial }: { onClose: () => void; onCreated: (id: string) => void; initial?: NewMatterStart }) {
+  const [addr, setAddr] = useState<AddrParts>(() => startAddress(initial));
   const [found, setFound] = useState<Found[] | null>(null);
   const [looking, setLooking] = useState(false);
   const [pcNote, setPcNote] = useState<string | null>(null);
-  const [track, setTrack] = useState('PURCHASE');
-  const [price, setPrice] = useState('');
-  const [clients, setClients] = useState<Person[]>([blank()]);
+  const [kind, setKind] = useState(initial?.kind.toUpperCase() ?? 'PURCHASE');
+  // A remortgage, a transfer and a deed on its own are all for the owner: no buyer, seller or chain.
+  const track = kind === 'TRANSFER' || kind === 'DEED' ? 'REMORTGAGE' : kind;
+  const [job, setJob] = useState<DeedJobId>('lease_extension');
+  const [paid, setPaid] = useState('');
+  const [charged, setCharged] = useState(true);
+  const [newLoan, setNewLoan] = useState(false);
+  const [price, setPrice] = useState(initial?.pricePennies ? (initial.pricePennies / 100).toLocaleString('en-GB') : '');
+  const [clients, setClients] = useState<Person[]>(() => [initial ? { name: initial.name, email: initial.email, phone: initial.phone ?? '' } : blank()]);
   const [others, setOthers] = useState('');
   const [sideKnown, setSideKnown] = useState(true);
   const [firm, setFirm] = useState('');
@@ -57,7 +77,7 @@ export default function NewMatter({ onClose, onCreated }: { onClose: () => void;
   const [agentEmail, setAgentEmail] = useState('');
   const [lender, setLender] = useState('');
   // A purchase is on a mortgage or cash; a sale has a mortgage to pay off or not. It shapes the case's flow.
-  const [mortgaged, setMortgaged] = useState(true);
+  const [mortgaged, setMortgaged] = useState(initial ? initial.mortgage : true);
   // The client's chain: on a purchase, their sale (and the reverse), if the firm acts on it too. Linked as the case is created.
   const [chainOptions, setChainOptions] = useState<ChainOption[]>([]);
   const [linkTo, setLinkTo] = useState('');
@@ -88,8 +108,14 @@ export default function NewMatter({ onClose, onCreated }: { onClose: () => void;
   const [tried, setTried] = useState(false);
 
   const address = composeAddress(addr);
+  const newLender = kind === 'TRANSFER' && newLoan;
+  // Whose name is wanted: the new lender, or the one whose consent is needed.
+  const asksLender = kind === 'REMORTGAGE' || newLender || (charged && (kind === 'TRANSFER' || (kind === 'DEED' && DEED_JOBS[job].consent)));
   const setPart = (k: keyof AddrParts, v: string) => setAddr((a) => ({ ...a, [k]: v }));
-  const weAre = track === 'SALE' ? 'Seller' : track === 'REMORTGAGE' ? 'Borrower' : 'Buyer';
+  // On the client's own property there may still be someone to write to: the landlord's solicitor, the other owner's.
+  const ownerSide = kind === 'TRANSFER' ? "The other owner's solicitor" : kind === 'DEED' && DEED_JOBS[job].other === 'seller_solicitor' ? DEED_JOBS[job].otherWord.replace(/^t/, 'T') : null;
+  const givesSide = track !== 'REMORTGAGE' ? sideKnown : !!ownerSide && !!(firm.trim() || sideEmail.trim());
+  const weAre = track === 'SALE' ? 'Seller' : kind === 'REMORTGAGE' ? 'Borrower' : track === 'REMORTGAGE' ? 'Owner' : 'Buyer';
   const theyAre = track === 'SALE' ? 'Buyer' : 'Seller';
 
   // ── what is wrong, per field, shown once the person has tried to create ──
@@ -104,15 +130,22 @@ export default function NewMatter({ onClose, onCreated }: { onClose: () => void;
     if (!EMAIL_RE.test(c.email.trim())) problems[`c${i}email`] = 'A valid email is needed: the ID check, the forms and every update go here.';
     if (c.phone.trim() && !PHONE_RE.test(c.phone.trim())) problems[`c${i}phone`] = 'That does not look like a phone number.';
   });
-  if (track !== 'REMORTGAGE' && sideKnown) {
-    if (!firm.trim()) problems.firm = "The other side's firm is needed (or tick not yet instructed).";
-    if (!EMAIL_RE.test(sideEmail.trim())) problems.sideEmail = 'A valid email is needed: the contract pack request and the chases go here.';
+  if (givesSide) {
+    if (!firm.trim()) problems.firm = track === 'REMORTGAGE' ? 'The firm is needed with the email.' : "The other side's firm is needed (or tick not yet instructed).";
+    if (!EMAIL_RE.test(sideEmail.trim())) problems.sideEmail = track === 'REMORTGAGE' ? 'A valid email is needed: the drafts and the chases go here.' : 'A valid email is needed: the contract pack request and the chases go here.';
   }
-  if (agentEmail.trim() && !EMAIL_RE.test(agentEmail.trim())) problems.agentEmail = 'That is not a valid email.';
+  if (track !== 'REMORTGAGE' && agentEmail.trim() && !EMAIL_RE.test(agentEmail.trim())) problems.agentEmail = 'That is not a valid email.';
   if (price.trim() && !/^\d{1,3}(,\d{3})*(\.\d{1,2})?$|^\d+(\.\d{1,2})?$/.test(price.trim())) problems.price = 'Pounds only, e.g. 325,000.';
+  if (paid.trim() && !/^\d{1,3}(,\d{3})*(\.\d{1,2})?$|^\d+(\.\d{1,2})?$/.test(paid.trim())) problems.paid = 'Pounds only, e.g. 12,500.';
   if (exchange && completion && completion < exchange) problems.completion = 'Completion cannot be before exchange.';
   const ok = Object.keys(problems).length === 0;
   const show = (k: string) => (tried && problems[k] ? <div style={S.err}>{problems[k]}</div> : null);
+
+  const toggle = (label: string, opts: Array<[boolean, string]>, on: boolean, set: (v: boolean) => void) => (
+    <div role="group" aria-label={label} style={{ display: 'inline-flex', border: '1px solid #cbd5e1', borderRadius: 8, overflow: 'hidden', margin: '0 8px 8px 0' }}>
+      {opts.map(([v, l], n) => <button key={l} type="button" aria-pressed={on === v} onClick={() => set(v)} style={{ border: 0, borderLeft: n ? '1px solid #e2e8f0' : 0, background: on === v ? '#5A27E0' : '#fff', color: on === v ? '#fff' : '#334155', padding: '6px 12px', font: 'inherit', fontSize: 12.5, cursor: 'pointer' }}>{l}</button>)}
+    </div>
+  );
 
   const list = (s: string) => s.split(/[,\n]/).map((x) => x.trim()).filter(Boolean);
   const ourNames = clients.map((c) => c.name.trim()).filter(Boolean);
@@ -144,6 +177,7 @@ export default function NewMatter({ onClose, onCreated }: { onClose: () => void;
     if (!ok || busy) return;
     setBusy(true); setErr(null);
     try {
+      const paidPennies = paid.trim() ? Math.round(Number(paid.replace(/,/g, '')) * 100) : 0;
       const pennies = price.trim() ? Math.round(Number(price.replace(/,/g, '')) * 100) : undefined;
       const created = await api<{ id: string }>('/matters', {
         method: 'POST',
@@ -155,10 +189,11 @@ export default function NewMatter({ onClose, onCreated }: { onClose: () => void;
           purchasePricePennies: pennies,
           parties: clients.map((c) => ({ name: c.name.trim(), email: c.email.trim().toLowerCase(), phone: c.phone.trim() || undefined })),
           otherParties: list(others),
-          otherSide: track !== 'REMORTGAGE' && sideKnown ? { firm: firm.trim(), contactName: sideName.trim() || undefined, email: sideEmail.trim().toLowerCase() } : null,
-          agent: agentName.trim() ? { name: agentName.trim(), email: agentEmail.trim() ? agentEmail.trim().toLowerCase() : undefined } : null,
-          lender: mortgaged || track === 'REMORTGAGE' ? lender.trim() || undefined : undefined,
-          funding: track === 'SALE' ? { hasExistingMortgage: mortgaged } : track === 'REMORTGAGE' ? { hasLender: true, hasExistingMortgage: true } : { hasLender: mortgaged },
+          otherSide: givesSide ? { firm: firm.trim(), contactName: sideName.trim() || undefined, email: sideEmail.trim().toLowerCase() } : null,
+          agent: track !== 'REMORTGAGE' && agentName.trim() ? { name: agentName.trim(), email: agentEmail.trim() ? agentEmail.trim().toLowerCase() : undefined } : null,
+          lender: (track === 'REMORTGAGE' ? asksLender : mortgaged) ? lender.trim() || undefined : undefined,
+          funding: kind === 'DEED' ? { transactionType: 'deed_registration', deedJob: job, hasLender: false, hasExistingMortgage: DEED_JOBS[job].consent && charged, considerationPennies: DEED_JOBS[job].pays ? paidPennies : undefined }
+            : kind === 'TRANSFER' ? { transactionType: 'transfer_of_equity', hasLender: newLoan, hasExistingMortgage: charged, considerationPennies: paidPennies } : track === 'SALE' ? { hasExistingMortgage: mortgaged } : track === 'REMORTGAGE' ? { hasLender: true, hasExistingMortgage: true } : { hasLender: mortgaged },
           exchangeTargetDate: exchange || undefined,
           completionTargetDate: completion || undefined,
           linkedMatterId: track !== 'REMORTGAGE' && chainMode === 'existing' && linkTo ? linkTo : undefined,
@@ -215,7 +250,8 @@ export default function NewMatter({ onClose, onCreated }: { onClose: () => void;
           <div style={{ flex: '1 1 120px', minWidth: 0 }}>
             <label style={S.lbl}>Country</label>
             <select value={addr.country} onChange={(e) => setPart('country', e.target.value)} style={S.input}>
-              {['England', 'Wales', 'Scotland', 'Northern Ireland'].map((c) => <option key={c} value={c}>{c}</option>)}
+              {/* England and Wales only; an address found elsewhere shows what it is, and why the case cannot be made. */}
+              {[...new Set(['England', 'Wales', addr.country || 'England'])].map((c) => <option key={c} value={c}>{c}</option>)}
             </select>
           </div>
         </div>
@@ -246,10 +282,10 @@ export default function NewMatter({ onClose, onCreated }: { onClose: () => void;
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
           <div style={{ flex: '2 1 200px', minWidth: 0 }}>
             <label style={S.lbl}>Acting for</label>
-            <select value={track} onChange={(e) => setTrack(e.target.value)} style={S.input}>{TRACKS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
+            <select value={kind} onChange={(e) => setKind(e.target.value)} style={S.input}>{TRACKS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
           </div>
           <div style={{ flex: '1 1 130px', minWidth: 0 }}>
-            <label style={S.lbl}>Price (£)</label>
+            <label style={S.lbl}>{track === 'REMORTGAGE' ? 'Property value (£)' : 'Price (£)'}</label>
             <input inputMode="decimal" value={price} onChange={(e) => setPrice(e.target.value)} placeholder="325,000" style={S.input} />
             {show('price')}
           </div>
@@ -259,7 +295,7 @@ export default function NewMatter({ onClose, onCreated }: { onClose: () => void;
           </div>
         </div>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-          <div style={{ flex: '1 1 150px', minWidth: 0 }}><label style={S.lbl}>Exchange target</label><input type="date" value={exchange} onChange={(e) => setExchange(e.target.value)} style={S.input} /></div>
+          {track !== 'REMORTGAGE' && <div style={{ flex: '1 1 150px', minWidth: 0 }}><label style={S.lbl}>Exchange target</label><input type="date" value={exchange} onChange={(e) => setExchange(e.target.value)} style={S.input} /></div>}
           <div style={{ flex: '1 1 150px', minWidth: 0 }}><label style={S.lbl}>Completion target</label><input type="date" value={completion} min={exchange || undefined} onChange={(e) => setCompletion(e.target.value)} style={S.input} />{show('completion')}</div>
         </div>
 
@@ -268,6 +304,21 @@ export default function NewMatter({ onClose, onCreated }: { onClose: () => void;
         <button type="button" onClick={() => setClients((cs) => [...cs, blank()])} style={{ ...S.link, marginTop: 6 }}>+ Add another {weAre.toLowerCase()}</button>
         {/* How the clients fund it sits with them: a mortgage or cash on a purchase, a mortgage to pay off on a sale. It shapes the case's flow. */}
         <div style={{ marginTop: 12 }}>
+          {kind === 'DEED' && (
+            <div style={{ maxWidth: 360, marginBottom: 8 }}>
+              <label style={S.lbl}>What it is</label>
+              <select value={job} onChange={(e) => setJob(e.target.value as DeedJobId)} style={S.input}>{DEED_JOB_IDS.map((j) => <option key={j} value={j}>{DEED_JOBS[j].label}</option>)}</select>
+            </div>
+          )}
+          {(kind === 'TRANSFER' || (kind === 'DEED' && DEED_JOBS[job].consent)) && toggle('Mortgage on the property', [[true, 'Mortgage On It'], [false, 'No Mortgage']], charged, setCharged)}
+          {kind === 'TRANSFER' && toggle('New mortgage', [[false, 'Same Lender'], [true, 'New Mortgage']], newLoan, setNewLoan)}
+          {(kind === 'TRANSFER' || (kind === 'DEED' && DEED_JOBS[job].pays)) && (
+            <div style={{ maxWidth: 200, marginBottom: 8 }}>
+              <label style={S.lbl}>{kind === 'DEED' ? 'Client pays (£)' : 'Money changing hands (£)'}</label>
+              <input inputMode="decimal" value={paid} onChange={(e) => setPaid(e.target.value)} placeholder="0" style={S.input} />
+              {show('paid')}
+            </div>
+          )}
           {track !== 'REMORTGAGE' && (
             <div role="group" aria-label={track === 'SALE' ? 'Existing mortgage' : 'Funding'} style={{ display: 'inline-flex', border: '1px solid #cbd5e1', borderRadius: 8, overflow: 'hidden', marginBottom: 8 }}>
               {([[true, track === 'SALE' ? 'Mortgage To Pay Off' : 'Mortgage'], [false, track === 'SALE' ? 'No Mortgage' : 'Cash Purchase']] as const).map(([v, l], n) => (
@@ -275,9 +326,9 @@ export default function NewMatter({ onClose, onCreated }: { onClose: () => void;
               ))}
             </div>
           )}
-          {(mortgaged || track === 'REMORTGAGE') && (
+          {(track === 'REMORTGAGE' ? asksLender : mortgaged) && (
             <div style={{ maxWidth: 360 }}>
-              <label style={S.lbl}>{track === 'SALE' ? 'Current lender' : track === 'REMORTGAGE' ? 'New lender' : 'Lender (if known)'}</label>
+              <label style={S.lbl}>{track === 'SALE' ? 'Current lender' : kind === 'REMORTGAGE' || newLender ? 'New lender' : track === 'REMORTGAGE' ? 'Current lender' : 'Lender (if known)'}</label>
               <LenderPicker api={api} value={lender} onChange={setLender} inputStyle={S.input} />
             </div>
           )}
@@ -316,11 +367,26 @@ export default function NewMatter({ onClose, onCreated }: { onClose: () => void;
           </>
         )}
 
-        <div style={S.sec}>Estate Agent</div>
-        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-          <div style={{ flex: '1 1 140px', minWidth: 0 }}><label style={S.lbl}>Estate agent</label><input value={agentName} onChange={(e) => setAgentName(e.target.value)} placeholder="Hunters" style={S.input} /></div>
-          <div style={{ flex: '2 1 180px', minWidth: 0 }}><label style={S.lbl}>Agent email</label><input type="email" inputMode="email" value={agentEmail} onChange={(e) => setAgentEmail(e.target.value)} placeholder="sales@agent.co.uk" style={S.input} />{show('agentEmail')}</div>
-        </div>
+        {ownerSide && (
+          <>
+            <div style={S.sec}>{ownerSide}</div>
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+              <div style={{ flex: '2 1 160px', minWidth: 0 }}><label style={S.lbl}>Firm</label><input value={firm} onChange={(e) => setFirm(e.target.value)} placeholder="Delaney & Webb" style={S.input} />{show('firm')}</div>
+              <div style={{ flex: '1 1 140px', minWidth: 0 }}><label style={S.lbl}>Contact</label><input value={sideName} onChange={(e) => setSideName(e.target.value)} placeholder="Chloe Patel" style={S.input} /></div>
+              <div style={{ flex: '2 1 180px', minWidth: 0 }}><label style={S.lbl}>Email</label><input type="email" inputMode="email" value={sideEmail} onChange={(e) => setSideEmail(e.target.value)} placeholder="conveyancing@firm.co.uk" style={S.input} />{show('sideEmail')}</div>
+            </div>
+          </>
+        )}
+
+        {track !== 'REMORTGAGE' && (
+          <>
+            <div style={S.sec}>Estate Agent</div>
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+              <div style={{ flex: '1 1 140px', minWidth: 0 }}><label style={S.lbl}>Estate agent</label><input value={agentName} onChange={(e) => setAgentName(e.target.value)} placeholder="Hunters" style={S.input} /></div>
+              <div style={{ flex: '2 1 180px', minWidth: 0 }}><label style={S.lbl}>Agent email</label><input type="email" inputMode="email" value={agentEmail} onChange={(e) => setAgentEmail(e.target.value)} placeholder="sales@agent.co.uk" style={S.input} />{show('agentEmail')}</div>
+            </div>
+          </>
+        )}
 
         {err && <div style={{ fontSize: 12, color: '#b91c1c', background: '#fef2f2', border: '1px solid #fecaca', borderRadius: 8, padding: '8px 10px', margin: '10px 0 0' }}>{err}</div>}
         {tried && !ok && !err && <div style={{ fontSize: 12, color: '#b91c1c', margin: '10px 0 0' }}>Fix the fields marked above.</div>}

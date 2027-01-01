@@ -1,6 +1,7 @@
 'use client';
 import { lowerTo } from './ProposalMessage';
 import { CaseAttach } from './CaseAttach';
+import { MAIL_TOOLS_CSS, MailTools, NOT_ATTACHABLE, type CaseDoc } from './MailTools';
 import { Spin } from './BusyButton';
 import { paths } from '@/lib/paths';
 import { CheckedDraft } from './CheckedDraft';
@@ -195,22 +196,7 @@ const CSS = `
 .dp-said q{font-style:italic}
 .dp-reply:not(.on) textarea,.dp-reply:not(.on) input.eg-in{opacity:.55}
 .dp-reply{display:grid;gap:6px;border:1px solid #e6e8ee;border-radius:10px;padding:10px;background:#fff;margin-top:4px}
-.dp-mt{display:grid;gap:8px;margin-top:8px}
-.dp-mt-row{display:flex;flex-wrap:wrap;gap:8px}
-.dp-mt-b{display:inline-flex;align-items:center;gap:6px;border:1px solid #d9d2ec;background:#fff;color:#5A27E0;border-radius:8px;padding:6px 11px;font:inherit;font-size:13px;font-weight:700;cursor:pointer}
-.dp-mt-b:hover:not(:disabled){border-color:#5A27E0}
-.dp-mt-b:disabled{opacity:.5;cursor:default}
-.dp-mt-b:focus-visible,.dp-mt-chips button:focus-visible{outline:2px solid #5A27E0;outline-offset:2px}
-.dp-mt-chips{display:flex;flex-wrap:wrap;gap:6px}
-.dp-mt-chips span{display:inline-flex;align-items:center;gap:5px;max-width:100%;font-size:12.5px;background:#f3efff;border:1px solid #e4dcfb;border-radius:7px;padding:3px 4px 3px 8px;overflow-wrap:anywhere}
-.dp-mt-chips button{border:0;background:none;color:#5A27E0;cursor:pointer;display:inline-flex;padding:2px}
-.dp-mt-pick{border:1px solid #e6e8ee;border-radius:10px;padding:8px;background:#fafbfd;display:grid;gap:6px}
-.dp-mt-q{border:1px solid #d9dde6;border-radius:8px;padding:6px 9px;font:inherit;font-size:13px;min-width:0}
-.dp-mt-pick ul{list-style:none;margin:0;padding:0;max-height:220px;overflow-y:auto;display:grid;gap:2px}
-.dp-mt-pick label{display:flex;align-items:center;gap:8px;font-size:13px;padding:4px 6px;border-radius:6px;cursor:pointer;overflow-wrap:anywhere}
-.dp-mt-pick label:hover{background:#f1f3f8}
-.dp-mt-pick p{margin:0;font-size:12.5px;color:#64748b}
-.dp-mt-note{font-size:12px!important}
+${MAIL_TOOLS_CSS}
 .dp-reply.on{border-color:#c4b5fd;background:#faf8ff}
 .dp-reply-h{display:flex;align-items:center;gap:8px;font-size:12.5px;font-weight:800;color:#0f172a}
 .dp-reply textarea{font-family:inherit;font-size:13px;line-height:1.5;resize:vertical;width:100%;box-sizing:border-box}
@@ -276,45 +262,6 @@ function WarningAction({ action, onDone }: { action: { label: string; decisionEv
         {state === 'busy' ? <Spin>Sending…</Spin> : state === 'done' ? <><Check size={16} />Sent</> : action.label}
       </button>
       {why && <span className="dp-fix-why">{why}</span>}
-    </div>
-  );
-}
-
-type CaseDoc = { id: string; file_name: string | null; created_at: string; doc_type?: string | null; superseded_at?: string | null };
-/** Our own working records (drafts, proposals, the sandbox's email copies): never something to attach (engine/file-finder.ts INTERNAL). */
-const NOT_ATTACHABLE = new Set(['FILE_NOTE', 'EMAIL', 'ESCALATION_DOSSIER', 'DEADLINE_DOSSIER', 'PROPOSAL', 'BANK_DETAILS_NOTE', 'SANDBOX_EMAIL', 'REPORT_ON_TITLE_DRAFT']);
-/**
- * Under an email on a task: files from the case to go with it, and Open In Outlook (the task is approved and the email
- * is put in the fee earner's Outlook Drafts, files and all, to finish and send there). A file only on someone's computer
- * is added in Outlook.
- */
-function MailTools({ chosen, docs, onLoad, onChange, onOutlook, disabled }: { chosen: string[]; docs: CaseDoc[] | null; onLoad: () => void; onChange: (ids: string[]) => void; onOutlook?: () => void; disabled: boolean }) {
-  const [open, setOpen] = useState(false);
-  const [q, setQ] = useState('');
-  const name = (id: string) => docs?.find((d) => d.id === id)?.file_name ?? 'File';
-  const shown = (docs ?? []).filter((d) => !q.trim() || (d.file_name ?? '').toLowerCase().includes(q.trim().toLowerCase())).slice(0, 60);
-  return (
-    <div className="dp-mt">
-      {chosen.length > 0 && (
-        <div className="dp-mt-chips">{chosen.map((id) => (
-          <span key={id}><Paperclip size={14} />{name(id)}<button type="button" aria-label={`Remove ${name(id)}`} disabled={disabled} onClick={() => onChange(chosen.filter((x) => x !== id))}><X size={12} /></button></span>
-        ))}</div>
-      )}
-      <div className="dp-mt-row">
-        <button type="button" className="dp-mt-b" disabled={disabled} aria-expanded={open} onClick={() => { if (!open) onLoad(); setOpen(!open); }}><Paperclip size={15} />Attach</button>
-        {onOutlook && <button type="button" className="dp-mt-b" disabled={disabled} onClick={onOutlook} title="Approves this task and puts the email in your Outlook Drafts, attachments and all, for you to check and send from there.">Open In Outlook</button>}
-      </div>
-      {open && (
-        <div className="dp-mt-pick" role="group" aria-label="Files on the case">
-          <input className="dp-mt-q" type="search" placeholder="Find a file on the case" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Find a file on the case" />
-          {docs === null ? <p>Loading the case's files…</p> : shown.length === 0 ? <p>{docs.length ? 'No file by that name.' : 'No files on this case yet.'}</p> : (
-            <ul>{shown.map((d) => (
-              <li key={d.id}><label><input type="checkbox" checked={chosen.includes(d.id)} disabled={disabled} onChange={(e) => onChange(e.target.checked ? [...chosen, d.id] : chosen.filter((x) => x !== d.id))} />{d.file_name ?? 'Untitled'}</label></li>
-            ))}</ul>
-          )}
-          <p className="dp-mt-note">A file only on your computer: use Open In Outlook and add it there.</p>
-        </div>
-      )}
     </div>
   );
 }
@@ -571,7 +518,7 @@ export function DecisionPanel({ eventId, inline = false, onResolved }: { eventId
     api<{ people: Array<{ id: string; name: string; title: string | null }> }>(`/matters/${d.matterId}/escalate-to`).then((r) => setPeople(r.people)).catch(() => setPeople([]));
   }, [choice, people, d]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const loadDocs = () => { if (!caseDocs && d) void api<{ documents: CaseDoc[] }>(`/matters/${d.matterId}/documents`).then((r) => setCaseDocs(r.documents.filter((x) => !x.superseded_at && !NOT_ATTACHABLE.has(x.doc_type ?? '')))).catch(() => setCaseDocs([])); };
+  const loadDocs = () => { if (d) void api<{ documents: CaseDoc[] }>(`/matters/${d.matterId}/documents`).then((r) => setCaseDocs(r.documents.filter((x) => !x.superseded_at && !NOT_ATTACHABLE.has(x.doc_type ?? '')))).catch(() => setCaseDocs([])); };
   /** What Approve sends besides the words: the files chosen, and (Open In Outlook) a draft there instead of a send. */
   const howFor = (k: string, outlook: string | null) => ({ ...(attachFor[k]?.length ? { attach: attachFor[k] } : {}), ...(outlook === k ? { outlook: true } : {}) });
   const openInOutlook = (k: string) => {
@@ -722,7 +669,7 @@ export function DecisionPanel({ eventId, inline = false, onResolved }: { eventId
                     <pre className="b">{msg.body}</pre>
                   </>}
                   {pending && msg.kind === 'message' && msg.channel !== 'none' && (
-                    <MailTools chosen={attachFor.msg ?? []} docs={caseDocs} onLoad={loadDocs} disabled={busy}
+                    <MailTools api={api} matterId={d.matterId} chosen={attachFor.msg ?? []} docs={caseDocs} onLoad={loadDocs} disabled={busy}
                       onChange={(ids) => setAttachFor((cur) => ({ ...cur, msg: ids }))}
                       onOutlook={d.options.includes('approve') ? () => openInOutlook('msg') : undefined} />
                   )}
@@ -843,7 +790,7 @@ export function DecisionPanel({ eventId, inline = false, onResolved }: { eventId
                     <input className="eg-in" value={dr.subject} onChange={(e) => set({ subject: e.target.value })} disabled={busy || !on} aria-label="Subject" />
                     <textarea className="eg-in" rows={Math.min(16, Math.max(on ? 5 : 3, dr.body.split('\n').length + 1))} value={dr.body} onChange={(e) => set({ body: e.target.value })} disabled={busy || !on} aria-label="Message" />
                     {on && (
-                      <MailTools chosen={attachFor[m.id] ?? []} docs={caseDocs} onLoad={loadDocs} disabled={busy}
+                      <MailTools api={api} matterId={d.matterId} chosen={attachFor[m.id] ?? []} docs={caseDocs} onLoad={loadDocs} disabled={busy}
                         onChange={(ids) => setAttachFor((cur) => ({ ...cur, [m.id]: ids }))}
                         onOutlook={() => openInOutlook(m.id)} />
                     )}

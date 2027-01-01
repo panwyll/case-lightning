@@ -451,13 +451,14 @@ export class ClaudeNoteReader implements NoteExtractor {
 // ───────────────────────────── the reply to an email, from the case ─────────────────────────────
 
 const ReplySchema = z.object({ body: z.string().describe('The reply from "Hello <name>," to the last paragraph. No sign-off: the signature is added.') });
-const PARTY_WORDS: Record<MessageParty, string> = { client: 'the client', seller_solicitor: "the other side's solicitor (not the writer)", estate_agent: 'the estate agent (not the writer)', lender: 'the lender or mortgage broker (not the writer)' };
+const PARTY_WORDS: Record<MessageParty, string> = { client: 'the client', seller_solicitor: "the other side's solicitor (not the writer)", estate_agent: 'the estate agent (not the writer)', lender: 'the lender or mortgage broker (not the writer)', managing_agent: 'the managing agent or landlord of the building (not the writer)' };
 /** Writing to someone other than the writer: what they may and may not be told. */
 const PARTY_RULES: Record<MessageParty, string> = {
   client: 'The client is told plainly what we are doing and what happens next.',
   seller_solicitor: "A solicitor-to-solicitor email: formal, brief. Never reveal our client's finances, mortgage position, motives or instructions beyond what the purpose needs; never make a concession or agree a date on our client's behalf. Start \"Dear Colleagues,\" and ask for what the purpose asks for.",
   estate_agent: "Brief and factual. Nothing confidential about our client's finances or mortgage. Start \"Hello,\".",
   lender: 'Brief and factual, about the mortgage offer only. Start "Hello,".',
+  managing_agent: 'Write to the managing agent or landlord about the building and the lease only: nothing about the price, the client\'s money or the other side.',
 };
 const REPLY_INSTRUCTIONS = [
   "You draft, for a conveyancer in England and Wales, one email arising from an email about their case: the reply to the writer, or a message to someone else who needs to hear (WRITING TO and THIS MESSAGE MUST say which). British English, plain, short.",
@@ -486,7 +487,7 @@ export class ClaudeReplyDrafter implements EmailReplyDrafter {
       const res = await this.llm.call({
         schema: ReplySchema,
         instructions: REPLY_INSTRUCTIONS,
-        prompt: `TODAY: ${input.now.slice(0, 10)}\nWE ACT FOR: ${input.weActFor ?? 'our client'}\nTHE EMAIL WAS FROM: ${input.from ? `${input.from.name || input.from.address} (${RELATION_LABEL[input.from.relation]})` : 'unknown'}\nWRITING TO: ${replying ? `${input.firstName ?? 'the writer'}${input.from ? ` <${input.from.address}> (${RELATION_LABEL[input.from.relation]})` : ''}` : PARTY_WORDS[party]}\nTHIS MESSAGE MUST: ${(input.purposes ?? ['Reply to their email, answering every point they made']).join('; ')}\n${replying ? '' : `${PARTY_RULES[party]}\n`}SUBJECT: ${input.subject}\n\n${input.facts.slice(0, 9000)}\n\nPOINTS:\n${input.lines.map((l, i) => `${i + 1}. [${l.kind}] ${l.summary} — "${l.quote.slice(0, 200)}"`).join('\n') || '(none read)'}\n\nTHE EMAIL (DATA):\n<<<\n${input.email.slice(0, 8000)}\n>>>`,
+        prompt: `TODAY: ${input.now.slice(0, 10)}\nWE ACT FOR: ${input.weActFor ?? 'our client'}\nTHE EMAIL WAS FROM: ${input.from ? `${input.from.name || input.from.address} (${RELATION_LABEL[input.from.relation]})` : 'unknown'}\nWRITING TO: ${replying ? `${input.firstName ?? 'the writer'}${input.from ? ` <${input.from.address}> (${RELATION_LABEL[input.from.relation]})` : ''}` : `${PARTY_WORDS[party]}${party === 'client' && input.firstName ? `. Start "Hello ${input.firstName},"` : ''}`}\nTHIS MESSAGE MUST: ${(input.purposes ?? ['Reply to their email, answering every point they made']).join('; ')}\n${replying ? '' : `${PARTY_RULES[party]}\n`}SUBJECT: ${input.subject}\n\n${input.facts.slice(0, 9000)}\n\nPOINTS:\n${input.lines.map((l, i) => `${i + 1}. [${l.kind}] ${l.summary} — "${l.quote.slice(0, 200)}"`).join('\n') || '(none read)'}\n\nTHE EMAIL (DATA):\n<<<\n${input.email.slice(0, 8000)}\n>>>`,
         model: this.opts.model,
         effort: 'medium',
         maxTokens: 1500,

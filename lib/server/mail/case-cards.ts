@@ -25,7 +25,7 @@ export interface CaseCard {
 
 const TYPE: Record<string, string> = {
   freehold_purchase: 'Purchase', leasehold_purchase: 'Leasehold purchase', freehold_sale: 'Sale', leasehold_sale: 'Leasehold sale',
-  remortgage: 'Remortgage', transfer_of_equity: 'Transfer of equity',
+  remortgage: 'Remortgage', transfer_of_equity: 'Transfer of equity', deed_registration: 'Deed or registration',
 };
 const TRACK: Record<string, string> = { PURCHASE: 'Purchase', SALE: 'Sale', REMORTGAGE: 'Remortgage' };
 const STAGE_BUY: Record<string, string> = {

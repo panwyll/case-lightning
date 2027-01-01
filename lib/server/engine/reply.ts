@@ -59,16 +59,22 @@ export function templateReply(s: MatterState, now: Date, input: { firstName: str
 /** Without a model: a message to someone other than the writer, from its purposes and the case. */
 export function templateMessage(s: MatterState, to: Exclude<import('./types').MessageParty, 'client'>, sentences: string[], property: string | null): string {
   const where = property ? ` in the matter of ${property}` : '';
-  const side = profileOf(s.transactionType).side === 'seller' ? 'seller' : 'buyer';
+  const side = profileOf(s.transactionType).side;
   const said = sentences.join(' ');
   if (to === 'seller_solicitor') return `Dear Colleagues,\n\nWe act for the ${side}${where}. ${said}\n\nWe look forward to hearing from you.`;
   return `Hello,\n\nWe act for the ${side}${where}. ${said}`;
 }
 
 /** Without a model: a message about an issue on the case (issues.ts `issueSteps`): the step's sentence, naming the issue where it says `{issue}`. */
-export function templateIssueMessage(s: MatterState, to: import('./types').MessageParty, input: { sentence: string; issueTitle: string; firstName: string | null; property: string | null }): string {
+/** A step's sentence with the issue's own points, dates and title in it: what the letter says, and the drafter's brief. */
+export function issueSentence(input: { sentence: string; issueTitle: string; /** The issue's numbered points, for a letter that lists them (`{points}`). */ detail?: string | null }): string {
   const title = input.issueTitle.trim().replace(/\.$/, '');
-  const said = input.sentence.replace('{issue}', /^[A-Z][a-z]/.test(title) ? title.charAt(0).toLowerCase() + title.slice(1) : title);
+  const points = (input.detail ?? '').split('\n').filter((l) => /^\d+\. /.test(l)).map((l) => l.replace(/ \(p\.\d+\)$/, '').replace(/^(\d+\. )(TA\d+): /, '$1$2: ')).join('\n');
+  return input.sentence.replace('{points}', () => points || title).replace('{dates}', () => (input.detail ?? '').replace(/\btheir\b/g, 'your').replace(/\bthey\b/g, 'you').replace(/\ba buyer spends\b/g, 'you spend')).replace('{issue}', () => (/^[A-Z][a-z]/.test(title) ? title.charAt(0).toLowerCase() + title.slice(1) : title));
+}
+
+export function templateIssueMessage(s: MatterState, to: import('./types').MessageParty, input: { sentence: string; issueTitle: string; detail?: string | null; firstName: string | null; property: string | null }): string {
+  const said = issueSentence(input);
   if (to === 'client') return `Hello ${input.firstName ?? 'there'},\n\n${said}`;
   return templateMessage(s, to, [said], input.property);
 }

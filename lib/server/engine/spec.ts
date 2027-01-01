@@ -119,6 +119,10 @@ export interface MachineSpec {
     sellerSteps: Record<string, Array<ReturnType<typeof stepView>>>;
     /** Steps of issues raised by an event with its own (issue.event). */
     eventSteps: Record<string, Array<ReturnType<typeof stepView>>>;
+    /** Acting for the owner (a remortgage, a transfer of equity): no seller to ask. */
+    ownerSteps: Record<string, Array<ReturnType<typeof stepView>>>;
+    sellerEventSteps: Record<string, Array<ReturnType<typeof stepView>>>;
+    ownerEventSteps: Record<string, Array<ReturnType<typeof stepView>>>;
   };
 }
 
@@ -181,13 +185,16 @@ export const COMMAND_SPECS: CommandSpec[] = [
   { type: 'record_bank_details', actor: 'either', stages: 'any', emits: ['bank_details_recorded', 'bank_details_change_flagged'], description: 'Bank details arrive (any channel, first time or change) → always a hard-stop decision.' },
   { type: 'payment_authorised', actor: 'person', stages: ['pre_exchange', 'exchanged', 'pre_completion', 'completed', 'post_completion'], emits: ['payment_authorised'], description: 'A person authorises a payment against the newest verified record.', humanGated: true, hardStop: true },
   { type: 'funds_requested', actor: 'person', stages: ['pre_completion'], emits: ['funds_requested'], description: 'Ask the lender / client for completion funds into our verified client account.', humanGated: true, hardStop: true },
-  { type: 'funds_received', actor: 'either', stages: 'any', emits: ['funds_received', 'issue_raised', 'issue_resolved', 'refund_due'], description: 'Funds landed: checked against what was asked for (short → completion_funds_shortfall holding completion, cleared by a further receipt; over → a refund owed). Uncleared money cannot be paid out.' },
+  { type: 'funds_received', actor: 'either', stages: 'any', emits: ['funds_received', 'issue_raised', 'issue_resolved', 'refund_due', 'refund_reduced'], description: 'Funds landed: checked against what was asked for (short → completion_funds_shortfall holding completion, cleared by a further receipt; over → a refund owed). Uncleared money cannot be paid out.' },
   { type: 'retention_released', actor: 'either', stages: ['completed', 'post_completion'], emits: ['retention_released'], description: "A lender's retention (agreed against a condition) released after completion: waited for and chased from completion, and the file closes only when it is in." },
   { type: 'formula_c_release_given', actor: 'person', stages: ['pre_exchange'], emits: ['formula_c_release_given'], description: 'Formula C Part I: our release until a time today; while it is live we are bound to exchange if called, and the price, the funding and the authority cannot change.' },
   { type: 'formula_c_release_lapsed', actor: 'person', stages: 'any', emits: ['formula_c_release_lapsed'], description: 'The release lapsed uncalled, or a link above failed to release: no contract; exchange is re-planned.' },
   { type: 'record_deal_event', actor: 'person', stages: 'any', emits: ['deal_event_recorded', 'issue_raised', 'client_decision_lapsed'], description: 'The deal before exchange: a contract race, a lock-out, a new-build reservation (its fee credited on the statement), a renegotiation (the authority lapses), a tenant in occupation, a transfer to a nominee or an extra person, a sale replaced by a buy-out between separating owners; each an issue with what to do.' },
+  { type: 'record_scenario', actor: 'person', stages: 'any', emits: ['scenario_recorded', 'issue_raised'], description: 'Something from the register of scenarios (case-scenarios.ts): a down-valuation, porting, a freehold flat, a sale of part, arrears, major works, a right to cancel, our own mistake…; each with its own steps for the side we act for.' },
+  { type: 'replace_buyer', actor: 'person', stages: 'any', emits: ['buyer_replaced'], description: 'A sale whose buyer pulled out goes on with a new one: ID, title, forms and the management pack are kept; the old buyer\'s enquiries, the approved contract, the authority and the dates are set aside, and the pack goes out again.' },
+  { type: 'reopen_case', actor: 'person', stages: 'any', emits: ['case_reopened'], description: 'A closed file is opened again for work that came up later (a late discharge, a complaint, an amended return).' },
   { type: 'record_property_event', actor: 'person', stages: 'any', emits: ['property_event_recorded', 'issue_raised'], description: 'The property damaged, or vacant possession not given: a critical issue with what the contract says (SCS 7.1) and the steps, holding exchange or completion.' },
-  { type: 'final_bill_delivered', actor: 'person', stages: ['completed', 'post_completion'], emits: ['final_bill_delivered', 'refund_due'], description: 'The final bill delivered to the client after completion (any balance left and the interest on client money become money owed back): fees come from client money only after it, and the file closes only once it is sent (SRA Accounts Rules 4.3).' },
+  { type: 'final_bill_delivered', actor: 'person', stages: 'any', emits: ['final_bill_delivered', 'refund_due', 'refund_reduced'], description: 'The final bill delivered to the client after completion (any balance left and the interest on client money become money owed back): fees come from client money only after it, and the file closes only once it is sent (SRA Accounts Rules 4.3).' },
   { type: 'completion_payment_sent', actor: 'person', stages: ['pre_completion'], emits: ['completion_payment_sent'], description: 'The completion money sent to the seller\'s solicitor, with its CHAPS reference and time: a purchase completes only once it is recorded; completing after the contract day (or after 2pm on it) raises the late-completion compensation.' },
   { type: 'record_contributions', actor: 'person', stages: 'any', emits: ['contributions_recorded', 'issue_raised'], description: "What each co-owner puts in and the declaration of trust's model (fixed, ring-fenced, contribution, floating): each owner's share at purchase from the calculator; unequal money held as joint tenants raises co_ownership_advice (co-owners.ts)." },
   { type: 'ap1_cancelled', actor: 'person', stages: ['completed', 'post_completion'], emits: ['ap1_cancelled', 'issue_raised'], description: 'HM Land Registry cancelled the application: priority lost, a fresh search and a new AP1, the lender told; the AP1 step returns.' },
@@ -207,6 +214,7 @@ export const COMMAND_SPECS: CommandSpec[] = [
   { type: 'record_sdlt_facts', actor: 'either', stages: 'any', emits: ['sdlt_facts_recorded', 'issue_raised'], description: "The buyers' SDLT answers: the basis is worked out from them with a reason for each part (sdlt-facts.ts); a changed estimate and a shape the answers contradict raise sdlt_basis issues." },
   { type: 'request_tax_answers', actor: 'either', stages: 'any', emits: ['tax_answers_requested'], description: 'Send the client the tax questions (Stamp Duty buying, CGT selling) to answer in their portal; the wait opens and is chased, and their answers record the facts.' },
   { type: 'record_cgt_facts', actor: 'either', stages: 'any', emits: ['cgt_facts_recorded', 'issue_raised'], description: "The seller's two CGT answers: either 'no' raises a cgt_flag (tell the client about the 60-day report; never advice)." },
+  { type: 'auction_result', actor: 'person', stages: 'any', emits: ['deal_event_recorded', 'contracts_exchanged', 'deposit_received', 'issue_raised'], description: 'What happened in the auction room: sold at the hammer (exchanged that day, completion 20 working days later unless the conditions say otherwise, at any stage), reserved (modern method: exchange follows), or not sold.' },
   { type: 'longstop_date_recorded', actor: 'person', stages: 'any', emits: ['longstop_date_recorded'], description: "A new build's long-stop date from the contract: the timer warns before it passes (dates.ts)." },
   { type: 'record_other_charge', actor: 'person', stages: 'any', emits: ['charge_found'], description: 'Another charge to redeem on a sale or remortgage (a second charge, a secured loan, a charging order); the title read adds them itself (charges.ts).' },
   { type: 'charge_statement_received', actor: 'either', stages: 'any', emits: ['charge_statement_received', 'issue_raised', 'issue_resolved'], description: "That charge's redemption figure: exchange waits for every figure; all of them against the price is the negative-equity check." },
@@ -217,6 +225,11 @@ export const COMMAND_SPECS: CommandSpec[] = [
   { type: 'completion_information_replied', actor: 'person', stages: ['exchanged', 'pre_completion'], emits: ['completion_information_replied'], description: "Sale with nothing charged: our replies to the buyer's completion information (TA13) — how the completion money reaches us, keys and vacant possession. A charged sale replies with our undertaking (undertaking_given)." },
   { type: 'completion_information_received', actor: 'either', stages: ['pre_exchange', 'exchanged', 'pre_completion'], emits: ['completion_information_received'], description: "The seller's solicitor's replies to completion information (TA13): a purchase completes only with them, and with their undertaking to redeem where the seller's title is charged." },
   { type: 'funds_cleared', actor: 'person', stages: 'any', emits: ['funds_cleared'], description: 'Money credited but not cleared (a cheque, a held payment) has cleared; completion and the completion payment wait for it.' },
+  { type: 'terms_agreed', actor: 'either', stages: 'any', emits: ['terms_agreed'], description: 'Our terms agreed by the client, in their portal or another way a person has seen; the wait for them closes. Asked for on every case (terms_request); it does not hold the case.' },
+  { type: 'return_client_money', actor: 'person', stages: 'any', emits: ['client_money_going_back', 'refund_due'], description: 'Client money held for six months with no reason to keep it: each part is owed back where it came from, and the money steps start again if the case goes on (SRA Accounts Rules 2.5).' },
+  { type: 'client_money_reviewed', actor: 'person', stages: 'any', emits: ['client_money_reviewed'], description: 'Client money held for six months on a case that has not exchanged: why it is still held, and when to look again (SRA Accounts Rules 2.5).' },
+  { type: 'records_destroyed', actor: 'person', stages: 'any', emits: ['records_destroyed'], description: 'The ID records or the whole file destroyed once their date has passed, on a closed or abandoned case.' },
+  { type: 'records_kept_longer', actor: 'person', stages: 'any', emits: ['records_kept_longer'], description: 'Records due for destruction kept to a later date, with the reason.' },
   { type: 'refund_paid', actor: 'person', stages: 'any', emits: ['refund_paid'], description: 'Money owed back (an overpayment, or everything held on a file that stopped) has been returned to the account it came from.' },
   { type: 'completion_confirmed', actor: 'either', stages: ['pre_completion'], emits: ['completion_confirmed', 'stage_advanced'], description: 'Completed — refused while a bank-details change is pending or the payment was not authorised.', hardStop: true },
   { type: 'sdlt_submitted', actor: 'either', stages: ['completed', 'post_completion'], emits: ['sdlt_submitted', 'stage_advanced'], description: 'SDLT return filed.' },
@@ -473,7 +486,10 @@ export function issueCatalogue(): MachineSpec['issues'] {
   chips: ISSUE_CHIP,
   steps: Object.fromEntries(ISSUE_KIND_SPECS.map((k) => [k.kind, issueSteps(k.kind, 'buyer').map(stepView)])),
   sellerSteps: Object.fromEntries(ISSUE_KIND_SPECS.map((k) => [k.kind, issueSteps(k.kind, 'seller').map(stepView)])),
+  ownerSteps: Object.fromEntries(ISSUE_KIND_SPECS.map((k) => [k.kind, issueSteps(k.kind, 'owner').map(stepView)])),
   eventSteps: Object.fromEntries(EVENTS_WITH_STEPS.map((e) => [e, issueSteps('other', 'buyer', e).map(stepView)])),
+  sellerEventSteps: Object.fromEntries(EVENTS_WITH_STEPS.map((e) => [e, issueSteps('other', 'seller', e).map(stepView)])),
+  ownerEventSteps: Object.fromEntries(EVENTS_WITH_STEPS.map((e) => [e, issueSteps('other', 'owner', e).map(stepView)])),
 };
   return catalogue;
 }
@@ -486,8 +502,11 @@ let forForms: Record<string, unknown> | null = null;
 export function issueCatalogueForForms(): Record<string, unknown> {
   if (forForms) return forForms;
   const c = issueCatalogue();
-  const sellerSteps = Object.fromEntries(Object.entries(c.sellerSteps).filter(([k, v]) => JSON.stringify(v) !== JSON.stringify(c.steps[k])));
-  forForms = { ...c, kinds: c.kinds.map(({ arisesFrom: _a, note: _n, overlaps: _o, stages: _s, ...k }) => k), sellerSteps };
+  // The seller's and the owner's steps only where they differ from the buyer's.
+  const differing = <T,>(mine: Record<string, T>, base: Record<string, T>) => Object.fromEntries(Object.entries(mine).filter(([k, v]) => JSON.stringify(v) !== JSON.stringify(base[k])));
+  const sellerSteps = differing(c.sellerSteps, c.steps), ownerSteps = differing(c.ownerSteps, c.steps);
+  const sellerEventSteps = differing(c.sellerEventSteps, c.eventSteps), ownerEventSteps = differing(c.ownerEventSteps, c.eventSteps);
+  forForms = { ...c, kinds: c.kinds.map(({ arisesFrom: _a, note: _n, overlaps: _o, stages: _s, ...k }) => k), sellerSteps, ownerSteps, sellerEventSteps, ownerEventSteps };
   return forForms;
 }
 

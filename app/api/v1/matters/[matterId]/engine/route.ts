@@ -66,6 +66,8 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ mat
     // Answer once the command is recorded; what it sets off (drafting, sending, acknowledging) runs after the response.
     const result = await withDeferredEffects((work) => after(work), async () => {
       if (input.type === 'request_id_check') return await svc.requestIdCheck(user.tenantId, matterId, user.userId, input.party ?? null);
+      else if (input.type === 'request_deposit') return await svc.requestDeposit(user.tenantId, matterId, user.userId);
+      else if (input.type === 'request_terms') return await svc.requestTerms(user.tenantId, matterId, user.userId);
       else if (input.type === 'request_tax_answers') return await svc.requestTaxAnswers(user.tenantId, matterId, user.userId);
       else if (input.type === 'request_proof_of_funds') return await svc.requestProofOfFunds(user.tenantId, matterId, user.userId, { noteToClient: input.noteToClient ?? null });
       else if (input.type === 'draft_report_on_title') return await svc.draftReportOnTitle(user.tenantId, matterId);
@@ -86,6 +88,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ mat
         const drafted = await svc.draftNoticeToComplete(user.tenantId, matterId);
         return { state: await svc.getState(user.tenantId, matterId), events: [], warning: 'Notice to complete drafted under Documents: check it, sign it and serve it, then record it as served.', ...drafted } as never;
       }
+      else if (input.type === 'notice_to_complete_served') return await svc.recordNoticeServed(user.tenantId, matterId, { ...input, actor: user.userId });
       else if (input.type === 'draft_completion_statement') {
         const drafted = await svc.draftCompletionStatement(user.tenantId, matterId);
         await writeAudit({ tenantId: user.tenantId, matterId, actorUserId: user.userId, actionType: 'ENGINE_DRAFT', actionStatus: 'SUCCESS', payload: { kind: 'completion_statement', documentId: (drafted as unknown as { documentId: string }).documentId } }).catch(() => {});
