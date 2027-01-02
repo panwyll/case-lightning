@@ -62,8 +62,8 @@ export function checkAnswer(sentences: Array<{ text: string; sources: string[] }
   });
 }
 
-const RerankSchema = z.object({ relevant: z.array(z.number().int()).describe('The numbers of the passages that help answer the question, most useful first. Leave out any that do not help.') });
-const AnswerSchema = z.object({
+export const RerankSchema = z.object({ relevant: z.array(z.number().int()).describe('The numbers of the passages that help answer the question, most useful first. Leave out any that do not help.') });
+export const AnswerSchema = z.object({
   notOnFile: z.boolean().describe('True when the sources do not answer the question.'),
   sentences: z.array(z.object({ text: z.string(), sources: z.array(z.string()).describe('The ids of the sources this sentence rests on, e.g. ["F2", "P1"].') })).describe('The answer, one sentence per entry. Empty when notOnFile.'),
 });

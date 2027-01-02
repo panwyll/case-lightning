@@ -3,6 +3,7 @@
  * the commands a human may issue. Everything the machine treats as automation-only
  * (search_extracted, record_chase, …) is deliberately NOT expressible here.
  */
+import { CASE_PAPERS } from './case-papers';
 import { DEED_JOB_IDS, type DeedJobId } from './deed-jobs';
 import { SCENARIO_IDS, type ScenarioId } from './case-scenarios';
 import { CASE_SHAPES } from './shapes';
@@ -128,6 +129,9 @@ export const userCommandSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('advance_returned'), amountPennies: z.number().int().nonnegative().nullish(), reference: z.string().max(120).nullish(), returnedOn: isoDate.nullish() }),
   z.object({ type: z.literal('advance_held'), until: isoDate }),
   /** A letter a step sends (letters.ts), as the person finished it. */
+  z.object({ type: z.literal('prepare_paper'), paper: z.enum(CASE_PAPERS), values: z.record(z.string().max(40), z.string().max(6000)) }),
+  z.object({ type: z.literal('lender_panel_checked'), lender: z.string().min(1).max(120), onPanel: z.union([z.boolean(), z.enum(['yes', 'no']).transform((x) => x === 'yes')]), panelNumber: z.string().max(60).nullish() }),
+  z.object({ type: z.literal('lender_submission_chased'), id: z.string().min(1).max(60), reference: z.string().max(120).nullish() }),
   z.object({ type: z.literal('send_letter'), step: z.enum(LETTER_STEPS), subject: z.string().min(1).max(200), body: z.string().min(1).max(20_000), attach: z.array(z.string().uuid()).max(20).default([]), answers: z.record(z.string().max(5000)).default({}) }),
   z.object({ type: z.literal('undertaking_given'), to: z.string().min(1).max(200), terms: z.string().min(1).max(1000) }),
   z.object({ type: z.literal('undertaking_discharged'), note: z.string().max(500).nullish() }),
@@ -236,6 +240,7 @@ export function toCommand(input: UserCommandInput, userId: string): Command | nu
     case 'draft_report_on_title':
     case 'draft_completion_statement':
     case 'draft_trust_deed':
+    case 'prepare_paper':
     case 'send_letter':
     case 'send_completion_statement':
     case 'draft_notice_to_complete':

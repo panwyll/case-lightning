@@ -115,7 +115,7 @@ export function passedChecks(input: { s: MatterState; d: DecisionState; facts: u
       if (f.titleClass === 'absolute') pass('Absolute title', [at('Class of title: absolute', null, 'absolute')]);
       if (!(f.notices ?? []).length) pass('No notices', [at('No agreed or unilateral notice; no home rights')]);
       if (!(f.pendingApplications ?? []).length) pass('No applications pending at HM Land Registry', [at('None shown on the copy')]);
-      if (f.editionDate && now.getTime() - new Date(f.editionDate).getTime() <= 30 * DAY) pass('Copies are current', [at(`Edition date ${day(f.editionDate)}, within 30 days`)]);
+      if (f.copyDate && now.getTime() - new Date(f.copyDate).getTime() <= 30 * DAY) pass('Copies are current', [at(`Taken ${day(f.copyDate)}, within 30 days`)]);
       if (f.proprietorSince && now.getTime() - new Date(f.proprietorSince).getTime() >= 182 * DAY) pass('Owned for more than six months', [at(`Registered ${day(f.proprietorSince)}`)]);
       break;
     }

@@ -13,9 +13,12 @@
  * A reply that can't be matched to exactly one open enquiry is NOT guessed — it is
  * reported for a human to file with the /ingest route.
  */
+import { titleNumberSlips, titlesHeld } from './title-numbers';
+import { paperNamed } from './papers';
 import { MIN_EXTRACTION_CONFIDENCE } from './rules';
 import type { EngineService, RunResult } from './service';
 import type { DocumentClassification, DocumentRef, EnginePorts } from './ports';
+import type { Paper } from './papers';
 import type { MatterState, SearchType } from './types';
 import { EXTERNAL } from './types';
 import { referencesMatch } from './extraction';
@@ -24,8 +27,8 @@ import { referencesMatch } from './extraction';
 export const MIN_CLASSIFICATION_CONFIDENCE = 0.8;
 
 export type IngestAction =
-  | { kind: 'search'; searchType: SearchType; recordOrderFirst: boolean }
-  | { kind: 'enquiry_reply'; enquiryId: string }
+  | { kind: 'search'; searchType: SearchType; recordOrderFirst: boolean; also?: SearchType | null }
+  | { kind: 'enquiry_reply'; enquiryId: string; /** Other letters open at the same time: the reply is read against each. */ among?: string[] }
   | { kind: 'mortgage_offer' }
   | { kind: 'title' }
   | { kind: 'title_plan' }
@@ -38,34 +41,45 @@ export type IngestAction =
   | { kind: 'survey' }
   | { kind: 'specialist_report'; forIssueId: string | null }
   | { kind: 'hmlr_requisition' }
+  | { kind: 'paper'; paper: Paper }
   | { kind: 'skip'; reason: string };
 
 /** Pure: decide what to do with a classified document given the matter's projected state. */
 export function routeClassification(state: MatterState, c: DocumentClassification): IngestAction {
   if (!state.enrolled) return { kind: 'skip', reason: 'matter not enrolled in the engine' };
   if (state.manualHandling.required) return { kind: 'skip', reason: `matter is in manual handling (${state.manualHandling.reason ?? 'unspecified'})` };
-  if (c.confidence < MIN_CLASSIFICATION_CONFIDENCE) return { kind: 'skip', reason: `classification confidence ${c.confidence.toFixed(2)} below ${MIN_CLASSIFICATION_CONFIDENCE}: ${c.reason}` };
+  // A paper filed beside the title moves nothing on by itself: a fair idea of what it is will do.
+  if (c.confidence < (c.role === 'supporting_document' ? 0.6 : MIN_CLASSIFICATION_CONFIDENCE)) return { kind: 'skip', reason: `classification confidence ${c.confidence.toFixed(2)} below ${MIN_CLASSIFICATION_CONFIDENCE}: ${c.reason}` };
 
   switch (c.role) {
     case 'search': {
       if (!c.searchType) return { kind: 'skip', reason: 'search result but the search type could not be determined' };
       const sr = state.searches[c.searchType];
       if (sr && sr.status !== 'ordered') return { kind: 'skip', reason: `${c.searchType} search already ${sr.status}: file manually if this is a re-issued result` };
-      return { kind: 'search', searchType: c.searchType, recordOrderFirst: !sr };
+      return { kind: 'search', searchType: c.searchType, recordOrderFirst: !sr, ...(c.alsoSearchType && (state.searches[c.alsoSearchType]?.status ?? 'ordered') === 'ordered' ? { also: c.alsoSearchType } : {}) };
     }
     case 'enquiry_reply': {
       const open = Object.values(state.enquiries).filter((q) => q.status === 'raised');
       if (open.length === 0) return { kind: 'skip', reason: 'reply received but no enquiry is awaiting one' };
+      // Several letters out and a numbered set of replies: its numbers are its own, so what each reply says decides which letter it answers.
+      if (open.length > 1 && (c.enquiryReferences.length > 1 || !open.some((q) => c.enquiryReferences.some((ref) => referencesMatch(ref, q.enquiryId))))) return { kind: 'enquiry_reply', enquiryId: open[0].enquiryId, among: open.map((q) => q.enquiryId) };
       const matched = open.filter((q) => c.enquiryReferences.some((ref) => referencesMatch(ref, q.enquiryId)));
       if (matched.length === 1) return { kind: 'enquiry_reply', enquiryId: matched[0].enquiryId };
-      if (matched.length === 0 && open.length === 1 && c.enquiryReferences.length === 0) return { kind: 'enquiry_reply', enquiryId: open[0].enquiryId };
+      if (matched.length === 0 && open.length === 1) return { kind: 'enquiry_reply', enquiryId: open[0].enquiryId };
       return { kind: 'skip', reason: `could not match the reply to exactly one open enquiry (references: ${c.enquiryReferences.join(', ') || 'none'}; open: ${open.map((q) => q.enquiryId).join(', ')})` };
     }
     case 'mortgage_offer':
       if (!state.hasLender) return { kind: 'skip', reason: 'mortgage offer received on a cash purchase' };
       if (state.mortgage.status === 'flagged') return { kind: 'skip', reason: 'a mortgage decision is pending' };
       return { kind: 'mortgage_offer' };
+    case 'paper':
+      if (!c.paper) return { kind: 'skip', reason: 'one of the later papers, but not clear which' };
+      return { kind: 'paper', paper: c.paper };
     case 'title':
+      // After the application is lodged, a register is the new one: it is checked, not reported on.
+      if (state.postCompletion.ap1SubmittedAt && !state.postCompletion.ap1ConfirmedAt) return { kind: 'paper', paper: 'NEW_REGISTER' };
+      // A second title is read beside the first, whatever stage the first one's review has reached.
+      if (c.titleNumber && state.title.facts?.titleNumber && titleNumberSlips(c.titleNumber, [...titlesHeld(state)]).unknown.length) return { kind: 'title' };
       if (state.title.status === 'flagged') return { kind: 'skip', reason: 'a title decision is pending' };
       if (state.reportOnTitle.status === 'sent') return { kind: 'skip', reason: 'report on title already sent' };
       return { kind: 'title' };
@@ -91,7 +105,7 @@ export function routeClassification(state: MatterState, c: DocumentClassificatio
       if (!state.postCompletion.ap1SubmittedAt || state.postCompletion.ap1ConfirmedAt) return { kind: 'skip', reason: 'a Land Registry requisition arrived but no application is pending' };
       return { kind: 'hmlr_requisition' };
     case 'specialist_report': {
-      if (state.survey.status === 'not_started') return { kind: 'skip', reason: 'a specialist report arrived but no survey is on file' };
+      if (state.exchange.exchangedAt) return { kind: 'skip', reason: 'contracts exchanged: a specialist report now is manual handling' };
       const open = Object.values(state.issues).filter((i) => i.kind === 'survey_further_investigation' && (i.status === 'open' || i.status === 'negotiating'));
       // One open further-investigation issue → the report is for it; several → a person links it (the route accepts forIssueId).
       return { kind: 'specialist_report', forIssueId: open.length === 1 ? open[0].id : null };
@@ -117,6 +131,20 @@ export interface IngestReport {
   classification: DocumentClassification | null;
   action: IngestAction;
   result: RunResult | null;
+}
+
+/**
+ * A file whose own name settles what it is, where the reader wavers between two: a search company's report is the
+ * environmental search, an index map result and a copy of an old deed are papers beside the title.
+ */
+export function asNamed(fileName: string | null | undefined, c: DocumentClassification): DocumentClassification {
+  const n = (fileName ?? '').toLowerCase().replace(/[^a-z0-9]+/g, ' ');
+  if (/\b(groundsure|envirosearch|envirocheck|homecheck)\b/.test(n) && ['specialist_report', 'supporting_document', 'search', 'other'].includes(c.role)) return { ...c, role: 'search', searchType: 'ENVIRONMENTAL', alsoSearchType: null, confidence: Math.max(c.confidence, 0.95) };
+  if (c.role === 'contract' && /\btransfer\b/.test(n) && !/\bcontract\b/.test(n)) return { ...c, role: 'paper', paper: paperNamed(fileName) ?? 'DRAFT_TRANSFER' };
+  if (/\bta ?13\b/.test(n) && c.role !== 'paper') return { ...c, role: 'paper', paper: 'TA13' };
+  if (/\b(index map|sim search)\b/.test(n) && (c.role === 'search' || c.role === 'other')) return { ...c, role: 'supporting_document', searchType: null, confidence: Math.max(c.confidence, 0.95) };
+  if (/\bofficial copy (conveyance|transfer|deed|assignment|assent|charge)\b|\b(conveyance|transfer) (dated )?(\d{1,2} )?(\w+ )?1[89]\d\d\b/.test(n) && c.role === 'title') return { ...c, role: 'supporting_document' };
+  return c;
 }
 
 /** Classify + route + run. Best-effort at the call site; throws only on programmer error. */
@@ -145,8 +173,11 @@ export async function ingestDocument(svc: EngineService, ports: EnginePorts, ten
   // describes an offer, a title or a search is not that document: the document is its attachment,
   // and the words are read as a note.
   if (doc.docType === 'EMAIL' && !EMAIL_BODY_ROLES.has(classification.role)) classification = { ...classification, role: 'other' };
+  if (doc.docType !== 'EMAIL') classification = asNamed(doc.fileName, classification);
   const action = routeClassification(state, classification);
   const result = await runAction(svc, tenantId, matterId, doc.id, action);
+  // A reply that deals with none of the letters we have out is for a person to place.
+  if (action.kind === 'enquiry_reply' && action.among && !result?.events.length) return { documentId: doc.id, classification, action: { kind: 'skip', reason: 'the replies do not deal with any enquiry awaiting one' }, result: null };
   return { documentId: doc.id, classification, action, result };
 }
 
@@ -156,9 +187,15 @@ export async function runAction(svc: EngineService, tenantId: string, matterId: 
       if (action.recordOrderFirst) {
         await svc.run(tenantId, matterId, { type: 'record_search_ordered', actor: EXTERNAL, searchType: action.searchType, provider: 'unknown (result arrived without a recorded order)' });
       }
+      if (action.also) {
+        const first = await svc.searchReturned(tenantId, matterId, action.searchType, documentId);
+        const now = await svc.getState(tenantId, matterId);
+        if (!now.searches[action.also]) await svc.run(tenantId, matterId, { type: 'record_search_ordered', actor: EXTERNAL, searchType: action.also, provider: 'unknown (result arrived without a recorded order)' });
+        return (await svc.searchReturned(tenantId, matterId, action.also, documentId)) ?? first;
+      }
       return svc.searchReturned(tenantId, matterId, action.searchType, documentId);
     case 'enquiry_reply':
-      return svc.enquiryReplyReceived(tenantId, matterId, action.enquiryId, documentId);
+      return action.among ? svc.repliesReceived(tenantId, matterId, action.among, documentId) : svc.enquiryReplyReceived(tenantId, matterId, action.enquiryId, documentId);
     case 'mortgage_offer':
       return svc.mortgageOfferReceived(tenantId, matterId, documentId);
     case 'title':
@@ -183,6 +220,8 @@ export async function runAction(svc: EngineService, tenantId: string, matterId: 
       return svc.specialistReportReceived(tenantId, matterId, documentId, action.forIssueId);
     case 'hmlr_requisition':
       return svc.hmlrRequisitionReceived(tenantId, matterId, documentId);
+    case 'paper':
+      return svc.paperReceived(tenantId, matterId, documentId, action.paper);
     case 'skip':
       return null;
   }

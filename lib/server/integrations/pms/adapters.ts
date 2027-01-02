@@ -53,11 +53,13 @@ export interface PmsConnectionRow {
   practiceAreas: string[];
   writeback: PmsWritebackOptions;
   createCases: boolean;
+  /** What the firm's own tasks mean here (../intouch/task-steps.ts); approved before it is used. */
+  taskMap: Record<string, string>;
 }
 
 export async function pmsConnection(tenantId: string, system: PmsSystemKey): Promise<PmsConnectionRow | null> {
-  const r = await runAsSystem(() => queryOne<{ status: PmsConnectionRow['status']; status_detail: string | null; account_name: string | null; connected_at: Date | null; last_sync_at: Date | null; last_sync_detail: PmsSyncSummary | null; practice_areas: string[] | null; documents_writeback: boolean; notes_writeback: boolean; emails_writeback: boolean; tasks_writeback: boolean; create_cases: boolean }>(
-    `select status, status_detail, account_name, connected_at, last_sync_at, last_sync_detail, practice_areas, documents_writeback, notes_writeback, emails_writeback, tasks_writeback, create_cases
+  const r = await runAsSystem(() => queryOne<{ status: PmsConnectionRow['status']; status_detail: string | null; account_name: string | null; connected_at: Date | null; last_sync_at: Date | null; last_sync_detail: PmsSyncSummary | null; practice_areas: string[] | null; task_map: Record<string, string> | null; documents_writeback: boolean; notes_writeback: boolean; emails_writeback: boolean; tasks_writeback: boolean; create_cases: boolean }>(
+    `select status, status_detail, account_name, connected_at, last_sync_at, last_sync_detail, practice_areas, documents_writeback, notes_writeback, emails_writeback, tasks_writeback, create_cases, to_jsonb(pms_connection)->'task_map' as task_map
        from pms_connection where tenant_id = $1 and system = $2`, [tenantId, system])).catch(() => null);
   if (!r) return null;
   return {
@@ -66,7 +68,12 @@ export async function pmsConnection(tenantId: string, system: PmsSystemKey): Pro
     practiceAreas: r.practice_areas ?? [],
     writeback: { documents: r.documents_writeback, notes: r.notes_writeback, emails: r.emails_writeback, tasks: r.tasks_writeback },
     createCases: r.create_cases,
+    taskMap: r.task_map ?? {},
   };
+}
+
+export async function setPmsTaskMap(tenantId: string, system: PmsSystemKey, map: Record<string, string>): Promise<void> {
+  await runAsSystem(() => query(`update pms_connection set task_map = $3::jsonb, updated_at = now() where tenant_id = $1 and system = $2`, [tenantId, system, JSON.stringify(map)]));
 }
 
 export async function setPmsConnectionMeta(tenantId: string, system: PmsSystemKey, meta: { accountId?: string | null; accountName?: string | null; connectedBy?: string | null; practiceAreas?: string[]; writeback?: Partial<PmsWritebackOptions>; createCases?: boolean }): Promise<void> {
@@ -113,6 +120,9 @@ export class PgPmsWritebackStore implements PmsWritebackStore {
     const c = await pmsConnection(tenantId, system);
     return c?.status === 'CONNECTED' ? c.writeback : { documents: false, notes: false, emails: false, tasks: false };
   }
+  async taskMap(tenantId: string, system: PmsSystemKey): Promise<Record<string, string>> {
+    return (await pmsConnection(tenantId, system))?.taskMap ?? {};
+  }
   async outgoingDocuments(tenantId: string, matterId: string) {
     return runAsSystem(() => query<{ id: string; fileName: string; docType: string | null }>(
       `select id, file_name as "fileName", doc_type as "docType" from document
@@ -129,12 +139,12 @@ export class PgPmsWritebackStore implements PmsWritebackStore {
     await this.mark(tenantId, system, matterId, 'document_out', documentId, externalId);
     await runAsSystem(() => query(`insert into pms_applied (tenant_id, system, matter_id, kind, external_id, detail) values ($1,$2,$3,'document',$4,'written by CONVEYi') on conflict do nothing`, [tenantId, system, matterId, externalId]));
   }
-  async unnotedEvents(tenantId: string, system: PmsSystemKey, matterId: string, types: string[]): Promise<EngineEvent[]> {
+  async unnotedEvents(tenantId: string, system: PmsSystemKey, matterId: string, types: string[], kind: 'note_out' | 'step_out' = 'note_out'): Promise<EngineEvent[]> {
     const rows = await runAsSystem(() => query<{ id: string; seq: string; type: string; actor: string; payload: Record<string, unknown>; created_at: Date }>(
       `select e.id, e.seq::text as seq, e.type, e.actor, e.payload, e.created_at from matter_event e
         where e.tenant_id = $1 and e.matter_id = $2 and e.type = any($3::text[])
-          and not exists (select 1 from pms_applied a where a.tenant_id = $1 and a.system = $4 and a.kind = 'note_out' and a.external_id = e.id::text)
-        order by e.seq limit 50`, [tenantId, matterId, types, system]));
+          and not exists (select 1 from pms_applied a where a.tenant_id = $1 and a.system = $4 and a.kind = $5 and a.external_id = e.id::text)
+        order by e.seq limit 200`, [tenantId, matterId, types, system, kind]));
     return rows.map((r) => ({ id: r.id, seq: Number(r.seq), type: r.type, actor: r.actor, payload: r.payload, createdAt: r.created_at.toISOString(), tenantId, matterId }) as unknown as EngineEvent);
   }
   async outgoingEmails(tenantId: string, system: PmsSystemKey, matterId: string) {
@@ -275,6 +285,9 @@ export class PgPmsMirrorStore implements PmsMirrorStore {
   }
   async markSeen(tenantId: string, system: PmsSystemKey, matterId: string | null, kind: string, externalId: string, detail?: string | null): Promise<void> {
     await runAsSystem(() => query(`insert into pms_applied (tenant_id, system, matter_id, kind, external_id, detail) values ($1,$2,$3,$4,$5,$6) on conflict do nothing`, [tenantId, system, matterId, kind, externalId, detail ?? null]));
+  }
+  async forget(tenantId: string, system: PmsSystemKey, kind: 'task_in', externalId: string): Promise<void> {
+    await runAsSystem(() => query(`delete from pms_applied where tenant_id = $1 and system = $2 and kind = $3 and external_id = $4`, [tenantId, system, kind, externalId]));
   }
   async mattersWatermark(tenantId: string, system: PmsSystemKey): Promise<string | null> {
     const r = await runAsSystem(() => queryOne<{ matters_since: Date | null }>(`select matters_since from pms_connection where tenant_id = $1 and system = $2`, [tenantId, system]));

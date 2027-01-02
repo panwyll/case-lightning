@@ -1,4 +1,5 @@
 'use client';
+import { settledElsewhere } from './settled';
 import { useState } from 'react';
 import { BusyButton } from './BusyButton';
 import { IssueReview, StepReview, WaitReview } from './StepReview';
@@ -32,7 +33,7 @@ export function EscalationPanel({ api, detail, target, onDone }: { api: Api; det
     setErr(null);
     try { await work(); } catch (e: unknown) {
       // Dealt with already, in another tab or by the work itself: it just goes.
-      if ((e as { status?: number })?.status !== 409) { setErr(e instanceof Error ? e.message : 'It was unsuccessful.'); return false; }
+      if (!settledElsewhere(e)) { setErr(e instanceof Error ? e.message : 'It was unsuccessful.'); return false; }
     }
     window.dispatchEvent(new Event('conveyi:counts'));
     onDone(word);

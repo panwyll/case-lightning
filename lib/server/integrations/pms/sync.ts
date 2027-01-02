@@ -19,6 +19,8 @@ import type { EngineService } from '../../engine/service';
 import { routeClassification, runAction } from '../../engine/ingest';
 import { SYSTEM } from '../../engine/types';
 import { hintFor, notForTheReader } from '../intouch/sync';
+import { mappingApproved } from '../intouch/task-steps';
+import { applyTicks } from '../task-ticks';
 import { isConveyancing } from './mapping';
 import { writeBackToPms, type PmsWritebackStore } from './writeback';
 import type { PmsApi, PmsDocument, PmsMatter, PmsParty, PmsStaff, PmsSyncSummary, PmsSystemKey } from './types';
@@ -36,8 +38,10 @@ export interface PmsMirrorStore {
   /** Mirror a document with its bytes (`fetchBytes` is called only for a new one). */
   upsertDocument(tenantId: string, system: PmsSystemKey, matterId: string, d: PmsDocument, fetchBytes: () => Promise<{ bytes: Buffer; mimeType: string | null; fileName: string | null }>): Promise<{ documentId: string; created: boolean }>;
   staffToUser(tenantId: string, staff: PmsStaff | null): Promise<string | null>;
-  seen(tenantId: string, system: PmsSystemKey, kind: 'document' | 'status_in', externalId: string): Promise<boolean>;
-  markSeen(tenantId: string, system: PmsSystemKey, matterId: string | null, kind: 'document' | 'status_in', externalId: string, detail?: string | null): Promise<void>;
+  seen(tenantId: string, system: PmsSystemKey, kind: 'document' | 'status_in' | 'task_in', externalId: string): Promise<boolean>;
+  markSeen(tenantId: string, system: PmsSystemKey, matterId: string | null, kind: 'document' | 'status_in' | 'task_in', externalId: string, detail?: string | null): Promise<void>;
+  /** A task unticked there: read again if it is ticked again. */
+  forget?(tenantId: string, system: PmsSystemKey, kind: 'task_in', externalId: string): Promise<void>;
   mattersWatermark(tenantId: string, system: PmsSystemKey): Promise<string | null>;
   setMattersWatermark(tenantId: string, system: PmsSystemKey, iso: string): Promise<void>;
   /** Every open mirrored matter: their documents are read on every sync, whether the matter changed or not. */
@@ -92,6 +96,7 @@ export async function syncPms(deps: PmsSyncDeps, tenantId: string, opts: { full?
   for (const ref of opts.mattersOnly ? [] : await deps.store.mirrors(tenantId, system)) {
     try {
       await syncDocuments(deps, tenantId, ref, out);
+      await syncTasks(deps, tenantId, ref, out);
       await pushWriteback(deps, tenantId, ref, out);
     } catch (err) {
       out.errors.push(`matter ${ref.externalId}: ${(err as Error).message}`);
@@ -173,6 +178,22 @@ export async function syncDocuments(deps: PmsSyncDeps, tenantId: string, ref: Pm
       out.errors.push(`document ${d.name}: ${(err as Error).message}`);
     }
   }
+}
+
+/** The tasks the firm has ticked there, each read once onto the case through its approved task mapping (../task-ticks.ts). Tasks CONVEYi made there are decided here, never by ticking them. */
+export async function syncTasks(deps: PmsSyncDeps, tenantId: string, ref: PmsMirrorRef, out: PmsSyncSummary): Promise<void> {
+  const system = deps.api.system, store = deps.store;
+  const map = (await store.writeback?.taskMap?.(tenantId, system)) ?? {};
+  if (!mappingApproved(map)) return;
+  const tasks = (await deps.api.listTasks(ref.externalId)).filter((t) => !/^CONVEYi:/.test(t.name));
+  out.tasksIn = (out.tasksIn ?? 0) + await applyTicks({
+    engine: deps.engine, systemUserId: deps.systemUserId, source: deps.label, log: deps.log,
+    store: {
+      seen: (id) => store.seen(tenantId, system, 'task_in', id),
+      markSeen: (id, name) => store.markSeen(tenantId, system, ref.matterId, 'task_in', id, name),
+      forget: async (id) => { await store.forget?.(tenantId, system, 'task_in', id); },
+    },
+  }, tenantId, ref.matterId, tasks, map);
 }
 
 async function read(deps: PmsSyncDeps, tenantId: string, matterId: string, documentId: string, d: PmsDocument, out: PmsSyncSummary): Promise<void> {

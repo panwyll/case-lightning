@@ -1,6 +1,7 @@
 'use client';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { DecisionCard, DECISION_CSS } from './DecisionCard';
+import { settledElsewhere } from './settled';
 import { DecisionPanel } from './DecisionPanel';
 import { PreviewSend } from './SendPreview';
 import { ChevronRight } from '@/app/shared/icons';
@@ -71,7 +72,7 @@ export function DecisionFeed({ api, matterId, compact = false, limit = 200, onCo
     steady.mark(eventId, words[0], true);
     try { await run(); }
     catch (e: unknown) {
-      if ((e as { status?: number })?.status !== 409) { steady.unmark(eventId); setQuickErr({ id: eventId, text: e instanceof Error ? e.message : 'It was unsuccessful.' }); return false; }
+      if (!settledElsewhere(e)) { steady.unmark(eventId); setQuickErr({ id: eventId, text: e instanceof Error ? e.message : 'It was unsuccessful.' }); return false; }
     }
     steady.mark(eventId, words[1]);
     return true;

@@ -49,7 +49,12 @@ export async function runCrossChecks(tenantId: string, matterId: string): Promis
   // One issue per mismatching check, tagged so it can be found again; closed when the documents agree.
   const open = Object.values(state.issues).filter((i) => i.kind === 'document_mismatch' && (i.status === 'open' || i.status === 'negotiating'));
   for (const r of results) {
-    const existing = open.find((i) => i.title.includes(ISSUE_TAG(r.check)));
+    let existing = open.find((i) => i.title.includes(ISSUE_TAG(r.check)));
+    // Another document has changed what disagrees: the issue says what is wrong now, not what was wrong first. One somebody is working on is left as it is.
+    if (r.status === 'mismatch' && existing && existing.status === 'open' && !existing.enquiryIds.length && !(existing.detail ?? '').startsWith(r.message)) {
+      await svc.run(tenantId, matterId, { type: 'withdraw_issue', actor: SYSTEM, issueId: existing.id, reason: 'Replaced: another document has come in and the comparison was made again.' });
+      existing = undefined;
+    }
     if (r.status === 'mismatch' && !existing) {
       await svc.run(tenantId, matterId, { type: 'raise_issue', actor: SYSTEM, kind: 'document_mismatch', title: `${r.label} differs between documents ${ISSUE_TAG(r.check)}`, detail: `${r.message}\n${r.values.map((v) => `${v.source}${v.page ? ` p.${v.page}` : ''}: ${v.value}`).join('\n')}`, gate: 'exchange', severity: 'warning' }).catch(() => {});
     } else if (r.status === 'match' && existing) {

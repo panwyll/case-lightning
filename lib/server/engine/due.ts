@@ -20,7 +20,24 @@ import { contractAmended, contractQueries, deedOfTrustApplies, deedsReadyToSign,
 import { moneyOf, position, pounds, poundsShort, ROLE_LABEL } from './money';
 import { allDischarged, anythingCharged } from './charges';
 import { viaWords } from './lender-route';
+import { tickedWaits } from './case-system-steps';
+import { searchName } from './proposal-words';
 import { subtractWorkingDays, addWorkingDays, workingDaysBetween, EW_CALENDAR } from './working-days';
+
+/** What a wait the firm has ticked as in asks for here: its paper, or its record. */
+const ARRIVED: Record<string, { title: string; lane: string }> = {
+  terms: { title: 'Record agreement to terms of engagement', lane: 'id_aml' }, id_check: { title: 'File ID/AML check result', lane: 'id_aml' }, proof_of_funds: { title: 'Record source of funds sign-off', lane: 'proof_of_funds' },
+  property_forms: { title: 'File property forms', lane: 'property_forms' }, management_pack: { title: 'File management pack', lane: 'leasehold' }, survey: { title: 'File survey', lane: 'survey' }, contract_pack: { title: 'File contract pack', lane: 'exchange' },
+  mortgage_offer: { title: 'File mortgage offer', lane: 'mortgage' }, deposit: { title: 'Record deposit received', lane: 'exchange' }, redemption: { title: 'Record redemption figure', lane: 'redemption' }, insurance: { title: 'Record buildings insurance', lane: 'pre_completion_checks' },
+  completion_information: { title: 'Record completion information (TA13)', lane: 'completion' }, client_decision: { title: 'Record authority to exchange', lane: 'exchange' }, discharge: { title: 'Record discharge (DS1)', lane: 'registration' },
+  transfer_deed: { title: 'Record dated transfer (TR1)', lane: 'registration' }, lender_consent: { title: "Record lender's consent", lane: 'lender_consent' }, seller_discharge: { title: "Record seller's discharge (DS1)", lane: 'registration' }, registration: { title: 'Record registration', lane: 'registration' }, search: { title: 'File search result', lane: 'searches' }, enquiry: { title: 'File replies to enquiries', lane: 'enquiries' },
+  funds: { title: 'Record completion money received', lane: 'completion' },
+};
+function arrivedTitle(s: MatterState, key: string, subject: string): string {
+  if (key === 'search') return `File ${searchName(subject).replace(/^the /, '')} result`;
+  if (key === 'funds') return subject === 'lender' ? 'Record mortgage advance received' : subject === 'client' ? 'Record completion money received from client' : 'Record completion money received';
+  return ARRIVED[key]?.title ?? 'Record what was received';
+}
 
 export interface DueStep {
   key: string;
@@ -62,6 +79,12 @@ function moneySteps(s: MatterState): DueStep[] {
 
 /** How this lender takes the certificate of title: as its instructions say, else as the directory does. */
 export const certificateBy = (s: MatterState) => s.lenderInstructions?.certificateVia ?? s.lenderRequirements?.dealing?.certificateVia ?? null;
+
+/** A report entered on the lender's portal that is still an open question on the case. */
+/** The issue a report to the lender is about is titled with or without "Report to lender". */
+const reportOf = (title: string): string => title.replace(/^Report to lender: /i, '').toLowerCase();
+const awaitsLender = (s: MatterState, title: string): boolean => title.startsWith('Report to lender') && Object.values(s.issues).some((i) => (i.status === 'open' || i.status === 'negotiating') && reportOf(i.title) === reportOf(title));
+const openIssueTitled = (s: MatterState, start: string): boolean => Object.values(s.issues).some((i) => i.status !== 'resolved' && i.title.startsWith(start));
 
 export function dueSteps(s: MatterState, now: Date = new Date()): DueStep[] {
   if (!s.enrolled) return [];
@@ -145,6 +168,8 @@ export function dueSteps(s: MatterState, now: Date = new Date()): DueStep[] {
     add({ key: 'official_copies', lane: 'title', title: s.deedJob === 'first_registration' ? 'File epitome of title' : notLand(s) ? 'File proof of ownership and pitch agreement' : 'File official copies from HM Land Registry' });
   if (seller && p.hasExchange && atLeast('pre_contract') && !s.contractPack.sentAt && s.propertyForms.status === 'received' && s.title.status !== 'awaiting')
     add({ key: 'contract_pack', lane: 'exchange', title: "Send contract pack to buyer's solicitor" });
+  if (seller && p.hasExchange && atLeast('pre_contract') && !s.contractPack.sentAt && !s.readiness.contractDocumentId && s.title.status !== 'awaiting' && !notLand(s) && !exchanged)
+    add({ key: 'draft_contract', lane: 'exchange', title: 'Prepare draft contract' });
   if (tt === 'leasehold_sale' && atLeast('pre_contract') && s.managementPack.status === 'not_started')
     add({ key: 'management_pack_sale', lane: 'leasehold', title: 'Request management pack (LPE1) from managing agent' });
   if (seller && s.contractPack.sentAt && atLeast('contract_review') && !s.readiness.contractApprovedAt && !exchanged)
@@ -171,6 +196,15 @@ export function dueSteps(s: MatterState, now: Date = new Date()): DueStep[] {
     add({ key: 'signed_contract_out', lane: 'exchange', title: `Send signed contract to ${buyer ? 'seller' : 'buyer'}'s solicitor`, dueDate: day(new Date(s.exchange.exchangedAt!)) });
   // ── The lender, where it is not written to by email: entered on its portal ──
   for (const x of Object.values(s.lenderSubmissions ?? {})) if (!x.doneAt) add({ key: `lender_submission:${x.id}`, lane: 'mortgage', title: `${x.title} (${viaWords(x.via)})` });
+  // A report the lender has not answered: asked for again on the same portal every five working days until its reply is recorded.
+  for (const x of Object.values(s.lenderSubmissions ?? {})) {
+    if (!x.doneAt || completed || !awaitsLender(s, x.title)) continue;
+    const next = addWorkingDays(new Date(x.chasedAt ?? x.doneAt), 5, EW_CALENDAR);
+    if (now >= next) add({ key: `lender_chase:${x.id}`, lane: 'mortgage', title: `Chase lender for reply: ${x.title.replace(/^Report to lender: /, '')} (${viaWords(x.via)})`, dueDate: day(next) });
+  }
+  // Whether we may act for this lender at all, before the work is done for it.
+  if (s.hasLender && !deedOnly && !s.placement && !exchanged && !completed && !s.lenderPanel && !s.lenderRequirements?.dealing?.panelNumber && !openIssueTitled(s, 'Separate representation'))
+    add({ key: 'lender_panel', lane: 'mortgage', title: `Confirm firm is on lender's panel${s.mortgage.facts?.lender && s.mortgage.facts.lender !== 'unknown' ? `: ${s.mortgage.facts.lender}` : ''}` });
   // Completion missed or moved with the advance in: lenders want it back, or agreement to hold it.
   if ((s.completion.receivedFrom ?? []).includes('lender') && !completed && !s.completion.paymentSent && s.advance?.receivedAt && (s.advance.heldUntil ?? '') < now.toISOString().slice(0, 10) && (!!s.advance.movedAt || (!!completionDate && completionDate.slice(0, 10) < now.toISOString().slice(0, 10)))) {
     const from = s.advance.movedAt ?? completionDate!, days = s.lenderRequirements?.dealing?.returnDays;
@@ -264,7 +298,7 @@ export function dueSteps(s: MatterState, now: Date = new Date()): DueStep[] {
 
   // The final bill, before anything is taken from client money for fees and before the file closes (SRA Accounts Rules 4.3).
   // It goes with the completion statement, whose figures it makes up.
-  if ((completed || (s.completion.statementGeneratedAt && ['exchanged', 'pre_completion'].includes(s.stage))) && !s.finalBill) add({ key: 'final_bill', lane: 'completion', title: completed ? 'Record final bill sent to client' : 'Record bill sent to client' });
+  if ((completed || (s.completion.statementGeneratedAt && ['exchanged', 'pre_completion'].includes(s.stage))) && !s.finalBill) add({ key: 'final_bill', lane: 'completion', title: completed ? 'Send final bill to client' : 'Send bill to client' });
 
   // ── After registration (theme H): the new register read; a requisition that cannot be met in time ──
   const wrongTitle = !!s.postCompletion.registeredTitle && !!s.title.facts?.titleNumber && s.postCompletion.registeredTitle.replace(/\s/g, '') !== s.title.facts.titleNumber.replace(/\s/g, '').toUpperCase();
@@ -301,5 +335,10 @@ export function dueSteps(s: MatterState, now: Date = new Date()): DueStep[] {
     add({ key: 'notice_of_assignment', lane: 'leasehold', title: 'Serve notice of assignment on landlord' });
   if (s.stage === 'post_completion' && !closeProblem(s))
     add({ key: 'close_file', lane: 'registration', title: 'Close file' });
+  // What the case waits for and the firm's own case system says is in: filed or recorded here, not chased.
+  for (const t of tickedWaits(s)) {
+    const key = `arrived:${t.key}:${t.subject}`;
+    add({ key, lane: ARRIVED[t.key]?.lane ?? 'exchange', title: arrivedTitle(s, t.key, t.subject) });
+  }
   return out;
 }

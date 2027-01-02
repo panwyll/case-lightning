@@ -52,7 +52,7 @@ export const surveyNeedsAdvice = (f: SurveyFacts): boolean => f.confidence > 0 &
 
 /** The specialist a recommendation needs, by what it is about: so ten sentences about damp are one damp specialist. */
 const SPECIALISTS: Array<[RegExp, string]> = [
-  [/level\s*3|building survey|full structural survey/i, 'Level 3 building survey'],
+  [/\b(obtain|commission|arrange|instruct|recommend(ed)?|advise)\b[^.]{0,40}\b(level\s*3|building survey|full structural survey)/i, 'Level 3 building survey'],
   [/asbestos/i, 'Asbestos surveyor'],
   [/\b(drain|drainage|cctv|sewer)/i, 'Drainage (CCTV) survey'],
   [/\b(gas|boiler|heating|hot water|cylinder|flue|hetas|wood ?burn|stove)/i, 'Gas and heating engineer'],
@@ -66,13 +66,24 @@ const SPECIALISTS: Array<[RegExp, string]> = [
 export function specialistFor(r: Pick<SurveyRecommendation, 'text' | 'specialist'>): string {
   const hay = `${r.specialist ?? ''} ${r.text}`;
   for (const [re, label] of SPECIALISTS) if (re.test(hay)) return label;
-  return r.specialist?.trim() ? r.specialist.trim().replace(/^./, (c) => c.toUpperCase()) : 'Specialist';
+  return r.specialist?.trim() ? r.specialist.trim().replace(/^./, (c) => c.toUpperCase()) : 'Other points';
 }
 /** Further-investigation recommendations grouped by the specialist who would do them. */
+/** The same point made twice, in the report's summary and again in its body: most of the shorter one's words are in the longer. */
+const words = (t: string) => new Set(t.toLowerCase().match(/[a-z]{4,}/g) ?? []);
+function once(items: SurveyRecommendation[]): SurveyRecommendation[] {
+  const kept: SurveyRecommendation[] = [];
+  for (const r of [...items].sort((a, b) => b.text.length - a.text.length)) {
+    const w = words(r.text);
+    if (w.size && kept.some((k) => { const kw = words(k.text); return [...w].filter((x) => kw.has(x)).length / w.size >= 0.45; })) continue;
+    kept.push(r);
+  }
+  return items.filter((r) => kept.includes(r));
+}
 export function investigationGroups(recs: SurveyRecommendation[]): Array<{ specialist: string; items: SurveyRecommendation[]; urgent: boolean }> {
   const by = new Map<string, SurveyRecommendation[]>();
   for (const r of recs.filter((x) => x.furtherInvestigation && x.code !== 'UNREAD')) by.set(specialistFor(r), [...(by.get(specialistFor(r)) ?? []), r]);
-  return [...by.entries()].map(([specialist, items]) => ({ specialist, items, urgent: items.some((r) => r.rating === 3 || (r.rating == null && r.severity === 'high')) }));
+  return [...by.entries()].map(([specialist, all]) => [specialist, once(all)] as const).map(([specialist, items]) => ({ specialist, items, urgent: items.some((r) => r.rating === 3 || (r.rating == null && r.severity === 'high')) }));
 }
 export const investigationTitle = (specialist: string) => `Further investigation: ${specialist}`;
 

@@ -17,3 +17,19 @@ export const CGT_QUESTIONS: Array<{ key: string; q: string }> = [
   { key: 'mainResidenceThroughout', q: 'Has it been your only or main home for the whole time you have owned it?' },
   { key: 'ukResident', q: 'Are you UK resident for tax?' },
 ];
+
+/** For the return itself: HMRC asks for the first buyer's National Insurance number and date of birth. Left blank, we ask for them later. */
+export const SDLT_IDENTITY: Array<{ key: 'name' | 'niNumber' | 'born'; q: string; type: 'text' | 'date' }> = [
+  { key: 'name', q: "One buyer's full name", type: 'text' },
+  { key: 'niNumber', q: 'Their National Insurance number', type: 'text' },
+  { key: 'born', q: 'Their date of birth', type: 'date' },
+];
+/** HMRC's format, never one of its temporary TN numbers. */
+export const isNiNumber = (v: string): boolean => /^(?!TN|BG|GB|KN|NK|NT|ZZ)[A-CEGHJ-PR-TW-Z][A-CEGHJ-NPR-TW-Z]\d{6}[A-D]$/.test(v.replace(/\s/g, '').toUpperCase());
+/** Why the identity answers cannot go: all three or none, and a number in the right form. */
+export function identityProblem(x: Partial<Record<'name' | 'niNumber' | 'born', string>>): string | null {
+  const given = SDLT_IDENTITY.filter((q) => x[q.key]?.trim()).length;
+  if (!given) return null;
+  if (given < SDLT_IDENTITY.length) return 'Enter the name, National Insurance number and date of birth, or leave all three blank.';
+  return isNiNumber(x.niNumber!) ? null : 'Check the National Insurance number. It is two letters, six numbers and a letter.';
+}

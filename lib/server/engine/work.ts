@@ -39,6 +39,7 @@ import { escalationTarget, escalationTitle } from './escalation';
 import { sendPlan } from './send-preview';
 import { ENGINE_ACTION_LABEL, ENGINE_ACTION_SUBJECTS, openIssues, openWaits, pendingDecisions, unaskedWaits, waitFromBefore, waitUnasked, surfacedDecisions, type MatterState, type LevelConfig, type DecisionState } from './types';
 import { EW_CALENDAR, addWorkingDays, workingDaysBetween, type WorkingCalendar } from './working-days';
+import { tickForRow, tickedWaits } from './case-system-steps';
 import { bare, chaseTitle, clearedThing, enquiryName, enquiryTitle } from './proposal-words';
 import { readableIssueTitle } from './findings';
 import { count } from '../../plural';
@@ -115,6 +116,8 @@ export interface WorkItem {
   kind?: string;
   /** A locked file's task: the document its password opens. */
   documentId?: string | null;
+  /** The firm has ticked this step in its own case system: its task there, and when. */
+  ticked?: { source: string; task: string; at: string } | null;
   /** The chip on the list, in words. */
   chip?: Pill;
   /** An issue's severity: colours its chip red / amber / green and sets its urgency. */
@@ -257,10 +260,10 @@ export const DUE_CHIP: Record<string, Pill> = {
   deposit_again: 'Client Request', official_copies: 'Upload Documents', proof_of_funds_request: 'Client Request', proof_of_funds_followup: 'Client Request', tax_questions: 'Client Request', report_on_title_redraft: 'Draft Document', report_on_title_send: 'Send Client Documents', contract_pack: 'Send Solicitor Documents', management_pack_sale: 'Third Party Request',
   contract_approved_sale: 'Record Outcome', contract_approve: 'Document Sign-Off', buyer_enquiries: 'Reply To Enquiries', exchange: 'Exchange Contracts', completion_statement: 'Send Client Documents',
   funds_cleared: 'Record Receipt', refund: 'Return Money', client_terms: 'Client Request', abortive_bill: 'Record Outcome', held_money: 'Record Outcome', destroy_records: 'Destroy Records', shortfall_request: 'Request Funds',
-  completion_information_reply: 'Send Solicitor Documents', deposit_in: 'Record Receipt', final_bill: 'Record Outcome', completion_payment_sent: 'Record Outcome', register_check: 'Record Outcome', requisition_extend: 'Record Outcome', sdlt_facts: 'Record Outcome', cgt_facts: 'Record Outcome', longstop_date: 'Record Outcome', auction_result: 'Record Outcome', completion_notice: 'Record Outcome', charge_statement: 'Record Receipt', charge_redeemed: 'Record Outcome', undertaking: 'Send Solicitor Documents', draft_transfer: 'Send Solicitor Documents', transfer_approve: 'Document Sign-Off', deposit_payment: 'Authorise Payment', block_insurance: 'Document Sign-Off', undertaking_discharge: 'Send Solicitor Documents',
+  completion_information_reply: 'Send Solicitor Documents', deposit_in: 'Record Receipt', final_bill: 'Send Client Documents', draft_contract: 'Draft Document', lender_panel: 'Record Outcome', lender_chase: 'Send Lender Documents', completion_payment_sent: 'Record Outcome', register_check: 'Record Outcome', requisition_extend: 'Record Outcome', sdlt_facts: 'Record Outcome', cgt_facts: 'Record Outcome', longstop_date: 'Record Outcome', auction_result: 'Record Outcome', completion_notice: 'Record Outcome', charge_statement: 'Record Receipt', charge_redeemed: 'Record Outcome', undertaking: 'Send Solicitor Documents', draft_transfer: 'Send Solicitor Documents', transfer_approve: 'Document Sign-Off', deposit_payment: 'Authorise Payment', block_insurance: 'Document Sign-Off', undertaking_discharge: 'Send Solicitor Documents',
   certificate_of_title: 'Send Lender Documents', bankruptcy_search: 'Run Search', priority_search: 'Run Search', bankruptcy_search_result: 'Record Outcome', priority_search_result: 'Record Outcome', lender_instructions: 'Upload Documents', trust_deed: 'Draft Document', funds_request: 'Request Funds', completion_monies: 'Record Receipt', consideration: 'Record Receipt',
   confirm_placement: 'Record Outcome', completion_payment: 'Authorise Payment', redemption_payment: 'Authorise Payment', completion: 'Confirm Completion', balance_to_client: 'Authorise Payment', death_close: 'Close Case', agent_commission: 'Authorise Payment', sdlt_payment: 'Authorise Payment', mortgage_redeemed: 'Record Outcome',
-  sdlt: 'File Return', ap1: 'Submit Application', notice_of_assignment: 'Send Third Party Documents', close_file: 'Close File',
+  arrived: 'Record Receipt', sdlt: 'File Return', ap1: 'Submit Application', notice_of_assignment: 'Send Third Party Documents', close_file: 'Close File',
 };
 /** "your proof of funds form" → "proof-of-funds form": what an acknowledgement is for, without the letter's own pronoun. */
 const ackThing = (what: unknown): string => String(what ?? 'what they sent').replace(/^(your|the|their|our)\s+/i, '').replace(/\bproof of funds\b/i, 'proof-of-funds');
@@ -390,7 +393,7 @@ export function decisionSentence(s: MatterState, d: DecisionState): string {
         if (typeof det.title === 'string' && det.title) return det.title;
         if (tpl === 'progress_update' && typeof ctx.done === 'string') return `Update client: ${low(ctx.done)}`;
         if (tpl === 'file_copy') return `Send copy to client: ${typeof ctx.what === 'string' ? bare(ctx.what) : 'file'}`;
-        const asks: Record<string, string> = { property_forms_request: 'Send property forms to client', deposit_request: 'Request deposit from client', exchange_authority_request: 'Request authority to exchange from client', balance_request: 'Request balance of completion money from client', ownership_basis_request: 'Request ownership decision from client', buildings_insurance_request: 'Request buildings insurance schedule from client', terms_request: 'Send terms of engagement to client', request_survey_report: 'Request survey report from client', mortgage_change_query: 'Request mortgage update from client', tax_questions_request: 'Send Stamp Duty questions to client', tax_questions_request_cgt: 'Send Capital Gains Tax questions to client', completion_statement: 'Send completion statement to client', confirm_with_client: 'Request confirmation from client', mortgage_status_client: 'Update client: mortgage offer', access_conditions: 'Update client: specialist access' };
+        const asks: Record<string, string> = { property_forms_request: 'Send property forms to client', deposit_request: 'Request deposit from client', exchange_authority_request: 'Request authority to exchange from client', balance_request: 'Request balance of completion money from client', ownership_basis_request: 'Request ownership decision from client', buildings_insurance_request: 'Request buildings insurance schedule from client', terms_request: 'Send terms of engagement to client', request_survey_report: 'Request survey report from client', mortgage_change_query: 'Request mortgage update from client', tax_questions_request: 'Send Stamp Duty questions to client', tax_questions_request_cgt: 'Send Capital Gains Tax questions to client', completion_statement: 'Send completion statement to client', confirm_with_client: 'Request confirmation from client', client_asked: 'Request instructions from client', final_bill: 'Send final bill to client', mortgage_status_client: 'Update client: mortgage offer', access_conditions: 'Update client: specialist access' };
         if (asks[tpl]) return asks[tpl];
         return `Update client: ${low(UPDATE_TITLE[tpl] ?? tpl.replace(/_/g, ' '))}`;
       }
@@ -450,6 +453,10 @@ export function matterWork(s: MatterState, now: Date = new Date(), ctx: WorkCont
   const base = { matterId: s.matterId, matterRef: ctx.matterRef ?? null, propertyAddress: ctx.propertyAddress ?? null, clients: profileOf(s.transactionType).side === 'seller' ? ctx.sellers ?? [] : ctx.buyers ?? [], responsibilityOwner: owner };
   const bandOf = (code: string): HealthBand => health.reasons.find((r) => r.ref.id === code)?.band ?? 'normal';
 
+  const tick = (row: { due?: string; decision?: string }) => { const t = tickForRow(s, row); return t ? { source: t.source, task: t.task, at: t.at } : null; };
+  const arrivedTicks = tickedWaits(s);
+  const ticked = new Set(arrivedTicks.map((t) => `${t.key}:${t.subject}`));
+
   // ── DO: decisions a person must resolve ──
   // Only what a person may act on (shadow-mode matters surface nothing).
   const surfaced = surfacedDecisions(s);
@@ -470,6 +477,7 @@ export function matterWork(s: MatterState, now: Date = new Date(), ctx: WorkCont
       bucket: d.kind === 'escalation' ? 'escalate' : 'do',
       ...decisionTask(s, d),
       what,
+      ticked: tick({ decision: d.kind }),
       unblocks: d.kind === 'bank_details' ? `Payment to ${BANK_WHO[bankPayee(s, d.subject ?? null)] ?? 'them'}` : null,
       actionOwner: 'conveyancer',
       // An escalation exists because a clock already ran out — it is never "normal".
@@ -554,6 +562,7 @@ export function matterWork(s: MatterState, now: Date = new Date(), ctx: WorkCont
       // A step's chip is whose and what kind; a held-back send keeps its own ("Client Request").
       chip: d.key.startsWith('resend:') ? (() => { const pr = s.proposals[d.key.slice('resend:'.length)]; return pr ? proposalChip(pr.action, pr.detail as Record<string, unknown>, profileOf(s.transactionType).side) : 'Unsuccessful Send'; })() : DUE_CHIP[d.key] ?? DUE_CHIP[d.key.split(':')[0]] ?? 'Record Outcome',
       what: d.title,
+      ticked: d.key.startsWith('arrived:') ? arrivedTicks.find((t) => d.key === `arrived:${t.key}:${t.subject}`)?.tick ?? null : tick({ due: d.key }),
       // A step is its own title; the line under it is only ever something to know before doing it.
       unblocks: null,
       actionOwner: 'conveyancer',
@@ -580,6 +589,8 @@ export function matterWork(s: MatterState, now: Date = new Date(), ctx: WorkCont
     // Its request has not gone (it is a task on the list): not something we are waiting on yet.
     if (waitUnasked(s, w, notAsked)) continue;
     const key = `${w.key}:${w.subject}`;
+    // The firm's case system says it is in: its task is on the list (due.ts), not a wait.
+    if (ticked.has(key)) continue;
     const age = wd(w.openedAt, now, cal);
     const chases = w.chasesSentAt.length;
     const last = chases ? w.chasesSentAt[chases - 1] : null;

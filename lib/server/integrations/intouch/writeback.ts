@@ -18,8 +18,8 @@
  */
 import { NOTE_TYPES } from '../leap/writeback';
 import type { InTouchApi } from './client';
-import type { InTouchTask } from './types';
-import { mappingApproved, stepOf, taskForStep, TASK_EVENT_TYPES } from './task-steps';
+import { mappingApproved, TASK_EVENT_TYPES } from './task-steps';
+import { tickOff } from '../task-ticks';
 import type { EngineEvent, MatterState } from '../../engine/types';
 
 /** What InTouch is never sent: drafts, internal working papers, raw bank data. */
@@ -47,6 +47,8 @@ export interface InTouchWritebackStore {
   documentSent(tenantId: string, matterId: string, documentId: string, intouchId: string): Promise<void>;
   /** The matter's events of the given types not yet noted, oldest first. */
   unnotedEvents(tenantId: string, matterId: string, types: string[], kind?: 'note_out' | 'task_out'): Promise<EngineEvent[]>;
+  /** A task CONVEYi completed there itself. */
+  taskTicked?(tenantId: string, matterId: string, taskId: string, name: string): Promise<void>;
   eventNoted(tenantId: string, matterId: string, eventId: string, kind?: 'note_out' | 'task_out' | 'email_out'): Promise<void>;
 }
 
@@ -87,25 +89,13 @@ export async function writeBackToInTouch(api: InTouchApi, store: InTouchWritebac
   }
   // Nothing is ticked off until an admin has approved the firm's task mapping (task-steps.ts mappingApproved).
   if (opts.tasks && mappingApproved(opts.taskMap)) {
-    const done = await store.unnotedEvents(tenantId, ref.matterId, TASK_EVENT_TYPES, 'task_out');
-    // The matter's tasks are read once, and only when there is something to tick off.
-    let tasks: InTouchTask[] | null = null;
-    for (const e of done) {
-      const step = stepOf(e.type, e.payload as Record<string, unknown>);
-      try {
-        if (step) {
-          tasks ??= await api.tasks(ref.intouchCaseId);
-          const task = taskForStep(step, tasks, opts.taskMap ?? {});
-          if (task) {
-            await api.completeTask(task.id);
-            task.completed = true;
-            out.tasks += 1;
-          }
-        }
-        // Done or with nothing to tick: either way not looked at again.
-        await store.eventNoted(tenantId, ref.matterId, e.id, 'task_out');
-      } catch (err) { log(`task for event ${e.id} not completed in InTouch (retried next sync)`, err); break; }
-    }
+    out.tasks += await tickOff({
+      tasks: () => api.tasks(ref.intouchCaseId),
+      complete: async (id) => { await api.completeTask(id); },
+      done: (id) => store.eventNoted(tenantId, ref.matterId, id, 'task_out'),
+      ticked: async (id, name) => { await store.taskTicked?.(tenantId, ref.matterId, id, name); },
+      source: 'InTouch', log,
+    }, state, await store.unnotedEvents(tenantId, ref.matterId, TASK_EVENT_TYPES, 'task_out'), opts.taskMap ?? {});
   }
   return out;
 }

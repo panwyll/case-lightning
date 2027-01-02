@@ -8,6 +8,7 @@ import { documentBytesLoader, engine, productionPorts } from './adapters';
 import { ingestDocument, type IngestReport } from './ingest';
 import { emitMatterEvent } from '../events';
 import { query, runAsAutomation } from '../db';
+import { paperNamed, PAPER_TYPE } from './papers';
 import { indexIfUnindexed } from './file-index';
 
 export async function ingestFiledDocument(tenantId: string, matterId: string, documentId: string, known?: import('./ports').DocumentClassification | null): Promise<IngestReport | null> {
@@ -23,8 +24,18 @@ export async function ingestFiledDocument(tenantId: string, matterId: string, do
       known = demo.classification;
     }
   }
+  // A later paper whose name says what it is (the K16, the OS1, a signed deed): no reader needed to say so (papers.ts).
+  if (!known && doc.docType !== 'EMAIL') {
+    const paper = paperNamed(doc.fileName, doc.docType);
+    if (paper) known = { role: 'paper', paper, searchType: null, enquiryReferences: [], titleNumber: null, lender: null, confidence: 0.95, reason: `Named ${doc.fileName}` };
+  }
   // Ingestion is automation: it may extract, flag and clear, never write a human-gated event.
   const report = await runAsAutomation(() => ingestDocument(engine(), ports, tenantId, matterId, doc, known));
+  // Filed under its own type, so the form for its step finds it.
+  if (report.action.kind === 'paper') {
+    const type = PAPER_TYPE[report.action.paper];
+    await runAsAutomation(() => query(`update document set doc_type = $3 where id = $1 and tenant_id = $2`, [documentId, tenantId, type])).catch((err) => ports.log('the paper could not be given its type', err));
+  }
   // Read or not, every document on the case is searchable: one the engine did not read is indexed as it stands.
   await indexIfUnindexed(doc, () => documentBytesLoader().load(doc)).catch(() => {});
   // An email's own words are read as a note by the caller (files.ts), which puts them before a person; a

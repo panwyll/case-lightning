@@ -51,7 +51,7 @@ test('write-back files each email once and ticks off each step once', async () =
     unnotedEvents: async (_t, _m, _types, kind) => [ev('e1', 'id_check_cleared'), ev('e2', 'contracts_exchanged'), ev('e3', 'sdlt_submitted')].filter((e) => !applied.has(`${kind}:${e.id}`)) as never,
     eventNoted: async (_t, _m, id, kind) => { applied.add(`${kind ?? 'note_out'}:${id}`); },
   };
-  const state = { enrolled: true, shadowMode: false } as never;
+  const state = { enrolled: true, shadowMode: false, idCheck: { status: 'cleared' }, partyChecks: {} } as never;
   const r1 = await writeBackToInTouch(api, store, 'T', { matterId: 'M', intouchCaseId: 'C' }, state, () => {});
   assert.deepEqual({ emails: r1.emails, tasks: r1.tasks }, { emails: 1, tasks: 2 });
   assert.deepEqual(filed, ['Your ID check']);

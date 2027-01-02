@@ -1,4 +1,5 @@
 'use client';
+import { SDLT_IDENTITY, identityProblem } from '@/lib/tax-questions';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useParams } from 'next/navigation';
 import { Check, CheckCircle, ChevronRight, Circle, CircleDot, Clock, FileText, Loader, Lock, Mail, Menu, Phone, Search, Upload, X } from '@/app/shared/icons';
@@ -265,8 +266,9 @@ export default function ClientPortal() {
     if (!r.ok) throw new Error(j?.error?.message ?? j?.error ?? 'It did not send. Please try again.');
     setRated({ reviewUrl: j.reviewUrl ?? null });
   });
+  const [identity, setIdentity] = useState<Partial<Record<'name' | 'niNumber' | 'born', string>>>({});
   const sendAnswers = (kind: 'sdlt' | 'cgt') => run('tax', async () => {
-    const r = await fetch(`/api/v1/portal/${token}/tax`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ kind, answers }) });
+    const r = await fetch(`/api/v1/portal/${token}/tax`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ kind, answers, identity }) });
     const j = await r.json().catch(() => ({}));
     if (!r.ok) throw new Error(j?.error?.message ?? j?.error ?? 'It did not send. Please try again.');
     setAsking(null); setDone('Thank you. We have your answers.');
@@ -342,7 +344,18 @@ export default function ClientPortal() {
               </div>
             </div>
           ))}
-          <button className="btn primary" disabled={missing || !!busy} onClick={() => void sendAnswers(a.kind)}>{busy === 'tax' ? <><Loader size={18} className="spin" />Sending…</> : 'Send Answers'}</button>
+          {a.kind === 'sdlt' && (
+            <div className="q">
+              <p>HMRC also asks for one buyer's details. You can leave these blank and give them to us later.</p>
+              {SDLT_IDENTITY.map((q) => (
+                <label key={q.key} style={{ display: 'block', fontSize: 15, margin: '0 0 10px' }}>{q.q}
+                  <input type={q.type} value={identity[q.key] ?? ''} autoComplete="off" onChange={(e) => setIdentity({ ...identity, [q.key]: e.target.value })} style={{ display: 'block', width: '100%', boxSizing: 'border-box', marginTop: 5, padding: '11px 12px', fontSize: 16, border: '1px solid #cbd5e1', borderRadius: 10, font: 'inherit' }} />
+                </label>
+              ))}
+              {identityProblem(identity) && <p role="status" style={{ color: '#b91c1c' }}>{identityProblem(identity)}</p>}
+            </div>
+          )}
+          <button className="btn primary" disabled={missing || !!busy || (a.kind === 'sdlt' && !!identityProblem(identity))} onClick={() => void sendAnswers(a.kind)}>{busy === 'tax' ? <><Loader size={18} className="spin" />Sending…</> : 'Send Answers'}</button>
         </div>
       );
     }

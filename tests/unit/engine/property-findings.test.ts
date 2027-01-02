@@ -36,7 +36,8 @@ test('the register read for rights, rentcharges, chancel, minerals, positive cov
   assert.ok(codes(title({ covenants: [e('Covenant to contribute towards the cost of maintaining the shared drive')] })).includes('POSITIVE_COVENANT'));
   assert.ok(codes(title({ covenants: [e('To pay the estate management charge to Meadow Management Company Ltd')] })).includes('ESTATE_CHARGE'));
   assert.ok(codes(title({ pendingApplications: ['Application for a deed of variation lodged 1 Sept 2026'] })).includes('PENDING_LEASE_CHANGE'));
-  assert.ok(codes(title({ editionDate: '2026-01-05' })).includes('STALE_COPIES'));
+  assert.ok(codes(title({ copyDate: '2026-01-05' })).includes('STALE_COPIES'));
+  assert.ok(!codes(title({ copyDate: new Date().toISOString().slice(0, 10), editionDate: '2019-01-05' })).includes('STALE_COPIES'), 'a register nobody has changed for years is not an old copy');
   assert.ok(codes(title({ tenure: 'leasehold', propertyDescription: '12 Oak Road, a semi-detached house' })).includes('LEASEHOLD_HOUSE'));
 });
 

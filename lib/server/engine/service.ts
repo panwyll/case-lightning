@@ -55,6 +55,9 @@ const foldOnto = (state: MatterState, events: EngineEvent[]): MatterState => eve
 import { escalationTarget } from './escalation';
 import { dueActions, deadlineActions, timedIssueActions, ruleForWait, type SlaConfig } from './sla';
 import { addWorkingDays } from './working-days';
+import { dueSteps } from './due';
+import { paperMeans, type Paper } from './papers';
+import { FILED, tickForRow, tickedWaits, type CaseTick } from './case-system-steps';
 import { INTOUCH_PROVIDER, EXTERNAL, SYSTEM, DEFAULT_LEVELS, type Actor, type WaitKey, type LeaseFacts, type TitleFacts, type BankDetails, type DecisionOption, type EngineEvent, type Engagement, type EnquiryReplyFacts, type EventType, type MatterState, type PayeeKind, type SearchFacts, type SearchType, type SourceChannel, type SubFlow, type LevelConfig, type EngineAction, type ContractFacts, ENGINE_ACTION_LABEL, type NoteKind, type NoteCommand, type NoteSender, type SenderRelation, type NoteReply, type NoteMessage, type MessageParty, type MessageAttachment, type ManualChannel, MANUAL_CHANNELS, type IdCheckFacts, actsUnasked, levelFor, pendingProposal , isLeasehold } from './types';
 import type { DocumentRef, EnginePorts } from './ports';
 
@@ -86,6 +89,7 @@ import { describeIdDocument, reviewIdDocument } from './id-document';
 import { declarationPdf } from './declaration-pdf';
 import { contractPack, packContext, packFiles, packIncludes, packMissing, packProblem, type PackItem } from './contract-pack';
 import { overtaken, completionLine, counterpartyDetail, composeNews, covers, currentDetail, isNews, newsItems, nextStepFor } from './waiting-message';
+import { billTotals, filledIn, PAPER_FILE, paperGaps, paperLines, penniesOf, preparePaper, type CasePaper, type PaperDraft, type PaperFacts } from './case-papers';
 import { depositAsked, draftTransferGaps, draftTransferProblem, draftTransferText } from './draft-transfer';
 import { evaluateProofOfFunds, factsFromSubmission, renderDeclaration, reviewTransactions, type EvidenceDocument, type ProofOfFundsSubmission, type StatementFacts } from './proof-of-funds';
 import type { Flag as PofFlag } from './types';
@@ -741,6 +745,43 @@ export class EngineService {
     return draftTransferText(s ?? (await this.getState(tenantId, matterId)), { propertyAddress: c?.propertyAddress ?? null, buyerNames: c?.buyerNames, sellerNames: c?.sellerNames, purchasePricePennies: c?.purchasePricePennies, firmName: (this.ports.firmName ? await this.ports.firmName(tenantId).catch(() => null) : null) ?? "the buyer's conveyancer" });
   }
 
+  /** A paper drawn up from the case (case-papers.ts), filled in as far as the case goes. */
+  async casePaper(tenantId: string, matterId: string, paper: CasePaper): Promise<{ draft: PaperDraft; facts: PaperFacts }> {
+    const s = await this.getState(tenantId, matterId);
+    const c = this.ports.casePapers ? null : await this.caseRecord(tenantId, matterId).catch(() => null);
+    const facts: PaperFacts = this.ports.casePapers ? await this.ports.casePapers.facts(tenantId, matterId, paper, s)
+      : { property: c?.propertyAddress ?? null, reference: null, buyers: c?.buyerNames ?? [], sellers: c?.sellerNames ?? [], firm: { name: (await this.ports.firmName?.(tenantId).catch(() => null)) ?? 'The firm', address: null, phone: null, email: null }, other: { name: null, address: null, email: null }, lender: s.mortgage.facts?.lender ?? null, born: {}, niNumber: null, held: [], previous: null };
+    return { draft: preparePaper(paper, s, facts, this.ports.now()), facts };
+  }
+
+  /** The finished paper filed on the case. The final bill goes to the client, and is delivered only if it went. */
+  async makePaper(tenantId: string, matterId: string, actor: string, paper: CasePaper, values: Record<string, string>): Promise<RunResult> {
+    const { draft, facts } = await this.casePaper(tenantId, matterId, paper);
+    const gaps = paperGaps(draft, values);
+    if (gaps.length) throw Object.assign(new Error(`Enter ${gaps.join(', ')}.`), { status: 400 });
+    const s = await this.getState(tenantId, matterId), ctx = { now: this.ports.now(), levels: await this.levels(tenantId) };
+    const bill = paper === 'final_bill' ? billTotals(values) : null, left = penniesOf(values.left);
+    const record = (documentId: string): Command => ({ type: 'record_paper', actor, paper, documentId });
+    const delivered = (documentId: string): Command => ({ type: 'final_bill_delivered', actor, amountPennies: bill!.totalPennies, documentId, balanceLeftPennies: left });
+    // The same refusals as recording it, before anything is filed or sent.
+    decide(s, bill ? delivered('check') : record('check'), ctx);
+    const lines = paperLines(draft, values, facts);
+    const doc = this.ports.casePapers ? await this.ports.casePapers.file(tenantId, matterId, actor, paper, lines, values, filledIn(preparePaper(paper, s, { ...facts, previous: null }, ctx.now)))
+      : await this.ports.documents.createGenerated({ tenantId, matterId, docType: PAPER_FILE[paper].docType, fileName: PAPER_FILE[paper].fileName, content: lines.join('\n') });
+    const made = await this.run(tenantId, matterId, record(doc.id));
+    if (!bill) return made;
+    const money = (p: number) => `£${(Math.abs(p) / 100).toLocaleString('en-GB', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+    await this.perform(tenantId, matterId, 'client_update', { template: 'final_bill', context: { billTotal: money(bill.totalPennies), billLine: bill.balancePennies > 0 ? `${money(bill.balancePennies)} is still to pay. Please call us for our bank details: we will not send or change them by email.` : bill.balancePennies < 0 ? `${money(bill.balancePennies)} is due back to you, and we will send it to your account.` : 'It was paid on completion, so there is nothing more to pay.' }, triggeredByEventId: `final_bill:${actor}`, attachFileIds: [doc.id], attachFileNames: [facts.reference ? `Final bill ${facts.reference}` : 'Final bill'] });
+    return this.run(tenantId, matterId, delivered(doc.id));
+  }
+
+  /** Whether we are on the lender's panel; the number is kept for that lender's next case. */
+  async checkPanel(tenantId: string, matterId: string, actor: string, x: { lender: string; onPanel: boolean; panelNumber?: string | null }): Promise<RunResult> {
+    const r = await this.run(tenantId, matterId, { type: 'lender_panel_checked', actor, ...x });
+    if (x.onPanel && x.panelNumber?.trim()) await this.ports.saveLenderPanel?.(tenantId, actor, x.lender.trim(), x.panelNumber.trim()).catch((err) => this.ports.log('panel number not kept in the lender directory', err));
+    return r;
+  }
+
   /** What the declaration of trust is drawn up from, beyond the agreement itself. */
   async trustDeedFacts(tenantId: string, matterId: string, s?: MatterState): Promise<TrustDeedFacts> {
     const c = await this.caseRecord(tenantId, matterId).catch(() => null);
@@ -889,6 +930,26 @@ export class EngineService {
     return this.run(tenantId, matterId, { type: 'specialist_report_received', actor: EXTERNAL, documentId, facts: { ...facts, surveyType: 'specialist' }, forIssueId, extractor: this.ports.extractor.name });
   }
 
+  /**
+   * One of the later papers (papers.ts): our client's signed deed is put to a person to check; a search result nobody
+   * ordered here has its order recorded, so its result is the step; and the step it answers is on the Tasks list, with the
+   * form filled in from it. Nothing it says is recorded until a person does.
+   */
+  async paperReceived(tenantId: string, matterId: string, documentId: string, paper: Paper): Promise<RunResult | null> {
+    const doc = await this.requireDoc(tenantId, matterId, documentId);
+    const means = paperMeans(paper, await this.getState(tenantId, matterId));
+    if (means.deed) return this.run(tenantId, matterId, { type: 'record_signed_document', document: means.deed, documentId });
+    let result: RunResult | null = null;
+    if (means.search) result = await this.run(tenantId, matterId, { type: 'order_completion_search', actor: EXTERNAL, search: means.search, via: null, reference: null }).catch((err) => { this.ports.log(`the order behind ${paper} could not be recorded`, err); return null; });
+    if (!means.step) return result;
+    // Only where something is waiting for it: an extra copy of a step already done is filed and no more.
+    const now = await this.getState(tenantId, matterId);
+    const tick: CaseTick = { taskId: `doc:${documentId}`, task: doc.fileName ?? 'Document', step: means.step, source: FILED, at: this.ports.now().toISOString() };
+    const would: MatterState = { ...now, caseTicks: { [tick.taskId]: tick } };
+    if (!tickedWaits(would).length && !dueSteps(would, this.ports.now()).some((d) => tickForRow(would, { due: d.key }))) return result;
+    return this.run(tenantId, matterId, { type: 'case_tasks_ticked', actor: SYSTEM, source: FILED, ticked: [{ taskId: tick.taskId, task: tick.task, step: tick.step }] });
+  }
+
   /** HM Land Registry's requisition arrived: the decision, with what it asks for named from its text (completion.md 6.20). */
   async hmlrRequisitionReceived(tenantId: string, matterId: string, documentId: string): Promise<RunResult> {
     const doc = await this.requireDoc(tenantId, matterId, documentId);
@@ -976,10 +1037,29 @@ export class EngineService {
 
   async enquiryReplyReceived(tenantId: string, matterId: string, enquiryId: string, documentId: string): Promise<RunResult> {
     const doc = await this.requireDoc(tenantId, matterId, documentId);
-    const facts: EnquiryReplyFacts | null = await this.ports.extractor.extractEnquiryReply(doc, enquiryId).catch((err) => {
+    const state = await this.getState(tenantId, matterId);
+    const facts: EnquiryReplyFacts | null = await this.ports.extractor.extractEnquiryReply(doc, enquiryId, state.enquiries[enquiryId]?.subject ?? null).catch((err) => {
       this.ports.log(`enquiry reply extraction failed for ${enquiryId}: routing to human`, err);
       return null;
     });
+    return this.replyRead(tenantId, matterId, enquiryId, documentId, facts);
+  }
+
+  /**
+   * One document answering several of our letters: read against each that is open, and recorded on those it deals with.
+   * The others stay open and go on being chased. No events when it answers none of them.
+   */
+  async repliesReceived(tenantId: string, matterId: string, enquiryIds: string[], documentId: string): Promise<RunResult> {
+    const doc = await this.requireDoc(tenantId, matterId, documentId);
+    const before = await this.getState(tenantId, matterId);
+    const read = await Promise.all(enquiryIds.map(async (id) => ({ id, facts: await this.ports.extractor.extractEnquiryReply(doc, id, before.enquiries[id]?.subject ?? null, true).catch((err) => { this.ports.log(`enquiry reply extraction failed for ${id}`, err); return null; }) })));
+    let out: RunResult = { state: before, events: [] };
+    for (const r of read) if (r.facts && r.facts.enquiryId === r.id) { const one = await this.replyRead(tenantId, matterId, r.id, documentId, r.facts); out = { ...one, events: [...out.events, ...one.events] }; }
+    return out;
+  }
+
+  private async replyRead(tenantId: string, matterId: string, enquiryId: string, documentId: string, facts: EnquiryReplyFacts | null): Promise<RunResult> {
+    const doc = await this.requireDoc(tenantId, matterId, documentId);
     const state = await this.getState(tenantId, matterId);
     const subject = state.enquiries[enquiryId]?.subject ?? enquiryId;
     const summary = await this.summarise('enquiry', `Reply to enquiry ${enquiryId} (${subject})`, evaluateEnquiryReply(facts), doc, tenantId, matterId);
@@ -1304,7 +1384,7 @@ export class EngineService {
     if (!kept.length && !stranger && !input.surface) return recorded;
     // Whoever wrote gets a reply answering every point, and anyone else who needs to hear gets a message (recipients.ts), all on this one task.
     const messages = input.kind === 'email' && input.from && !input.acknowledgement && !input.noReply ? await this.draftMessages(tenantId, matterId, recorded.state, input.text, input.subject ?? null, input.from, kept).catch((err) => { this.ports.log('the messages could not be drafted', err); return []; }) : [];
-    return this.run(tenantId, matterId, { type: 'note_extracted', noteId, drafts: kept, extractor: reader.name, surface: !!input.surface || messages.length > 0, ...(input.acknowledgement ? { acknowledgement: true } : {}), ...(messages.length ? { messages } : {}) });
+    return this.run(tenantId, matterId, { type: 'note_extracted', noteId, drafts: kept, extractor: (drafts as { readBy?: string }).readBy ?? reader.name, surface: !!input.surface || messages.length > 0, ...(input.acknowledgement ? { acknowledgement: true } : {}), ...(messages.length ? { messages } : {}) });
   }
 
   /**
@@ -1664,9 +1744,11 @@ export class EngineService {
     for (const q of Object.values(state.enquiries)) if (q.documentId) docIds.add(q.documentId);
     if (state.title.documentId) docIds.add(state.title.documentId);
     if (state.mortgage.documentId) docIds.add(state.mortgage.documentId);
-    const documents = (await Promise.all([...docIds].map((id) => this.ports.documents.get(tenantId, id)))).filter((d): d is DocumentRef => !!d);
     // The drafter sees the fact register (what the file says, with page and quote) and nothing it writes escapes the check against it.
     const register = this.ports.documents.loadRegister ? await this.ports.documents.loadRegister(tenantId, matterId).catch(() => null) : null;
+    // Every document facts were read from can be cited: a second register, the contract, the forms, a policy.
+    for (const f of register?.facts ?? []) docIds.add(f.documentId);
+    const documents = (await Promise.all([...docIds].map((id) => this.ports.documents.get(tenantId, id)))).filter((d): d is DocumentRef => !!d);
     // What the matter row says (address, price, clients) and who signs: the drafter writes them in, a gap where the file has none.
     const rec = await this.caseRecord(tenantId, matterId);
     const record = rec ? { ...rec, ...(await this.signerOf(tenantId, matterId)) } : null;
@@ -2282,10 +2364,12 @@ export class EngineService {
     // Ordered on the firm's InTouch matter (InfoTrack through InTouch): recorded as coming from InTouch, with no
     // task, no order of our own and no stand-in result. Each result is read when it lands in the matter's folder.
     const inTouch = (await this.orderedInInTouch(tenantId, matterId)).searches;
+    // Already ticked as ordered in the firm's case system before the case got here: never ordered twice.
+    const there = Object.values(state.caseTicks ?? {}).find((t) => t.step === 'searches_ordered')?.source ?? null;
     for (const searchType of state.requiredSearches) {
       if (state.searches[searchType]) continue;
-      if (inTouch) {
-        await this.run(tenantId, matterId, { type: 'record_search_ordered', actor: SYSTEM, searchType, provider: INTOUCH_PROVIDER, reference: null }).catch((err) => this.ports.log(`${searchType} search from InTouch not recorded`, err));
+      if (inTouch || there) {
+        await this.run(tenantId, matterId, { type: 'record_search_ordered', actor: SYSTEM, searchType, provider: inTouch ? INTOUCH_PROVIDER : there!, reference: null }).catch((err) => this.ports.log(`${searchType} search from InTouch not recorded`, err));
         continue;
       }
       const detail = { searchType, provider: this.ports.searchProvider.name };
@@ -2638,8 +2722,8 @@ export class EngineService {
                 // Hearsay: ask the client. Their reply comes back through the same reader as their
                 // own words, and only then is the decision proposed for the record.
                 const claim = claimText(c.subject, c.decision, c.detail);
-                const detail = { kind: 'confirm_with_client', template: 'confirm_with_client', context: { saidBy: c.saidBy, claim, quote: c.quote, subject: c.subject, decision: c.decision }, triggeredByEventId: e.id };
-                if (!(await this.proposeUnless(tenantId, matterId, subflows, 'client_update', 'confirm_with_client', `confirm_with_client:${p.noteId}:${id}`, detail, `CLIENT UPDATE\n\nTo: the client\nWhat: ${c.saidBy} says ${claim}; ask the client to confirm it before it is recorded\nTemplate: confirm_with_client`))) {
+                const detail = { kind: 'confirm_with_client', template: c.asked ? 'client_asked' : 'confirm_with_client', context: c.asked ? { saidBy: c.saidBy, request: c.detail ?? c.quote, subject: c.subject, decision: c.decision } : { saidBy: c.saidBy, claim, quote: c.quote, subject: c.subject, decision: c.decision }, triggeredByEventId: e.id };
+                if (!(await this.proposeUnless(tenantId, matterId, subflows, 'client_update', 'confirm_with_client', `confirm_with_client:${p.noteId}:${id}`, detail, `CLIENT UPDATE\n\nTo: the client\nWhat: ${c.asked ? `${c.saidBy} asks whether they agree` : `${c.saidBy} says ${claim}; ask the client to confirm it before it is recorded`}\nTemplate: ${c.asked ? 'client_asked' : 'confirm_with_client'}`))) {
                   try { await this.perform(tenantId, matterId, 'client_update', detail); } catch (err) { this.ports.log('confirmation request could not be sent', err); await this.recordSendFailure(tenantId, matterId, 'client_update', detail, err); }
                 }
               } else if (c.type === 'record_price_change') {

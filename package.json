@@ -18,6 +18,7 @@
     "test:integration": "node --import tsx --test tests/integration/*.test.ts",
     "engine:demo": "tsx scripts/engine-demo.ts",
     "leap:mock": "tsx scripts/mock-leap-server.ts",
+    "check:ai": "node --env-file-if-exists=.env.local --env-file-if-exists=.env.development.local --import tsx scripts/check-ai-formats.mts",
     "engine:map": "tsx scripts/engine-map.ts",
     "caseload:demo": "tsx scripts/caseload-demo.ts",
     "cases:stage": "tsx scripts/stage-cases.ts",

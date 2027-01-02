@@ -1,7 +1,7 @@
 'use client';
 import { Suspense, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
-import { CGT_QUESTIONS, SDLT_QUESTIONS } from '@/lib/tax-questions';
+import { CGT_QUESTIONS, SDLT_IDENTITY, SDLT_QUESTIONS } from '@/lib/tax-questions';
 
 /**
  * The tax questions as the client sees them in their portal, framed in a send's preview on the Tasks list.
@@ -26,6 +26,7 @@ function Preview() {
             </div>
           </div>
         ))}
+        {kind === 'sdlt' && <div className="q"><p>HMRC also asks for one buyer's details. You can leave these blank and give them to us later.</p>{SDLT_IDENTITY.map((q) => <label key={q.key} className="in">{q.q}<input type={q.type} autoComplete="off" /></label>)}</div>}
         <button type="button" className="send" disabled={qs.some((q) => a[q.key] === undefined)}>Send Answers</button>
       </div>
     </main>
@@ -46,6 +47,8 @@ const CSS = `
 .txp .yn{display:flex;gap:8px}
 .txp .yn button{min-width:84px;border:1px solid #cbd5e1;background:#fff;color:#0f172a;border-radius:10px;padding:10px 16px;font-size:15px;font-weight:600;cursor:pointer;font-family:inherit}
 .txp .yn button.on{background:#5A27E0;border-color:#5A27E0;color:#fff}
+.txp .in{display:block;font-size:15px;margin:0 0 10px}
+.txp .in input{display:block;width:100%;box-sizing:border-box;margin-top:5px;padding:11px 12px;font:inherit;border:1px solid #cbd5e1;border-radius:10px}
 .txp .send{width:100%;margin-top:6px;border:0;background:#5A27E0;color:#fff;border-radius:10px;padding:12px;font-size:16px;font-weight:600;cursor:pointer;font-family:inherit}
 .txp .send:disabled{opacity:.5;cursor:default}
 `;

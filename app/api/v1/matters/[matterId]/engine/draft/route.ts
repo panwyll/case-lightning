@@ -6,6 +6,7 @@ import { assertMatterAccess } from '@/lib/server/guard';
 import { engine } from '@/lib/server/engine/adapters';
 import { contributionsFrom } from '@/lib/server/engine/proof-of-funds';
 import { LETTER_STEPS } from '@/lib/server/engine/letters';
+import { CASE_PAPERS } from '@/lib/server/engine/case-papers';
 import { profileOf } from '@/lib/server/engine/transactions';
 import { cannotSend } from '@/lib/server/comms/can-send';
 import { ok, fail } from '@/lib/server/http';
@@ -20,7 +21,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ matt
     const user = await requireUser();
     const { matterId } = z.object({ matterId: z.string().uuid() }).parse(await params);
     await assertMatterAccess(user, matterId);
-    const kind = z.enum(['trust_deed', 'statement', 'letter']).parse(req.nextUrl.searchParams.get('kind'));
+    const kind = z.enum(['trust_deed', 'statement', 'letter', 'paper']).parse(req.nextUrl.searchParams.get('kind'));
     const svc = engine();
     if (kind === 'letter') {
       const step = z.enum(LETTER_STEPS).parse(req.nextUrl.searchParams.get('step'));
@@ -28,6 +29,12 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ matt
       const other = profileOf(state.transactionType).side === 'seller' ? "The buyer's solicitor" : "The seller's solicitor";
       const toLabel = draft.to === 'lender' ? people.lender ?? 'The lender' : draft.to === 'managing_agent' ? people.managingAgent ?? 'The managing agent' : people.otherSolicitor ?? other;
       return ok({ ...draft, toLabel, cannot: await cannotSend(user.tenantId, matterId, draft.to, { byEmail: true }) });
+    }
+    if (kind === 'paper') {
+      const paper = z.enum(CASE_PAPERS).parse(req.nextUrl.searchParams.get('paper'));
+      const { draft } = await svc.casePaper(user.tenantId, matterId, paper);
+      const s = await svc.getState(user.tenantId, matterId);
+      return ok({ ...draft, madeAs: s.papers?.[paper]?.documentId ?? null, cannot: paper === 'final_bill' ? await cannotSend(user.tenantId, matterId, 'client', { template: 'final_bill' }) : null });
     }
     if (kind === 'statement') {
       const { built, side } = await svc.completionStatement(user.tenantId, matterId);

@@ -143,6 +143,12 @@ export function senderPolicy(source: NoteSource | undefined, action: NoteAction)
   if (action.command?.type === 'set_file_delivery' && relation !== 'client' && relation !== 'colleague') {
     return [{ ...action, kind: 'information', command: null, summary: `${action.summary} (from ${RELATION_LABEL[relation]}, not the client)` }];
   }
+  // Terms somebody else wants agreed are put to the client; the client's own words are never a question to themselves.
+  if (action.command?.type === 'confirm_with_client' && action.command.asked) {
+    if (relation === 'client' || relation === 'colleague') return [{ ...action, kind: 'information', command: null }];
+    const saidBy = source.from?.name || source.from?.address || RELATION_LABEL[relation];
+    return [{ ...action, kind: 'confirm_with_client', command: { ...action.command, saidBy, quote: action.quote } }];
+  }
   // A copy of the client's file goes only to the client, on their own asking (or a colleague's).
   if (action.command?.type === 'send_file_copy' && relation !== 'client' && relation !== 'colleague') {
     return [{ ...action, kind: 'information', command: null, summary: `${action.summary} (asked by ${RELATION_LABEL[relation]}, not the client; nothing is sent on their say-so)` }];
@@ -307,7 +313,7 @@ const dayShort = (iso: string) => new Date(`${iso}T00:00:00Z`).toLocaleDateStrin
 export function commandTitle(c: NoteCommand): string {
   switch (c.type) {
     case 'client_decision_recorded': return `Client decision: ${decisionShort(c.subject, c.decision)}`;
-    case 'confirm_with_client': return `Confirm with client: ${decisionShort(c.subject, c.decision)}`;
+    case 'confirm_with_client': return c.asked ? 'Ask client whether they agree' : `Confirm with client: ${decisionShort(c.subject, c.decision)}`;
     case 'set_target_dates': return `Target dates: ${[c.targetExchangeDate ? `exchange ${dayShort(c.targetExchangeDate)}` : null, c.targetCompletionDate ? `completion ${dayShort(c.targetCompletionDate)}` : null].filter(Boolean).join(', ')}`;
     case 'record_price_change': return c.toPennies ? `Price change: ${pounds(c.toPennies)}` : `Price reduction: ${pounds(c.reductionPennies ?? 0)}`;
     case 'resolve_issue': return `Close: ${ISSUE_KIND_SPEC[c.kind]?.label ?? c.kind.replace(/_/g, ' ')}`;
@@ -408,7 +414,7 @@ export function noteTaskTitle(actions: Array<{ command: NoteCommand | null }>): 
 export function effectText(c: NoteCommand, opts: { withMessages?: boolean } = {}): string {
   switch (c.type) {
     case 'client_decision_recorded': return `Records the client's decision: ${c.subject.replace(/_/g, ' ')}, ${c.decision.replace(/_/g, ' ')}`;
-    case 'confirm_with_client': return `Asks the client to confirm that ${claimText(c.subject, c.decision, c.detail)}; recorded only when they say so`;
+    case 'confirm_with_client': return c.asked ? `Asks the client whether they agree: ${(c.detail ?? c.quote).slice(0, 200)}` : `Asks the client to confirm that ${claimText(c.subject, c.decision, c.detail)}; recorded only when they say so`;
     case 'set_target_dates': return `Sets the target dates: ${[c.targetExchangeDate ? `exchange ${prettyDate(c.targetExchangeDate)}` : null, c.targetCompletionDate ? `completion ${prettyDate(c.targetCompletionDate)}` : null].filter(Boolean).join(', ')}`;
     case 'record_price_change': return c.toPennies ? `Records the price as ${pounds(c.toPennies)}${c.reductionPennies ? '' : ''} and tells the lender if there is one` : `Records a price reduction of ${pounds(c.reductionPennies ?? 0)} and tells the lender if there is one`;
     case 'resolve_issue': return `Closes the open "${ISSUE_KIND_SPEC[c.kind]?.label ?? c.kind}" issue as ${RESOLUTION_LABEL[c.resolution]?.toLowerCase() ?? c.resolution}`;
@@ -1004,13 +1010,28 @@ export class DeterministicNoteReader {
           out.push(documentAsked(t)!);
           quoted.add(t);
         } else if (/\?\s*$/.test(t) && !quoted.has(t)) {
-          out.push({ kind: 'question', summary: `The client asks: ${t.slice(0, 120)}`, quote: t, confidence: 0.9, command: null });
+          out.push({ kind: 'question', summary: `${input.from && input.from.relation !== 'client' ? RELATION_LABEL[input.from.relation].replace(/^./, (x) => x.toUpperCase()) : 'The client'} asks: ${t.slice(0, 120)}`, quote: t, confidence: 0.9, command: null });
           quoted.add(t);
         }
       }
     }
     return out;
   }
+}
+
+const sameWords = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+/**
+ * What the AI's reading left out and a rule is sure of: a question with no line (every question gets an answer), an absence
+ * with its dates, and dates named for exchange or completion. Nothing else the rules guess at is added to it.
+ */
+export async function missedByAi(input: NoteExtractionContext, read: NoteActionDraft[]): Promise<NoteActionDraft[]> {
+  const quotes = read.map((d) => sameWords(d.quote)).filter(Boolean), has = (...t: string[]) => read.some((d) => d.command && t.includes(d.command.type));
+  return (await new DeterministicNoteReader().extract(input)).filter((d) => {
+    if (d.kind === 'question' && !d.command) { const q = sameWords(d.quote); return !read.some((r) => r.kind === 'question' && (q.includes(sameWords(r.quote)) || sameWords(r.quote).includes(q))) && !quotes.some((x) => x === q); }
+    if (d.command?.type === 'record_availability') return !has('record_availability');
+    if (d.command?.type === 'set_target_dates') return !has('set_target_dates', 'confirm_with_client') && !read.some((r) => r.command && 'subject' in r.command && r.command.subject === 'completion_date');
+    return false;
+  });
 }
 
 /** "Can you send over the searches", "could I have a copy of the TA10", "please forward my survey": the document named. */
@@ -1024,6 +1045,8 @@ export function attachmentPreference(text: string): NoteActionDraft | null {
 }
 /** A sentence asking for a copy of a document on the file, as the line that sends it (attached to the reply); null if it does not. */
 export function documentAsked(t: string): NoteActionDraft | null {
+  // "I attach my council tax bill" brings one; it does not ask for one.
+  if (/\b(i|we)('m| am|'re| are|'ve| have)?\s+(just\s+|now\s+|also\s+)?(attach(ed|ing)?|enclos(e|ed|ing)|send(ing)?|sent|forward(ed|ing)?)\b/i.test(t)) return null;
   const hit = FILE_ASK.exec(t) ?? LOST_FILE.exec(t);
   if (!hit) return null;
   const what = (hit[1] ?? hit[2]).replace(/\s+(again|please|over|through)$/i, '').trim();

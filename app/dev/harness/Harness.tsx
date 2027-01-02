@@ -12,7 +12,7 @@ import { StepReview } from '@/app/shared/engine/StepReview';
 import { SendPreview } from '@/app/shared/engine/SendPreview';
 import EmailTemplates from '@/app/conveyi/(app)/admin/EmailTemplates';
 import { EmailThread } from '@/app/shared/engine/EmailThread';
-import { TaskMapping } from '@/app/conveyi/(app)/integrations/intouch/TaskMapping';
+import { TaskMapping } from '@/app/conveyi/(app)/integrations/TaskMapping';
 import InTouchPage from '@/app/conveyi/(app)/integrations/intouch/page';
 import SetupPage from '@/app/conveyi/(app)/setup/page';
 import { PlacementForm } from '@/app/shared/engine/PlacementForm';
@@ -62,7 +62,7 @@ export function Harness() {
         : typeof window !== 'undefined' && window.location.hash === '#thread' ? <ThreadPanes />
         : typeof window !== 'undefined' && (window.location.hash === '#email-task' || window.location.hash === '#task-page') ? <EmailTask />
         : typeof window !== 'undefined' && window.location.hash === '#templates' ? <EmailTemplates />
-        : typeof window !== 'undefined' && window.location.hash === '#taskmap' ? <TaskMapping canManage />
+        : typeof window !== 'undefined' && window.location.hash === '#taskmap' ? <TaskMapping canManage label="InTouch" url="/integrations/intouch/tasks" />
         : typeof window !== 'undefined' && window.location.hash === '#intouch' ? <InTouchPage />
         : typeof window !== 'undefined' && window.location.hash === '#setup' ? <SetupPage />
         : typeof window !== 'undefined' && window.location.hash === '#whatsapp' ? <WhatsAppPage />

@@ -1,4 +1,5 @@
 'use client';
+import { TaskMapping } from './TaskMapping';
 import { useCallback, useEffect, useState } from 'react';
 import { Spin } from '@/app/shared/engine/BusyButton';
 import { api } from '@/app/shared/engine/api';
@@ -189,9 +190,14 @@ export function PmsSettings({ system }: { system: System }) {
                 <div style={{ display: 'grid', gap: 10, marginTop: 10 }}>
                   <Switch label="Case Notes" on={!!wb?.notes} busy={!!busy || !s.canManage} onFlip={() => void save('Notes', { writeback: { notes: !wb?.notes } })} note="A line on the matter for each step CONVEYi records." />
                   <Switch label="Emails" on={!!wb?.emails} busy={!!busy || !s.canManage} onFlip={() => void save('Emails', { writeback: { emails: !wb?.emails } })} note={`Leave off if ${label} already files your sent email, or each one is there twice.`} />
-                  <Switch label="Decision Tasks" on={!!wb?.tasks} busy={!!busy || !s.canManage} onFlip={() => void save('Tasks', { writeback: { tasks: !wb?.tasks } })} note="A task for the fee earner when a decision is waiting, completed once it is made in CONVEYi." />
+                  <Switch label="Decision Tasks" on={!!wb?.tasks} busy={!!busy || !s.canManage} onFlip={() => void save('Tasks', { writeback: { tasks: !wb?.tasks } })} note="A task for the fee earner when a decision is waiting, completed once it is made in CONVEYi. Your own tasks are ticked too, once Task Mapping is approved." />
                   <Switch label="Documents" on={!!wb?.documents} busy={!!busy || !s.canManage} onFlip={() => void save('Documents', { writeback: { documents: !wb?.documents } })} note="Letters and files CONVEYi produces or receives go onto the matter." />
                 </div>
+              </div>
+
+              <div className="eg-card" style={{ padding: 14, marginBottom: 12 }}>
+                <b>Task Mapping</b>
+                <TaskMapping canManage={!!s.canManage} label={label} url={`/integrations/pms/${system}/tasks`} />
               </div>
 
               <div className="eg-card" style={{ padding: 14, marginBottom: 12 }}>

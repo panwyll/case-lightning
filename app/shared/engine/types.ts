@@ -97,7 +97,7 @@ export interface DecisionDetail {
   /** Proof of funds: queries to the client still open. Signing off with any needs a reason, which withdraws them. */
   openQueries?: number;
   /** What a person needs to take this decision from cold (lib/server/engine/context.ts). */
-  context: (TaskContextView & { /** A document review: its points and the plain table of what it says (lib/server/engine/review-sheet.ts). */ sheet?: (import('@/lib/server/engine/review-sheet').ReviewSheet & { settles: boolean }) | null }) | null;
+  context: (TaskContextView & { /** A document review: its points and the plain table of what it says (lib/server/engine/review-sheet.ts). */ fileNames?: Record<string, string>; sheet?: (import('@/lib/server/engine/review-sheet').ReviewSheet & { settles: boolean }) | null }) | null;
   decision: DecisionRow;
   matter: MatterMeta | null;
   raised: { seq: number; type: string; actor: string; createdAt: string; confidenceScore: number | null } | null;
@@ -493,6 +493,8 @@ export interface CaseloadRollup { total: number; normal: number; attention: numb
 
 export type WorkBucket = 'do' | 'waiting' | 'escalate';
 export interface WorkItem {
+  /** The firm has ticked this step in its own case system: its task there, and when. */
+  ticked?: { source: string; task: string; at: string } | null;
   emails?: string[];
   needsAddress?: { role: string; who: string } | null;
   /** The case's health band (its colour), set on the Tasks list. */

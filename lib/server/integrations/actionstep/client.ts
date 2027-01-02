@@ -4,7 +4,7 @@
  * retries in pms/http.ts.
  */
 import { OAuthHttp, type HttpTransport, type OAuthConfig, type PmsTokenStore } from '../pms/http';
-import { PmsError, type PmsAccount, type PmsApi, type PmsDocument, type PmsListOptions, type PmsMatter, type PmsNewMatter, type PmsPage, type PmsParty, type PmsPracticeArea, type PmsStaff, type PmsTokens } from '../pms/types';
+import { PmsError, type PmsAccount, type PmsApi, type PmsDocument, type PmsListOptions, type PmsMatter, type PmsNewMatter, type PmsPage, type PmsParty, type PmsPracticeArea, type PmsStaff, PmsTask, type PmsTokens } from '../pms/types';
 import { ACTIONSTEP_AUTH, ACTIONSTEP_MEDIA, ACTIONSTEP_PATHS, ACTIONSTEP_SCOPES, MODIFIED_SINCE, actionstepLink } from './endpoints';
 import { fileIdOf, link, linked, nextPage, records, toActionType, toDocument, toMatter, toParty, toStaffFromParticipant } from './mapping';
 
@@ -168,6 +168,19 @@ export class ActionstepClient implements PmsApi {
   /** Actionstep has no email record the API writes: the email is a file note with its whole text. */
   fileEmail(matterId: string, input: { subject: string; body: string; to: string | null; from: string | null; at: string }): Promise<{ id: string }> {
     return this.addNote(matterId, { subject: `Email sent: ${input.subject}`, body: `${input.at.slice(0, 16).replace('T', ' ')}${input.from ? `, from ${input.from}` : ''}${input.to ? `, to ${input.to}` : ''}\n\n${input.body}` });
+  }
+
+  /** The action's tasks. Filtered by the documented link filter, and each checked against the action it says it is on. */
+  async listTasks(matterId: string): Promise<PmsTask[]> {
+    const out: PmsTask[] = [];
+    await this.all(ACTIONSTEP_PATHS.tasks, 'tasks', { action_eq: matterId }, (b) => {
+      for (const t of records(b, 'tasks')) {
+        const status = String(t.status ?? '');
+        if (!t.id || link(t, 'action') !== matterId || status === 'Deleted' || status === 'Hidden') continue;
+        out.push({ id: String(t.id), matterId, name: String(t.name ?? ''), completed: status === 'Complete' });
+      }
+    });
+    return out;
   }
 
   async createTask(matterId: string, input: { name: string; description: string; dueDate?: string | null; assigneeId?: string | null }): Promise<{ id: string }> {

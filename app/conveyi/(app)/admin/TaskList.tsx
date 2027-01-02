@@ -5,6 +5,7 @@ import { api } from '@/app/shared/engine/api';
 import { House } from '@/app/shared/engine/CaseloadMap';
 import { CaseQuickActions } from '@/app/shared/engine/CaseQuickActions';
 import { loadIssueCatalogue } from '@/app/shared/engine/IssuesPanel';
+import { settledElsewhere } from '@/app/shared/engine/settled';
 import { DecisionPanel } from '@/app/shared/engine/DecisionPanel';
 import { CaseTodoReview, IssueReview, StepReview } from '@/app/shared/engine/StepReview';
 import { BusyButton, UploadButton } from '@/app/shared/engine/BusyButton';
@@ -260,8 +261,8 @@ export default function TaskList({ who, sort, q }: { who: string; sort: TaskSort
     markDone(i, words[0], true);
     try { await run(); }
     catch (e: unknown) {
-      // Already dealt with elsewhere: it goes the same way.
-      if ((e as { status?: number }).status !== 409 || i.ref.type !== 'decision') {
+      // Already dealt with elsewhere: it goes the same way. Any other refusal ("Not sent. …") is one, and says so.
+      if (i.ref.type !== 'decision' || !settledElsewhere(e)) {
         steady.unmark(rowOf(i));
         setQuickErr({ id: rowOf(i), text: e instanceof Error ? e.message : 'It was unsuccessful.' });
         if (back) openFor(`${i.matterId}:${i.id}`, back);
@@ -422,6 +423,7 @@ export default function TaskList({ who, sort, q }: { who: string; sort: TaskSort
                 <div className="tl-task">
                   <div>
                     <div className="what tl-hang">{i.kind && <span className={`pill ${pillGroup(i.chip ?? chipLabel(i.kind))}`} title={i.severity ? `${SEVERITY_LABEL[i.severity]} severity` : undefined}>{i.severity && <i className={`sev-${i.severity}`} />}{i.chip ?? chipLabel(i.kind)}</span>}<span>{sentence(i.what)}</span></div>
+                    {i.ticked && <div className="sub">{i.ticked.source === 'file' ? 'Filed' : `Ticked In ${i.ticked.source}`} {stamp(i.ticked.at)}: {i.ticked.task}</div>}
                     {quickErr?.id === rowOf(i) && <div className="sub" style={{ color: '#b91c1c' }}>{quickErr.text}</div>}
                     {stepMsg[key] && <div className={`tl-msg${stepMsg[key].ok ? ' ok' : ''}`}>{stepMsg[key].text}</div>}
                   </div>
@@ -450,7 +452,7 @@ export default function TaskList({ who, sort, q }: { who: string; sort: TaskSort
                     : isDecision && i.preview && !forConveyancer(i) && !isOpen
                     ? null // Preview is the review: what goes, with Send, Edit and Decline under it.
                     : isDecision || isStep
-                    ? <button type="button" data-tour="task-open" className={`tl-btn${isOpen ? ' on' : isStep ? ' go' : ''}`} aria-label={isOpen ? 'Collapse' : isStep ? (i.ref.id.startsWith('resend:') ? 'Send' : stepActionLabel(i.ref.id) ?? 'Open') : sendsMessage(i.kind) ? 'Preview' : 'Review'} style={isDecision && sendsMessage(i.kind) ? { order: -1 } : undefined} onClick={() => setOpen(isOpen ? null : key)}>{`${isStep ? (i.ref.id.startsWith('resend:') ? 'Send' : stepActionLabel(i.ref.id) ?? 'Open') : sendsMessage(i.kind) ? (isOpen ? 'Close' : 'Preview') : 'Review'} `}{!(isDecision && sendsMessage(i.kind)) && <ChevronRight size={14} style={{ transform: isOpen ? 'rotate(90deg)' : undefined }} />}</button>
+                    ? <button type="button" data-tour="task-open" className={`tl-btn${isOpen ? ' on' : isStep ? ' go' : ''}`} aria-label={isOpen ? 'Collapse' : isStep ? (i.ref.id.startsWith('resend:') ? 'Send' : stepActionLabel(i.ref.id, !!i.ticked) ?? 'Open') : sendsMessage(i.kind) ? 'Preview' : 'Review'} style={isDecision && sendsMessage(i.kind) ? { order: -1 } : undefined} onClick={() => setOpen(isOpen ? null : key)}>{`${isStep ? (i.ref.id.startsWith('resend:') ? 'Send' : stepActionLabel(i.ref.id, !!i.ticked) ?? 'Open') : sendsMessage(i.kind) ? (isOpen ? 'Close' : 'Preview') : 'Review'} `}{!(isDecision && sendsMessage(i.kind)) && <ChevronRight size={14} style={{ transform: isOpen ? 'rotate(90deg)' : undefined }} />}</button>
                     : <>
                       {isIssue && !!i.emails?.length && <button type="button" className={`tl-btn${open === `${key}:email` ? ' on' : ''}`} onClick={() => setOpen((cur) => (cur === `${key}:email` ? null : `${key}:email`))}>{i.emails.length === 1 ? 'Email' : `Emails (${i.emails.length})`}</button>}
                       {i.kind === 'aml_hold' && <>

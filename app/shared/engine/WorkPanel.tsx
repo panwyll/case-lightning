@@ -31,6 +31,7 @@ import { TrustDeedForm } from './TrustDeedForm';
 import { StatementForm } from './StatementForm';
 import { RegistryForm } from './RegistryForm';
 import { LetterForm } from './LetterForm';
+import { PaperForm } from './PaperForm';
 import { LenderSubmission, type Submission } from './LenderSubmission';
 import { PlacementForm } from './PlacementForm';
 import { CompletionSheet } from './CompletionSheet';
@@ -670,6 +671,13 @@ function InlineBankDetails({ kind, label, details, busy, cmd }: { kind: string; 
   );
 }
 
+/** The firm orders its searches in its case system on this case: where a search ordered outside CONVEYi was ordered. */
+const CASE_SYSTEMS = ['InTouch', 'Clio', 'Actionstep', 'LEAP'];
+const inCaseSystem = (s: unknown): string | null => Object.values((s as { searches?: Record<string, { provider?: string | null }> }).searches ?? {}).map((x) => x.provider ?? '').find((p) => CASE_SYSTEMS.includes(p)) ?? null;
+/** The firm has ticked the step in its own system, or its paper (the SDLT5) is filed: it is done, and what is left is the record. */
+const doneElsewhere = (s: unknown, step: string): boolean => Object.values((s as { caseTicks?: Record<string, { step: string | null }> }).caseTicks ?? {}).some((t) => t.step === step);
+const orderedIn = (s: unknown): string => { const p = inCaseSystem(s); return p ? `Ordered In ${p}` : 'Ordered Elsewhere'; };
+
 export function WorkPanel(props: WorkPanelProps) { return <WorkPanelBody key={props.view.state.enrolled ? 'enrolled' : 'enrol'} {...props} />; }
 
 function WorkPanelBody({ matterId, api, view, busy, err, cmd, onChanged, notice, section = 'flow', stepKey }: WorkPanelProps) {
@@ -874,6 +882,7 @@ function WorkPanelBody({ matterId, api, view, busy, err, cmd, onChanged, notice,
     : act('exchange', 'client_decision_recorded', 'Client Authorised', { subject: 'exchange_authority', decision: 'authorised' }));
   // The declaration's shares, from what each co-owner put in (co-owners.ts), filled in for the person to check.
   const deedShares = s.coOwnership?.shares?.length ? s.coOwnership.shares.map((x) => `${x.party} ${(x.shareBp / 100).toFixed(x.shareBp % 100 ? 2 : 0)}%`).join(', ') : undefined;
+  const WAIT_RECORD: Record<string, string> = { id_check: 'ID And AML Check', proof_of_funds: 'Source Of Funds', property_forms: 'Property Forms', management_pack: 'Management Pack', mortgage_offer: 'Mortgage Offer', search: 'Search Result', enquiry: 'Enquiry' };
   const dueAction = (key: string): ReactNode => {
     // A send that carries a form or a document (the proof-of-funds form, the report on title, a held-back pack): previewed before it goes.
     const ds = directStep(key);
@@ -888,7 +897,12 @@ function WorkPanelBody({ matterId, api, view, busy, err, cmd, onChanged, notice,
     if (key === 'abortive_bill') return <>{act('completion', 'final_bill_delivered', 'Record Bill', {}, { primary: true })}<BusyButton className="ep-btn" busyLabel="Recording…" doneLabel="Recorded" disabled={busy} onClick={() => cmd({ type: 'final_bill_delivered', amountPennies: 0 })}>No Bill</BusyButton></>;
     if (key === 'held_money') return <>{act('completion', 'client_money_reviewed', 'Record Why', {}, { primary: true })}<BusyButton className="ep-btn" busyLabel="Recording…" doneLabel="Recorded" disabled={busy} onClick={() => cmd({ type: 'return_client_money' })}>Return It</BusyButton></>;
     if (key.startsWith('destroy_records:')) { const what = key.slice('destroy_records:'.length); return <>{act('registration', 'records_destroyed', 'Record Destroyed', { what }, { primary: true })}{act('registration', 'records_kept_longer', 'Keep Longer', { what })}</>; }
-    if (key === 'final_bill') return act('registration', 'final_bill_delivered', 'Record Sent', {}, { primary: true });
+    const paper = (which: string, other: React.ReactNode) => <PaperForm key={which} api={api} matterId={matterId} paper={which} busy={busy} onSubmit={(body) => cmd(body)} other={other} />;
+    if (key === 'final_bill' && doneElsewhere(s, 'final_bill')) return act('registration', 'final_bill_delivered', 'Record Sent', {}, { primary: true });
+    if (key === 'final_bill') return paper('final_bill', act('registration', 'final_bill_delivered', 'Already Sent', {}, { aside: true }));
+    if (key === 'draft_contract') return paper('sale_contract', null);
+    if (key === 'lender_panel') return act('mortgage', 'lender_panel_checked', 'Record Panel Check', {}, { primary: true });
+    if (key.startsWith('lender_chase:')) { const x = (s as unknown as { lenderSubmissions?: Record<string, Submission> }).lenderSubmissions?.[key.slice('lender_chase:'.length)]; return x ? <LenderSubmission x={x} chase busy={busy} onSubmit={(body) => cmd(body)} /> : null; }
     if (key === 'completion_payment_sent') return act('completion', 'completion_payment_sent', 'Record Sent', {}, { primary: true });
     if (key === 'confirm_placement') return <PlacementForm s={s} busy={busy} onSubmit={(body) => cmd(body)} />;
     if (key === 'trust_deed') return <TrustDeedForm api={api} matterId={matterId} state={s} busy={busy} onSubmit={(body) => cmd(body)} />;
@@ -922,6 +936,20 @@ function WorkPanelBody({ matterId, api, view, busy, err, cmd, onChanged, notice,
     }
     if (key === 'undertaking_discharge') return <BusyButton className="ep-btn primary" busyLabel="Sending…" doneLabel="Sent" disabled={busy} onClick={() => cmd({ type: 'undertaking_discharged' })}>Send</BusyButton>;
     if (key.startsWith('refund:')) return act('completion', 'refund_paid', 'Record Sent', { refundId: key.slice('refund:'.length) }, { primary: true });
+    // In, by the firm's own case system: its paper filed (and read), or the step recorded with what it asks for.
+    if (key.startsWith('arrived:')) {
+      const [, kind, ...rest] = key.split(':'), subject = rest.join(':'), wa = WAIT_ACTIONS[kind];
+      const byHand: Record<string, string> = { id_check: 'id_check', proof_of_funds: 'proof_of_funds', property_forms: 'property_forms', management_pack: 'management_pack', mortgage_offer: 'mortgage', contract_pack: '', search: `search:${subject}`, enquiry: `enquiry:${subject}` };
+      const step = byHand[kind];
+      return <>
+        {wa?.upload && <UploadButton label={wa.label} onFiles={async (files, progress) => {
+          setUpMsg((m) => { const n = { ...m }; delete n[key]; return n; });
+          try { const out = await uploadFor(api, matterId, { ...wa.upload!, routing: wa.upload!.routing?.(subject) }, files, progress); setUpMsg((m) => ({ ...m, [key]: out })); onChanged?.(); return out.ok; }
+          catch (e: unknown) { setUpMsg((m) => ({ ...m, [key]: { ok: false, text: e instanceof Error ? e.message : 'The upload failed.' } })); return false; }
+        }} />}
+        {step ? <MarkComplete key={`mc-${step}`} matterId={matterId} api={api} step={step} label={WAIT_RECORD[kind] ?? 'Step'} busy={busy} cmd={cmd} lender={step === 'mortgage' ? s.mortgage.facts?.lender ?? null : null} /> : waitConfirm(kind, subject)}
+      </>;
+    }
     switch (key) {
       case 'official_copies': return <RegistryForm api={api} matterId={matterId} kind="official_copies" busy={busy} onDone={() => onChanged?.()} other={<UploadButton label={STEP_UPLOADS.official_copies.label} onFiles={async (files, progress) => {
         setUpMsg((m) => { const n = { ...m }; delete n[key]; return n; });
@@ -943,8 +971,8 @@ function WorkPanelBody({ matterId, api, view, busy, err, cmd, onChanged, notice,
         const k = s as unknown as { lenderInstructions?: { certificateVia?: string | null } | null; lenderRequirements?: { dealing?: { certificateVia?: string | null } | null } | null };
         return (k.lenderInstructions?.certificateVia ?? k.lenderRequirements?.dealing?.certificateVia) === 'email' ? letter(act('pre_completion_checks', 'certificate_of_title_sent', 'Already Sent', {}, { aside: true })) : act('pre_completion_checks', 'certificate_of_title_sent', 'Record Submitted', {}, { primary: true });
       }
-      case 'bankruptcy_search': return <RegistryForm api={api} matterId={matterId} kind="k16" busy={busy} onDone={() => onChanged?.()} other={<>{act('pre_completion_checks', 'order_completion_search', 'Ordered Elsewhere', { search: 'k16' }, { aside: true })}{act('pre_completion_checks', 'bankruptcy_search_clear', 'Result Already Back: Clear', {}, { aside: true })}{act('pre_completion_checks', 'bankruptcy_search_entry', 'Result Already Back: Entry', {}, { aside: true })}</>} />;
-      case 'priority_search': return <RegistryForm api={api} matterId={matterId} kind="os1" busy={busy} onDone={() => onChanged?.()} other={<>{act('pre_completion_checks', 'order_completion_search', 'Ordered Elsewhere', { search: 'os1' }, { aside: true })}{act('pre_completion_checks', 'priority_search_made', 'Result Already Back', {}, { aside: true })}</>} />;
+      case 'bankruptcy_search': return <RegistryForm api={api} matterId={matterId} kind="k16" busy={busy} onDone={() => onChanged?.()} other={<>{act('pre_completion_checks', 'order_completion_search', orderedIn(s), { search: 'k16', ...(inCaseSystem(s) ? { via: 'case_system' } : {}) }, { aside: true })}{act('pre_completion_checks', 'bankruptcy_search_clear', 'Result Already Back: Clear', {}, { aside: true })}{act('pre_completion_checks', 'bankruptcy_search_entry', 'Result Already Back: Entry', {}, { aside: true })}</>} />;
+      case 'priority_search': return <RegistryForm api={api} matterId={matterId} kind="os1" busy={busy} onDone={() => onChanged?.()} other={<>{act('pre_completion_checks', 'order_completion_search', orderedIn(s), { search: 'os1', ...(inCaseSystem(s) ? { via: 'case_system' } : {}) }, { aside: true })}{act('pre_completion_checks', 'priority_search_made', 'Result Already Back', {}, { aside: true })}</>} />;
       case 'funds_request': {
         // The client's money (and an ISA bonus): the lender's advance is asked for by the certificate of title.
         const asked = (f: string) => (s.waits ?? []).some((w: { key: string; subject: string }) => w.key === 'funds' && w.subject === f);
@@ -960,8 +988,12 @@ function WorkPanelBody({ matterId, api, view, busy, err, cmd, onChanged, notice,
       case 'agent_commission': return authorise('estate_agent', 'other', 'Estate Agent Commission');
       case 'sdlt_payment': return authorise('hmrc', 'other', 'SDLT Payment', (s as { sdltFiledPennies?: number | null }).sdltFiledPennies ?? view.sdlt?.estimatePennies);
       case 'mortgage_redeemed': return act('redemption', 'mortgage_redeemed', 'Record Redeemed', {}, { primary: true });
-      case 'sdlt': { const why = noReturnReason(s as never); return <>{act('registration', 'sdlt_submitted', 'Record Filed', {}, { primary: !why })}{act('registration', 'sdlt_not_required', 'No Return Due', why ? { reason: why } : {}, { primary: !!why })}</>; }
-      case 'ap1': return act('registration', 'ap1_submitted', 'Record Lodged', {}, { primary: true });
+      case 'sdlt': {
+        const why = noReturnReason(s as never), none = act('registration', 'sdlt_not_required', 'No Return Due', why ? { reason: why } : {}, why ? { primary: true } : { aside: true });
+        if (doneElsewhere(s, 'sdlt')) return act('registration', 'sdlt_submitted', 'Record Filed', {}, { primary: true });
+        return why ? <>{none}{act('registration', 'sdlt_submitted', 'Record Filed', {}, { aside: true })}</> : paper('sdlt_return', <>{act('registration', 'sdlt_submitted', 'Record Filed', {}, { aside: true })}{none}</>);
+      }
+      case 'ap1': return doneElsewhere(s, 'registration_submitted') ? act('registration', 'ap1_submitted', 'Record Lodged', {}, { primary: true }) : paper('ap1', act('registration', 'ap1_submitted', 'Record Lodged', {}, { aside: true }));
       case 'notice_of_assignment': return letter(act('leasehold', 'notice_of_assignment_served', 'Already Served', {}, { aside: true }));
       case 'close_file': return act('registration', 'close_matter', 'Close File', {}, { primary: true });
       default:

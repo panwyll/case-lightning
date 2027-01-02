@@ -326,6 +326,7 @@ export function prepareForm(command: string, i: PrepInput): PreparedForm {
     case 'record_sdlt_facts': for (const [k, x] of Object.entries(s.sdltFacts ?? {})) v(k, x); break;
     case 'record_cgt_facts': for (const [k, x] of Object.entries(s.cgtFacts ?? {})) v(k, x); break;
     case 'terms_agreed': v('agreedOn', iso(i.now)); break;
+    case 'lender_panel_checked': v('lender', lender); v('panelNumber', s.lenderRequirements?.dealing?.panelNumber); break;
     case 'final_bill_delivered': {
       const got = Object.values(s.money.received ?? {}).reduce((a: number, x) => a + (x ?? 0), 0), out_ = s.payments.reduce((a, p) => a + (p.amountPennies ?? 0), 0);
       // What the statement charged the client: our fees and what we paid out for them.

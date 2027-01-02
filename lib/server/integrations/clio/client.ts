@@ -3,9 +3,9 @@
  * names in mapping.ts, tokens and retries in pms/http.ts. This file is what each call asks Clio, in what order.
  */
 import { OAuthHttp, type HttpTransport, type OAuthConfig, type PmsTokenStore } from '../pms/http';
-import { PmsError, type PmsAccount, type PmsApi, type PmsDocument, type PmsListOptions, type PmsMatter, type PmsNewMatter, type PmsPage, type PmsParty, type PmsPracticeArea, type PmsStaff } from '../pms/types';
+import { PmsError, type PmsAccount, type PmsApi, type PmsDocument, type PmsListOptions, type PmsMatter, type PmsNewMatter, type PmsPage, type PmsParty, type PmsPracticeArea, type PmsStaff, PmsTask } from '../pms/types';
 import { CLIO_FIELDS, CLIO_HOSTS, CLIO_ORDER, CLIO_PATHS } from './endpoints';
-import { clientParty, data, nextPage, toDocument, toMatter, toParty, toPracticeArea, toStaff } from './mapping';
+import { clientParty, data, nextPage, toDocument, toMatter, toParty, toTask, toPracticeArea, toStaff } from './mapping';
 
 type Raw = Record<string, unknown>;
 
@@ -144,6 +144,19 @@ export class ClioClient implements PmsApi {
       }
       throw err;
     }
+  }
+
+  async listTasks(matterId: string): Promise<PmsTask[]> {
+    const out: PmsTask[] = [];
+    let url: string | null = CLIO_PATHS.tasks;
+    let query: Record<string, string | number> | undefined = { matter_id: matterId, fields: CLIO_FIELDS.task, order: CLIO_ORDER, limit: 200 };
+    while (url) {
+      const body: unknown = await this.get(url, query);
+      for (const t of data<unknown[]>(body) ?? []) { const x = toTask(t); if (x) out.push(x); }
+      url = nextPage(body);
+      query = undefined;
+    }
+    return out;
   }
 
   /** Clio gives every task to someone: the fee earner where known, else whoever connected Clio. */

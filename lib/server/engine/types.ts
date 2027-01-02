@@ -298,6 +298,10 @@ export const EVENT_TYPES = [
   'registry_order_returned',
   'registry_order_refused',
   'trust_deed_prepared',
+  // A paper drawn up from the case (case-papers.ts), the firm's place on the lender's panel, a lender reminded on its portal
+  'paper_prepared',
+  'lender_panel_checked',
+  'lender_submission_chased',
   'lender_consent_requested',
   'lender_consent_received',
   'transfer_deed_executed',
@@ -313,6 +317,7 @@ export const EVENT_TYPES = [
   'placement_confirmed',
   // The firm's own case system (InTouch) shows these steps done: preselected for the person confirming where the case is
   'steps_reported',
+  'case_tasks_ticked',
   'funding_changed',
   'survey_plan_recorded',
   'signing_method_set',
@@ -565,7 +570,12 @@ export interface ManagementPackFacts {
   entries?: Array<{ code: string; text: string; locator?: SourceLocator }>;
 }
 
+/** One of our questions, and what came back on it. */
+export interface EnquiryAnswer { n: number; question: string; status: 'answered' | 'partial' | 'refused' | 'unclear' | 'none'; reply: string | null; locator?: SourceLocator }
+
 export interface EnquiryReplyFacts {
+  /** Question by question, where the letter asked more than one (enquiry-replies.ts). */
+  answers?: EnquiryAnswer[] | null;
   enquiryId: string;
   status: 'answered' | 'partial' | 'refused' | 'unclear';
   issues: Flag[];
@@ -660,7 +670,7 @@ export type NoteCommand =
   | { type: 'record_chain_consent'; given: boolean }
   | { type: 'client_decision_recorded'; subject: ClientDecisionSubject; decision: string; note: string; /** further_investigation: which specialists, by name ("damp", "structural engineer"); absent = all. */ scope?: string[] | null }
   /** Someone other than the client reported a client decision: ask the client; it is recorded only when they say so themselves. */
-  | { type: 'confirm_with_client'; subject: ClientDecisionSubject; decision: string; saidBy: string; quote: string; detail?: string | null }
+  | { type: 'confirm_with_client'; subject: ClientDecisionSubject; decision: string; saidBy: string; quote: string; detail?: string | null; /** They asked for the client's agreement (conditions for an inspection, a term), rather than saying it was given. */ asked?: boolean }
   /** Dates mentioned for exchange or completion: the case's targets, which a person sets (contractual dates after exchange are not touched by a note). */
   | { type: 'set_target_dates'; targetExchangeDate: string | null; targetCompletionDate: string | null; reason: string }
   /** The price was renegotiated: to a figure, or by a reduction from the price on file. */
@@ -1427,6 +1437,9 @@ export interface Payloads {
   registry_order_refused: { kind: RegistryOrderKind; messageId: string; reason: string };
   /** Our declaration of trust, drawn up from the recorded contributions and filed to sign. */
   trust_deed_prepared: { documentId: string; pricePennies: number | null };
+  paper_prepared: { paper: 'sdlt_return' | 'ap1' | 'final_bill' | 'sale_contract'; documentId: string };
+  lender_panel_checked: { lender: string; onPanel: boolean; panelNumber: string | null };
+  lender_submission_chased: { id: string; reference: string | null };
   /** The K16 bankruptcy search against every borrower (Lenders' Handbook: insolvency): clear, or the hit explained. */
   bankruptcy_search_clear: { subjects: string[]; documentId?: string | null };
   /** Transfer of equity: the existing lender's consent to the transfer asked; the wait opens. */
@@ -1447,6 +1460,8 @@ export interface Payloads {
   manual_handling_cleared: { reason: string; was: string | null };
   placement_started: { reason: string };
   placement_confirmed: { steps: string[]; note: string };
+  /** Tasks ticked (or unticked) in the firm's own case system: shown on the case, never a step recorded as done. */
+  case_tasks_ticked: { source: string; ticked: Array<{ taskId: string; task: string; step: string | null }>; unticked: string[] };
   steps_reported: { source: string; steps: Array<{ step: string; label: string }> };
   /** The buyer now has a mortgage, or is now buying without one. */
   funding_changed: { hasLender: boolean; reason: string };
@@ -1896,6 +1911,8 @@ export interface MatterState {
    */
   placement?: { status: 'placing' | 'confirmed'; since: string; confirmedAt: string | null; reason: string };
   /** Steps the firm's own case system shows done (a ticked InTouch task), by placement step: preselected when a person confirms where the case is; never recorded on their own. */
+  /** Tasks the firm has ticked in its case system, by its id there, until the step is done here (case-system-steps.ts). */
+  caseTicks?: Record<string, { taskId: string; task: string; step: string | null; source: string; at: string }>;
   reportedSteps?: Record<string, { source: string; label: string; at: string }>;
 
   idCheck: {
@@ -2018,9 +2035,13 @@ export interface MatterState {
   contractTerms?: { documentId: string; titleNumber: string | null; pricePennies: number | null; sellers: string[]; buyers: string[] } | null;
   /** Our declaration of trust: drawn up at this price. */
   trustDeed?: { at: string; documentId: string; pricePennies: number | null } | null;
+  /** Papers drawn up from the case (case-papers.ts), the latest of each. */
+  papers?: Record<string, { at: string; documentId: string }>;
+  /** Whether the firm is on this lender's panel, as checked. */
+  lenderPanel?: { at: string; lender: string; onPanel: boolean; panelNumber: string | null } | null;
   signedContractSentAt?: string | null;
   transferSentAt?: string | null;
-  lenderSubmissions?: Record<string, { id: string; at: string; title: string; via: CertificateVia | null; lender: string | null; portalUrl: string | null; panelNumber: string | null; phone: string | null; subject: string; body: string; doneAt: string | null; reference: string | null }>;
+  lenderSubmissions?: Record<string, { id: string; /** Reminders entered since. */ chasedAt?: string | null; chases?: number; at: string; title: string; via: CertificateVia | null; lender: string | null; portalUrl: string | null; panelNumber: string | null; phone: string | null; subject: string; body: string; doneAt: string | null; reference: string | null }>;
   /** When the lender's advance arrived, whether it may be held, and when one went back. */
   advance?: { receivedAt: string | null; movedAt?: string | null; heldUntil?: string | null; returnedAt?: string | null };
   /** Orders with HM Land Registry, the latest of each kind. */

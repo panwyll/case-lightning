@@ -20,6 +20,8 @@
  *     clamped by a code→minimum-severity table so a known-serious code can't be
  *     downgraded to "info" by a lenient read.
  */
+import { answerFlags, answersTo, questionsIn, type AskedQuestion } from './enquiry-replies';
+import { PAPERS } from './papers';
 import crypto from 'node:crypto';
 import { z } from 'zod/v4';
 import type { ContractFacts, EnquiryReplyFacts, Flag, IdCheckFacts, MortgageOfferFacts, SearchFacts, SearchType, Severity, TitleFacts, TitlePlanFacts, SupportingDocFacts, SurveyFacts, LeaseFacts, ManagementPackFacts } from './types';
@@ -30,6 +32,8 @@ import { mergeReadings, pdfSections, shiftPages, type PdfSection } from './secti
 
 /** Documents where a misread costs the client: read as the PDF itself, on the strongest model. */
 const CRITICAL_ROLES = new Set(['title', 'contract', 'lease']);
+/** What is drawn or ticked is the point: a filled circle beside "Yes" and the edging on a plan are not in the text layer. Read from the page itself. */
+const SEEN_ROLES = new Set(['property_forms', 'titlePlan']);
 import { MIN_EXTRACTION_CONFIDENCE } from './rules';
 import { PageLedgerSchema, buildReview, pageTextsWithOcr, type DocumentReview, type PageTexts } from './review';
 import type { StatementFacts, PayslipFacts, EvidenceKind } from './proof-of-funds';
@@ -53,8 +57,10 @@ const flagSchema = z.object({
 });
 
 export const ClassificationSchema = z.object({
-  role: z.enum(['search', 'enquiry_reply', 'mortgage_offer', 'title', 'title_plan', 'supporting_document', 'id_check', 'contract', 'survey', 'specialist_report', 'management_pack', 'lease', 'property_forms', 'hmlr_requisition', 'other']),
+  role: z.enum(['search', 'enquiry_reply', 'mortgage_offer', 'title', 'title_plan', 'supporting_document', 'id_check', 'contract', 'survey', 'specialist_report', 'management_pack', 'lease', 'property_forms', 'hmlr_requisition', 'paper', 'other']),
+  paper: z.enum([...PAPERS, 'NONE']).default('NONE').describe('Only when role = paper: which one.'),
   searchType: z.enum([...SEARCH_TYPES, 'NONE']).describe('Only when role = search.'),
+  alsoSearchType: z.enum([...SEARCH_TYPES, 'NONE']).default('NONE').describe('Only when one file holds two searches, most often the local land charges (LLC1) with the council enquiries (CON29): the other one.'),
   enquiryReferences: z.array(z.string()).describe('Enquiry numbers/identifiers the document replies to (e.g. "E1", "3", "Additional enquiry 2"), when role = enquiry_reply.'),
   titleNumber: z.string().describe('Land Registry title number if visible, else empty string.'),
   lender: z.string().describe('Lender name if this is a mortgage offer, else empty string.'),
@@ -82,8 +88,9 @@ export const EnquiryReplyExtractionSchema = z.object({
   replies: z.array(
     z.object({
       enquiryReference: z.string().describe('The enquiry number/identifier as written in the reply.'),
+      question: z.number().int().describe('The number, in the list of OUR questions given, of the one this reply deals with, judged by what it says and not by its own number. 0 when it deals with none of them.'),
       status: z.enum(['answered', 'partial', 'refused', 'unclear']),
-      replyText: z.string().describe('Verbatim reply (≤ 600 chars).'),
+      replyText: z.string().describe('The reply itself, verbatim (≤ 600 chars), without the question it answers.'),
       issues: z.array(flagSchema),
       locator,
       confidence: conf,
@@ -309,9 +316,9 @@ export const PropertyFormsExtractionSchema = z.object({
   japaneseKnotweed: z.enum(['yes', 'no', 'not_known', 'not_stated']).describe('TA6 section 7: is the property affected by Japanese knotweed?'),
   knotweedDetail: text('The management plan or treatment, as answered'),
   radonTestAboveAction: z.enum(['yes', 'no', 'not_stated']).describe('A radon test at or above the action level, or remedial works.'),
-  occupiers: text('TA6 section 11: adults other than the seller living at the property, as named or described'),
+  occupiers: text('TA6 section 11: adults other than the sellers living at the property, as named or described. Leave out anyone who is one of the sellers named on the form'),
   sharedAccessOrServices: z.enum(['yes', 'no', 'not_stated']).describe('TA6 sections 8-9: shared drives, paths, pipes or services.'),
-  rightsOfWayOverProperty: text('Rights others have over the property (access, services, light), as answered'),
+  rightsOfWayOverProperty: text('Rights others have over the property (access, services, light), as answered; "No" where the seller answers that there are none'),
   septicTank: z.enum(['yes', 'no', 'not_stated']).describe('Foul drainage to a septic tank or treatment plant rather than the mains.'),
   solarPanelsLeased: z.enum(['yes', 'no', 'not_stated']).describe('Solar panels owned by a third party or the roof let under a lease.'),
   boundariesUnclear: text('TA6 section 1: boundary features the seller is unsure of, or that have moved'),
@@ -452,7 +459,8 @@ export function normaliseFlags(raw: RawFlag[]): { flags: Flag[]; minConfidence: 
     const clear = base in MIN_SEVERITY && isClearEntry(f);
     const code = clear ? `${base}_CLEAR` : base;
     const sev = clear ? 'info' : maxSeverity(f.severity, MIN_SEVERITY[code] ?? 'info');
-    min = Math.min(min, clamp01(f.confidence));
+    // How sure the reader is of an entry that says nothing was found does not make the findings less certain.
+    if (!clear && !code.endsWith('_CLEAR')) min = Math.min(min, clamp01(f.confidence));
     return { code, severity: sev, description: f.description.trim(), locator: { page: f.locator.page, section: f.locator.section || undefined, quote: f.locator.quote || undefined } };
   });
   return { flags, minConfidence: min };
@@ -464,8 +472,38 @@ export function overallConfidence(docConfidence: number, itemConfidences: number
   return Math.min(floor, QUALITY_CAP[scanQuality]);
 }
 
+/** The codes a search can find. One from elsewhere in the taxonomy (a party under 18, a sanctions match) on a search is a slip of the reader's. */
+const SEARCH_CODES = new Set(['PLANNING_ENFORCEMENT', 'BREACH_OF_CONDITION', 'CONTAMINATED_LAND', 'FLOOD_RISK_HIGH', 'COMPULSORY_PURCHASE', 'LISTED_BUILDING', 'CONSERVATION_AREA', 'TREE_PRESERVATION_ORDER', 'ARTICLE_4_DIRECTION', 'AGRICULTURAL_OCCUPANCY', 'COMMON_LAND_VILLAGE_GREEN', 'PUBLIC_RIGHT_OF_WAY', 'COASTAL_EROSION', 'ROAD_UNADOPTED', 'ROAD_PROPOSALS', 'CIL_LIABILITY', 'S106_AGREEMENT', 'STOP_NOTICE', 'PRIVATE_WATER_SUPPLY', 'FINANCIAL_CHARGE', 'DRAINAGE_NOT_CONNECTED', 'BUILD_OVER_AGREEMENT', 'PUBLIC_SEWER_WITHIN_3M', 'FLOOD_RISK_MEDIUM', 'FLOOD_RISK_LOW', 'RADON_AFFECTED', 'MINING_AREA', 'CHANCEL_LIABILITY']);
+/** The entry says the thing its code names is not there: "no liability notices have been issued", "not applicable: both drain to the public sewer". */
+const SAYS_NOT = /\bnot applicable\b|\bclear result\b|\bno (liability|demand|current|outstanding)\b[^.]{0,80}\b(issued|served|recorded|registered|notices?)\b|\bno [^.]{0,40}\bnotices? (has|have) been\b/i;
+/** Codes that name something missing: for these "no agreement is recorded" is the finding, not the all-clear. */
+const ABSENCE_CODES = new Set(['DRAINAGE_NOT_CONNECTED', 'ROAD_UNADOPTED', 'BUILD_OVER_AGREEMENT']);
+/** The entry opens by saying there is none ("No order has been made to acquire the property") and nothing after it takes that back; or the road is adopted. */
+function nothingThere(code: string, words: string): boolean {
+  if (/\b(but|however|except|although|other than|apart from|save for)\b/i.test(words)) return false;
+  if (code === 'ROAD_UNADOPTED') return /\b(is|are|confirmed as|as) (an? )?(adopted|(highway )?maintainable at (the )?public expense)\b|\(adopted( road)?\)/i.test(words) && !/\b(not|un)[- ]?(adopted|maintainable)\b/i.test(words);
+  if (ABSENCE_CODES.has(code)) return false;
+  return /^\s*(no|none|nil|neither|not)\b/i.test(words) || /\b(is|are|was|were|has|have|do|does) not (been )?(indicate|show|record|within|in|subject to|affected|identified|recorded|registered|listed|designated|served|issued|found|made)\b/i.test(words.split(/[.;]/)[0]) || /\bno [^.;]{0,60}\b(were|was|are|is|have been|has been) (found|identified|recorded|registered|made|served|issued)\b/i.test(words);
+}
+/** An entry under the code that says what it found, no graver than its own words. */
+export function asSearchEntry(f: RawFlag, search?: SearchType): RawFlag {
+  const code = normaliseCode(f.code), words = f.description;
+  // What the water company bills each year is not a charge on the land.
+  if (code === 'FINANCIAL_CHARGE' && search === 'DRAINAGE_WATER') return { ...f, code: 'WATER_CHARGES', severity: 'info' };
+  // A water company speaks of its sewers, not the road outside.
+  if (code === 'ROAD_UNADOPTED' && search === 'DRAINAGE_WATER') return { ...f, code: 'SEWERS_NOT_ADOPTED', severity: 'low' };
+  // Nothing on record is not the all-clear here: it is what an extension near a sewer is checked against.
+  if (/^BUILD_OVER_AGREEMENT/.test(code) && /\bno\b[^.;]{0,40}\b(records?|approval|agreement|consent)\b/i.test(words)) return { ...f, code: 'BUILD_OVER_NOT_RECORDED', severity: 'low' };
+  if (code in MIN_SEVERITY && !SEARCH_CODES.has(code)) return { ...f, code: 'OTHER_ENTRY', severity: f.severity === 'high' ? 'medium' : f.severity };
+  if (SEARCH_CODES.has(code) && (SAYS_NOT.test(words) || nothingThere(code, words))) return { ...f, code: `${code}_CLEAR`, severity: 'info' };
+  // A permission refused years ago is history, not a notice against the owner.
+  if (/^(PLANNING_ENFORCEMENT|STOP_NOTICE|BREACH_OF_CONDITION)$/.test(code) && /\b(refus|dismiss|withdrawn)/i.test(words) && !/\b(enforcement|stop|breach)\b/i.test(words.replace(/\b(rather than|not|no) (an? |any )?(active |current |live )?(enforcement|stop|breach)[a-z ]*/gi, ''))) return { ...f, code: 'PLANNING_REFUSED', severity: 'low' };
+  if (code === 'PUBLIC_SEWER_WITHIN_3M' && /\b(30(\.48)? ?m|100 ?(ft|feet))/i.test(words)) return { ...f, code: 'PUBLIC_SEWER_WITHIN_100FT', severity: 'low' };
+  return f;
+}
+
 export function toSearchFacts(out: z.infer<typeof SearchExtractionSchema>, expected: SearchType): SearchFacts {
-  const { flags, minConfidence } = normaliseFlags(out.flags);
+  const { flags, minConfidence } = normaliseFlags(out.flags.map((f) => asSearchEntry(f, expected)));
   const summaryFields: Record<string, string> = {};
   for (const f of out.summaryFields) summaryFields[f.label] = f.value;
   const mismatch = out.searchType !== expected;
@@ -476,8 +514,16 @@ export function toSearchFacts(out: z.infer<typeof SearchExtractionSchema>, expec
   return { searchType: expected, flags, confidence: overallConfidence(out.confidence, [minConfidence], out.scanQuality), summaryFields, searchDate };
 }
 
-export function toEnquiryReplyFacts(out: z.infer<typeof EnquiryReplyExtractionSchema>, enquiryId: string): EnquiryReplyFacts | null {
-  const match = out.replies.find((r) => referencesMatch(r.enquiryReference, enquiryId)) ?? (out.replies.length === 1 ? out.replies[0] : null);
+export function toEnquiryReplyFacts(out: z.infer<typeof EnquiryReplyExtractionSchema>, enquiryId: string, questions: AskedQuestion[] = [], amongOthers = false): EnquiryReplyFacts | null {
+  if (questions.length > 1) {
+    const read = out.replies.map((r) => ({ question: r.question, status: r.status, replyText: r.replyText, issues: normaliseFlags(r.issues).flags, confidence: clamp01(r.confidence), locator: { page: r.locator.page, section: r.locator.section || undefined, quote: r.locator.quote || undefined } }));
+    const answers = answersTo(questions, read, amongOthers ? 0.5 : 0);
+    if (!answers) return null;
+    const used = read.filter((r) => answers.some((a) => a.n === r.question));
+    const open = answerFlags(answers);
+    return { enquiryId, answers, status: open.length ? 'partial' : 'answered', issues: [...open, ...used.filter((r) => answers.some((a) => a.n === r.question && a.status === 'answered')).flatMap((r) => r.issues)], confidence: overallConfidence(out.confidence, used.filter((r) => r.status === 'answered').map((r) => r.confidence), out.scanQuality), replyText: answers.filter((a) => a.reply).map((a) => `${a.n}. ${a.reply}`).join('\n').slice(0, 600) || null, locator: answers.find((a) => a.locator)?.locator ?? undefined };
+  }
+  const match = (amongOthers ? null : out.replies.find((r) => referencesMatch(r.enquiryReference, enquiryId))) ?? (questions.length ? out.replies.find((r) => r.question === 1) : null) ?? (!amongOthers && out.replies.length === 1 ? out.replies[0] : null);
   if (!match) return null;
   const { flags, minConfidence } = normaliseFlags(match.issues);
   const replyText = match.replyText.trim().slice(0, 600) || null;
@@ -680,10 +726,10 @@ const PROMPTS = {
   contract: `Extract this contract for the sale and purchase of land (a draft, an approved draft or an engrossment). Name every seller and buyer exactly as printed, the property, the title number, the price, the deposit and who holds it, any fixed completion date, chattels, VAT wording, the standard conditions incorporated and the notice-to-complete period. Copy every special condition verbatim with its number and page, and every indemnity term. Flag anything a conveyancer must decide on before approval. Return a verdict for every page.`,
   lease: `Extract this residential lease (the lease itself, a counterpart, a deed of variation or the lease with its plan) for a buyer. Read the parties, the demise, the term and its start, the ground rent and every review provision, the service charge proportion, the repairing obligations of lessee and lessor, assignment and underletting, alterations, use, insurance, the notices and fees the lease fixes on assignment or charge, and forfeiture. Compute the unexpired term from today's date. Copy every clause you rely on verbatim with its page. State facts, never advice. ${TAXONOMY} ${SCAN_NOTE}`,
   management_pack: `Extract this leasehold information pack (LPE1, LPE2, the managing agent's pack or the landlord's replies) for a buyer. Read every question and enclosure: the landlord and managing agent, the service charge for this flat and the year it covers, the proportion, the ground rent, arrears, the reserve fund, major works planned or consulted on (section 20), buildings insurance and its expiry, every fee charged on sale, the consents required, any dispute or breach, and which accounts and budgets are enclosed. Copy every answer you rely on verbatim with its question number and page. State facts, never advice. ${TAXONOMY} ${SCAN_NOTE}`,
-  classify: `Classify this conveyancing document. Decide which engine sub-flow it belongs to: a search result (LLC1 local land charges, CON29 local authority enquiries, drainage & water, environmental, chancel), replies to enquiries from the seller's solicitor, a mortgage offer, an official copy of the register of title (HM Land Registry: the A, B and C registers as text), a requisition from HM Land Registry on a registration application (a letter or notice from HMLR asking for something before it can complete an application: hmlr_requisition), a title plan (the Land Registry plan: a map of the land with a title number, edged red, and no register entries; classify it as title_plan, never as title), the seller's property information forms (Law Society TA6 Property Information Form, TA7 Leasehold Information Form, TA10 Fittings and Contents Form, TA13 Completion Information: classify these as property_forms, never as a supporting document), a supporting document supplied with the contract pack to back up the seller's replies (never the TA forms themselves: an indemnity insurance policy such as sewer, lack of building regulations or restrictive covenant cover; a planning permission or decision notice; a building regulations completion certificate; a guarantee or warranty for damp-proofing, timber, windows, a roof or a new build; a gas safety, electrical or FENSA certificate; an EPC), an ID/AML check report or a photo or scan of a person's identity document (passport, driving licence, national identity card, residence permit) = id_check, a contract/transfer, a survey or valuation report (RICS level 1/2/3, homebuyer, building survey, mortgage valuation), a specialist's report following a survey (damp, timber, drainage, structural, electrical, roofing, asbestos, Japanese knotweed), a leasehold management pack (the LPE1 or the managing agent's replies; the TA7 is property_forms, not this), a lease (the lease deed itself, a counterpart or a deed of variation), or other. ${SCAN_NOTE}`,
-  property_forms: `Read the seller's property information forms (Law Society TA6, and TA7 on a leasehold, TA10 fittings and contents) for a buyer's conveyancer. Go section by section and copy the seller's answer to each question that matters verbatim: boundaries, disputes and complaints, notices and proposals, alterations and the consents for them, guarantees and claims, insurance, environmental matters (flooding, radon, Japanese knotweed), rights and shared services, parking, other charges, occupiers, services and drainage, solar panels, and on the TA7 the service charge, arrears and disputes. Record the page each section starts on. An answer of "no", "not known" or blank is reported as such, never inferred. ${TAXONOMY} ${SCAN_NOTE}`,
+  classify: `Classify this conveyancing document. Decide which engine sub-flow it belongs to: a search result (LLC1 local land charges, CON29 local authority enquiries, drainage & water, environmental, chancel; a report from a search company such as Groundsure or Landmark is ENVIRONMENTAL however it is titled, never a specialist_report), replies to enquiries from the seller's solicitor, a mortgage offer, an official copy of the register of title (HM Land Registry: the A, B and C registers as text), a requisition from HM Land Registry on a registration application (a letter or notice from HMLR asking for something before it can complete an application: hmlr_requisition), a title plan (the Land Registry plan: a map of the land with a title number, edged red, and no register entries; classify it as title_plan, never as title), the seller's property information forms (Law Society TA6 Property Information Form, TA7 Leasehold Information Form, TA10 Fittings and Contents Form: classify these as property_forms, never as a supporting document), a supporting document supplied with the contract pack to back up the seller's replies (never the TA forms themselves: an indemnity insurance policy such as sewer, lack of building regulations or restrictive covenant cover; a planning permission or decision notice; a building regulations completion certificate; a guarantee or warranty for damp-proofing, timber, windows, a roof or a new build; a gas safety, electrical or FENSA certificate; an EPC; a copy of an old deed the register refers to, such as a conveyance or an earlier transfer between other people, which is never title; the result of a search of the index map), an ID/AML check report or a photo or scan of a person's identity document (passport, driving licence, national identity card, residence permit) = id_check, a contract that is not signed by our client (a signed one is a paper; a transfer on form TR1, TP1 or TR5 is never a contract, whatever its file name: it is the paper DRAFT_TRANSFER or SIGNED_TRANSFER), a survey or valuation report (RICS level 1/2/3, homebuyer, building survey, mortgage valuation), a specialist's report following a survey (damp, timber, drainage, structural, electrical, roofing, asbestos, Japanese knotweed), a leasehold management pack (the LPE1 or the managing agent's replies; the TA7 is property_forms, not this), a lease (the lease deed itself, a counterpart or a deed of variation), one of the later papers in a transaction (role paper, and say which in paper), or other. The papers: OS1 (an official search with priority, or a K15 land charges result), K16 (a bankruptcy-only search result), SDLT5 (the land transaction return certificate), DRAFT_TRANSFER (a TR1 or TP1 nobody has signed), SIGNED_TRANSFER (one with ink or an electronic signature on it; printed names beside "signed as a deed by" and an empty signature line are not a signature, and where you have only the text and it shows no e-signature, it is DRAFT_TRANSFER), MORTGAGE_DEED (unsigned) or SIGNED_MORTGAGE_DEED, SIGNED_CONTRACT (the sale contract or its signature page, signed), SIGNED_DEED_OF_TRUST, REDEMPTION_STATEMENT (the figure a lender needs to pay a mortgage off), COMPLETION_STATEMENT, TA13 (completion information and undertakings, or replies to requisitions on title: never property_forms), DISCHARGE (DS1, DS3, e-DS1 notice or a release letter), INSURANCE (a buildings insurance schedule or certificate, never an indemnity policy), SIGNED_TERMS (the firm's client care letter or terms, signed), LENDER_CONSENT (a lender agreeing to a transfer or letting), NEW_REGISTER (the register or title information document sent when a registration completes). A blank or an application form is other. ${SCAN_NOTE}`,
+  property_forms: `Read the seller's property information forms (Law Society TA6, and TA7 on a leasehold, TA10 fittings and contents) for a buyer's conveyancer. Go section by section and copy the seller's answer to each question that matters verbatim: boundaries, disputes and complaints, notices and proposals, alterations and the consents for them, guarantees and claims, insurance, environmental matters (flooding, radon, Japanese knotweed), rights and shared services, parking, other charges, occupiers, services and drainage, solar panels, and on the TA7 the service charge, arrears and disputes. Record the page each section starts on. The answer is the option that is filled, ticked or crossed on the page: look at the marks, never at the printed options beside them. An answer of "no", "not known" or blank is reported as such, never inferred: where every part of a section is answered "no", write only "No". Never report a fact that needs nothing done as a disclosure: what is included or excluded from the sale, that the form is complete, that an occupier is a seller. On the TA10, a column is marked for each item (included, excluded, none at the property): read the marks before saying the form is blank. ${TAXONOMY} ${SCAN_NOTE}`,
   survey: `Read this survey, valuation or specialist report for a house buyer. Extract every recommendation the author makes that needs something done: every element rated 3 or 2, every further investigation, every urgent or safety point. Leave out elements rated 1 or not inspected, and general maintenance advice. Keep each item to one or two sentences in the report's own words (not whole paragraphs). For each say whether it recommends a FURTHER specialist investigation or report before purchase (as opposed to routine maintenance or a note). Name the specialist recommended if the report does. Grade severity as the report does (high for structural / safety / "urgent", medium for "should be investigated", low for advisory), and give the RICS condition rating (3 / 2 / 1) where the report rates the element; include every condition rating 3 item. Separately, list every point the surveyor raises for the legal adviser (the "Issues for your legal advisers" section: regulation, guarantees, other matters such as rights of way, boundaries, shared services, tenancies), the risks section, the market value and the reinstatement cost. Do not judge whether the buyer should proceed. ${SCAN_NOTE}`,
-  search: `Extract the findings of this property search as typed facts. ${TAXONOMY} Include informational entries so the handler can see what was checked. An entry the search reports as clear or passed ("Contaminated land: Passed", "No entries") is info, with the code suffixed _CLEAR (CONTAMINATED_LAND_CLEAR): a taxonomy code without it means the finding is present. ${SCAN_NOTE}`,
+  search: `Extract the findings of this property search as typed facts. ${TAXONOMY} A code says the thing it names is present: never use one to record that it is not, and use only the codes that concern land and searches. PLANNING_ENFORCEMENT is a notice or proceedings, never a refused application. Include informational entries so the handler can see what was checked. An entry the search reports as clear or passed ("Contaminated land: Passed", "No entries") is info, with the code suffixed _CLEAR (CONTAMINATED_LAND_CLEAR): a taxonomy code without it means the finding is present. ${SCAN_NOTE}`,
   enquiry: `Extract the seller's solicitor's replies to pre-contract enquiries. For each reply, decide whether it fully answers the question ("answered"), only partly ("partial"), declines ("refused"; e.g. "the buyer must rely on their own survey/searches" where a factual answer was asked), or is unclear. Record any issue the reply reveals as a flag. ${TAXONOMY} ${SCAN_NOTE}`,
   mortgage: `Extract the terms and conditions of this mortgage offer. Mark a condition as standard ONLY if it is boilerplate that appears in every offer from this lender (general conditions); anything specific to this borrower or property; retentions, repairs, occupier consents, evidence of deposit source, valuation conditions, lease requirements; is NOT standard. ${SCAN_NOTE}`,
   supporting: `Read this document supplied by the seller's solicitor to support the property information forms, for a buyer's conveyancer. Say what kind it is (indemnity_policy, planning_permission, building_regs, guarantee, certificate, other), its title, exactly what it covers or approves (the risk insured, the works permitted or certified), who issued it, its reference, its date and any expiry. For an indemnity policy give the limit of indemnity and whether the cover passes to the buyer, their successors in title and their mortgagee (true / false; null if the policy does not say). Give the property it names as printed. Copy any condition or exclusion that matters. Do not infer anything the document does not state. ${SCAN_NOTE}`,
@@ -747,31 +793,36 @@ export class ClaudeExtractor implements DocumentExtractor {
     const base = role.split(':')[0];
     const critical = CRITICAL_ROLES.has(base);
     const classify = base === 'classify';
+    const keepPdf = critical || SEEN_ROLES.has(base);
     const model = classify ? this.opts.classifyModel ?? this.opts.model : critical ? this.opts.criticalModel ?? this.opts.model : this.opts.model;
     const effort = tune.effort ?? (classify ? 'low' : critical ? 'high' : 'medium');
     // A long PDF (a 150-page lease) is read in sections, each with the same instructions, and the readings merged (sections.ts).
-    const sections = !classify && full.kind === 'pdf' ? await pdfSections(full.data) : null;
+    const sections = !classify && full.kind === 'pdf' ? await pdfSections(full.data, base === 'survey' ? { over: 40, size: 25 } : {}) : null;
     if (sections) {
       const read = async (sec: PdfSection) => {
-        const part = await leanDocument({ kind: 'pdf', data: sec.data, title: full.title }, { keepPdf: critical });
-        const res = await this.llm.call<z.infer<S>>({
+        const part = await leanDocument({ kind: 'pdf', data: sec.data, title: full.title }, { keepPdf });
+        const ask = (limit: number | undefined, how: typeof effort) => this.llm.call<z.infer<S>>({
           schema: schema as unknown as z.ZodType<z.infer<S>>,
           instructions,
           documents: [{ ...part, title: `${doc.fileName ?? doc.id} (pages ${sec.firstPage}–${sec.lastPage} of ${sec.total})` }],
           prompt: `${prompt}\n\nThis is one part of a ${sec.total}-page document: its pages ${sec.firstPage} to ${sec.lastPage}, sent separately because of its length. Report what is on these pages only. Number pages as they are numbered in this part (its first page is 1). Leave out anything these pages do not state.`,
           model,
-          effort,
-          maxTokens: tune.maxTokens,
+          effort: how,
+          maxTokens: limit,
           meter: { tenantId: doc.tenantId, matterId: doc.matterId, feature },
         });
+        // One part of a survey that runs on (it once wrote for over four minutes) is stopped and read again more briefly, inside the time an upload has.
+        const res = base === 'survey'
+          ? await ask(14_000, effort).catch((err) => { if (!/max_tokens/.test(String((err as Error)?.message))) throw err; return ask(tune.maxTokens, 'low'); })
+          : await ask(tune.maxTokens, effort);
         return { out: shiftPages(res.output, sec.firstPage - 1), model: res.model, promptHash: res.promptHash };
       };
-      // Three at a time: quicker than one by one, without a burst of rate-limited calls.
+      // Up to five at a time: a long report is read in about the time of its slowest part, without a burst of rate-limited calls.
       const parts: Array<{ out: z.infer<S>; model: string; promptHash: string }> = [];
-      for (let i = 0; i < sections.length; i += 3) parts.push(...(await Promise.all(sections.slice(i, i + 3).map(read))));
+      for (let i = 0; i < sections.length; i += 5) parts.push(...(await Promise.all(sections.slice(i, i + 5).map(read))));
       return { out: mergeReadings(parts.map((x) => x.out)), contentHash, model: parts[0].model, promptHash: parts[0].promptHash };
     }
-    const input = await leanDocument(full, { keepPdf: critical, firstPages: classify ? 3 : undefined });
+    const input = await leanDocument(full, { keepPdf, firstPages: classify ? 3 : undefined });
     const res = await this.llm.call<z.infer<S>>({
       schema: schema as unknown as z.ZodType<z.infer<S>>,
       instructions,
@@ -824,18 +875,20 @@ export class ClaudeExtractor implements DocumentExtractor {
     const { contentHash } = await this.input(doc);
     const hit = this.cached<SearchFacts>(doc, `search:${searchType}`, contentHash);
     if (hit) return hit;
-    const { out, model, promptHash } = await this.run(doc, 'search', SearchExtractionSchema, PROMPTS.search, `Expected search type: ${searchType}. Extract this search result.`, 'DOC_EXTRACT');
+    const { out, model, promptHash } = await this.run(doc, 'search', SearchExtractionSchema, PROMPTS.search, `Expected search type: ${searchType}. Extract this search result.${searchType === 'LLC1' || searchType === 'CON29' ? ` If the file also holds the ${searchType === 'LLC1' ? 'CON29 replies, leave them out: they are read separately. Record only the entries in the register of local land charges' : 'LLC1 certificate, leave its register entries out: they are read separately. Record only the replies to the CON29 enquiries'}.` : ''}`, 'DOC_EXTRACT');
     const facts = toSearchFacts(out, searchType);
     await this.persist(doc, `search:${searchType}`, facts, facts.confidence, { model, promptHash, contentHash }, out.pages, out);
     return facts;
   }
 
-  async extractEnquiryReply(doc: DocumentRef, enquiryId: string): Promise<EnquiryReplyFacts | null> {
+  async extractEnquiryReply(doc: DocumentRef, enquiryId: string, asked?: string | null, amongOthers = false): Promise<EnquiryReplyFacts | null> {
     const { contentHash } = await this.input(doc);
+    const questions = asked ? questionsIn(asked) : [];
+    const list = questions.length ? `\n\nOur questions in it:\n${questions.map((q) => `${q.n}. ${q.text}`).join('\n')}\n\nThe reply may be numbered differently and may answer other letters too. Return only the replies that deal with one of these questions.` : '';
     const hit = this.cached<EnquiryReplyFacts>(doc, `enquiry:${enquiryId}`, contentHash);
     if (hit) return hit;
-    const { out, model, promptHash } = await this.run(doc, 'enquiry', EnquiryReplyExtractionSchema, PROMPTS.enquiry, `We raised enquiry "${enquiryId}". Extract every reply in the document; the engine will match the one for "${enquiryId}".`, 'DOC_EXTRACT');
-    const facts = toEnquiryReplyFacts(out, enquiryId);
+    const { out, model, promptHash } = await this.run(doc, 'enquiry', EnquiryReplyExtractionSchema, PROMPTS.enquiry, `We raised enquiry "${enquiryId}". Extract every reply in the document; the engine will match the one for "${enquiryId}".${list}`, 'DOC_EXTRACT');
+    const facts = toEnquiryReplyFacts(out, enquiryId, questions, amongOthers);
     if (facts) await this.persist(doc, `enquiry:${enquiryId}`, facts, facts.confidence, { model, promptHash, contentHash }, out.pages);
     return facts;
   }

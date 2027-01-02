@@ -9,6 +9,7 @@
  * near exchange adds the clock). The checks are the questions a careful conveyancer asks
  * for that task; they are prompts, not rules.
  */
+import { titleNumberSlips, titlesHeld } from './title-numbers';
 import { passedChecks, type PassedCheck } from './passed-checks';
 import { samePerson } from './proof-of-funds';
 import { profileOf } from './transactions';
@@ -803,7 +804,7 @@ function buildChecklistItems(s: MatterState, d: DecisionState, checks: string[],
     // The title plans: the map beside the register. Each is checked against the register's title number and for what it marks beyond the red edging.
     for (const pl of s.title.plans ?? []) {
       const p = pl.facts;
-      const other = f?.titleNumber && p.titleNumber && p.titleNumber !== 'UNKNOWN' && f.titleNumber !== 'UNKNOWN' && p.titleNumber !== f.titleNumber;
+      const other = f?.titleNumber && p.titleNumber && titleNumberSlips(p.titleNumber, titlesHeld(s)).unknown.length > 0;
       out.push(item(`Title plan ${p.titleNumber}: ${other ? `a different title from the register (${f!.titleNumber}); what is it and does the client need it?` : 'the land edged red is the property being bought'}`, other ? 'flag' : 'open', [
         { text: `Edged red: ${p.edgedRed || 'not described'}${p.reference ? ` · ${p.reference}` : ''}`, documentId: pl.documentId },
         ...p.notes.map((n) => ({ text: `Note on the plan: ${n}`, documentId: pl.documentId })),
@@ -1159,8 +1160,9 @@ function contractReview(s: MatterState, t: Partial<ContractFacts>, m: MatterFact
   const ourClients = (p.side === 'seller' ? m.sellerNames : m.buyerNames)?.filter(Boolean) as string[] | undefined;
   const sellersVsTitle = proprietors.length && t.sellers?.length ? sameNames(t.sellers, proprietors) : null;
   const buyersVsInstr = m.buyerNames?.length && t.buyers?.length ? sameNames(t.buyers, m.buyerNames.filter(Boolean) as string[]) : null;
-  const titleNo = s.title.facts?.titleNumber && s.title.facts.titleNumber !== 'UNKNOWN' ? s.title.facts.titleNumber : null;
-  const titleOff = !!t.titleNumber && !!titleNo && t.titleNumber !== titleNo;
+  const titleNo = titlesHeld(s).join(', ') || null;
+  const slips = titleNumberSlips(t.titleNumber, titlesHeld(s));
+  const titleOff = !!slips.unknown.length || !!slips.missing.length;
   const specials = t.specialConditions ?? [];
   const flags = t.flags ?? [];
   const ev = (text: string, warn = false, loc?: { page?: number; quote?: string } | null): Ev => ({ text, documentId: docId, page: loc?.page ?? null, quote: loc?.quote ?? null, warn });

@@ -11,7 +11,7 @@ export type Moves = Record<string, { on: MoveId[]; texts: Partial<Record<MoveId,
 type Sheet = ReviewSheet & { settles: boolean };
 const MIN = 5;
 
-export const startingMoves = (s: Sheet): Moves => Object.fromEntries(s.points.map((p) => [p.key, { on: [p.moves[0].id], texts: Object.fromEntries(p.moves.map((m) => [m.id, m.text])) }]));
+export const startingMoves = (s: Sheet): Moves => Object.fromEntries(s.points.map((p) => [p.key, { on: p.ours ? [] : [p.moves[0].id], texts: Object.fromEntries(p.moves.map((m) => [m.id, m.text])) }]));
 const blank = (m: Moves[string], id: MoveId) => (m.texts[id] ?? '').trim().length < MIN;
 const short = (m: Moves[string] | undefined) => !m || !m.on.length || m.on.some((id) => blank(m, id));
 export const sheetMissing = (s: Sheet | null, m: Moves | null): boolean => !!s && (!m || s.points.some((p) => short(m[p.key])));

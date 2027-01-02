@@ -77,13 +77,13 @@ export function sandboxGuard(base: EnginePorts): EnginePorts {
   // person uploads to a sandbox is read for real — otherwise it is never read and the step it answers never moves.
   // On a demo server (localhost, the hosted dev server) the demo's own files carry their facts too (lib/server/demo-readings.ts),
   // so a demo reads the same with or without an AI key: what is on the page is what the demo was written to show.
-  const pickDoc = async <T>(doc: { tenantId: string; matterId: string; extractedFacts: unknown }, real: T, mock: T): Promise<T> => (doc.extractedFacts != null && (localOnly() || (await isSandboxMatter(doc.tenantId, doc.matterId))) ? mock : real);
+  const pickDoc = async <T>(doc: { tenantId: string; matterId: string; extractedFacts: unknown }, real: T, mock: T): Promise<T> => (doc.extractedFacts != null && !(doc.extractedFacts as { _pipeline?: unknown })._pipeline && (localOnly() || (await isSandboxMatter(doc.tenantId, doc.matterId))) ? mock : real);
   return {
     ...base,
     extractor: {
       name: base.extractor.name,
       extractSearch: async (doc, t) => (await pickDoc(doc, base.extractor, fixture)).extractSearch(doc, t),
-      extractEnquiryReply: async (doc, id) => (await pickDoc(doc, base.extractor, fixture)).extractEnquiryReply(doc, id),
+      extractEnquiryReply: async (doc, id, asked, among) => (await pickDoc(doc, base.extractor, fixture)).extractEnquiryReply(doc, id, asked, among),
       extractMortgageOffer: async (doc) => (await pickDoc(doc, base.extractor, fixture)).extractMortgageOffer(doc),
       extractTitle: async (doc) => (await pickDoc(doc, base.extractor, fixture)).extractTitle(doc),
       extractSupportingDocument: async (doc) => { const x = await pickDoc(doc, base.extractor, fixture); if (!x.extractSupportingDocument) throw new Error('No supporting-document reader here.'); return x.extractSupportingDocument(doc); },

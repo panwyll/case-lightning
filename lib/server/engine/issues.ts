@@ -929,8 +929,9 @@ const STEPS_BY_KIND: Partial<Record<IssueKind, IssueStep[]>> = {
     EVIDENCE("Upload Declaration Of Trust"), ACCEPTS("Record Written Advice"),
   ],
   document_mismatch: [
+    ENQUIRY,
     msg('client', "Confirm Correct Details With Client", "Identify the documents that disagree and the point, and ask which is correct", "Two documents on your matter disagree: {issue}. Please confirm which is correct."),
-    ENQUIRY, EVIDENCE("Upload Corrected Document"),
+    EVIDENCE("Upload Corrected Document"),
   ],
   other: [ASK_OTHER_SIDE, UPDATE_CLIENT, refer('partner'), TAKE_OVER, NEGOTIATING],
   probate_issue: [
@@ -1187,6 +1188,8 @@ const STEPS_BY_EVENT: Record<string, IssueStep[]> = {
     done("Record Fresh Priority Search", "OS1 Reference And Priority Expiry", 'search'),
     EVIDENCE("Upload Search Result"),
   ],
+  // Our own copies have aged: new ones are downloaded. There is nothing to ask the seller's solicitor.
+  stale_copies: [EVIDENCE("Upload New Official Copies")],
   os1_new_entry: [
     msg('seller_solicitor', "Request Removal Or Explanation", "Raise the new register entry as a requisition on title: what it is, and that it must be removed or dealt with at completion", "Our priority search shows an entry that was not on the official copies: {issue}. Please explain it and confirm that it will be removed or dealt with on or before completion."),
     msg('lender', "Report To Lender", "Report the new register entry and what we have asked the seller to do, and ask whether the lender will proceed", "Our priority search shows a new entry on the title: {issue}. We have asked the seller to deal with it. Please confirm whether you are content to proceed."),

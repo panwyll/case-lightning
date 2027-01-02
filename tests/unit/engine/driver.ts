@@ -18,6 +18,7 @@ import { EngineService } from '../../../lib/server/engine/service';
 import { MemoryEventStore } from '../../../lib/server/engine/store';
 import { mockPorts } from '../../../lib/server/engine/mocks';
 import { dueSteps } from '../../../lib/server/engine/due';
+import { contractMismatches } from '../../../lib/server/engine/contract-terms';
 import { stageBlockers } from '../../../lib/server/engine/machine';
 import { ISSUE_KIND_SPEC, RESOLUTION_FIELDS } from '../../../lib/server/engine/issues';
 import { SHAPE_SPEC } from '../../../lib/server/engine/shapes';
@@ -198,6 +199,12 @@ export async function drive(c: Case, policy: Policy = 'approve', opts: DriveOpti
     // 2. A step due from us.
     for (const d of m.due) out.push({ by: 'us', on: `step ${d.key}`, go: async () => {
       const completion = s.exchange.completionDate ?? completionOn();
+      /** A paper drawn up as the form would be: what the case fills in, and the rest typed. */
+      const paper = async (which: 'sdlt_return' | 'ap1' | 'final_bill' | 'sale_contract') => {
+        const { draft } = await svc.casePaper(TENANT, MATTER, which);
+        const typed = { text: 'As instructed', long: 'As instructed', money: '100.00', date: '2026-01-05', choice: '' };
+        return svc.makePaper(TENANT, MATTER, USER, which, Object.fromEntries(draft.groups.flatMap((g) => g.fields).map((q) => [q.key, q.value || (q.required ? q.options?.[0][0] ?? typed[q.kind] : '')])));
+      };
       const cmds: Record<string, () => Promise<unknown>> = {
         proof_of_funds_request: () => svc.requestProofOfFunds(TENANT, MATTER, USER),
         proof_of_funds_followup: () => svc.requestProofOfFunds(TENANT, MATTER, USER),
@@ -208,7 +215,8 @@ export async function drive(c: Case, policy: Policy = 'approve', opts: DriveOpti
         contract_pack: () => svc.sendContractPack(TENANT, MATTER, USER).catch((e: Error) => { if (!/Already Sent/.test(e.message)) throw e; return run({ type: 'contract_pack_sent' }); }),
         management_pack_sale: () => run({ type: 'management_pack_requested', from: 'Block Managers Ltd' }),
         contract_approved_sale: () => run({ type: 'contract_approved' }),
-        contract_approve: () => run({ type: 'contract_approved' }),
+        // A draft whose terms are not the case's is approved saying how that was settled.
+        contract_approve: () => run({ type: 'contract_approved', ...(contractMismatches(s).length ? { note: 'Agreed with the other side: the case follows the contract.' } : {}) }),
         buyer_enquiries: () => run({ type: 'enquiry_replies_sent', enquiryIds: Object.values(s.inboundEnquiries ?? {}).filter((q) => !q.repliedAt).map((q) => q.id) }),
         // The form shows the offer's expiry against the date: a person completes before it runs out.
         exchange: () => { const on = completionOn(), ends = s.hasLender ? s.mortgage.facts?.expiryDate?.slice(0, 10) : null; return run({ type: 'contracts_exchanged', completionDate: ends && ends < on ? ends : on }); },
@@ -239,11 +247,14 @@ export async function drive(c: Case, policy: Policy = 'approve', opts: DriveOpti
         agent_commission: async () => run({ type: 'payment_authorised', payeeKind: 'estate_agent', bankDetailsId: await verified('estate_agent'), amountPennies: 300_000, purpose: 'other' }),
         balance_to_client: async () => run({ type: 'payment_authorised', payeeKind: 'client', bankDetailsId: await verified('client'), amountPennies: 1_000_000, purpose: 'other' }),
         mortgage_redeemed: () => run({ type: 'mortgage_redeemed' }),
-        sdlt: () => run({ type: 'sdlt_submitted', reference: 'SDLT-1' }),
-        ap1: () => run({ type: 'ap1_submitted' }),
+        sdlt: async () => { await paper('sdlt_return'); return run({ type: 'sdlt_submitted', reference: 'SDLT-1' }); },
+        ap1: async () => { await paper('ap1'); return run({ type: 'ap1_submitted' }); },
         notice_of_assignment: () => run({ type: 'notice_of_assignment_served', servedOn: 'the landlord', reference: 'NOA-1' }),
         deposit_in: () => run({ type: 'deposit_received', amountPennies: PRICE / 10 }),
-        final_bill: () => run({ type: 'final_bill_delivered', amountPennies: 150_000 }),
+        final_bill: () => paper('final_bill'),
+        draft_contract: () => paper('sale_contract'),
+        lender_panel: () => svc.checkPanel(TENANT, MATTER, USER, { lender: 'Test Bank', onPanel: true, panelNumber: 'P123' }),
+        lender_chase: () => run({ type: 'lender_submission_chased', id: arg }),
         completion_payment_sent: () => run({ type: 'completion_payment_sent', reference: 'CHAPS-1' }),
         register_check: () => run({ type: 'register_checked', lenderTold: true }),
         tax_questions: () => svc.requestTaxAnswers(TENANT, MATTER, USER),

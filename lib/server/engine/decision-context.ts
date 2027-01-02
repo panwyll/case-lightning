@@ -2,6 +2,7 @@
  * A decision's brief as the panel shows it (checklist, narrative, files), built the same way for showing it
  * (GET /decisions/:id) and for checking an approval against its warnings (POST /decisions/:id/resolve).
  */
+import { storedFacts } from './stored-facts';
 import { currentDetail } from './waiting-message';
 import { concise } from './concise';
 import { engine, productionPorts } from './adapters';
@@ -32,7 +33,7 @@ export async function loadDecisionContext(tenantId: string, matterId: string, ev
   const live = state.decisions[eventId];
   // Proof of funds: the statements as read, so the brief can point at the salary lines and the gift arriving.
   const statementFacts = live?.kind === 'proof_of_funds'
-    ? (await Promise.all((state.proofOfFunds.statements ?? []).filter((st) => st.readable).map(async (st) => { const doc = await productionPorts().documents.get(tenantId, st.documentId).catch(() => null); const f = doc?.extractedFacts as { transactions?: unknown[]; salaryCredits?: unknown[] } | null; return f && Array.isArray(f.transactions) ? { documentId: st.documentId, fileName: doc?.fileName ?? st.fileName, facts: f as never } : null; }))).filter((x): x is NonNullable<typeof x> => !!x)
+    ? (await Promise.all((state.proofOfFunds.statements ?? []).filter((st) => st.readable).map(async (st) => { const doc = await productionPorts().documents.get(tenantId, st.documentId).catch(() => null); const f = storedFacts(doc?.extractedFacts) as { transactions?: unknown[]; salaryCredits?: unknown[] } | null; return f && Array.isArray(f.transactions) ? { documentId: st.documentId, fileName: doc?.fileName ?? st.fileName, facts: f as never } : null; }))).filter((x): x is NonNullable<typeof x> => !!x)
     : [];
   const context: Awaited<ReturnType<typeof loadDecisionContext>>['context'] = live
     ? taskContext({ state, events, target: { kind: 'decision', decision: live }, review, statementFacts, crosschecks, matter: { matterRef: matter?.matter_ref ?? null, propertyAddress: matter?.property_address ?? null, buyerNames: matter?.buyer_names, sellerNames: matter?.seller_names, purchasePrice: matter?.purchase_price, lender: matter?.lender, counterpartySolicitor: matter?.counterparty_solicitor, counterpartyAgent: matter?.counterparty_agent, exchangeTargetDate: matter?.exchange_target_date, completionTargetDate: matter?.completion_target_date } })
@@ -100,6 +101,8 @@ export async function loadDecisionContext(tenantId: string, matterId: string, ev
     // An escalation shows the review it came from.
     const origin = live.kind === 'escalation' ? state.decisions[live.origin?.decisionEventId ?? ''] ?? null : null;
     const sheet = await sheetFor(tenantId, state, events, origin ?? live, matter, statementFacts as never);
+    // Every file the screen can open, by its own name.
+    (context as { fileNames?: Record<string, string> }).fileNames = Object.fromEntries((await query<{ id: string; file_name: string | null }>(`select id, file_name from document where tenant_id = $1 and matter_id = $2`, [tenantId, matterId]).catch(() => [])).filter((r) => r.file_name).map((r) => [r.id, r.file_name!]));
     if (sheet) context.sheet = { ...sheet, settles: !origin && live.status === 'pending' };
   }
   return { context, state, events, matter };
@@ -111,7 +114,10 @@ async function sheetFor(tenantId: string, state: MatterState, events: EngineEven
   const { kind } = sheetKindOf(d);
   const raised = (events.find((e) => e.id === d.eventId)?.payload ?? {}) as { flags?: Flag[]; facts?: unknown };
   const party = kind === 'id_check' ? partyOf(state, d) : null;
-  const facts = kind === 'id_check' ? raised.facts ?? [...events].reverse().map((e) => (/^id_check_(extracted|cleared|flagged)$/.test(e.type) && ((e.payload as { party?: string | null }).party ?? null) === party ? (e.payload as { facts?: unknown }).facts : null)).find(Boolean) ?? doc?.extractedFacts : doc?.extractedFacts;
+  // One document can answer several letters: the reading that counts is the one recorded on this letter.
+  const replied = kind === 'enquiry' ? [...events].reverse().map((e) => (e.type === 'enquiry_reply_received' && (e.payload as { enquiryId?: string }).enquiryId === sheetKindOf(d).subject ? (e.payload as { facts?: unknown }).facts : null)).find(Boolean) ?? null : null;
+  const stored = storedFacts(doc?.extractedFacts, kind === 'search' ? `search:${sheetKindOf(d).subject}` : undefined);
+  const facts = replied ?? (kind === 'id_check' ? raised.facts ?? [...events].reverse().map((e) => (/^id_check_(extracted|cleared|flagged)$/.test(e.type) && ((e.payload as { party?: string | null }).party ?? null) === party ? (e.payload as { facts?: unknown }).facts : null)).find(Boolean) ?? stored : stored);
   const read = (facts as { flags?: Flag[] } | null)?.flags;
   const flags = [...(raised.flags ?? []), ...(Array.isArray(read) ? read : [])];
   const seen = new Set<string>();

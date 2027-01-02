@@ -250,8 +250,11 @@ export class PgInTouchWritebackStore implements InTouchWritebackStore {
       `select e.id, e.seq::text as seq, e.type, e.actor, e.payload, e.created_at from matter_event e
         where e.tenant_id = $1 and e.matter_id = $2 and e.type = any($3::text[])
           and not exists (select 1 from intouch_applied a where a.tenant_id = $1 and a.kind = $4 and a.external_id = e.id::text)
-        order by e.seq limit 50`, [tenantId, matterId, types, kind]));
+        order by e.seq limit 200`, [tenantId, matterId, types, kind]));
     return rows.map((r) => ({ id: r.id, seq: Number(r.seq), type: r.type, actor: r.actor, payload: r.payload, createdAt: r.created_at.toISOString(), tenantId, matterId }) as unknown as EngineEvent);
+  }
+  async taskTicked(tenantId: string, matterId: string, taskId: string, name: string): Promise<void> {
+    await runAsSystem(() => query(`insert into intouch_applied (tenant_id, matter_id, kind, external_id, detail) values ($1,$2,'task_in',$3,$4) on conflict do nothing`, [tenantId, matterId, taskId, `CONVEYi: ${name}`]));
   }
   async eventNoted(tenantId: string, matterId: string, eventId: string, kind: 'note_out' | 'task_out' | 'email_out' = 'note_out'): Promise<void> {
     await runAsSystem(() => query(`insert into intouch_applied (tenant_id, matter_id, kind, external_id) values ($1,$2,$4,$3) on conflict do nothing`, [tenantId, matterId, eventId, kind]));
@@ -401,6 +404,10 @@ export class PgInTouchMirrorStore implements InTouchMirrorStore {
     await runAsSystem(() =>
       query(`insert into intouch_applied (tenant_id, matter_id, kind, external_id, detail) values ($1,$2,$3,$4,$5) on conflict (tenant_id, kind, external_id) do nothing`, [tenantId, matterId, kind, externalId, detail ?? null])
     );
+  }
+
+  async forget(tenantId: string, kind: 'task_in', externalId: string): Promise<void> {
+    await runAsSystem(() => query(`delete from intouch_applied where tenant_id = $1 and kind = $2 and external_id = $3`, [tenantId, kind, externalId]));
   }
 
   async setMilestone(tenantId: string, matterId: string, milestone: string): Promise<void> {

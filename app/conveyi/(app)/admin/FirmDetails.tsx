@@ -3,7 +3,7 @@ import { BusyButton, Spin } from '@/app/shared/engine/BusyButton';
 import { useEffect, useRef, useState } from 'react';
 import { api } from '@/app/shared/engine/api';
 
-type Firm = { name: string; addressLine1: string | null; addressLine2: string | null; town: string | null; postcode: string | null; phone: string | null; sraNumber: string | null; website: string | null; logoUrl?: string | null; signatureNotice?: string | null; brandColour?: string | null };
+type Firm = { name: string; addressLine1: string | null; addressLine2: string | null; town: string | null; postcode: string | null; phone: string | null; sraNumber: string | null; vatNumber?: string | null; website: string | null; logoUrl?: string | null; signatureNotice?: string | null; brandColour?: string | null };
 const PROVIDERS: Array<[string, string]> = [['none', 'Wet Ink Only'], ['infotrack', 'InfoTrack'], ['intouch', 'InTouch'], ['leap', 'LEAP']];
 
 /** The firm's details (where signed originals come back, what an email footer says) and how it signs deeds. */
@@ -41,6 +41,7 @@ export function FirmDetails({ canEdit }: { canEdit: boolean }) {
         {field('Postcode', 'postcode', { width: 140 })}
         {field('Phone', 'phone', { width: 240, inputMode: 'tel' })}
         {field('SRA Number', 'sraNumber', { width: 160, inputMode: 'numeric' })}
+        {field('VAT Number', 'vatNumber', { width: 200 })}
         {field('Website', 'website', { inputMode: 'url' })}
         {field('Logo', 'logoUrl', { placeholder: 'https:// link to the logo image', inputMode: 'url' })}
         <label className="fd-row"><span>Client Portal Colour</span>

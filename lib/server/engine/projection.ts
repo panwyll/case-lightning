@@ -1,5 +1,6 @@
 import { deedJob } from './deed-jobs';
 import { escalationSettled } from './escalation';
+import { stepOf } from './case-system-steps';
 import { undoneIds } from './undone';
 import { addWorkingDays, subtractWorkingDays } from './working-days';
 import { SHAPE_SPEC, type CaseShape } from './shapes';
@@ -141,7 +142,16 @@ const decisionOf = <T extends EventType>(e: EngineEvent<T>): DecisionSpec | null
 /** Apply one event. Returns a new state; never mutates the input. */
 /** One event onto a state, without touching the state passed in. */
 export function applyEvent(prev: MatterState, e: EngineEvent): MatterState {
-  return settleEscalations(applyInPlace(clone(prev), clone(e)), e);
+  return settleTicks(settleEscalations(applyInPlace(clone(prev), clone(e)), e), e);
+}
+
+/** The step a task was ticked for is now done here too: the tick has said what it had to. */
+function settleTicks(s: MatterState, e: EngineEvent): MatterState {
+  if (!s.caseTicks || e.type === 'case_tasks_ticked' || !Object.keys(s.caseTicks).length) return s;
+  const step = stepOf(e.type, e.payload as Record<string, unknown>);
+  if (!step || (step.whole && !step.whole(s))) return s;
+  for (const t of Object.values(s.caseTicks)) if (t.step === step.key) delete s.caseTicks[t.taskId];
+  return s;
 }
 
 /** A timer's escalation is over once what it was raised for has happened (escalation.ts): it leaves the list with the work itself. */
@@ -1507,6 +1517,14 @@ function applyInPlace(s: MatterState, e: EngineEvent): MatterState {
       for (const x of p.steps) s.reportedSteps[x.step] = { source: p.source, label: x.label, at: e.createdAt };
       break;
     }
+    case 'case_tasks_ticked': {
+      const p = e.payload as Payloads['case_tasks_ticked'];
+      const ticks = { ...(s.caseTicks ?? {}) };
+      for (const id of p.unticked) delete ticks[id];
+      for (const t of p.ticked) ticks[t.taskId] = { ...t, source: p.source, at: e.createdAt };
+      s.caseTicks = ticks;
+      break;
+    }
     case 'placement_confirmed': {
       if (s.placement) s.placement = { ...s.placement, status: 'confirmed', confirmedAt: e.createdAt };
       break;
@@ -1672,6 +1690,18 @@ function applyInPlace(s: MatterState, e: EngineEvent): MatterState {
       const back = e.type === 'registry_order_returned';
       s.registry = { ...s.registry, [p.kind]: { ...was, status: back ? 'returned' : 'refused', reason: back ? null : p.reason } };
       if (!back && p.kind !== 'official_copies') resultIn(s, p.kind);
+      break;
+    }
+    case 'paper_prepared': {
+      const p = e.payload as Payloads['paper_prepared'];
+      s.papers = { ...s.papers, [p.paper]: { at: e.createdAt, documentId: p.documentId } };
+      if (p.paper === 'sale_contract') s.readiness.contractDocumentId = p.documentId;
+      break;
+    }
+    case 'lender_panel_checked': s.lenderPanel = { at: e.createdAt, ...(e.payload as Payloads['lender_panel_checked']) }; break;
+    case 'lender_submission_chased': {
+      const p = e.payload as Payloads['lender_submission_chased'], was = s.lenderSubmissions?.[p.id];
+      if (was) s.lenderSubmissions = { ...s.lenderSubmissions, [p.id]: { ...was, chasedAt: e.createdAt, chases: (was.chases ?? 0) + 1, reference: p.reference ?? was.reference } };
       break;
     }
     case 'trust_deed_prepared': {

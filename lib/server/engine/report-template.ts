@@ -93,11 +93,13 @@ export function templateReport(input: { state: MatterState; record?: ReportRecor
   }
   add('');
 
-  // Every register entry.
-  if (t) {
+  // Every register entry, title by title where the purchase takes in more than one.
+  const all = t ? [t, ...(s.additionalTitles ?? [])] : [];
+  for (const t of all) {
+    const of = all.length > 1 && t.titleNumber ? `, TITLE ${t.titleNumber.toUpperCase()}` : '';
     const entry = (label: string, items: Array<{ text: string }>, why: string) => {
       if (!items.length) return;
-      add(label);
+      add(`${label}${of}`);
       for (const e of items) add(`- ${sentence(e.text)}`);
       add(why, '');
     };
@@ -158,7 +160,9 @@ export function templateReport(input: { state: MatterState; record?: ReportRecor
     for (const sr of searches) {
       const label = searchLabel(sr.searchType);
       if (sr.status === 'ordered') { add(`- ${label}: ordered; the result is still to come.`); continue; }
-      const found = sr.flags.length ? `it shows: ${sr.flags.map((f) => plain(f.description)).join('; ')}` : 'it shows nothing of concern';
+      // How well a page was read is the conveyancer's to check, not the client's to be told.
+      const told = sr.flags.filter((f) => !/^(LOW_EXTRACTION_CONFIDENCE|SEARCH_TYPE_MISMATCH)$/.test(f.code));
+      const found = told.length ? `it shows: ${told.map((f) => plain(f.description)).join('; ')}` : 'it shows nothing of concern';
       add(`- ${label}: the result is back and ${found}.`);
     }
     add('');

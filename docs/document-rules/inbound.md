@@ -596,7 +596,7 @@ Every flag below except `COVERAGE_SHORT` also drafts a **query to the client**.
   - A client decision of `renegotiate` raises a `survey_defect` issue gated exchange (`machine.ts:2218-2220`).
 
 **Specialist report** (`machine.ts:2163-2180`; routing `ingest.ts:93-98`):
-- Rejected if no survey is on file.
+- Taken with or without a survey on file.
 - The linked issue is resolved (`specialist_report_clear`).
 - Each further investigation it recommends becomes a new `survey_further_investigation` issue (gate none, info).
 

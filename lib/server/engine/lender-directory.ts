@@ -57,6 +57,13 @@ export async function upsertLender(tenantId: string, userId: string, p: Omit<Len
   return { ...row(r!), dealing: p.dealing ?? null, acceptsDigitalDeed: p.acceptsDigitalDeed ?? null, acceptsLoanDeposit: p.acceptsLoanDeposit ?? null, acceptsDonorAbroad: p.acceptsDonorAbroad ?? null };
 }
 
+/** The firm's panel number with a lender, found out on a case: added to that lender's entry, or a new one. */
+export async function savePanelNumber(tenantId: string, userId: string, lender: string, panelNumber: string): Promise<void> {
+  const was = await new PgLenderDirectory().find(tenantId, lender);
+  const base = was ?? { lenderName: lender, minUnexpiredYears: null, maxSearchAgeMonths: null, acceptsNonFamilyGift: null, requiresEws1: null, note: null };
+  await upsertLender(tenantId, userId, { ...base, dealing: { ...was?.dealing, panelNumber } });
+}
+
 export async function deleteLender(tenantId: string, id: string): Promise<void> {
   await query(`delete from lender_profile where tenant_id = $1 and id = $2`, [tenantId, id]);
 }

@@ -7,6 +7,8 @@
  * Pure: decision-context.ts passes what it has loaded, the panel renders it, the resolve route checks the answer
  * against it, and machine.ts settlePoints does what each move says.
  */
+import { questionAbout } from './enquiry-replies';
+import { titleNumberSlips, titlesHeld } from './title-numbers';
 import { searchNameOf } from '../comms/templates';
 import type { ContractFacts, DecisionKind, DecisionState, EnquiryReplyFacts, Flag, IdCheckFacts, IssueState, LeaseFacts, ManagementPackFacts, MatterState, MortgageOfferFacts, SearchFacts, SourceLocator, TitleFacts } from './types';
 import { profileOf } from './transactions';
@@ -24,7 +26,7 @@ export type MoveId = (typeof MOVES)[number];
 export interface SheetLink { documentId: string; page?: number | null; quote?: string | null }
 export interface SheetRow { label: string; value: string; against?: string | null; link?: SheetLink | null; /** The email it went in, as sent. */ email?: { to: string | null; at: string; subject: string | null; body: string } | null }
 export interface SheetMove { id: MoveId; label: string; /** The words that go, or the reason: drafted, for the person to change. */ text: string }
-export interface SheetPoint { key: string; title: string; shows: Array<{ label?: string | null; text: string; link?: SheetLink | null }>; moves: SheetMove[]; issueIds: string[]; queryIds?: string[] }
+export interface SheetPoint { key: string; title: string; /** A check only the reviewer can say was made: never ticked for them. */ ours?: true; shows: Array<{ label?: string | null; text: string; link?: SheetLink | null }>; moves: SheetMove[]; issueIds: string[]; queryIds?: string[] }
 export interface ReviewSheet { kind: DecisionKind; /** Which one, beside the heading: the search, or whose ID. */ of?: string | null; /** Shown above the points: what was asked and what came back. */ lead: SheetRow[]; points: SheetPoint[]; rows: SheetRow[] }
 /** A point as the person settled it, with what the server knows of it. */
 export interface SettledPoint { key: string; title: string; move: MoveId; text: string; issueIds: string[]; queryIds?: string[] }
@@ -37,6 +39,8 @@ const gbp = (p: number | null | undefined) => (p == null ? null : `£${(p / 100)
 const day = (iso: string | null | undefined) => { const d = iso ? new Date(iso) : null; return d && !Number.isNaN(d.getTime()) ? d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : null; };
 const cap = (t: string) => t.trim().replace(/^./, (c) => c.toUpperCase());
 const titleCase = (t: string) => t.trim().split(/\s+/).map((w, i) => (i && /^(and|or|of|to|the|a|on|in|for|by|with|at)$/i.test(w) ? w.toLowerCase() : w.charAt(0).toUpperCase() + w.slice(1))).join(' ');
+/** A search entry's code as a heading: what was looked at, without how it came out ("Cil Liability Clear" is "CIL Liability"). */
+const labelOf = (code: string) => titleCase(code.replace(/^(LLC1|CON29|DW|ENV)_/, '').replace(/(_(NOT|NONE|NO)_(IDENTIFIED|FOUND|RECORDED))?(_CLEAR)?$/, '').replace(/^OTHER_ENTRY$/, 'ENTRY').replace(/_/g, ' ').toLowerCase()).replace(/\b(cil|hs2|epc|llc1|con29|tpo|s106)\b/gi, (w) => w.toUpperCase());
 const stop = (t: string) => t.trim().replace(/[.\s]+$/, '');
 const names = (xs: Array<string | null | undefined> | null | undefined) => (xs ?? []).filter((x): x is string => !!x?.trim()).map((n) => (n === n.toUpperCase() ? n.toLowerCase().replace(/(^|[\s'-])\w/g, (c) => c.toUpperCase()) : n)).join(' and ') || null;
 const norm = (n: string) => n.toLowerCase().replace(/\b(mr|mrs|ms|miss|dr)\.?\s+/g, '').replace(/[^a-z ]/g, '').replace(/\s+/g, ' ').trim();
@@ -45,10 +49,12 @@ const addressKey = (a: string) => a.toLowerCase().replace(/[^a-z0-9]/g, '');
 
 interface Who { address: string | null; clients: string[]; others: string[]; pricePennies: number | null; lender: string | null }
 interface PointCtx { said: string; who: Who; s: MatterState; docId: string | null; quote: string | null }
-interface Script { title?: (c: PointCtx) => string; enquiry?: (c: PointCtx) => string; question?: (c: PointCtx) => string; lender?: (c: PointCtx) => string; advise?: (c: PointCtx) => string; /** What the point comes to where it cannot simply be accepted (a wrong title number): that it was put right, with how. */ settled?: string; /** A reason the page itself gives. */ accept?: (c: PointCtx) => string; order: MoveId[]; /** What the page says is the title already, or is not worth saying. */ hush?: boolean }
+interface Script { /** Settled by us at the document: nobody is asked and nothing is reported. */ ours?: true; title?: (c: PointCtx) => string; enquiry?: (c: PointCtx) => string; question?: (c: PointCtx) => string; lender?: (c: PointCtx) => string; advise?: (c: PointCtx) => string; /** What the point comes to where it cannot simply be accepted (a wrong title number): that it was put right, with how. */ settled?: string; /** A reason the page itself gives. */ accept?: (c: PointCtx) => string; order: MoveId[]; /** What the page says is the title already, or is not worth saying. */ hush?: boolean }
 
 // ───────────────────────── what each kind of point usually needs ─────────────────────────
 
+/** Indemnity policies on the file that cover a covenant. */
+const policiesFor = (s: MatterState) => (s.title.supporting ?? []).filter((x) => x.facts.kind === 'indemnity_policy' && /covenant/i.test(`${x.facts.title} ${x.facts.covers}`));
 const quoted = (c: PointCtx) => `“${stop(c.quote && c.quote.length > 25 ? c.quote : c.said)}”`;
 const S: Record<string, Script> = {
   // The register
@@ -78,7 +84,7 @@ const S: Record<string, Script> = {
     lender: () => "The seller has been the registered owner for less than six months. We report this under Part 1 of the UK Finance Mortgage Lenders' Handbook. Please confirm you are content to proceed.",
     enquiry: () => 'Your client has been the registered owner for less than six months. Please explain the circumstances of their purchase, and confirm the price they paid.' },
   COVENANT_BREACH: { title: () => 'Works in breach of covenant', order: ['enquiry', 'indemnity', 'advise', 'accept'],
-    enquiry: (c) => `The register contains this covenant: ${quoted(c)}. Works have been carried out at the property. Please send the consent given for them or, if there is none, confirm your client will pay for an indemnity policy for our client and their lender.`,
+    enquiry: (c) => policiesFor(c.s).length ? `The register contains this covenant: ${quoted(c)}. Works have been carried out at the property. We hold the indemnity policy “${policiesFor(c.s)[0].facts.title}”. Please confirm that it is in force, that the premium has been paid, that nobody able to enforce the covenant has been contacted, and that the policy will be handed over on completion.` : `The register contains this covenant: ${quoted(c)}. Works have been carried out at the property. Please send the consent given for them or, if there is none, confirm your client will pay for an indemnity policy for our client and their lender.`,
     advise: () => 'Works were carried out that require consent under a covenant on the title. A person with the benefit of the covenant could take action against you as owner.' },
   POSITIVE_COVENANT: { title: (c) => (/drive/i.test(c.said) ? 'Positive covenant: shared driveway costs' : 'Positive covenant: continuing obligation'), order: ['advise', 'enquiry', 'accept'],
     advise: (c) => (/drive/i.test(c.said) ? 'You will be liable for a share of the cost of maintaining the shared driveway. You will be asked to give a covenant to this effect in the transfer.' : `As owner you will be bound by this obligation, and will be asked to covenant to comply with it in the transfer: ${quoted(c)}.`),
@@ -111,6 +117,12 @@ const S: Record<string, Script> = {
   LEASE_NO_COVER: { title: (c) => cap(stop(c.said)), order: ['enquiry', 'indemnity', 'lender', 'accept'], hush: true, enquiry: (c) => `${cap(stop(c.said))}. Please confirm the landlord will agree a deed of variation to put this right, or that your client will pay for a defective lease indemnity policy.`, lender: (c) => `${cap(stop(c.said))}. Please confirm you will lend on the lease as it stands or with an indemnity policy.` },
   LEASE_NOT_READ: { settled: 'Legible Copy Held', title: () => 'Lease terms not legible', order: ['enquiry', 'accept'], hush: true, enquiry: () => 'Please send a complete and legible copy of the registered lease and any deed of variation.' },
   // Searches
+  // How sure the reader was is between us and the page: never a question for the other side, never a line in the client's report.
+  LOW_EXTRACTION_CONFIDENCE: { ours: true, settled: 'Checked', title: () => 'Check entries against the document', order: ['accept'], hush: true, accept: () => 'Entries checked against the document.' },
+  SEARCH_TYPE_MISMATCH: { ours: true, settled: 'Checked', title: () => 'Check which search this is', order: ['accept'] },
+  PLANNING_REFUSED: { title: () => 'Planning permission refused', order: ['advise', 'enquiry', 'accept'], advise: (c) => `The council has refused planning permission at the property before: ${quoted(c)}. This may affect any plans you have to extend or alter it.`, enquiry: () => 'The local search shows a refused planning application. Please confirm that none of the refused works were carried out.' },
+  FLOOD_RISK_MEDIUM: { title: (c) => (/groundwater/i.test(c.said) ? 'Moderate groundwater flood risk' : 'Moderate flood risk'), order: ['advise', 'enquiry', 'lender', 'accept'], advise: (c) => `The environmental search shows a moderate risk of ${/groundwater/i.test(c.said) ? 'groundwater ' : ''}flooding. Please obtain a buildings insurance quotation that includes flood cover before exchange.`, enquiry: () => 'Please confirm whether the property or its garden has flooded, with dates, and whether any claim has been made.' },
+  GROUND_STABILITY: { title: () => 'Ground stability', order: ['advise', 'enquiry', 'lender', 'accept'], advise: () => 'The environmental search shows that the ground in this area may be prone to movement. Please show this to your surveyor and your buildings insurer, and confirm before exchange that you can obtain cover for subsidence.', enquiry: () => 'Please confirm whether the property has suffered from subsidence, heave or movement, and send any report, guarantee or insurance claim.' },
   PLANNING_ENFORCEMENT: { title: () => 'Planning enforcement notice', order: ['enquiry', 'lender', 'advise', 'accept'],
     enquiry: (c) => `The local search shows: ${quoted(c)}. Please send a copy of the notice and all correspondence with the council about it, and confirm whether it has been complied with, appealed or withdrawn. If it is still in force, please confirm your client will comply with it and obtain the council's written confirmation before exchange.`,
     lender: (c) => `The local search shows: ${quoted(c)}. We are asking the seller for the notice and its status. Please confirm your instructions.`,
@@ -137,7 +149,7 @@ const S: Record<string, Script> = {
   PRIVATE_WATER_SUPPLY: { title: () => 'Private water supply', order: ['enquiry', 'advise', 'accept'], enquiry: () => "The property has a private water supply. Please send the latest water quality test and the council's risk assessment, and evidence of the right to take and pipe the water." },
   // The contract
   TITLE_NUMBER: { settled: 'Corrected', title: () => 'Wrong title number', order: ['enquiry', 'accept'], hush: true,
-    enquiry: (c) => { const m = /\((\S+?)\).*\((\S+?)\)/.exec(c.said); return m ? `The contract gives the title number as ${m[1]}. The official copies are for ${m[2]}. Please send an amended contract.` : 'The title number in the contract is not the one on the official copies. Please send an amended contract.'; } },
+    enquiry: (c) => `${c.said || 'The title number in the contract is not the one on the official copies'}. Please send an amended contract.` },
   DEPOSIT_AS_AGENT: { title: () => 'Deposit held as agent for seller', order: ['enquiry', 'advise', 'accept'],
     enquiry: () => 'Please amend the contract so that the deposit is held as stakeholder, as in the Standard Conditions.',
     advise: () => 'Your deposit would be held as agent for the seller and could be released to them on exchange. If the seller failed to complete, you may need to take court action to recover it.' },
@@ -174,6 +186,9 @@ const S: Record<string, Script> = {
   ID_DOCUMENT: { title: (c) => cap(stop(splitFinding(c.said)?.title ?? c.said)).slice(0, 90), order: ['question', 'accept'], question: (c) => (/expired/i.test(c.said) ? 'The identity document you provided has expired. Please send a clear colour photo of a current passport or photocard driving licence.' : 'We cannot accept the identity document you provided. Please send a clear colour photo of your passport or photocard driving licence, showing all four corners.') },
   ID_REFERRED: { title: () => 'Identity not verified by provider', order: ['question', 'accept'], hush: true, question: () => 'Our electronic check did not confirm your identity. Please send a clear colour photo of your passport or photocard driving licence, and a bank statement or utility bill dated within the last three months showing your home address.' },
   // The reply to an enquiry
+  REPLY_QUESTION: { title: (c) => cap(questionAbout(c.quote ?? c.said)), order: ['enquiry', 'advise', 'indemnity', 'accept'],
+    enquiry: (c) => `We asked: “${stop(c.quote ?? '')}”. ${c.said ? `Your reply, “${stop(c.said)}”, does not answer this.` : 'We have not had a reply to this.'} Please take your client's instructions and reply.`,
+    advise: (c) => `We asked the seller about the following: ${stop(questionAbout(c.quote ?? '')).replace(/^./, (x) => x.toLowerCase())}. ${c.said ? `The reply was: “${stop(c.said)}”.` : 'The seller has not replied.'}` },
   REPLY: { title: () => 'Enquiry not answered', order: ['enquiry', 'advise', 'indemnity', 'accept'],
     enquiry: (c) => `Your reply does not fully answer our enquiry. Please obtain your client's further instructions and provide a full reply${/fence|boundar|hedge|wall/i.test(c.said) ? ', including who has maintained the boundary features and any agreement with the neighbours' : ''}.`,
     advise: (c) => (/fence|boundar|hedge|wall/i.test(c.said) ? 'The seller does not know who is responsible for the boundary fence and the title does not say. You may need to agree repairs and costs with your neighbour.' : `The seller was unable to answer our enquiry in full: ${quoted(c)}.`) },
@@ -188,7 +203,7 @@ function scriptFor(code: string, kind: DecisionKind): { script: Script | null; r
     OFFER_EXPIRED: 'OFFER_EXPIRY', OFFER_EXPIRY_NEAR: 'OFFER_EXPIRY', OFFER_BORROWERS: 'OFFER_TERMS', OFFER_PRICE: 'OFFER_TERMS', OFFER_ADVANCE_SHORT: 'OFFER_TERMS', OFFER_REISSUED: 'OFFER_TERMS', CHARGE: 'CHARGE_NON_LENDER',
     LEASE_NO_STRUCTURE_REPAIR: 'LEASE_NO_COVER', LEASE_NO_INSURANCE_COVENANT: 'LEASE_NO_COVER', REVERSIONARY_LEASE: 'LEASE_NO_COVER', ROAD_NOT_ADOPTED: 'ROAD_UNADOPTED', REFERRED: 'ID_REFERRED',
   };
-  const key = ALIAS[head] ?? head;
+  const key = ALIAS[head] ?? (/^(GROUND_STABILITY|SUBSIDENCE|GROUND_(MOVEMENT|SUBSIDENCE)|NATURAL_GROUND)/.test(head) ? 'GROUND_STABILITY' : head);
   if (S[key]) return { script: S[key], rank: /^(RESTRICTION|CHARGE|COVENANT|DEPOSIT|NOTICE)$/.test(head) ? 1 : 2 };
   if (kind === 'id_check' && /^(ID_|DOCUMENT_|MINOR)/.test(head)) return { script: S.ID_DOCUMENT, rank: 1 };
   if (kind === 'enquiry') return { script: S.REPLY, rank: 1 };
@@ -206,10 +221,19 @@ function familyOf(code: string, kind: DecisionKind): string {
   if (/^GROUND_RENT(_HIGH|_DOUBLING)?$/.test(head)) return 'GROUND_RENT';
   if (/^(SHORT_LEASE|LEASE_BELOW_LENDER_MINIMUM)$/.test(head)) return 'SHORT_LEASE';
   if (/^(OFFER_EXPIRED|OFFER_EXPIRY_NEAR)$/.test(head)) return 'OFFER_EXPIRY';
-  return kind === 'enquiry' ? 'REPLY' : bare;
+  return kind === 'enquiry' && !/^(REPLY_QUESTION|LOW_EXTRACTION_CONFIDENCE)$/.test(head) ? 'REPLY' : bare;
 }
 
-const FALLBACK: Script = { order: ['enquiry', 'advise', 'accept'], enquiry: (c) => `Please explain the following and send any document that deals with it: ${quoted(c)}.`, advise: (c) => cap(`${stop(c.said)}.`) };
+/** A heading for a point with no script of its own: what was said when it is short, else the name the reader gave it. Never a sentence cut off. */
+export const headingOf = (code: string, said: string): string => {
+  const t = stop(said);
+  if (t.length <= 70) return cap(t);
+  const named = code.replace(/^(TERM|ISSUE|FLAG):/, '').replace(/:.*$/, '').replace(/_/g, ' ').trim().toLowerCase();
+  if (/^[a-z][a-z ]{5,60}$/.test(named) && named.includes(' ')) return cap(named);
+  return cap(`${t.slice(0, 70).replace(/\s+\S*$/, '')}…`);
+};
+const lacking = (c: PointCtx) => /\b(no|not)\b[^.]*\b(attached|enclosed|supplied|provided|included)\b/i.test(c.said);
+const FALLBACK: Script = { order: ['enquiry', 'advise', 'accept'], enquiry: (c) => lacking(c) ? `${cap(stop(c.said))}. Please supply it.` : `Please explain the following and send any document that deals with it: ${quoted(c)}.`, advise: (c) => cap(`${stop(c.said)}.`) };
 
 export interface SheetInput {
   s: MatterState; d: DecisionState; facts: unknown; flags: Flag[]; now?: Date;
@@ -269,7 +293,7 @@ export function reviewSheet(input: SheetInput): ReviewSheet | null {
     const order = [...sc.order.flatMap((m): MoveId[] => (m === 'enquiry' && !can.enquiry ? ['question'] : [m])), ...(['enquiry', 'question', 'lender', 'advise', 'accept'] as MoveId[])];
     // Accept is offered last, unless it is what the point usually needs.
     const ordered = order[0] === 'accept' ? order : [...order.filter((m) => m !== 'accept'), 'accept' as const];
-    return [...new Set(ordered)].filter((m) => can[m] && (d.kind !== 'auto_clear' || m === 'lender' || m === 'advise' || m === 'accept')).filter((m) => m === 'accept' || m === 'indemnity' || sc.order.includes(m) || (m === 'question' && !can.enquiry) || (m === 'enquiry' && kind !== 'mortgage')).map((m) => ({ id: m, label: m === 'accept' ? sc.settled ?? LABEL[m] : LABEL[m], text: words[m] ?? '' }));
+    return [...new Set(ordered)].filter((m) => (!sc.ours || m === 'accept') && can[m] && (d.kind !== 'auto_clear' || m === 'lender' || m === 'advise' || m === 'accept')).filter((m) => m === 'accept' || m === 'indemnity' || sc.order.includes(m) || (m === 'question' && !can.enquiry) || (m === 'enquiry' && kind !== 'mortgage')).map((m) => ({ id: m, label: m === 'accept' ? sc.settled ?? LABEL[m] : LABEL[m], text: words[m] ?? '' }));
   };
 
   // ── the points: the document's own flags and the findings raised from it, one per thing ──
@@ -285,14 +309,20 @@ export function reviewSheet(input: SheetInput): ReviewSheet | null {
     if (/^ID_REFER/.test(f.code) && input.flags.some((x) => x !== f && !quiet(x) && !/^ID_REFER/.test(x.code))) continue;
     if (kind === 'enquiry' && /only partly answers|does not answer/i.test(f.description) && input.flags.length > 1) continue;
     const formA = /^RESTRICTION:/.test(f.code) && /sole proprietor/i.test(f.description);
+    // Routine while every owner sells: two of them give the receipt. It is a point only when one is left.
+    if (formA && (s.title.facts?.proprietors ?? []).length > 1) continue;
     raws.push({ key: formA ? 'FORM_A' : familyOf(f.code, kind), code: formA ? 'RESTRICTION_FORM_A' : f.code, said: loose(f.description), link: at(f.locator, f.locator?.quote ?? (kind === 'mortgage' ? loose(f.description).slice(0, 60) : null)), quote: f.locator?.quote ?? null });
   }
   for (const i of Object.values(s.issues)) {
     if (kind === 'proof_of_funds' || kind === 'id_check') break;
     if ((i.status !== 'open' && i.status !== 'negotiating') || !docId || i.sourceDocumentId !== docId) continue;
     const code = i.finding ?? `ISSUE:${i.id}`;
+    // New copies are ours to download: a task of its own, beside the date in the table, and nothing to ask anyone.
+    if (/(^|:)STALE_COPIES/.test(code) || /official copies over \d+ days old/i.test(i.title)) continue;
     const title = i.title.replace(/\s*\[[a-z-]+:[^\]]*\]/g, '').trim();
-    const lifted = /^"([^"]{12,}?)…?"/.exec(i.detail ?? '')?.[1] ?? null;
+    // A breached covenant is the entry itself, in full, by its number on the register; else as the finding quotes it.
+    const breached = /^COVENANT_BREACH:(.+)$/.exec(code)?.[1];
+    const lifted = (breached ? (s.title.facts?.covenants ?? []).find((x) => x.code === breached)?.text ?? /^The covenant "([^"]{12,}?)…?"/.exec(i.detail ?? '')?.[1] : null) ?? /^"([^"]{12,}?)…?"/.exec(i.detail ?? '')?.[1] ?? null;
     raws.push({ key: familyOf(code, kind), code, said: loose(lifted ?? title), link: null, quote: lifted, issue: i });
   }
   // What the reader marks on a covenant that is also a finding (a positive covenant) joins it; a plain covenant is a fact.
@@ -308,13 +338,21 @@ export function reviewSheet(input: SheetInput): ReviewSheet | null {
     const said = entry ? loose(entry.text) : (flag ?? best).said;
     const link = flag?.link ?? (entry ? at(entry.locator) : null) ?? (docId ? { documentId: docId, page: best.issue ? null : 1, quote: null } : null);
     const c: PointCtx = { said, who, s, docId, quote: kind === 'enquiry' ? (input.facts as EnquiryReplyFacts | null)?.replyText?.split(/(?<=[.?!])\s/).slice(0, 2).join(' ') ?? null : null };
+    const answer = best.code.startsWith('REPLY_QUESTION:') ? (input.facts as EnquiryReplyFacts | null)?.answers?.find((a) => `REPLY_QUESTION:${a.n}` === best.code) : null;
+    if (answer) {
+      const qc: PointCtx = { ...c, said: answer.reply ?? '', quote: answer.question };
+      sheet.points.push({ key, title: sc.title!(qc), shows: [{ label: 'Question', text: answer.question }, { label: 'Reply', text: answer.reply ?? 'None', link: answer.reply ? at(answer.locator, answer.locator?.quote ?? answer.reply.slice(0, 80)) : null }], moves: movesOf(sc, qc), issueIds: rs.flatMap((r) => (r.issue ? [r.issue.id] : [])) });
+      continue;
+    }
     const split = splitFinding(said);
-    const title = sc.title?.(c) ?? cap(split?.title ?? said).slice(0, 110);
+    const title = sc.title?.(c) ?? headingOf(best.code, split?.title ?? said);
     const shows: SheetPoint['shows'] = [];
     if (best.code === 'SELLER_IDENTITY_RISK') for (const x of said.replace(/^[^:]*:\s*/, '').split(/,\s*(?=the owner|owned|no )/)) shows.push({ text: cap(x) });
     else if (split?.details.length && best.code !== 'PEP_MATCH' && split.details.every((x) => /^[^:]{3,28}:/.test(x))) for (const x of split.details) shows.push({ label: x.split(':')[0], text: x.slice(x.indexOf(':') + 1).trim(), link });
     else if (!sc.hush && stop(title).toLowerCase() !== said.toLowerCase()) shows.push({ text: best.code === 'PEP_MATCH' ? cap(said.replace(/^possible pep match:?\s*/i, '')) : said, link });
-    sheet.points.push({ key, title, shows: shows.length || !link ? shows : [{ text: '', link }], moves: movesOf(sc, c), issueIds: rs.flatMap((r) => (r.issue ? [r.issue.id] : [])) });
+    // A policy already on the file is what a breach is weighed against: it is not asked for again unseen.
+    if (/^COVENANT_BREACH/.test(best.code)) for (const p of policiesFor(s)) shows.push({ label: 'Policy On File', text: [p.facts.title, p.facts.limitPennies ? `limit ${gbp(p.facts.limitPennies)}` : null, p.facts.benefitPasses ? 'passes to the buyer and lender' : null].filter(Boolean).join(', '), link: { documentId: p.documentId, page: 1, quote: null } });
+    sheet.points.push({ key, title, ...(sc.ours ? { ours: true as const } : {}), shows: shows.length || !link ? shows : [{ text: '', link }], moves: movesOf(sc, c), issueIds: rs.flatMap((r) => (r.issue ? [r.issue.id] : [])) });
   }
   const point = (key: string, scriptKey: string, said: string, shows: SheetPoint['shows']) => { if (sheet.points.some((x) => x.key === key)) return; const sc = S[scriptKey]; const c: PointCtx = { said, who, s, docId, quote: null }; sheet.points.push({ key, title: sc.title?.(c) ?? said, shows, moves: movesOf(sc, c), issueIds: [] }); };
 
@@ -326,6 +364,11 @@ export function reviewSheet(input: SheetInput): ReviewSheet | null {
     case 'enquiry': {
       const q = s.enquiries[subject];
       const r = f as EnquiryReplyFacts | null;
+      if (r?.answers?.length) {
+        if (q) sheet.lead.push({ label: 'Enquiry', value: `${r.answers.length} questions`, email: input.sentEmail ?? null });
+        for (const a of r.answers) if (a.status === 'answered') row(questionAbout(a.question), a.reply, null, at(a.locator, a.locator?.quote ?? a.reply?.slice(0, 80)));
+        break;
+      }
       const reply = r?.replyText?.trim() || input.text?.trim() || null;
       if (q) sheet.lead.push({ label: 'Enquiry', value: q.subject.trim(), email: input.sentEmail ?? null });
       if (reply) sheet.lead.push({ label: 'Reply', value: reply, link: at(r?.locator, r?.locator?.quote ?? reply.slice(0, 80)) });
@@ -370,7 +413,7 @@ export function reviewSheet(input: SheetInput): ReviewSheet | null {
       const t = loose(fl.description);
       const m = /^([^:]{3,40}):\s+(.+)$/.exec(t);
       const NAME: Record<string, string> = { ROAD: 'Road', DW_CONNECTED: 'Drainage', DW_WATER: 'Water', FLOOD: 'Flooding', RADON: 'Radon' };
-      const label = m ? titleCase(m[1]) : Object.entries(NAME).find(([k]) => fl.code.includes(k))?.[1] ?? titleCase(fl.code.replace(/^(LLC1|CON29|DW|ENV)_/, '').replace(/_/g, ' ').toLowerCase());
+      const label = m ? titleCase(m[1]) : Object.entries(NAME).find(([k]) => fl.code.includes(k))?.[1] ?? labelOf(fl.code);
       said.add(label.toLowerCase().split(' ')[0]); row(label, m ? m[2] : t, null, at(fl.locator));
     }
     for (const [k, v] of Object.entries(r.summaryFields ?? {})) {
@@ -393,6 +436,7 @@ export function reviewSheet(input: SheetInput): ReviewSheet | null {
     row('Expires', day(r.expiryDate), target ? `Completion ${s.exchange.completionDate ? '' : 'target '}${day(target)}` : null, at({ page: 1 }, 'expire'));
     for (const c of r.conditions.filter((x) => x.standard)) row('Standard Condition', c.text, null, at(c.locator, c.locator?.quote ?? c.text.slice(0, 60)));
   }
+  function entryName(t: string) { return /benefit of the following rights|subject to the following rights|right of way|\beasement\b/i.test(t) && !/covenant/i.test(t) ? 'Right' : 'Covenant'; }
   function titleRows() {
     const r = (f as TitleFacts | null)?.titleNumber ? (f as TitleFacts) : s.title.facts; if (!r) return;
     const inPoint = (code: string) => sheet.points.some((x) => x.key === `ENTRY:${code}`) ;
@@ -403,12 +447,21 @@ export function reviewSheet(input: SheetInput): ReviewSheet | null {
     row('Owned Since', day(r.proprietorSince), r.pricePaidPennies ? `Paid ${gbp(r.pricePaidPennies)}` : null);
     if (!r.charges.length) row('Mortgage', 'None registered');
     for (const c of r.charges) if (!inPoint(c.code)) row('Mortgage', loose(c.text), 'Redeemed on completion by undertaking', at(c.locator));
-    for (const c of r.restrictions) if (!inPoint(c.code) && !(/sole proprietor/i.test(c.text) && sheet.points.some((x) => x.key === 'FORM_A'))) row('Restriction', loose(c.text).replace(/^RESTRICTION:\s*/i, ''), null, at(c.locator));
-    for (const c of r.covenants) if (!inPoint(c.code) && !spoken(c.text)) row('Covenant', loose(c.text), null, at(c.locator, c.locator?.quote ?? c.text.slice(0, 60)));
-    for (const c of r.propertyEntries ?? []) if (!spoken(c.text)) row('Right Or Entry', loose(c.text), null, at(c.locator));
+    for (const c of r.restrictions) if (!inPoint(c.code) && !(/sole proprietor/i.test(c.text) && sheet.points.some((x) => x.key === 'FORM_A'))) row('Restriction', loose(c.text).replace(/^RESTRICTION:\s*/i, ''), /sole proprietor/i.test(c.text) && (r.proprietors ?? []).length > 1 ? 'Every owner signs the transfer' : null, at(c.locator));
+    for (const c of r.covenants) if (!inPoint(c.code) && !spoken(c.text)) row(entryName(c.text), loose(c.text), null, at(c.locator, c.locator?.quote ?? c.text.slice(0, 60)));
+    // A right listed once in each place the reader found it is one right; the land itself is the title above.
+    for (const c of r.propertyEntries ?? []) if (!spoken(c.text) && !r.covenants.some((x) => loose(x.text) === loose(c.text)) && !/\bland shown edged\b/i.test(c.text)) row('Right Or Entry', loose(c.text), null, at(c.locator));
     row('Notices', (r.notices ?? []).length ? null : 'None');
     row('Applications Pending', (r.pendingApplications ?? []).join('; ') || 'None');
-    row('Copies Dated', day(r.editionDate));
+    row('Copies Dated', day(r.copyDate) ?? null); row('Register Last Changed', day(r.editionDate));
+    // A second title sits beside the first and is bought with it: what it holds is read here too.
+    for (const t of s.additionalTitles ?? []) {
+      row('Second Title', `${t.titleNumber}, ${t.tenure}${t.titleClass && t.titleClass !== 'unknown' ? `, ${t.titleClass.replace('_', ' ')}` : ''}`, t.propertyDescription || null);
+      const same1 = (x: string, all: Array<{ text: string }>) => all.some((y) => loose(y.text) === loose(x));
+      for (const c of t.charges) row(`${t.titleNumber} Mortgage`, loose(c.text), 'Redeemed on completion by undertaking');
+      for (const c of t.restrictions) row(`${t.titleNumber} Restriction`, loose(c.text).replace(/^RESTRICTION:\s*/i, ''), same1(c.text, r.restrictions) ? 'The same as on the first title' : null);
+      for (const c of [...t.covenants, ...(t.propertyEntries ?? []).filter((x) => !same1(x.text, t.covenants) && !/\bland shown edged\b/i.test(x.text))]) row(`${t.titleNumber} ${entryName(c.text)}`, loose(c.text));
+    }
   }
   function leaseRows() {
     const r = ((f as LeaseFacts | null)?.clauses ? (f as LeaseFacts) : s.title.lease) ?? null; if (!r) return;
@@ -425,11 +478,13 @@ export function reviewSheet(input: SheetInput): ReviewSheet | null {
     const r = f as Partial<ContractFacts> | null; if (!r) return;
     const owners = s.title.facts?.proprietors ?? [];
     const sellers = buyer ? who.others : who.clients; const buyers = buyer ? who.clients : who.others;
-    const titleNo = s.title.facts?.titleNumber && s.title.facts.titleNumber !== 'UNKNOWN' ? s.title.facts.titleNumber : null;
     if (r.pricePennies && price && r.pricePennies !== price) point('PRICE', 'PRICE', '', [{ label: 'Contract', text: gbp(r.pricePennies)!, link: at({ page: 1 }, gbp(r.pricePennies)) }, { label: 'Agreed', text: gbp(price)! }]);
     if (owners.length && r.sellers?.length && !same(r.sellers, owners)) point('SELLER_NOT_OWNER', 'SELLER_NOT_OWNER', '', [{ label: 'Contract', text: names(r.sellers)! }, { label: 'Register', text: names(owners)! }]);
     if (buyers.length && r.buyers?.length && !same(r.buyers, buyers)) point('BUYER_NAMES', 'BUYER_NAMES', '', [{ label: 'Contract', text: names(r.buyers)! }, { label: 'Case', text: names(buyers)! }]);
-    if (r.titleNumber && titleNo && r.titleNumber !== titleNo) { const said = `(${r.titleNumber}) (${titleNo})`; point('TITLE_NUMBER', 'TITLE_NUMBER', said, []); const x = sheet.points.find((y) => y.key === 'TITLE_NUMBER'); if (x) x.shows = [{ label: 'Contract', text: r.titleNumber, link: at({ page: 1 }, r.titleNumber) }, { label: 'Official Copies', text: titleNo }]; }
+    const held = titlesHeld(s), slips = titleNumberSlips(r.titleNumber, held), titleNo = held.join(', ');
+    if (r.titleNumber && (slips.unknown.length || slips.missing.length)) {
+      const said = slips.unknown.length ? `The contract gives the title number as ${slips.unknown.join(' and ')}. The official copies are for ${(slips.missing.length ? slips.missing : held).join(' and ')}` : `The contract does not include title number ${slips.missing.join(' and ')}, which was supplied with the official copies`;
+      point('TITLE_NUMBER', 'TITLE_NUMBER', said, []); const x = sheet.points.find((y) => y.key === 'TITLE_NUMBER'); if (x) x.shows = [{ label: 'Contract', text: r.titleNumber, link: at({ page: 1 }, r.titleNumber) }, { label: 'Official Copies', text: titleNo }]; }
     for (const [i, x] of (r.indemnities ?? []).entries()) point(`INDEMNITY:${i}`, 'INDEMNITY_GIVEN', x.text, [{ text: x.text, link: at(x.locator) }]);
     const spoken = (re: RegExp) => sheet.points.some((x) => re.test(x.key));
     const relink = (key: string, l: SheetLink | null) => { const x = sheet.points.find((y) => y.key === key); if (x && l) x.shows = x.shows.map((w) => ({ ...w, link: l })); };
@@ -444,6 +499,8 @@ export function reviewSheet(input: SheetInput): ReviewSheet | null {
     row('Completion', r.completionDate ? day(r.completionDate) : 'Left blank until exchange');
     row('Contents', [r.chattelsPricePennies ? gbp(r.chattelsPricePennies) : null, r.fixturesListPresent ? 'TA10 attached' : null].filter(Boolean).join(', '));
     row('Conditions', r.incorporatedConditions);
+    // A blank or an unusual term that holds nothing up is still read before the contract is approved.
+    for (const x of r.flags ?? []) if ((x.severity === 'low' || /OCCUPIER/.test(x.code)) && !/TITLE|SPECIAL_CONDITION/.test(x.code) && !sheet.points.some((y) => y.key.startsWith(x.code))) row(titleCase(x.code.replace(/:.*$/, '').replace(/_/g, ' ').toLowerCase()), stop(x.description), null, at(x.locator, x.locator?.quote));
     // Every special condition is read: one a point covers is not repeated.
     const said = sheet.points.flatMap((x) => x.shows.map((w) => `${w.link?.quote ?? ''} ${w.text}`)).concat(input.flags.map((x) => `${x.locator?.quote ?? ''} ${x.locator?.section ?? ''}`)).join(' ').toLowerCase();
     for (const c of r.specialConditions ?? []) if (!said.includes((c.locator?.quote ?? c.text).toLowerCase().slice(0, 40))) row('Special Condition', c.text, null, at(c.locator, c.locator?.quote ?? c.text.slice(0, 60)));

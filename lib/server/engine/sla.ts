@@ -23,6 +23,7 @@ import { computeSdlt, sdltLabel } from './sdlt';
 import { dayDate } from './notes';
 import { enquiryName, searchName } from './proposal-words';
 import { count } from '../../plural';
+import { tickedWaits } from './case-system-steps';
 
 export interface SlaRule {
   waitKey: WaitKey;
@@ -108,11 +109,14 @@ export function ruleForWait(state: MatterState, wait: Pick<WaitState, 'key' | 's
 export function dueActions(state: MatterState, now: Date, sla: SlaConfig = DEFAULT_SLA, cal: WorkingCalendar = EW_CALENDAR): DueAction[] {
   const out: DueAction[] = [];
   const unasked = unaskedWaits(state);
+  const ticked = new Set(tickedWaits(state).map((t) => `${t.key}:${t.subject}`));
   for (const wait of openWaits(state)) {
     const base = sla[wait.key];
     if (!base) continue;
     // Not asked yet (the request is waiting for a person): nothing to chase them about.
     if (waitUnasked(state, wait, unasked)) continue;
+    // The firm's own case system says it is in: filing it is a task here (due.ts), and chasing them for it would be wrong.
+    if (ticked.has(`${wait.key}:${wait.subject}`)) continue;
     const rule = ruleForWait(state, wait, base);
     const age = workingDaysBetween(new Date(wait.openedAt), now, cal);
 

@@ -180,8 +180,8 @@ export class FakeLlm implements StructuredLlm {
 }
 
 
-/** A page with less than this much text is a scan or a picture: no usable text layer. */
-const THIN = 40;
+/** A page with less than this much text is a scan or a picture: no usable text layer. A stamped footer on a scan ("incomplete without the preceding notes page") is not its text. */
+const THIN = 120;
 /**
  * The cheapest faithful way to show a model a document. A PDF with a real text layer goes as
  * its text, page by page (a fraction of the tokens of the page images a PDF block carries);

@@ -109,6 +109,8 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ mat
         requireDecider(user);
         return await svc.draftTrustDeed(user.tenantId, matterId, user.userId, { model: input.model, contributions: input.contributions, ratioPercent: input.ratioPercent ?? null, mortgageTreatment: input.mortgageTreatment ?? 'EQUAL', otherTerms: input.otherTerms ?? null, reportToLender: input.reportToLender ?? null });
       }
+      else if (input.type === 'prepare_paper') return await svc.makePaper(user.tenantId, matterId, user.userId, input.paper, input.values);
+      else if (input.type === 'lender_panel_checked') return await svc.checkPanel(user.tenantId, matterId, user.userId, input);
       else if (input.type === 'send_letter') return await svc.sendLetter(user.tenantId, matterId, user.userId, input);
       else if (input.type === 'send_completion_statement') return await svc.sendCompletionStatement(user.tenantId, matterId, user.userId, { figures: input.figures, extra: input.extra ?? null });
       else if (input.type === 'send_report_on_title') {

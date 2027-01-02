@@ -1,4 +1,5 @@
 'use client';
+import { settledElsewhere } from './settled';
 import { EscalationPanel } from './EscalationPanel';
 import { noEmDash } from '@/lib/server/text';
 import { lowerTo } from './ProposalMessage';
@@ -542,7 +543,7 @@ export function DecisionPanel({ eventId, inline = false, waitHeight, onResolved 
       return true;
     } catch (e: unknown) {
       // Already dealt with (another tab, a double click): nothing is wrong, the item just goes.
-      if ((e as { status?: number }).status === 409) { onResolved?.('Done'); window.dispatchEvent(new Event('conveyi:counts')); return false; }
+      if (settledElsewhere(e)) { onResolved?.('Done'); window.dispatchEvent(new Event('conveyi:counts')); return false; }
       setErr(e instanceof Error ? e.message : 'Could not record the decision.');
       return false;
     } finally {
@@ -571,7 +572,7 @@ export function DecisionPanel({ eventId, inline = false, waitHeight, onResolved 
   const ctx = detail.context;
   const checklist: NonNullable<NonNullable<typeof ctx>['checklist']> = ctx?.checklist ?? (ctx?.checks ?? []).map((text) => ({ text, status: 'open' as const, evidence: [] }));
   const lead = ctx?.headline ?? parsed.intro[0] ?? '';
-  const docLabel = (id: string): string => (source && id === source.id ? source.fileName ?? 'Source' : d.citations.find((c) => c.documentId === id)?.label.replace(/^[A-Z0-9_]+(?: —|:) /, '') ?? checklist.flatMap((c) => c.evidence).find((e) => e.documentId === id)?.text.split(' · ')[0] ?? 'Document');
+  const docLabel = (id: string): string => (source && id === source.id ? source.fileName ?? 'Source' : ctx?.fileNames?.[id] ?? d.citations.find((c) => c.documentId === id)?.label.replace(/^[A-Z0-9_]+(?: —|:) /, '') ?? checklist.flatMap((c) => c.evidence).find((e) => e.documentId === id)?.text.split(' · ')[0].slice(0, 60) ?? 'Document');
   const docIds = Array.from(new Set([...(source ? [source.id] : []), ...(ctx?.sheet ? [...ctx.sheet.points.flatMap((p) => p.shows.map((x) => x.link?.documentId)), ...ctx.sheet.rows.map((x) => x.link?.documentId)].filter((x): x is string => !!x) : []), ...d.citations.map((c) => c.documentId), ...checklist.flatMap((c) => c.evidence.map((e) => e.documentId)).filter((x): x is string => !!x)]));
   const showing = pickedDoc ?? source?.id ?? null;
   const shownOther = other && other.id === showing ? other : null;

@@ -803,6 +803,19 @@ export async function supersedePriorVersions(
  * The words refer to files that are not on this email: a forwarded chain carries only its own
  * attachments, not those of the emails quoted in it. Names them when the text does.
  */
+/** An email that says next to nothing and brings a file of no known kind ("FW: questions", a list attached): the file's own words are what it says. */
+async function attachedWords(tenantId: string, matterId: string, attachments: Array<{ name: string; as: string | null; documentId?: string | null }>): Promise<string> {
+  const { documentBytesLoader } = await import('./engine/adapters');
+  const { pageTextsWithOcr } = await import('./engine/review');
+  const out: string[] = [];
+  for (const a of attachments.filter((x) => x.documentId && (!x.as || x.as === 'other')).slice(0, 2)) {
+    const input = await documentBytesLoader().load({ id: a.documentId!, tenantId, matterId, fileName: a.name } as never).catch(() => null);
+    const words = input ? (await pageTextsWithOcr(input, { ocr: false }).catch(() => ({ pages: [] as string[] }))).pages.join('\n').trim() : '';
+    if (words) out.push(`\n\nIn the attached file ${a.name}:\n${words.slice(0, 6000)}`);
+  }
+  return out.join('');
+}
+
 export function attachmentsNotOnEmail(body: string, attachments: Array<{ name: string; outcome: string }>): string | null {
   if (attachments.some((a) => a.outcome !== 'skipped')) return null;
   const EXT = '(?:pdf|docx?|xlsx?|jpe?g|png|heic|zip|msg|eml)';
@@ -887,7 +900,8 @@ export async function fileEmailBodyAsDocument(
     // Only when the codified rule AND the AI (reading the conversation) agree; and at Propose (the default) it still reaches a person, as one click.
     const ack = sender.relation === 'colleague' ? { acknowledgement: false, quiet: false } : await engine().acknowledgementCheck(user.tenantId, matterId, { text: fresh.length >= 2 ? fresh : body, thread: body, from: sender, attachments: attachments.filter((a) => a.outcome !== 'skipped').length }).catch(() => ({ acknowledgement: false, quiet: false }));
     const toPerson = !ack.quiet && (!!opts.surface || recognised || sender.relation !== 'colleague' || ack.acknowledgement);
-    const res = await engine().recordNote(user.tenantId, matterId, { text: (fresh.length >= 2 ? fresh : body).slice(0, 20_000), kind: 'email', actor: user.userId, documentId: doc.id, from: sender, surface: toPerson, acknowledgement: ack.acknowledgement, attachments: attachments.map((a) => `${a.name}${a.as ? ` (read as ${a.as.replace(/_/g, ' ')})` : a.outcome === 'duplicate' ? ' (already on the case)' : ''}`) });
+    const said = fresh.length >= 2 ? fresh : body;
+    const res = await engine().recordNote(user.tenantId, matterId, { text: `${said.slice(0, 20_000)}${said.trim().length < 250 ? await attachedWords(user.tenantId, matterId, attachments) : ''}`, kind: 'email', actor: user.userId, documentId: doc.id, from: sender, surface: toPerson, acknowledgement: ack.acknowledgement, attachments: attachments.map((a) => `${a.name}${a.as ? ` (read as ${a.as.replace(/_/g, ' ')})` : a.outcome === 'duplicate' ? ' (already on the case)' : ''}`) });
     const note = Object.values(res.state.notes).find((n) => n.documentId === doc.id);
     let proposals = note?.actions.filter((a) => a.command).length ?? 0;
     // Bank details in an email are the fraud case: they go straight to the hard-stop bank-details

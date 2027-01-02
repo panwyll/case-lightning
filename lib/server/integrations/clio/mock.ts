@@ -173,6 +173,10 @@ export class MockClio {
       this.communications.push({ id, matter_id: Number((d.matter as Raw).id), subject: String(d.subject), body: String(d.body), received_at: String(d.received_at) });
       return json(201, { data: { id } });
     }
+    if (p === '/api/v4/tasks.json' && init.method === 'GET') {
+      const m = Number(url.searchParams.get('matter_id'));
+      return json(200, { data: this.tasks.filter((t) => t.matter_id === m).map((t) => ({ id: t.id, name: t.name, status: t.status, matter: { id: t.matter_id } })), meta: { paging: {} } });
+    }
     if (p === '/api/v4/tasks.json' && init.method === 'POST') {
       const d = (body as Raw).data as Raw;
       if (!d.assignee) return json(422, { error: 'assignee is required' });

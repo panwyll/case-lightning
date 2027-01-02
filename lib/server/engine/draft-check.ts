@@ -45,6 +45,9 @@ export const canon = {
     return p == null ? null : String(p);
   },
   date: (s: string): string | null => {
+    // As the register writes them: 21.03.2023.
+    const dotted = s.trim().match(/^(\d{1,2})\.(\d{1,2})\.(\d{4})$/);
+    if (dotted) return `${dotted[3]}-${dotted[2].padStart(2, '0')}-${dotted[1].padStart(2, '0')}`;
     const t = s.trim().replace(/(\d)(?:st|nd|rd|th)\b/g, '$1').replace(/\bof\b/i, '').replace(/[.,]/g, ' ').replace(/\s+/g, ' ').trim();
     let m = t.match(/^(\d{4})-(\d{2})-(\d{2})$/);
     if (m) return `${m[1]}-${m[2]}-${m[3]}`;
@@ -120,7 +123,10 @@ function findClaims(text: string): Array<Omit<Claim, 'factIds' | 'allowed'>> {
 export function checkDraft(text: string, facts: RegisterFact[], opts: { allowed?: string[] } = {}): DraftCheck {
   const byCanon = new Map<string, string[]>(); // `${kind}:${canon}` → fact ids
   const allowed = new Set<string>();
-  for (const f of facts) for (const c of canonsOf(f.key, f.value)) { const k = `${c.kind}:${c.canon}`; (byCanon.get(k) ?? byCanon.set(k, []).get(k)!).push(f.id); }
+  // The quote is the document's own words: what it gives is on the file as much as the value read from it.
+  for (const f of facts) for (const c of [...canonsOf(f.key, f.value), ...(f.quote ? canonsOf('quote', f.quote) : [])]) { if (byCanon.get(`${c.kind}:${c.canon}`)?.includes(f.id)) continue; const k = `${c.kind}:${c.canon}`; (byCanon.get(k) ?? byCanon.set(k, []).get(k)!).push(f.id); }
+  // A document's own name can hold what looks like a title number (a job reference): naming the document is not a claim.
+  for (const n of new Set(facts.map((f) => f.documentLabel))) for (const c of canonsOf('record.file', n)) if (c.kind === 'title_number') allowed.add(`${c.kind}:${c.canon}`);
   for (const a of opts.allowed ?? []) if (a) for (const c of canonsOf('record.value', a)) allowed.add(`${c.kind}:${c.canon}`);
   // The record's names and amounts arrive under generic keys; widen them so a bare figure or a name in the record still counts.
   for (const a of opts.allowed ?? []) {

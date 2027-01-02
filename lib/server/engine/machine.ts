@@ -167,6 +167,7 @@ type CommandBody =
   | { type: 'start_placement'; actor: Actor; reason: string }
   | { type: 'confirm_placement'; actor: Actor; steps: string[]; note?: string | null; /** A purchase's funding, when the person says it (the case system does not): true = a mortgage, false = cash. */ hasLender?: boolean | null }
   /** The firm's own case system shows these steps done (a ticked InTouch task): preselected for the person who confirms where the case is. Records nothing as done. */
+  | { type: 'case_tasks_ticked'; actor: Actor; source: string; ticked: Array<{ taskId: string; task: string; step: string | null }>; unticked?: string[] }
   | { type: 'report_steps_done'; actor: Actor; source: string; steps: Array<{ step: string; label: string }> }
   | { type: 'mark_manual_handling'; actor: Actor; reason: string; detail?: string }
   | { type: 'resume_automation'; actor: Actor; reason: string }
@@ -334,6 +335,9 @@ type CommandBody =
   | { type: 'registry_order'; actor: Actor; kind: RegistryOrderKind; messageId: string; reference?: string | null; feePennies: number; names?: string[] | null }
   | { type: 'registry_result'; actor: Actor; kind: RegistryOrderKind; messageId: string; documentId?: string | null; refused?: string | null }
   | { type: 'record_trust_deed'; actor: Actor; documentId: string; reportToLender?: boolean | null }
+  | { type: 'record_paper'; actor: Actor; paper: 'sdlt_return' | 'ap1' | 'final_bill' | 'sale_contract'; documentId: string }
+  | { type: 'lender_panel_checked'; actor: Actor; lender: string; onPanel: boolean; panelNumber?: string | null }
+  | { type: 'lender_submission_chased'; actor: Actor; id: string; reference?: string | null }
   | { type: 'priority_search_made'; actor: Actor; expiresAt: string; documentId?: string | null; titleNumber?: string | null; applicants?: string[] | null; newEntries?: string | null }
   | { type: 'bankruptcy_search_clear'; actor: Actor; subjects?: string[] | null; documentId?: string | null }
   | { type: 'bankruptcy_search_entry'; actor: Actor; subject: string; entry: string; documentId?: string | null }
@@ -416,6 +420,9 @@ export const USER_COMMANDS: ReadonlyArray<CommandType> = [
   'advance_held',
   'registry_order',
   'record_trust_deed',
+  'record_paper',
+  'lender_panel_checked',
+  'lender_submission_chased',
   'record_chain_link',
   'retention_released',
   'ap1_cancelled',
@@ -1060,6 +1067,10 @@ function withdrawDone(s: MatterState, same: (detail: { kind?: string; party?: st
     .filter((p) => p.status === 'pending' && p.action === 'client_update' && same((p.detail ?? {}) as { kind?: string }))
     .map((p) => ({ type: 'action_rejected', actor: SYSTEM, payload: { proposalEventId: p.eventId, action: p.action, detail: p.detail, note: `Withdrawn by the system: ${reason}` } }) as NewEvent);
 }
+/** A check finished some other way (by hand, or its result came in) leaves no request for it waiting to be sent. */
+const withdrawRequestFor = (s: MatterState, step: string): NewEvent[] =>
+  step === 'id_check' ? withdrawDone(s, (d) => d.kind === 'id_check_request' && !d.party, 'the ID check is complete.')
+    : step === 'proof_of_funds' ? withdrawDone(s, (d) => d.kind === 'proof_of_funds_request', 'the proof of funds is complete.') : [];
 const SUBFLOW_FOR_KIND: Record<DecisionKind, SubFlow> = { id_check: 'id_check', search: 'search', enquiry: 'enquiry', mortgage: 'mortgage', title: 'title', report_on_title: 'report_on_title', contract: 'title', escalation: 'chase', bank_details: 'chase', auto_clear: 'chase', requisition: 'chase', proof_of_funds: 'proof_of_funds', management_pack: 'management_pack', note_actions: 'chase', proposal: 'chase' };
 
 // ───────────────────────────── decide ─────────────────────────────
@@ -1105,6 +1116,13 @@ function strangersAmong(s: MatterState, remitter: string): string[] {
 export const FORMS_ISSUE_PREFIX = "Seller's forms:";
 const isPerPointFormsIssue = (title: string) => /^(TA\d+|Forms|EPC)( |:)/.test(title);
 
+/** A form that came in and could not be read is a job for a person, said out loud: received is not reviewed. Withdrawn when it is read. */
+function formsUnread(s: MatterState, forms: string[] | null | undefined, documentId: string): NewEvent[] {
+  const title = `${forms?.[0] && forms[0] !== 'OTHER' ? forms[0] : 'TA6'}: received but not read`;
+  if (openIssues(s).some((i) => i.title === title)) return [];
+  return [{ ...issue(s, nextIssueId(s), 'disclosure_concern', title, 'The form is on the case but its answers could not be read automatically. Read it, and raise what needs raising, before exchange.', s.exchange.exchangedAt ? 'completion' : 'exchange'), sourceDocumentId: documentId }];
+}
+
 /**
  * What the forms disclose, as ONE issue listing every point (like the survey), not an issue per
  * point. The forms come in several files: each arrival rebuilds the list from the whole set, the
@@ -1115,7 +1133,7 @@ function formsIssueEvents(s: MatterState, facts: PropertyFormsFacts, side: 'buye
   const merged: PropertyFormsFacts = prev && side === 'buyer'
     ? { ...facts, forms: [...new Set([...(prev.forms ?? []), ...(facts.forms ?? [])])], answers: { ...(prev.answers ?? {}), ...Object.fromEntries(Object.entries(facts.answers ?? {}).filter(([, v]) => v !== null && v !== undefined)) }, disclosures: [...(prev.disclosures ?? []), ...(facts.disclosures ?? [])].filter((d, i, a) => a.findIndex((x) => x.code === d.code && x.description === d.description) === i) }
     : facts;
-  const points = propertyFormsIssues(merged, side, { buyToLet: s.shapes?.includes('buy_to_let') ?? false, wales: !!(s.sdltFacts?.wales ?? s.sdltBasis?.wales) });
+  const points = propertyFormsIssues(merged, side, { titleEntries: side === 'buyer' ? [s.title.facts, ...(s.additionalTitles ?? [])].flatMap((t) => [...(t?.covenants ?? []), ...(t?.propertyEntries ?? [])].map((e) => e.text)) : [], owners: side === 'buyer' ? [...(s.title.facts?.proprietors ?? []), ...(s.contractTerms?.sellers ?? [])] : s.partyNames ?? [], buyToLet: s.shapes?.includes('buy_to_let') ?? false, wales: !!(s.sdltFacts?.wales ?? s.sdltBasis?.wales) });
   const out: NewEvent[] = [];
   const open = openIssues(s);
   // Nothing new in this file: the list stands as it is.
@@ -1223,6 +1241,13 @@ function decideCore(s: MatterState, cmd: Command, ctx: DecideContext): NewEvent[
       if (s.closedAt || s.abandoned) reject('The case is closed.');
       return [{ type: 'placement_started', actor: cmd.actor, payload: { reason: cmd.reason.trim() || 'Taken on part-way through' } }];
     }
+    case 'case_tasks_ticked': {
+      requireEnrolled(s);
+      const ticked = cmd.ticked.filter((t) => !s.caseTicks?.[t.taskId]).map((t) => ({ taskId: t.taskId, task: t.task.trim().slice(0, 200), step: t.step }));
+      const unticked = (cmd.unticked ?? []).filter((id) => !!s.caseTicks?.[id]);
+      if (!ticked.length && !unticked.length) return [];
+      return [{ type: 'case_tasks_ticked', actor: cmd.actor, payload: { source: cmd.source.trim() || 'the case system', ticked, unticked } }];
+    }
     case 'report_steps_done': {
       // Evidence for the person placing the case, never a step done: only while it is being placed, and only steps they could tick.
       requireEnrolled(s);
@@ -1243,7 +1268,7 @@ function decideCore(s: MatterState, cmd: Command, ctx: DecideContext): NewEvent[
       const funding = cmd.hasLender != null && isPurchase(s) && !s.exchange.exchangedAt && !!s.hasLender !== cmd.hasLender ? fundingEvents(s, cmd.actor, cmd.hasLender, 'Confirmed when the case was taken on') : [];
       // Each step done outside CONVEYi, as Mark Complete records it; facts it would ask for are left to the file.
       const done: NewEvent[] = steps.filter((x) => !s.manualSteps?.[x]).map((step) => ({ type: 'step_completed_manually', actor: cmd.actor, payload: { step, note, documentIds: [], facts: null, skipReason: (MANUAL_STEP_REQUIRED[step] ?? []).length ? 'Confirmed when the case was taken on' : null } }));
-      return [...funding, ...done, { type: 'placement_confirmed', actor: cmd.actor, payload: { steps, note } }];
+      return [...funding, ...done, ...steps.flatMap((x) => withdrawRequestFor(s, x)), { type: 'placement_confirmed', actor: cmd.actor, payload: { steps, note } }];
     }
     case 'add_party': {
       requireEnrolled(s);
@@ -1342,6 +1367,27 @@ function decideCore(s: MatterState, cmd: Command, ctx: DecideContext): NewEvent[
         ? { type: 'registry_order_refused', actor: cmd.actor, payload: { kind: cmd.kind, messageId: cmd.messageId, reason: cmd.refused } }
         : { type: 'registry_order_returned', actor: cmd.actor, payload: { kind: cmd.kind, messageId: cmd.messageId, documentId: cmd.documentId ?? null }, sourceDocumentId: cmd.documentId ?? null }];
     }
+    case 'record_paper': {
+      requireEnrolled(s);
+      const done: Record<string, unknown> = { sdlt_return: s.postCompletion.sdltSubmittedAt, ap1: s.postCompletion.ap1SubmittedAt, final_bill: s.finalBill, sale_contract: s.exchange.exchangedAt };
+      if (done[cmd.paper]) reject(({ sdlt_return: 'The return is already filed.', ap1: 'The application is already lodged.', final_bill: 'The final bill is already delivered.', sale_contract: 'Contracts are exchanged.' } as Record<string, string>)[cmd.paper]);
+      return [{ type: 'paper_prepared', actor: cmd.actor, payload: { paper: cmd.paper, documentId: cmd.documentId }, sourceDocumentId: cmd.documentId }];
+    }
+    case 'lender_panel_checked': {
+      requireEnrolled(s);
+      if (!s.hasLender) reject('There is no new lender on this case.');
+      if (!cmd.lender.trim()) reject("Enter the lender's name.", 400);
+      const out: NewEvent[] = [{ type: 'lender_panel_checked', actor: cmd.actor, payload: { lender: cmd.lender.trim(), onPanel: cmd.onPanel, panelNumber: cmd.onPanel ? cmd.panelNumber?.trim() || null : null } }];
+      // Not on it: the lender instructs its own solicitor, which the client pays for and the date has to allow for.
+      if (!cmd.onPanel && !openOf(s, 'lender_approval', 'Separate representation')) out.push(issue(s, issueIds(s)(), 'lender_approval', 'Separate representation: firm not on lender panel', `We are not on the panel of ${cmd.lender.trim()}. Its solicitor must be sent the title and our undertakings and be satisfied before the lender releases the money; the client pays its fee. Allow for it in the completion date.`, 'completion'));
+      return out;
+    }
+    case 'lender_submission_chased': {
+      const x = s.lenderSubmissions?.[cmd.id];
+      if (!x) reject('That is not on this case.', 404);
+      if (!x!.doneAt) reject('It has not been submitted yet.');
+      return [{ type: 'lender_submission_chased', actor: cmd.actor, payload: { id: cmd.id, reference: cmd.reference?.trim() || null } }];
+    }
     case 'record_trust_deed': {
       requireEnrolled(s);
       if (!deedOfTrustApplies(s) && s.deedJob !== 'trust_deed') reject('A declaration of trust is for clients who hold as tenants in common.');
@@ -1432,7 +1478,8 @@ function decideCore(s: MatterState, cmd: Command, ctx: DecideContext): NewEvent[
       const minor = (cmd.facts.flags ?? []).some((f) => f.code === 'MINOR_PARTY') && !openOf(s, 'minor_party', '')
         ? [issue(s, issueIds(s, [...sanctions, ...pep])(), 'minor_party', `${pc?.label ?? s.partyNames?.[0] ?? 'A client'} is under 18`, SHAPE_SPEC.minor_party.issue.detail, s.exchange.exchangedAt ? 'completion' : 'exchange')]
         : [];
-      return [...sanctions, ...pep, ...minor, ...verdictEvents({
+      const unsent = withdrawDone(s, (d) => d.kind === 'id_check_request' && (d.party ?? null) === (cmd.party ?? null), 'the result is in.');
+      return [...unsent, ...sanctions, ...pep, ...minor, ...verdictEvents({
         verdict: evaluateIdCheck(cmd.facts),
         cleared: 'id_check_cleared',
         flagged: 'id_check_flagged',
@@ -1450,7 +1497,8 @@ function decideCore(s: MatterState, cmd: Command, ctx: DecideContext): NewEvent[
     case 'record_search_ordered': {
       requireEnrolled(s);
       if (cmd.outside && !isUserActor(cmd.actor)) reject('A search ordered outside CONVEYi is recorded by a person.', 403);
-      if (!cmd.outside) requireStageAtLeast(s, 'pre_contract', 'Ordering a search');
+      // A result that has arrived was ordered by somebody: it is read whenever it lands.
+      if (!cmd.outside && cmd.actor !== EXTERNAL) requireStageAtLeast(s, 'pre_contract', 'Ordering a search');
       const existing = s.searches[cmd.searchType];
       // A resolved search may be ordered again (re-issued result, lender freshness rule, provider error); an open one may not.
       if (existing && !isResolved(existing.status)) reject(`${cmd.searchType} search already ${existing.status}.`);
@@ -2513,7 +2561,7 @@ function decideCore(s: MatterState, cmd: Command, ctx: DecideContext): NewEvent[
     }
     case 'specialist_report_received': {
       requireEnrolled(s);
-      if (s.survey.status === 'not_started') reject('No survey is on file for this matter; file the survey first (or file this as the survey).');
+      // A specialist's report may come before the survey, or without one: it is read either way.
       const further = cmd.facts.recommendations.filter((x) => x.furtherInvestigation);
       const out: NewEvent[] = [{ type: 'specialist_report_received', actor: cmd.actor, payload: { facts: cmd.facts, forIssueId: cmd.forIssueId ?? null, extractor: cmd.extractor, furtherInvestigation: further.length > 0 }, sourceDocumentId: cmd.documentId, confidenceScore: cmd.facts.confidence }];
       const target = cmd.forIssueId ? s.issues[cmd.forIssueId] : null;
@@ -2523,9 +2571,14 @@ function decideCore(s: MatterState, cmd: Command, ctx: DecideContext): NewEvent[
         out.push({ type: 'issue_resolved', actor: SYSTEM, payload: { issueId: target.id, resolution: 'specialist_report_clear', note: further.length ? `Specialist report received; recommends further investigation (${further.map((x) => x.text.slice(0, 60)).join('; ')}), chained as a new issue` : `Specialist report received: no further investigation recommended${cmd.facts.summary ? `, ${cmd.facts.summary.slice(0, 200)}` : ''}`, costPennies: null, paidBy: null }, sourceDocumentId: cmd.documentId });
       }
       let n = Object.keys(s.issues).length;
-      for (const r of further) {
+      // One issue per specialist, as for the survey; one already open for that specialist is not raised twice. What every report says it could not see is not a recommendation.
+      const disclaimer = /\bnot inspected\b.*\b(covered|unexposed|inaccessible)\b/i;
+      const tracked = new Set(Object.values(s.issues).filter((i) => i.kind === 'survey_further_investigation' && i.id !== target?.id && (i.status === 'open' || i.status === 'negotiating')).map((i) => i.title));
+      for (const g of investigationGroups(further.filter((r) => !disclaimer.test(r.text)))) {
+        const title = investigationTitle(g.specialist);
+        if (tracked.has(title)) continue;
         n += 1;
-        out.push({ type: 'issue_raised', actor: SYSTEM, payload: { issueId: `ISS-${n}`, kind: 'survey_further_investigation', title: `${r.specialist ? `${r.specialist} report` : 'Further investigation'} recommended: ${r.text.slice(0, 140)}`, detail: r.text, gate: 'none', stage: s.stage, sourceDocumentId: cmd.documentId, origin: null, party: null, severity: 'info', causedBy: target?.id ?? null }, sourceDocumentId: cmd.documentId });
+        out.push({ type: 'issue_raised', actor: SYSTEM, payload: { issueId: `ISS-${n}`, kind: 'survey_further_investigation', title, detail: g.items.map((r) => `• ${r.text}`).join('\n'), gate: 'none', stage: s.stage, sourceDocumentId: cmd.documentId, origin: null, party: null, severity: 'info', causedBy: target?.id ?? null }, sourceDocumentId: cmd.documentId });
       }
       return out;
     }
@@ -2931,6 +2984,7 @@ function decideCore(s: MatterState, cmd: Command, ctx: DecideContext): NewEvent[
       if (s.propertyForms.status === 'received') reject('The property forms are already in.');
       const formsEvents: NewEvent[] = [{ type: 'property_forms_received', actor: cmd.actor, payload: { forms: cmd.forms, facts: cmd.facts ?? null }, sourceDocumentId: cmd.documentId ?? null }];
       if (cmd.facts) formsEvents.push(...formsIssueEvents(s, cmd.facts, 'seller', cmd.documentId ?? null));
+      else if (cmd.documentId) formsEvents.push(...formsUnread(s, cmd.forms, cmd.documentId));
       return formsEvents;
     }
     case 'seller_forms_received': {
@@ -2941,6 +2995,7 @@ function decideCore(s: MatterState, cmd: Command, ctx: DecideContext): NewEvent[
       const forms = cmd.forms?.length ? cmd.forms : cmd.facts?.forms?.length ? cmd.facts.forms : ['TA6'];
       const out: NewEvent[] = [{ type: 'seller_forms_received', actor: cmd.actor, payload: { forms, facts: cmd.facts }, sourceDocumentId: cmd.documentId }];
       if (cmd.facts) out.push(...formsIssueEvents(s, cmd.facts, 'buyer', cmd.documentId));
+      else out.push(...formsUnread(s, forms, cmd.documentId));
       // The title was read before the forms said what works were done: a covenant against them is only visible now.
       const works = cmd.facts?.answers?.alterations;
       if (works && s.title.facts) out.push(...findingEvents(s, titleFindings(s.title.facts as TitleFacts, { ...findingContext(s), alterations: works }).filter((f) => f.code.startsWith('COVENANT_BREACH:')), s.title.documentId, issueIds(s, out)));
@@ -2969,6 +3024,7 @@ function decideCore(s: MatterState, cmd: Command, ctx: DecideContext): NewEvent[
       const missing = (MANUAL_STEP_REQUIRED[cmd.step] ?? []).filter((r) => f[r.key] == null || f[r.key] === '');
       if (missing.length && !cmd.skipReason?.trim()) reject(`Enter ${missing.map((m) => m.label).join(', ')}, or skip ${missing.length === 1 ? 'it' : 'them'} with a reason.`, 400);
       const out: NewEvent[] = [{ type: 'step_completed_manually', actor: cmd.actor, payload: { step: cmd.step, note: cmd.note.trim(), documentIds: cmd.documentIds ?? [], facts: Object.keys(f).length ? f : null, skipReason: missing.length ? cmd.skipReason!.trim() : null } }];
+      out.push(...withdrawRequestFor(s, cmd.step));
       // The lender's requirements go where the rules read them, as the directory would have put them.
       if (cmd.step === 'mortgage' && (f.minUnexpiredYears != null || f.maxSearchAgeMonths != null || f.acceptsNonFamilyGift != null || f.acceptsLoanDeposit != null || f.acceptsDonorAbroad != null || f.requiresEws1 != null))
         out.push({ type: 'lender_requirements_recorded', actor: cmd.actor, payload: { minUnexpiredYears: f.minUnexpiredYears ?? null, maxSearchAgeMonths: f.maxSearchAgeMonths ?? null, acceptsNonFamilyGift: f.acceptsNonFamilyGift ?? null, acceptsLoanDeposit: f.acceptsLoanDeposit ?? null, acceptsDonorAbroad: f.acceptsDonorAbroad ?? null, requiresEws1: f.requiresEws1 ?? null, note: f.lender ? `${f.lender} (entered by hand)` : 'entered by hand' } });
@@ -4068,7 +4124,7 @@ function findingContext(s: MatterState): FindingContext {
   return { side: profile(s).side, hasLender: s.hasLender, sharedAccess: !!s.sellerForms?.facts?.answers?.sharedAccessOrServices, alterations: s.sellerForms?.facts?.answers?.alterations ?? null, pricePennies: s.purchasePricePennies ?? null, clients: Math.max(s.parties ?? 1, s.partyNames?.length ?? 0), offerExpiry: s.hasLender ? ((s.mortgage.facts as { expiryDate?: string | null } | null)?.expiryDate ?? null) : null };
 }
 /** Findings whose next steps are their own, not their kind's (acting for the buyer: a listed building is not an indemnity point). */
-const FINDING_EVENT: Record<string, string> = { LISTED_BUILDING: 'listed_building', DRAINAGE_NOT_CONNECTED: 'private_drainage', RENTCHARGE: 'rentcharge', ESTATE_CHARGE: 'estate_charge', TITLE_CLASS: 'possessory_title', AGRICULTURAL_OCCUPANCY: 'occupancy_tie', ARTICLE_4_DIRECTION: 'planning_designation', GROUND_RENT_ACT_2022: 'ground_rent_2022', LTA1987_FIRST_REFUSAL: 'first_refusal', CAUTION: 'caution', CHARGING_ORDER: 'charging_order', FORM_LL: 'form_ll', RESTRICTION_FORM_A: 'form_a', HOME_RIGHTS: 'home_rights', UNILATERAL_NOTICE: 'unilateral_notice', COURT_ORDER: 'court_order', RESTRICTION_CONSENT: 'restriction_consent', ENCUMBRANCE_RIGHT: 'option_preemption', S157: 's157_resale', OVERAGE: 'overage', CHANCEL_NOTICE: 'chancel', CHANCEL_LIABILITY: 'chancel', MINES_MANORIAL: 'mines_minerals', POSITIVE_COVENANT: 'positive_covenant', COMMON_LAND_VILLAGE_GREEN: 'common_land', PUBLIC_RIGHT_OF_WAY: 'right_of_way', COASTAL_EROSION: 'coastal_erosion', COMPULSORY_PURCHASE: 'compulsory_purchase', MINING_AREA: 'mining', CONTAMINATED_LAND: 'contaminated_land', FLOOD_RISK_HIGH: 'flood_risk', PLANNING_ENFORCEMENT: 'planning_enforcement', BREACH_OF_CONDITION: 'planning_enforcement', STOP_NOTICE: 'planning_enforcement', BUILD_OVER_AGREEMENT: 'build_over', ROAD_UNADOPTED: 'unadopted_road', EVENT_FEE: 'event_fee', REVERSIONARY_LEASE: 'reversionary_lease' };
+const FINDING_EVENT: Record<string, string> = { STALE_COPIES: 'stale_copies', LISTED_BUILDING: 'listed_building', DRAINAGE_NOT_CONNECTED: 'private_drainage', RENTCHARGE: 'rentcharge', ESTATE_CHARGE: 'estate_charge', TITLE_CLASS: 'possessory_title', AGRICULTURAL_OCCUPANCY: 'occupancy_tie', ARTICLE_4_DIRECTION: 'planning_designation', GROUND_RENT_ACT_2022: 'ground_rent_2022', LTA1987_FIRST_REFUSAL: 'first_refusal', CAUTION: 'caution', CHARGING_ORDER: 'charging_order', FORM_LL: 'form_ll', RESTRICTION_FORM_A: 'form_a', HOME_RIGHTS: 'home_rights', UNILATERAL_NOTICE: 'unilateral_notice', COURT_ORDER: 'court_order', RESTRICTION_CONSENT: 'restriction_consent', ENCUMBRANCE_RIGHT: 'option_preemption', S157: 's157_resale', OVERAGE: 'overage', CHANCEL_NOTICE: 'chancel', CHANCEL_LIABILITY: 'chancel', MINES_MANORIAL: 'mines_minerals', POSITIVE_COVENANT: 'positive_covenant', COMMON_LAND_VILLAGE_GREEN: 'common_land', PUBLIC_RIGHT_OF_WAY: 'right_of_way', COASTAL_EROSION: 'coastal_erosion', COMPULSORY_PURCHASE: 'compulsory_purchase', MINING_AREA: 'mining', CONTAMINATED_LAND: 'contaminated_land', FLOOD_RISK_HIGH: 'flood_risk', PLANNING_ENFORCEMENT: 'planning_enforcement', BREACH_OF_CONDITION: 'planning_enforcement', STOP_NOTICE: 'planning_enforcement', BUILD_OVER_AGREEMENT: 'build_over', ROAD_UNADOPTED: 'unadopted_road', EVENT_FEE: 'event_fee', REVERSIONARY_LEASE: 'reversionary_lease' };
 /** A search finding is coded `searchType:CODE`, a title one `CODE:detail`: any part may name the steps. */
 // Selling, the same entry has its own steps (`<event>_sale`); otherwise issueSteps turns the buyer's round for whoever we act for.
 const findingEvent = (code: string, side: string = 'buyer'): string | null => { const e = code.split(':').map((x) => FINDING_EVENT[x]).find(Boolean); if (!e) return null; const own = `${e}_sale`; return side === 'seller' && EVENTS_WITH_STEPS.includes(own) ? own : EVENTS_WITH_STEPS.includes(e) ? e : null; };

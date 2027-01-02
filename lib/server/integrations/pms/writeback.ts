@@ -14,6 +14,8 @@
  * Only for a case the engine runs, never in shadow mode; once each (keyed in pms_applied); a failure stops that kind for
  * this pass and the next sync tries again.
  */
+import { mappingApproved, TASK_EVENT_TYPES } from '../intouch/task-steps';
+import { tickOff } from '../task-ticks';
 import { INTOUCH_NOTE, NOT_SENT_TO_INTOUCH } from '../intouch/writeback';
 import { surfacedDecisions, type EngineEvent, type MatterState } from '../../engine/types';
 import { plainLine } from './mapping';
@@ -27,11 +29,13 @@ export interface PmsWritebackStore {
   documentBytes(tenantId: string, documentId: string): Promise<{ name: string; bytes: Buffer; contentType: string } | null>;
   /** Our document now exists there as `externalId`. */
   documentSent(tenantId: string, system: PmsSystemKey, matterId: string, documentId: string, externalId: string): Promise<void>;
-  unnotedEvents(tenantId: string, system: PmsSystemKey, matterId: string, types: string[]): Promise<EngineEvent[]>;
+  unnotedEvents(tenantId: string, system: PmsSystemKey, matterId: string, types: string[], kind?: 'note_out' | 'step_out'): Promise<EngineEvent[]>;
   outgoingEmails(tenantId: string, system: PmsSystemKey, matterId: string): Promise<Array<{ id: string; at: string; subject: string; text: string; to: string | null; from: string | null }>>;
+  /** What the firm's own tasks mean here, approved (../intouch/task-steps.ts). */
+  taskMap?(tenantId: string, system: PmsSystemKey): Promise<Record<string, string>>;
   /** Decisions already made a task there, with the task's id, and whether it has been completed. */
   decisionTasks(tenantId: string, system: PmsSystemKey, matterId: string): Promise<Array<{ eventId: string; taskId: string; done: boolean }>>;
-  mark(tenantId: string, system: PmsSystemKey, matterId: string, kind: 'note_out' | 'email_out' | 'task_out' | 'task_done', externalId: string, detail?: string | null): Promise<void>;
+  mark(tenantId: string, system: PmsSystemKey, matterId: string, kind: 'note_out' | 'email_out' | 'task_out' | 'task_done' | 'step_out' | 'task_in', externalId: string, detail?: string | null): Promise<void>;
   /** The fee earner's id in the system, to give the task to; null to leave it unassigned. */
   assigneeFor(tenantId: string, system: PmsSystemKey, matterId: string): Promise<string | null>;
   decisionLink(eventId: string): string;
@@ -109,6 +113,17 @@ export async function writeBackToPms(api: PmsApi, store: PmsWritebackStore, tena
         out.tasks += 1;
       }
     } catch (err) { log('decision task not written (tried again next sync)', err); }
+  }
+  // A step done here ticks the firm's own task for it, once an admin has approved what its tasks mean.
+  const map = opts.tasks ? (await store.taskMap?.(tenantId, system)) ?? {} : {};
+  if (mappingApproved(map)) {
+    out.tasks += await tickOff({
+      tasks: async () => (await api.listTasks(ref.externalId)).filter((t) => !/^CONVEYi:/.test(t.name)),
+      complete: (id) => api.completeTask(id),
+      done: (id) => store.mark(tenantId, system, ref.matterId, 'step_out', id),
+      ticked: (id, name) => store.mark(tenantId, system, ref.matterId, 'task_in', id, `CONVEYi: ${name}`),
+      source: api.system, log,
+    }, state, await store.unnotedEvents(tenantId, system, ref.matterId, TASK_EVENT_TYPES, 'step_out'), map);
   }
   return out;
 }

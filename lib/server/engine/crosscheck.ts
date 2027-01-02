@@ -22,6 +22,7 @@ export interface CaseRecord {
   /** Documented name changes (marriage, deed poll): a document naming the old name names the same person. */
   nameAliases?: Array<{ from: string; to: string }>;
 }
+import { titleNumbersIn } from './title-numbers';
 export type CheckId = 'address' | 'title_number' | 'price' | 'buyer_names' | 'seller_names' | 'lender' | 'completion_date' | 'ground_rent' | 'landlord';
 export interface CheckValue { source: string; documentId: string | null; value: string; page: number | null }
 export interface CheckResult {
@@ -82,6 +83,25 @@ export function crossCheck(record: CaseRecord, rows: RegisterRow[]): CheckResult
     out.push({ check, label: CHECK_LABEL[check], status, values, message: odd.length || status === 'match' ? message : message });
   };
 
+  // A purchase can carry several titles, each with its own register, and one contract that lists them all. The registers
+  // are the truth: a number on no register is a slip; a register the contract leaves out is land not being sold.
+  function titleNumbers() {
+    const values = pick('title_number').filter((v) => titleNumbersIn(v.value).length);
+    const registers = values.filter((_, i) => rows.find((r) => r.key === 'title.number' && r.documentId === values[i].documentId));
+    // A plan names its own title, and there is one plan to a title: two plans are two titles.
+    if (!registers.length) return finish('title_number', values.filter((v) => !rows.some((r) => r.key === 'plan.title_number' && r.documentId === v.documentId)), (a, b) => titleNumbersIn(a.value).sort().join() === titleNumbersIn(b.value).sort().join());
+    const known = [...new Set(registers.flatMap((v) => titleNumbersIn(v.value)))];
+    const others = values.filter((v) => !registers.includes(v));
+    if (!others.length) return;
+    const wrong: string[] = [];
+    for (const v of others) {
+      const has = titleNumbersIn(v.value);
+      for (const n of has) if (!known.includes(n)) wrong.push(`${v.source} gives ${n}, which is not on ${known.length > 1 ? 'any register' : 'the register'} held (${known.join(', ')})`);
+      if (rows.some((r) => r.documentId === v.documentId && r.key === 'contract.title_number')) if (!has.some((n) => !known.includes(n))) for (const n of known) if (!has.includes(n)) wrong.push(`${v.source} does not include ${n}`);
+    }
+    out.push({ check: 'title_number', label: CHECK_LABEL.title_number, status: wrong.length ? 'mismatch' : 'match', values, message: wrong.length ? `${wrong.join('. ')}.` : `Title number agrees across ${values.length} sources.` });
+  }
+
   const caseVal = (value: string | null | undefined): CheckValue[] => (value ? [{ source: 'Case record', documentId: null, value, page: null }] : []);
 
   finish('address', [...caseVal(record.propertyAddress), ...pick('address')], (a, b) => {
@@ -89,7 +109,7 @@ export function crossCheck(record: CaseRecord, rows: RegisterRow[]): CheckResult
     if (x.postcode && y.postcode) return x.postcode === y.postcode && (!x.number || !y.number || x.number === y.number);
     return x.text.includes(y.text) || y.text.includes(x.text);
   });
-  finish('title_number', pick('title_number'), (a, b) => normTitleNo(a.value) === normTitleNo(b.value));
+  titleNumbers();
   // Price keys end in _pennies and the case record is in pennies too: compare as integers, show as pounds.
   finish('price', [...caseVal(record.purchasePricePennies != null ? String(record.purchasePricePennies) : null), ...pick('price')], (a, b) => Number(a.value) === Number(b.value), (v) => (Number.isFinite(Number(v.value)) ? `£${(Number(v.value) / 100).toLocaleString('en-GB')}` : v.value));
   finish('lender', [...caseVal(record.lender), ...pick('lender')], (a, b) => normLender(a.value) === normLender(b.value));

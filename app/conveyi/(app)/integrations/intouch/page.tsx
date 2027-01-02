@@ -5,7 +5,7 @@ import { api } from '@/app/shared/engine/api';
 import { ENGINE_CSS } from '@/app/shared/engine/ui';
 import { fmtWhen } from '@/app/shared/engine/types';
 import { ArrowLeft, Check, CheckCircle, Circle, Loader } from '@/app/shared/icons';
-import { TaskMapping } from './TaskMapping';
+import { TaskMapping } from '../TaskMapping';
 import { CreateCases } from './CreateCases';
 import { paths } from '@/lib/paths';
 
@@ -25,7 +25,7 @@ interface Status {
     accountId: string | null;
     webhookUrl: string | null;
     lastSyncAt: string | null;
-    lastSyncDetail: { cases: number; created: number; parties: number; documents: number; milestones: number; documentsOut?: number; notesOut?: number; skipped: number; errors: string[]; review?: Review } | null;
+    lastSyncDetail: { cases: number; created: number; parties: number; documents: number; milestones: number; documentsOut?: number; notesOut?: number; emailsOut?: number; tasksOut?: number; tasksIn?: number; skipped: number; errors: string[]; review?: Review } | null;
     lastWebhookAt?: string | null;
     taskMap?: Record<string, string>;
     connectedAt: string | null;
@@ -370,7 +370,7 @@ export default function InTouchPage() {
 
               <div className="eg-card" id="it-tasks" style={{ padding: 14, marginBottom: 12, scrollMarginTop: 80 }}>
                 <b>Task Mapping</b>
-                <TaskMapping canManage={!!s.canManage} />
+                <TaskMapping canManage={!!s.canManage} label="InTouch" url="/integrations/intouch/tasks" />
               </div>
 
               <div className="eg-card" style={{ padding: 14, marginBottom: 12 }}>
@@ -404,6 +404,7 @@ export default function InTouchPage() {
                     Last sync: {d.cases} case{d.cases === 1 ? '' : 's'} ({d.created} new),{' '}
                     {d.documents} file{d.documents === 1 ? '' : 's'}, {d.milestones} milestone{d.milestones === 1 ? '' : 's'} shown on the portal
                     {d.documentsOut ? `, ${d.documentsOut} document${d.documentsOut === 1 ? '' : 's'} sent to InTouch` : ''}{d.notesOut ? `, ${d.notesOut} case note${d.notesOut === 1 ? '' : 's'} added` : ''}
+                    {d.emailsOut ? `, ${d.emailsOut} email${d.emailsOut === 1 ? '' : 's'} filed` : ''}{d.tasksOut ? `, ${d.tasksOut} task${d.tasksOut === 1 ? '' : 's'} ticked in InTouch` : ''}{d.tasksIn ? `, ${d.tasksIn} ticked task${d.tasksIn === 1 ? '' : 's'} read` : ''}
                     {d.skipped ? `, ${d.skipped} not brought across` : ''}.
                   </div>
                 )}

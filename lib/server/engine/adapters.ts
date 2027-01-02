@@ -59,7 +59,9 @@ class ClaudeClassifier implements DocumentClassifier {
     const c = await this.extractor.classify(doc);
     return {
       role: c.role,
+      paper: c.paper === 'NONE' ? null : c.paper,
       searchType: c.searchType === 'NONE' ? null : c.searchType,
+      alsoSearchType: c.alsoSearchType === 'NONE' || c.alsoSearchType === c.searchType ? null : c.alsoSearchType,
       enquiryReferences: c.enquiryReferences,
       titleNumber: c.titleNumber || null,
       lender: c.lender || null,
@@ -111,7 +113,7 @@ function chooseAi(log: (msg: string, detail?: unknown) => void): { summariser: E
   const llm = claudeLlm();
   return {
     summariser: new ClaudeSummariser(llm, documentBytesLoader(), { model: config.engineDraftModel, effort: 'medium', log }),
-    reportDrafter: new ClaudeReportDrafter(llm, { model: config.engineCriticalModel, effort: 'high', log }),
+    reportDrafter: new ClaudeReportDrafter(llm, { model: config.engineCriticalModel, effort: 'medium', log }),
     pofSummariser: new ClaudeProofOfFundsSummariser(llm, documentBytesLoader(), { model: config.engineDraftModel, effort: 'medium', log }),
     noteExtractor: new ClaudeNoteReader(llm, { model: config.engineDraftModel, effort: 'medium', log, fallback: floor }),
     surveyAdviser: new ClaudeSurveyAdviser(llm, { model: config.engineDraftModel, log }),
@@ -262,6 +264,8 @@ export function productionPorts(): EnginePorts {
       files: { find: findFiles, bytes: fileBytes },
       draftTransfer: async (tenantId, matterId, userId, lines) => (await import('../doc-generate')).fileDraftTransfer(tenantId, matterId, userId, lines),
       trustDeed: async (tenantId, matterId, userId, lines) => (await import('../doc-generate')).fileTrustDeed(tenantId, matterId, userId, lines),
+      casePapers: { facts: async (t, m, p, s) => (await import('../case-papers-facts')).casePaperFacts(t, m, p, s), file: async (t, m, u, p, l, v, was) => (await import('../case-papers-facts')).fileCasePaper(t, m, u, p, l, v, was) },
+      saveLenderPanel: async (t, u, lender, panelNumber) => (await import('./lender-directory')).savePanelNumber(t, u, lender, panelNumber),
       packDocuments: async (tenantId, matterId) => (await import('./file-finder')).packDocuments(tenantId, matterId),
       broker: async (tenantId, matterId) => (await import('../contacts')).brokerOn(tenantId, matterId),
       firmName: async (tenantId) => (await queryOne<{ name: string | null }>(`select name from tenant where id = $1`, [tenantId]))?.name ?? null,

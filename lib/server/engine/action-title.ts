@@ -33,6 +33,7 @@ export function commandTitle(c: { type: string } & Record<string, unknown>, s?: 
     ?? c.type.split('_').map((w) => SMALL[w] ?? w.charAt(0).toUpperCase() + w.slice(1)).join(' ');
   const about = named ?? (c.type === 'raise_issue' ? c.title : c.type === 'complete_step_manually' || c.type === 'undo_manual_step' || c.type === 'reopen_step' ? String(c.step).replace(/[_:]/g, ' ') : c.type === 'chase_now' ? String(c.waitKey ?? '').replace(/_/g, ' ') : null);
   if (c.type === 'send_letter') return ({ signed_contract_out: 'Send Signed Contract', transfer_approve: 'Approve Draft Transfer (TR1)', undertaking: 'Send Undertaking', completion_information_reply: 'Send Completion Information', transfer_out: 'Confirm Completion And Send TR1', buyer_enquiries: 'Send Replies To Enquiries', certificate_of_title: 'Send Certificate Of Title', notice_of_assignment: 'Serve Notice Of Transfer' } as Record<string, string>)[String(c.step)] ?? 'Send Letter';
+  if (c.type === 'prepare_paper') return ({ sdlt_return: 'Prepare SDLT Return', ap1: 'Prepare Registration Application', final_bill: 'Send Final Bill', sale_contract: 'Prepare Draft Contract' } as Record<string, string>)[String(c.paper)] ?? 'Prepare Document';
   if (c.type === 'order_completion_search') return c.search === 'k16' ? 'Order Bankruptcy Search (K16)' : 'Order Priority Search (OS1)';
   if (!about && made && BARE.has(base)) return `${base}: ${made}`;
   return about ? `${base}: ${String(about).slice(0, 120)}` : base;

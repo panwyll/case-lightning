@@ -60,7 +60,7 @@ test('toMortgageFacts / toTitleFacts / toEnquiryReplyFacts shape the engine type
   const t = toTitleFacts({ titleNumber: 'ab123', tenure: 'freehold', planOnly: false, unregistered: false, copyDate: '', editionDate: '', registeredProprietors: [], titleClass: 'absolute', proprietorAddresses: [], proprietorSince: '', pricePaidPennies: 0, notices: [], propertyDescription: '', restrictions: [], charges: [{ code: 'C1', text: 'Charge', register: 'C', locator: loc, confidence: 0.8 }], covenants: [], pages: [], scanQuality: 'good', confidence: 0.99 });
   assert.equal(t.titleNumber, 'AB123');
   assert.equal(t.confidence, 0.8);
-  const e = toEnquiryReplyFacts({ replies: [{ enquiryReference: 'Enquiry 2', status: 'partial', replyText: '…', issues: [], locator: loc, confidence: 0.9 }, { enquiryReference: '1', status: 'answered', replyText: '…', issues: [], locator: loc, confidence: 0.95 }], pages: [], scanQuality: 'good', confidence: 0.95 }, 'E1');
+  const e = toEnquiryReplyFacts({ replies: [{ enquiryReference: 'Enquiry 2', question: 0, status: 'partial', replyText: '…', issues: [], locator: loc, confidence: 0.9 }, { enquiryReference: '1', question: 0, status: 'answered', replyText: '…', issues: [], locator: loc, confidence: 0.95 }], pages: [], scanQuality: 'good', confidence: 0.95 }, 'E1');
   assert.equal(e?.status, 'answered');
   assert.equal(toEnquiryReplyFacts({ replies: [], pages: [], scanQuality: 'good', confidence: 1 }, 'E1'), null);
 });
@@ -117,8 +117,8 @@ test('routeClassification: deterministic routing against the matter state', () =
   s.enquiries.E1 = { enquiryId: 'E1', subject: 'a', status: 'raised', raisedAt: 'x', repliedAt: null, documentId: null, decisionEventId: null, resolution: null };
   s.enquiries.E2 = { ...s.enquiries.E1, enquiryId: 'E2' };
   assert.deepEqual(routeClassification(s, cls({ role: 'enquiry_reply', enquiryReferences: ['2'] })), { kind: 'enquiry_reply', enquiryId: 'E2' });
-  assert.equal(routeClassification(s, cls({ role: 'enquiry_reply', enquiryReferences: [] })).kind, 'skip');
-  assert.equal(routeClassification(s, cls({ role: 'enquiry_reply', enquiryReferences: ['1', '2'] })).kind, 'skip');
+  assert.equal(routeClassification(s, cls({ role: 'enquiry_reply', enquiryReferences: [] })).kind, 'enquiry_reply', 'several letters open: read against each');
+  assert.equal(routeClassification(s, cls({ role: 'enquiry_reply', enquiryReferences: ['1', '2'] })).kind, 'enquiry_reply');
   s.enquiries.E2.status = 'cleared';
   assert.deepEqual(routeClassification(s, cls({ role: 'enquiry_reply', enquiryReferences: [] })), { kind: 'enquiry_reply', enquiryId: 'E1' });
   assert.equal(routeClassification(s, cls({ role: 'mortgage_offer' })).kind, 'mortgage_offer');

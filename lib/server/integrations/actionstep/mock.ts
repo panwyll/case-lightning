@@ -172,6 +172,11 @@ export class MockActionstep {
       this.fileNotes.push(n);
       return json(201, { filenotes: n });
     }
+    if (rest === 'tasks' && init.method === 'GET') {
+      const a = url.searchParams.get('action_eq');
+      const list = this.tasks.filter((t) => String((t.links as Raw)?.action) === a);
+      return json(200, { tasks: list, meta: { paging: { tasks: { recordCount: list.length, nextPage: null } } } });
+    }
     if (rest === 'tasks' && init.method === 'POST') {
       const t = { ...(body!.tasks as Raw), id: this.nextId() };
       this.tasks.push(t);

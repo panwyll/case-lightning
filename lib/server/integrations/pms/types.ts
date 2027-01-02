@@ -137,6 +137,8 @@ export interface PmsApi {
   addNote(matterId: string, input: { subject: string; body: string }): Promise<{ id: string }>;
   /** File a sent email on the matter. Where the system has no email record, a note. */
   fileEmail(matterId: string, input: { subject: string; body: string; to: string | null; from: string | null; at: string }): Promise<{ id: string }>;
+  /** The matter's own tasks, done or not, each named as the firm names it. */
+  listTasks(matterId: string): Promise<PmsTask[]>;
   createTask(matterId: string, input: { name: string; description: string; dueDate?: string | null; assigneeId?: string | null }): Promise<{ id: string }>;
   completeTask(taskId: string): Promise<void>;
   /** The staff on the account, to give a task to the case's fee earner. */
@@ -158,5 +160,7 @@ export interface PmsSyncSummary {
   notesOut: number;
   emailsOut: number;
   tasksOut: number;
+  /** The firm's own ticked tasks read onto cases. */
+  tasksIn?: number;
   errors: string[];
 }

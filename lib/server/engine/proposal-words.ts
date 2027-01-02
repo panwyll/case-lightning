@@ -169,6 +169,7 @@ const CLIENT_SAYS: Record<string, (c: Record<string, unknown>, s: MatterState) =
   exchange_authority_request: (c) => `Asks the client to authorise exchange${typeof c.completionLine === 'string' ? c.completionLine.replace(/(\d{4}-\d{2}-\d{2})/, (d) => day(d) ?? d).replace(/ with you\b/, ' with them') : ''}. We cannot exchange without it.`,
   buildings_insurance_request: (_c, s) => (profileOf(s.transactionType).hasExchange ? `Asks the client for their buildings insurance schedule: the property is theirs to insure from exchange${s.hasLender ? ', and the lender needs to see it' : ''}.` : 'Asks the client for their buildings insurance schedule: the new lender needs to see the property is insured before the remortgage completes.'),
   property_forms_request: (c) => { const f = (c.payload as Record<string, unknown> | undefined)?.forms; return `Sends the client the property forms to fill in${Array.isArray(f) && f.length ? ` (${list(f as string[])})` : ''}.`; },
+  final_bill: () => 'Sends the client our final bill.',
   terms_request: () => 'Sends the client our client care letter and asks them to agree it in their portal.',
   ownership_basis_request: () => 'Asks the clients how they will own the property: as joint tenants or as tenants in common.',
   file_copy: (c) => `Sends the client a copy of ${str(c.what) ?? 'the file'}.`,

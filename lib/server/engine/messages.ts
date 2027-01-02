@@ -49,6 +49,7 @@ export function engineMessages(levels: LevelConfig) {
     ['exchange_authority_request', 'The case reaches pre-exchange', 'Client'],
     ['buildings_insurance_request', 'Contracts are exchanged on a lender-funded purchase', 'Client'],
     ['terms_request', 'The case starts', 'Client'],
+    ['final_bill', 'The final bill is sent', 'Client'],
     ['balance_request', 'Completion funds are requested from the client', 'Client'],
   ];
   for (const [tpl, when, to] of REQUESTS) {

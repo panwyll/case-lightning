@@ -167,6 +167,9 @@ export interface InTouchSyncSummary {
   notesOut?: number;
   /** Ticked InTouch tasks read (the approved task mapping): steps preselected for placing a case, or lines to approve. */
   tasksIn?: number;
+  /** Emails filed there, and the firm's tasks ticked off there. */
+  emailsOut?: number;
+  tasksOut?: number;
   skipped: number;
   errors: string[];
   /** How this sync read the matters it listed, for the admin to check (the InTouch page): each state and template in the

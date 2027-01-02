@@ -77,15 +77,15 @@ test('a TA6 read as a supporting document is read as the forms instead; a title 
   assert.ok(r.events.some((e) => e.type === 'seller_forms_received'));
   assert.equal((await h.svc.getState(TENANT, MATTER)).title.supporting?.length ?? 0, 0);
   // Before plans were told apart, a plan was read as the register.
-  const planDoc = h.doc({ ...titleClear(), titleNumber: 'TGL120253', tenure: 'unknown' } as never);
+  const planDoc = h.doc({ ...titleClear(), titleNumber: 'ON120253', tenure: 'unknown' } as never);
   await h.svc.titleReceived(TENANT, MATTER, planDoc);
   assert.equal((await h.svc.getState(TENANT, MATTER)).title.documentId, planDoc);
-  await h.svc.run(TENANT, MATTER, { type: 'record_title_plan', documentId: planDoc, facts: { titleNumber: 'TGL120253', edgedRed: 'a garage', otherMarkings: [], notes: [], reference: '', confidence: 0.9 } });
+  await h.svc.run(TENANT, MATTER, { type: 'record_title_plan', documentId: planDoc, facts: { titleNumber: 'ON120253', edgedRed: 'a garage', otherMarkings: [], notes: [], reference: '', confidence: 0.9 } });
   let s = await h.svc.getState(TENANT, MATTER);
   assert.equal(s.title.status, 'awaiting');
   assert.equal(s.title.documentId, null);
   // The register itself is now read, not refused as a duplicate.
-  await h.svc.titleReceived(TENANT, MATTER, h.doc({ ...titleClear(), titleNumber: 'TGL129195' }));
+  await h.svc.titleReceived(TENANT, MATTER, h.doc({ ...titleClear(), titleNumber: 'ON129195' }));
   s = await h.svc.getState(TENANT, MATTER);
-  assert.equal(s.title.facts?.titleNumber, 'TGL129195');
+  assert.equal(s.title.facts?.titleNumber, 'ON129195');
 });

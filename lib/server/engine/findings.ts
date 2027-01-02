@@ -103,7 +103,8 @@ export function titleFindings(t: TitleFacts, ctx: FindingContext): Finding[] {
   // A lease extension or variation in progress (property.md 7.12): it completes before ours.
   for (const p of t.pendingApplications ?? []) if (/variation|extension|new lease|surrender/i.test(p)) once('PENDING_LEASE_CHANGE', { kind: 'lease_defect', severity: 'warning', gate: 'exchange', page: null, title: `Lease variation or extension pending: ${clip(p, 70)}`, detail: "It must be registered at HM Land Registry before we complete (or the benefit of a section 42 notice assigned to the buyer with the contract). Tell the lender which lease terms its security will carry." });
   for (const p of t.pendingApplications ?? []) once(`PENDING:${p.slice(0, 20)}`, { kind: 'title_defect', severity: 'warning', gate: 'exchange', page: null, title: `Application pending at HM Land Registry: ${clip(p, 70)}`, detail: `"${clip(p)}". Ask the seller's solicitor what it is and when it will complete. Do not exchange until it is registered (or the official copies are downloaded again after it), so that the title is confirmed.` });
-  if (t.editionDate && Date.now() - Date.parse(t.editionDate) > 30 * 86_400_000) once('STALE_COPIES', { kind: 'title_defect', severity: 'info', gate: 'none', page: null, title: `Official copies over 30 days old: dated ${t.editionDate}`, detail: "Download new official copies before the report on title and again before exchange. Later entries do not appear on these." });
+  // Their age runs from the date the copy was taken, not from the register's last change.
+  if (t.copyDate && Date.now() - Date.parse(t.copyDate) > 30 * 86_400_000) once('STALE_COPIES', { kind: 'title_defect', severity: 'info', gate: 'none', page: null, title: `Official copies over 30 days old: dated ${t.copyDate}`, detail: "Download new official copies before the report on title and again before exchange. Later entries do not appear on these." });
   { const gap = accessGap(t, ctx); if (gap) out.push(gap); }
   // A covenant against building or altering, where the seller says works were done.
   const works = ctx.alterations?.trim();
@@ -209,6 +210,8 @@ export function searchFindings(f: SearchFacts, ctx: FindingContext): Finding[] {
   for (const fl of f.flags) {
     const rule = SEARCH_RULES[fl.code];
     if (!rule || rule.severity === 'info') continue;
+    // A charge on the land is registered with the council: what the water company bills each year is not one.
+    if (fl.code === 'FINANCIAL_CHARGE' && f.searchType !== 'LLC1' && f.searchType !== 'CON29') continue;
     out.push({ code: `${f.searchType}:${fl.code}`, kind: rule.kind, severity: rule.severity, gate: rule.gate ?? 'exchange', page: pageOf(fl.locator), title: `${rule.title} (${f.searchType.replace(/_/g, ' ')} search)`, detail: `${clip(fl.description, 240)} ${rule.action}` });
   }
   return out;

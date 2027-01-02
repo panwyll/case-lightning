@@ -49,7 +49,8 @@ export interface DocumentRepository {
 export interface DocumentExtractor {
   readonly name: string;
   extractSearch(doc: DocumentRef, searchType: SearchType): Promise<SearchFacts>;
-  extractEnquiryReply(doc: DocumentRef, enquiryId: string): Promise<EnquiryReplyFacts | null>;
+  /** `asked` is the letter as we sent it. `amongOthers`: other letters are open too, so a reply that does not deal with this one is null. */
+  extractEnquiryReply(doc: DocumentRef, enquiryId: string, asked?: string | null, amongOthers?: boolean): Promise<EnquiryReplyFacts | null>;
   extractMortgageOffer(doc: DocumentRef): Promise<MortgageOfferFacts>;
   extractTitle(doc: DocumentRef): Promise<TitleFacts>;
   /** A title plan (the map): optional, so an extractor without it files the plan unread. */
@@ -207,8 +208,12 @@ export interface DocumentClassifier {
 }
 
 export interface DocumentClassification {
-  role: 'search' | 'enquiry_reply' | 'mortgage_offer' | 'title' | 'title_plan' | 'supporting_document' | 'id_check' | 'contract' | 'survey' | 'specialist_report' | 'management_pack' | 'lease' | 'property_forms' | 'hmlr_requisition' | 'other';
+  role: 'search' | 'enquiry_reply' | 'mortgage_offer' | 'title' | 'title_plan' | 'supporting_document' | 'id_check' | 'contract' | 'survey' | 'specialist_report' | 'management_pack' | 'lease' | 'property_forms' | 'hmlr_requisition' | 'paper' | 'other';
+  /** Only when role = paper: which (papers.ts). */
+  paper?: import('./papers').Paper | null;
   searchType: SearchType | null;
+  /** One file, two searches (the local land charges with the council enquiries): the second. */
+  alsoSearchType?: SearchType | null;
   enquiryReferences: string[];
   titleNumber: string | null;
   lender: string | null;
@@ -278,6 +283,10 @@ export interface EnginePorts {
   draftTransfer?(tenantId: string, matterId: string, userId: string, lines: string[]): Promise<{ id: string; fileName: string }>;
   /** The declaration of trust, filed as a Word document in place of any earlier draft. */
   trustDeed?(tenantId: string, matterId: string, userId: string, lines: string[]): Promise<{ id: string; fileName: string }>;
+  /** What a paper drawn up from the case is filled in from, and the finished paper filed (case-papers.ts). */
+  casePapers?: { facts(tenantId: string, matterId: string, paper: import('./case-papers').CasePaper, s: MatterState): Promise<import('./case-papers').PaperFacts>; file(tenantId: string, matterId: string, userId: string, paper: import('./case-papers').CasePaper, lines: string[], values: Record<string, string>, filled: Record<string, string>): Promise<{ id: string; fileName: string }> };
+  /** The firm's panel number with a lender, kept for its next case. */
+  saveLenderPanel?(tenantId: string, userId: string, lender: string, panelNumber: string): Promise<void>;
   firmName?(tenantId: string): Promise<string | null>;
   /** Optional: the case's documents, newest first, for the contract pack to pick from (contract-pack.ts). */
   packDocuments?(tenantId: string, matterId: string): Promise<import('./contract-pack').PackDocument[]>;

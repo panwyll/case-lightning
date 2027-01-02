@@ -665,7 +665,7 @@ export class ProductionChaser implements ThirdPartyChaser {
 
 // ───────────────────────────── guarded client Q&A ─────────────────────────────
 
-const RephraseSchema = z.object({ reply: z.string().describe('The FAQ answer, rephrased in 1 to 4 plain, professional sentences for a WhatsApp/email reply. No new facts.') });
+export const RephraseSchema = z.object({ reply: z.string().describe('The FAQ answer, rephrased in 1 to 4 plain, professional sentences for a WhatsApp/email reply. No new facts.') });
 
 export interface QaOutcome {
   verdict: 'ANSWERED' | 'ROUTED_TO_HUMAN';
