@@ -153,7 +153,7 @@ export function evaluateMortgageOffer(facts: MortgageOfferFacts, targetExchangeD
         flags.push({
           code: 'OFFER_EXPIRY_NEAR',
           severity: 'medium',
-          description: `The offer expires on ${facts.expiryDate} — ${daysLeft} day${daysLeft === 1 ? '' : 's'} ${targetExchangeDate ? 'after the target exchange date' : 'from now'}. An extension may be needed.`,
+          description: `The offer expires on ${facts.expiryDate}: ${daysLeft} day${daysLeft === 1 ? '' : 's'} ${targetExchangeDate ? 'after the target exchange date' : 'from now'}. An extension may be needed.`,
         });
       }
     }
@@ -176,7 +176,7 @@ export function leaseFlags(l: LeaseFacts, lenderMinUnexpiredYears: number | null
     flags.push({ code: 'LEASE_BELOW_LENDER_MINIMUM', severity: 'high', description: `${l.unexpiredYears} years unexpired against the lender's stated minimum of ${lenderMinUnexpiredYears} (Part 2): the lender will not lend on this term without an extension or a deed of variation.`, locator: l.locator });
   }
   if (l.unexpiredYears != null && l.unexpiredYears < SHORT_LEASE_YEARS.flag) {
-    flags.push({ code: 'SHORT_LEASE', severity: l.unexpiredYears < SHORT_LEASE_YEARS.serious ? 'high' : 'medium', description: `${l.unexpiredYears} years unexpired${l.unexpiredYears < SHORT_LEASE_YEARS.serious ? ' — below 80, marriage value applies to an extension and many lenders will not lend' : ' — near the point lenders and buyers start to discount'}.`, locator: l.locator });
+    flags.push({ code: 'SHORT_LEASE', severity: l.unexpiredYears < SHORT_LEASE_YEARS.serious ? 'high' : 'medium', description: `${l.unexpiredYears} years unexpired${l.unexpiredYears < SHORT_LEASE_YEARS.serious ? ': below 80, marriage value applies to an extension and many lenders will not lend' : ': near the point lenders and buyers start to discount'}.`, locator: l.locator });
   }
   if (l.groundRentPenniesPa != null && l.groundRentPenniesPa > GROUND_RENT_FLAG_PENNIES_PA) {
     flags.push({ code: 'GROUND_RENT_HIGH', severity: 'medium', description: `Ground rent £${(l.groundRentPenniesPa / 100).toLocaleString('en-GB')} a year is above many lenders' limits: check the lender's requirements and what it rises to.`, locator: l.locator });
@@ -204,7 +204,7 @@ export function evaluateTitle(facts: TitleFacts, expectedTenure: 'freehold' | 'l
   if (facts.tenure === 'unknown') {
     flags.push({ code: 'TENURE_UNKNOWN', severity: 'high', description: 'The tenure could not be determined from the register.' });
   } else if (expectedTenure === 'freehold' && facts.tenure === 'leasehold') {
-    flags.push({ code: 'TENURE_MISMATCH', severity: 'high', description: 'The title is leasehold but the matter was enrolled as freehold. Re-enrol it as leasehold (management pack, lease review) — automation is paused until then.' });
+    flags.push({ code: 'TENURE_MISMATCH', severity: 'high', description: 'The title is leasehold but the matter was enrolled as freehold. Re-enrol it as leasehold (management pack, lease review). Automation is paused until then.' });
   } else if (expectedTenure === 'leasehold' && facts.tenure === 'freehold') {
     flags.push({ code: 'TENURE_MISMATCH', severity: 'high', description: 'The title is freehold but the matter was enrolled as leasehold. Check the title number; a share of freehold has a lease as well.' });
   }
@@ -228,7 +228,7 @@ export function evaluateTitle(facts: TitleFacts, expectedTenure: 'freehold' | 'l
   return { outcome: 'clear', reasons: ['Freehold', 'No restrictions, charges or covenants'] };
 }
 
-// ───────────────────────────── ID / AML ─────────────────────────────
+// ───────────────────────────── ID/AML ─────────────────────────────
 
 export function evaluateIdCheck(facts: IdCheckFacts): Verdict {
   const flags: Flag[] = [];
@@ -263,14 +263,14 @@ export function evaluateIdCheck(facts: IdCheckFacts): Verdict {
 const MEANINGS: Array<[RegExp, string]> = [
   [/^LOW_EXTRACTION_CONFIDENCE$/, 'The document was hard to read automatically; nothing extracted from it should be relied on without checking the original.'],
   [/^LEASEHOLD_UNSUPPORTED$/, 'This version only automates freehold purchases. Take the matter through the manual process.'],
-  [/^RESTRICTION:/, 'A restriction on the proprietorship register limits how the property can be dealt with — typically a consent or certificate will be needed before the transfer can be registered.'],
+  [/^RESTRICTION:/, 'A restriction on the proprietorship register limits how the property can be dealt with: typically a consent or certificate will be needed before the transfer can be registered.'],
   [/^CHARGE:/, 'A charge means a lender holds security over the property; the seller must discharge it on completion and their solicitor should give an undertaking to do so.'],
   [/^COVENANT:/, 'Covenants bind the buyer after purchase; they are usually acceptable but the client must be told about them in the report on title.'],
-  [/^NON_STANDARD_CONDITION:/, 'A special condition in the mortgage offer must be satisfied before the lender releases funds — check what evidence is needed and by when.'],
+  [/^NON_STANDARD_CONDITION:/, 'A special condition in the mortgage offer must be satisfied before the lender releases funds. Check what evidence is needed and by when.'],
   [/^OFFER_EXPIR/, 'Mortgage offers lapse; if exchange or completion will fall after expiry an extension must be requested from the lender in good time.'],
   [/^REPLY_/, 'An unsatisfactory reply usually means a further enquiry, or a decision that the point is acceptable to the client.'],
   [/^ID_/, 'The client cannot proceed until identity and source-of-funds checks are satisfactory; a referred check may only need additional documents.'],
-  [/^CON29|^LLC1|^PLANNING|^ROAD|^DRAIN|^FLOOD|^CONTAM|^RADON/, 'A search result flag is a matter to raise with the seller, report to the client, or cover with a further search or indemnity policy — depending on severity.'],
+  [/^CON29|^LLC1|^PLANNING|^ROAD|^DRAIN|^FLOOD|^CONTAM|^RADON/, 'A search result flag is a matter to raise with the seller, report to the client, or cover with a further search or indemnity policy, depending on severity.'],
 ];
 
 const meaningFor = (code: string): string | null => MEANINGS.find(([re]) => re.test(code))?.[1] ?? null;
@@ -288,7 +288,7 @@ export const flagName = (code: string): string => { const w = code.split(':')[0]
 
 /** Build citations (one per flag, falling back to the document as a whole) for a decision. */
 export function citationsFor(sourceDocumentId: string, flags: Flag[], fallbackLabel: string): Citation[] {
-  const cites = flags.filter((f) => f.locator).map((f) => ({ documentId: sourceDocumentId, locator: f.locator, label: `${flagName(f.code)} — ${locatorLabel(f.locator)}` }));
+  const cites = flags.filter((f) => f.locator).map((f) => ({ documentId: sourceDocumentId, locator: f.locator, label: `${flagName(f.code)}: ${locatorLabel(f.locator)}` }));
   return cites.length ? cites : [{ documentId: sourceDocumentId, label: fallbackLabel }];
 }
 
@@ -311,13 +311,13 @@ export function templateSummary(kind: DecisionKind, subjectLabel: string, flags:
 export function optionLabel(o: DecisionOption): string {
   switch (o) {
     case 'approve':
-      return 'approve — proceed as standard';
+      return 'approve (proceed as standard)';
     case 'refer_to_client':
       return 'refer to client';
     case 'request_further':
       return 'request further search/enquiry';
     case 'escalate':
-      return 'escalate to senior';
+      return 'escalate';
     case 'reject':
       return 'reject';
     case 'verify':
@@ -335,7 +335,7 @@ export function buildDecision(input: {
   sourceDocumentId: string;
   summary?: { text: string; by: string } | null;
 }): DecisionSpec {
-  const citations = citationsFor(input.sourceDocumentId, input.flags, `${input.subjectLabel} — full document`);
+  const citations = citationsFor(input.sourceDocumentId, input.flags, `${input.subjectLabel}: full document`);
   const first = input.flags.find((f) => f.locator)?.locator;
   return {
     kind: input.kind,

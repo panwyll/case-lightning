@@ -12,7 +12,7 @@ const gbp = (pennies: unknown) =>
   '£' + (Number(pennies ?? 0) / 100).toLocaleString(undefined, { maximumFractionDigits: 0 });
 const usd = (n: unknown) => '$' + Number(n ?? 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const num = (n: unknown) => Number(n ?? 0).toLocaleString();
-const pct = (n: unknown) => (n == null ? '—' : Number(n).toFixed(1) + '%');
+const pct = (n: unknown) => (n == null ? '-' : Number(n).toFixed(1) + '%');
 
 export function Card({ label, value, sub }: { label: string; value: string; sub?: string }) {
   return (
@@ -86,7 +86,7 @@ export function Table({ columns, rows, filter, empty, maxHeight }: { columns: Co
             <tr key={i}>
               {columns.map((c) => (
                 <td key={c.key} style={c.align === 'right' ? { textAlign: 'right' } : undefined}>
-                  {c.fmt ? c.fmt(r[c.key]) : String(r[c.key] ?? '—')}
+                  {c.fmt ? c.fmt(r[c.key]) : String(r[c.key] ?? '-')}
                 </td>
               ))}
             </tr>
@@ -217,7 +217,7 @@ export function Acquisition({ k: key, onBadKey }: { k: string; onBadKey: () => v
 
     const stalled = firms.filter((f) => Number(f.actions) === 0);
     if (stalled.length) out.push({ level: 'warn', title: `${stalled.length} firm(s) connected but never did anything`,
-      detail: `Signed in, then nothing: ${stalled.map((f) => f.firm_name).join(', ')}. This is the activation gap — worth a personal email.` });
+      detail: `Signed in, then nothing: ${stalled.map((f) => f.firm_name).join(', ')}. This is the activation gap, worth a personal email.` });
 
     const unnamed = firms.filter((f) => f.unnamed && Number(f.actions) > 0);
     if (unnamed.length) out.push({ level: 'warn', title: `${unnamed.length} firm(s) never finished onboarding`,
@@ -229,13 +229,13 @@ export function Acquisition({ k: key, onBadKey }: { k: string; onBadKey: () => v
 
     const trialing = firms.filter((f) => f.billing_status === 'trialing');
     if (trialing.length) out.push({ level: 'info', title: `${trialing.length} firm(s) on trial`,
-      detail: 'Stripe owns the clock — they convert or lapse without you doing anything.' });
+      detail: 'Stripe owns the clock: they convert or lapse without you doing anything.' });
 
     // The funnel query returns a fixed set of stages, so an EMPTY result means the query
     // itself failed — a missing table or view, not an absence of traffic. Saying "no rows
     // yet" sent me looking for missing pageviews when pageview_event didn't exist at all.
     if (!(data?.funnel ?? []).length) out.push({ level: 'warn', title: 'Funnel query failed',
-      detail: 'The funnel always returns its stages, so an empty result means the query errored — usually a missing table or view (check pageview_event and subscription_event exist). See the server logs for the reason.' });
+      detail: 'The funnel always returns its stages, so an empty result means the query errored, usually a missing table or view (check pageview_event and subscription_event exist). See the server logs for the reason.' });
     else if (Number(data.funnel[0]?.count ?? 0) === 0) out.push({ level: 'info', title: 'No visitors in this window',
       detail: 'The funnel is working but no pageviews were recorded in the selected range. Widen the range, or check the beacon is firing.' });
 
@@ -283,7 +283,7 @@ export function Acquisition({ k: key, onBadKey }: { k: string; onBadKey: () => v
 
           {(data.funnel ?? []).length > 0 && (
           <section className="panel">
-            <h2>Acquisition funnel — where people drop out <span className="hint">· {rangeLabel(days)}</span></h2>
+            <h2>Acquisition funnel: where people drop out <span className="hint">· {rangeLabel(days)}</span></h2>
             <div className="funnel">
               {(data.funnel ?? []).map((s: any) => (
                 <div className="fstage" key={s.stage_order}>
@@ -323,7 +323,7 @@ export function Acquisition({ k: key, onBadKey }: { k: string; onBadKey: () => v
           )}
 
           <section className="panel">
-            <h2>Signups per day &mdash; who has connected at all</h2>
+            <h2>Signups per day: who has connected at all</h2>
             <p className="note">
               Counts every firm that signed in, paid or not. The funnel&rsquo;s acquisition
               figures only count paid conversions, so before the first sale they read as
@@ -344,7 +344,7 @@ export function Acquisition({ k: key, onBadKey }: { k: string; onBadKey: () => v
           <section className="panel">
             <h2>Every firm that has signed in</h2>
             <p className="note">
-              &ldquo;Unnamed&rdquo; means the firm never completed step 1 of onboarding &mdash; it&rsquo;s
+              &ldquo;Unnamed&rdquo; means the firm never completed step 1 of onboarding, it&rsquo;s
               still called Tenant-&lt;id&gt;. Actions is audit rows: zero means they connected
               and did nothing.
             </p>
@@ -361,7 +361,7 @@ export function Acquisition({ k: key, onBadKey }: { k: string; onBadKey: () => v
                 { key: 'actions', label: 'Actions', fmt: num, align: 'right' },
                 { key: 'last_seen_at', label: 'Last seen', fmt: (v) => String(v ?? '').slice(0, 10) },
                 { key: 'billing_status', label: 'Billing', fmt: (v) => String(v ?? 'none') },
-                { key: 'plan', label: 'Plan', fmt: (v) => String(v ?? '—') },
+                { key: 'plan', label: 'Plan', fmt: (v) => String(v ?? '-') },
               ]}
             />
           </section>

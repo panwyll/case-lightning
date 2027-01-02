@@ -172,7 +172,7 @@ export function sandboxCommsDeps(): CommsDeps {
   const real = productionCommsDeps();
   const file = async (tenantId: string, matterId: string, input: { to: string; subject: string; text: string; status: 'SENT' | 'DRAFTED'; fromUserId?: string | null }): Promise<{ messageId: string | null }> => {
     const when = new Date().toISOString();
-    const body = [`SANDBOX OUTBOX — rendered, not sent`, `To: ${input.to}`, `Subject: ${input.subject}`, `Status: ${input.status === 'SENT' ? 'would have been sent' : 'would have been drafted for the fee earner'}`, `At: ${when}`, '', input.text].join('\n');
+    const body = [`SANDBOX OUTBOX: rendered, not sent`, `To: ${input.to}`, `Subject: ${input.subject}`, `Status: ${input.status === 'SENT' ? 'would have been sent' : 'would have been drafted for the fee earner'}`, `At: ${when}`, '', input.text].join('\n');
     const bytes = Buffer.from(body, 'utf8');
     const d = await queryOne<{ id: string }>(
       `insert into document (tenant_id, matter_id, source_type, storage_path, file_name, mime_type, size_bytes, hash_sha256, doc_type, extracted_facts, extraction_confidence, created_by)
@@ -193,7 +193,7 @@ export function sandboxCommsDeps(): CommsDeps {
         clientEmail: info.clientEmail ?? STAND_IN.client,
         clientEmails: info.clientEmails?.length ? info.clientEmails : [info.clientEmail ?? STAND_IN.client],
         clientWhatsAppOptIn: false,
-        contacts: { seller_solicitor: info.contacts.seller_solicitor ?? STAND_IN.seller_solicitor, lender: info.contacts.lender ?? STAND_IN.lender, estate_agent: info.contacts.estate_agent ?? STAND_IN.estate_agent },
+        contacts: { seller_solicitor: info.contacts.seller_solicitor ?? STAND_IN.seller_solicitor, lender: info.contacts.lender ?? STAND_IN.lender, estate_agent: info.contacts.estate_agent ?? STAND_IN.estate_agent, ...(info.contacts.broker ? { broker: info.contacts.broker } : {}) },
       };
     },
     whatsapp: null,

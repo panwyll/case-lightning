@@ -109,7 +109,7 @@ export class InTouchHttpClient implements InTouchApi {
     const max = this.cfg.maxRetries ?? 3;
     const backoff = this.cfg.backoffMs ?? 500;
     const url = this.url(path, opts.query);
-    if (!this.cfg.apiToken) throw new InTouchError('InTouch is not connected for this firm — connect it from the integrations page.', 503, false);
+    if (!this.cfg.apiToken) throw new InTouchError('InTouch is not connected for this firm. Connect it from the integrations page.', 503, false);
     for (let attempt = 0; ; attempt++) {
       let res: HttpResponse;
       try {

@@ -34,7 +34,7 @@ test('a send that fails after a person approved it becomes a task: the reason in
   const proposal = Object.values(s.proposals).find((p) => p.status === 'pending' && p.action === 'client_update');
   assert.ok(proposal, 'the client update is proposed');
   h.ports.clientComms.sendStatusUpdate = async () => { throw new Error('Refresh token missing; reconnect required'); };
-  h.ports.messagePreview = async () => ({ kind: 'message', to: 'Jane (the client) · jane@example.com', subject: 'Your purchase — searches ordered', body: 'Hello Jane,\n\nWe have ordered the searches.' });
+  h.ports.messagePreview = async () => ({ kind: 'message', to: 'Jane (the client) · jane@example.com', subject: 'Your purchase: searches ordered', body: 'Hello Jane,\n\nWe have ordered the searches.' });
   await resolve(h, proposal!.eventId, 'approve');
   s = await h.svc.getState(TENANT, MATTER);
   const issue = openIssues(s).find((i) => i.kind === 'send_failed');

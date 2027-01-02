@@ -24,7 +24,7 @@ test('a death after exchange holds completion as a task; the lender is written t
   s = fold(s, { type: 'record_client_names', names: ['Asha Patel'] });
   s = fold(s, { type: 'record_party_event', event: 'died', party: 'Asha Patel', note: 'Her son rang' });
   const tasks = matterWork(s, NOW).items.filter((i) => i.ref?.type === 'issue').map((i) => `${i.chip}: ${i.what}`);
-  assert.deepEqual(tasks, ["Resolve Issue: Waiting for the grant: Asha Patel's personal representatives take over"]);
+  assert.deepEqual(tasks, ['Resolve Issue: Grant awaited: estate of Asha Patel']);
 });
 
 test('client names come from the matter record, once', () => {
@@ -104,7 +104,7 @@ test("on a sale, the other side is the buyer's solicitor: the at-risk enquiry sa
   assert.doesNotMatch(String((p.detail as { subject: string }).subject), /agent says/, 'our own note is not sent to the other side');
   const row = matterWork(s, NOW).items.find((t) => t.ref.type === 'decision' && s.proposals[t.ref.id]?.action === 'enquiry_draft');
   assert.match(row!.what, /buyer's solicitor/);
-  assert.equal(row!.chip, 'Other Side Enquiries');
+  assert.equal(row!.chip, 'Raise Enquiries');
 });
 
 test('a wait whose request has not gone is not chased or listed as waiting: the request is the task', async () => {

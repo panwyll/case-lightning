@@ -108,7 +108,7 @@ export function decisionTask(text: string | null | undefined): { text: string; i
     .replace(/\s*→\s*https?:\/\/\S+/g, '')
     .replace(/\s*\[engine:[^\]]*\]/g, '')
     .replace(/\s*\([a-z_]+\)\s*$/i, '')
-    .replace(/^Decision needed\s*[—-]\s*/i, '')
+    .replace(/^Decision needed\s*[—:-]\s*/i, '')
     .trim();
   return { text: clean.charAt(0).toUpperCase() + clean.slice(1), id: m[1] };
 }
@@ -236,7 +236,7 @@ export function Waiting({ items: all, total, onChanged }: { items: WorkItem[]; /
                   catch (e: unknown) { setWaitMsg((m) => ({ ...m, [wkey]: { ok: false, text: e instanceof Error ? e.message : 'The upload failed.' } })); return false; }
                 }} />}
                 {wa && !wa.upload && <button type="button" className={`wk-send go${openWait === wkey ? ' on' : ''}`} onClick={() => setOpenWait(openWait === wkey ? null : wkey)}>{openWait === wkey ? 'Close' : wa.label}</button>}
-                {linked ? <a className="wk-send go" href={paths.matter(i.ref.id)} style={{ textDecoration: 'none' }}>Open The Linked Case</a>
+                {linked ? <a className="wk-send go" href={paths.matter(i.ref.id)} style={{ textDecoration: 'none' }}>Open Linked Case</a>
                   : <BusyButton className="wk-send" busyLabel="Sending…" doneLabel="Sent" onClick={() => sendNow(i)}>Chase Now</BusyButton>}
               </div>
               {sendErr?.id === i.id && <div className="over" style={{ marginTop: 2 }}>{sendErr.text}</div>}

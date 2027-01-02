@@ -78,7 +78,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ gra
         tenantId: user.tenantId,
         matterId: body.matterId,
         dedupKey: `thread:${graphThreadId}`,
-        title: 'Reply drafted — review & send',
+        title: 'Reply drafted. Review & send',
         detail: draft.subject ?? body.subject ?? null,
         threadId: thread?.id ?? null,
         graphMessageId: draft.id,

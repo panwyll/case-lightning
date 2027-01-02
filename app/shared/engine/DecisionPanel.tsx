@@ -1,4 +1,5 @@
 'use client';
+import { noEmDash } from '@/lib/server/text';
 import { lowerTo } from './ProposalMessage';
 import { CaseAttach } from './CaseAttach';
 import { MAIL_TOOLS_CSS, MailTools, NOT_ATTACHABLE, type CaseDoc } from './MailTools';
@@ -7,13 +8,15 @@ import { paths } from '@/lib/paths';
 import { CheckedDraft } from './CheckedDraft';
 import { PdfView, PDF_CSS } from './PdfView';
 import { EmailThread, emailShownId } from './EmailThread';
+import { focusQuietly, scrollWithin } from '@/app/shared/scroll-within';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api } from './api';
 import { copyGaps } from '@/lib/server/engine/client-copy';
 import { ENGINE_CSS } from './ui';
 import { useAttention } from '@/app/shared/epa/useAttention';
 import { fromTask } from '@/lib/server/epa/taxonomy';
-import { KIND_LABEL, OPTION_HELP, OPTION_LABEL, OPTION_LABEL_BY_KIND, STAGE_LABEL, VERIFICATION_METHOD_LABEL, fmtWhen, pretty, type Citation, type DecisionDetail, type Engagement, type SourceDoc } from './types';
+import { KIND_LABEL, OPTION_HELP, OPTION_LABEL, OPTION_LABEL_BY_KIND, STAGE_LABEL, VERIFICATION_METHOD_LABEL, fmtWhen, pretty, type Citation, type DecisionDetail, type SourceDoc } from './types';
+import { sheetHeading, ReviewSheetView, SHEET_CSS, sheetAction, sheetAnswers, sheetMissing, startingMoves, type Moves } from './ReviewSheet';
 import { X, Check, ChevronRight, Paperclip, Lock } from '@/app/shared/icons';
 
 /**
@@ -26,21 +29,17 @@ import { X, Check, ChevronRight, Paperclip, Lock } from '@/app/shared/icons';
  *   3. the action row: the decision's options. Anything other than approve/verify asks
  *      for a reason, stored on the resolving event.
  *
- * No action is enabled until the handler has engaged with the source section: scrolled
- * it, or dwelt on it while it is in view. The engagement is sent with the resolution
- * and checked again server-side (412). Opening the panel on a pending decision logs
- * decision_source_opened (the source IS shown); a resolved decision is read-only.
+ * Every action works at once and is undone from Activity (docs/spec/undo.md). Opening the panel on a pending
+ * decision logs decision_source_opened (the source IS shown); a resolved decision is read-only.
  */
 
 /** A line's kind, as a tag on it (an email often makes several points). */
-/** How long a chosen option counts down on its button before it is recorded (clicking again cancels). */
-const COUNTDOWN_MS = 1000;
 /** The fewest characters a warning's answer needs (lib/server/engine/warnings.ts MIN_ANSWER). */
 const MIN_ANSWER = 5;
 /** Reviews whose "ask for more" is an email to the client, written in place. */
 const asksClient = (kind: string | null | undefined): boolean => kind === 'id_check';
-/** The option, as it is happening. */
-const DOING: Record<string, string> = { approve: 'Approving', reject: 'Declining', escalate: 'Escalating', verify: 'Recording', refer_to_client: 'Referring', request_further: 'Requesting', indemnity: 'Recording' };
+/** The review's own button: every point done as its move says. */
+const SETTLE = 'settle';
 /** Who a message goes to, as a heading. */
 const PARTY_TITLE: Record<string, string> = { client: 'The Client', seller_solicitor: "The Other Side's Solicitor", estate_agent: 'The Estate Agent', lender: 'The Lender Or Broker' };
 /** Files that go with a message, each opening the file. */
@@ -53,6 +52,7 @@ const CSS = `
 .dp-facts { display: flex; flex-wrap: wrap; gap: 2px 14px; margin: 0 0 10px; font-size: 12.5px; color:#64748b; line-height: 1.5; }
 .dp-facts b { font-weight: 600; color:#334155; }
 .dp{display:grid;grid-template-columns:minmax(0,1.9fr) minmax(320px,1fr);height:calc(100vh - 56px);margin:-18px -24px -14px;background:#fff;min-height:0}
+.dp.said{grid-template-columns:minmax(280px,1fr) minmax(0,1.9fr)}
 .dp.solo{grid-template-columns:minmax(0,1fr)}
 .dp.inline{height:min(72vh,760px);margin:0;border-top:1px solid #e6e8ee;border-radius:0 0 12px 12px;overflow:hidden}
 .dp.inline .dp-scroll{padding:14px 18px 18px}
@@ -171,8 +171,6 @@ const CSS = `
 .dp-btn.primary:disabled{background:#5A27E0;color:#fff}
 .dp-opts{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
 .dp-gate{font-size:12px;color:#64748b;display:flex;gap:8px;align-items:center}
-.dp-gate .bar{height:4px;width:90px;background:#e2e8f0;border-radius:4px;overflow:hidden}
-.dp-gate .bar i{display:block;height:100%;background:#5A27E0;transition:width .3s}
 .dp-pre{white-space:pre-wrap;font-size:12.5px;line-height:1.55;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;margin:0}
 .dp-pre mark{background:#ffff00;color:inherit;border-radius:2px;padding:1px 2px;box-shadow:0 0 0 2px #ffff00}
 .dp-pre mark.on{background:#ffff00;box-shadow:0 0 0 2px #ffff00,0 0 0 4px #ca8a04}
@@ -181,10 +179,6 @@ const CSS = `
 .dp-out b{font-weight:800}
 .dp-lock{background:#fffbeb;border:1px solid #fde68a;color:#78350f;border-radius:8px;padding:8px 10px;font-size:12.5px}
 .dp-shadow{background:#312e81;color:#fff;border-radius:8px;padding:8px 10px;font-size:12.5px}
-.dp-btn.counting{position:relative;overflow:hidden}
-.dp-cd{position:absolute;left:0;bottom:0;height:3px;width:100%;background:currentColor;opacity:.85;animation-name:dp-cd;animation-timing-function:linear;animation-fill-mode:forwards}
-.dp-btn.primary .dp-cd{background:#fff}
-@keyframes dp-cd{from{width:100%}to{width:0}}
 .dp-lines{display:flex;flex-direction:column;gap:6px}
 .dp-prose + .dp-lines{margin-top:14px}
 .dp-line{display:flex;gap:10px;align-items:flex-start;border:1px solid #e6e8ee;border-radius:10px;padding:8px 10px;background:#fff}
@@ -245,7 +239,6 @@ function parseSummary(summary: string): { intro: string[]; points: Point[]; rest
 }
 const isCountLine = (s: string) => /\b(item|point|thing)s?\b.*\b(need|needs|for)\b|needs? a decision/i.test(s) && s.length < 90;
 
-const UI_DWELL_MS = 3300;
 const norm = (s: string) => s.toLowerCase().replace(/\s+/g, ' ').trim();
 
 /** A warning's own fix, done from the warning: the task on the case that answers it (send the donor their ID check). */
@@ -266,16 +259,15 @@ function WarningAction({ action, onDone }: { action: { label: string; decisionEv
   );
 }
 
-export function DecisionPanel({ eventId, inline = false, onResolved }: { eventId: string; inline?: boolean; onResolved?: () => void }) {
+export function DecisionPanel({ eventId, inline = false, waitHeight, onResolved }: { eventId: string; inline?: boolean; /** the room kept while it loads, so the list below moves once */ waitHeight?: number; onResolved?: () => void }) {
   const [detail, setDetail] = useState<DecisionDetail | null>(null);
   const [source, setSource] = useState<SourceDoc | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [choice, setChoice] = useState<string | null>(null);
   // Choosing an option counts down on the button itself, then records it; clicking it again cancels.
-  const [countdown, setCountdown] = useState<string | null>(null);
   const [note, setNote] = useState('');
-  // "Ask The Client For More Information": the email to the client, drafted for the person to finish (ask-client route).
+  // "Ask Client For More Information": the email to the client, drafted for the person to finish (ask-client route).
   const [ask, setAsk] = useState<{ to: string; subject: string; body: string } | null>(null);
   // An Approve tried with warnings unanswered: those warnings are outlined in red.
   const [triedApprove, setTriedApprove] = useState(false);
@@ -294,12 +286,12 @@ export function DecisionPanel({ eventId, inline = false, onResolved }: { eventId
   const [caseDocs, setCaseDocs] = useState<CaseDoc[] | null>(null);
   const [page, setPage] = useState<number | null>(null);
   const [done, setDone] = useState<string | null>(null);
-  // engagement
-  const [scrolled, setScrolled] = useState(false);
-  const [dwell, setDwell] = useState(0);
-  const srcRef = useRef<HTMLDivElement | null>(null);
+  /** A review's sheet: what to do about each point, as the person has it. */
+  const [moves, setMoves] = useState<Moves | null>(null);
+  const [triedSheet, setTriedSheet] = useState(false);
+  useEffect(() => { const s = detail?.context?.sheet; if (s?.settles && !moves) setMoves(startingMoves(s)); }, [detail, moves]);
+  const srcBody = useRef<HTMLDivElement | null>(null);
   const preRef = useRef<HTMLPreElement | null>(null);
-  const visibleRef = useRef(false);
 
   const load = useCallback(async () => {
     try {
@@ -331,25 +323,8 @@ export function DecisionPanel({ eventId, inline = false, onResolved }: { eventId
     setDrafts(Object.fromEntries(msgs.map((m) => [m.id, { subject: m.subject, body: m.body }])));
   }, [detail, picked]);
 
-  // Dwell: count time while the source section is at least half in view and the tab is visible.
-  useEffect(() => {
-    const el = srcRef.current;
-    if (!el) return;
-    const io = new IntersectionObserver((entries) => (visibleRef.current = entries.some((x) => x.intersectionRatio >= 0.5)), { threshold: [0, 0.5, 1] });
-    io.observe(el);
-    const t = setInterval(() => {
-      if (visibleRef.current && document.visibilityState === 'visible') setDwell((d) => d + 250);
-    }, 250);
-    return () => {
-      io.disconnect();
-      clearInterval(t);
-    };
-  }, [detail]);
-
   const d = detail?.decision ?? null;
   const pending = d?.status === 'pending' && !detail?.shadowed && !done;
-  // A proposal or a held clear is the engine's own text: nothing to read first. A document-backed decision waits for a scroll or a few seconds on the source.
-  const engaged = d?.kind === 'proposal' || d?.kind === 'auto_clear' || scrolled || dwell >= UI_DWELL_MS;
   const isBank = d?.kind === 'bank_details';
   // EPA (docs/epa.md §2): a decision opened on its own page is time on it; one open in place is counted by the list that opened it.
   // A review opened in place (on Tasks) is on a case the address bar does not name: say which, for the demo's Emails sidebar.
@@ -358,7 +333,7 @@ export function DecisionPanel({ eventId, inline = false, onResolved }: { eventId
   useAttention(!inline && d && pending ? { item: `task:${d.matterId}:${eventId}`, matterId: d.matterId, ...fromTask({ kind: d.taskKind ?? (d.kind === 'proposal' ? `proposal:${d.subject ?? ''}` : d.kind), chip: d.chip }) } : null);
   const noteLines = detail?.noteActions ?? null;
   const openQueries = detail?.openQueries ?? 0;
-  const needsReason = (o: string) => (o !== 'approve' && o !== 'verify' && !(o === 'request_further' && asksClient(d?.kind))) || (o === 'approve' && openQueries > 0);
+  const needsReason = (o: string) => o !== SETTLE && ((o !== 'approve' && o !== 'verify' && !(o === 'request_further' && asksClient(d?.kind))) || (o === 'approve' && openQueries > 0));
   const msg = detail?.message ?? null;
   // A proposed message can be reworded before it goes: a wrong phrase or a missing line is a quick fix, not an engineering one.
   const editableMsg = !!msg && (msg.kind === 'message' || (msg.kind === 'action' && /enquiry/i.test(msg.title)));
@@ -393,9 +368,9 @@ export function DecisionPanel({ eventId, inline = false, onResolved }: { eventId
     return m;
   };
   const optionLabel = (o: string) => {
-    return (OPTION_LABEL_BY_KIND[d?.kind ?? '']?.[o] ?? OPTION_LABEL[o] ?? pretty(o)).replace(/\s+[—(].*$/, '');
+    return (OPTION_LABEL_BY_KIND[d?.kind ?? '']?.[o] ?? OPTION_LABEL[o] ?? pretty(o)).replace(/(?:\s+[—(]|:\s).*$/, '');
   };
-  const parsed = useMemo(() => (d ? parseSummary(d.summary) : { intro: [], points: [], rest: [] }), [d]);
+  const parsed = useMemo(() => (d ? parseSummary(noEmDash(d.summary, ': ')) : { intro: [], points: [], rest: [] }), [d]);
   // Approving with warnings: why each flagged line is fine, keyed by the line's text (lib/server/engine/warnings.ts).
   const [answers, setAnswers] = useState<Record<string, string>>({});
   // The file picker: the decision's source first, then every other document the brief cites; another document is fetched raw.
@@ -440,7 +415,7 @@ export function DecisionPanel({ eventId, inline = false, onResolved }: { eventId
       const target = marks.find((m) => m.dataset.cite === String(i)) ?? marks[0];
       if (target) {
         target.classList.add('on');
-        target.scrollIntoView({ block: 'center', behavior: 'smooth' });
+        scrollWithin(target, null, 'smooth');
       }
     },
     [d, source, showDoc]
@@ -492,7 +467,7 @@ export function DecisionPanel({ eventId, inline = false, onResolved }: { eventId
   }, [focusQuote, focusIndex]);
   useEffect(() => {
     if (!focusQuote) return;
-    const t = setTimeout(() => { const el = document.querySelector('.dp-srcbody mark.on') as HTMLElement | null; el?.scrollIntoView({ block: 'center', behavior: 'smooth' }); }, 60);
+    const t = setTimeout(() => { scrollWithin(srcBody.current?.querySelector<HTMLElement>('mark.on'), srcBody.current, 'smooth'); }, 60);
     return () => clearTimeout(t);
   }, [focusQuote, focusIndex, other, source]);
 
@@ -504,7 +479,7 @@ export function DecisionPanel({ eventId, inline = false, onResolved }: { eventId
       const t = setTimeout(() => {
         const first = preRef.current?.querySelector('mark') as HTMLElement | null;
         first?.classList.add('on');
-        first?.scrollIntoView({ block: 'center' });
+        scrollWithin(first, srcBody.current);
       }, 50);
       return () => clearTimeout(t);
     }
@@ -536,17 +511,24 @@ export function DecisionPanel({ eventId, inline = false, onResolved }: { eventId
     setBusy(true);
     setErr(null);
     try {
-      const engagement: Engagement = { scrolledSource: scrolled, dwellMs: dwell };
       // Asking the client for more: the email they get, as written here, and the review resolved as asking.
       if (option === 'request_further' && asksClient(d.kind)) {
-        await api(`/decisions/${eventId}/ask-client`, { method: 'POST', body: JSON.stringify({ subject: ask?.subject ?? '', body: ask?.body ?? '', engagement }) });
+        await api(`/decisions/${eventId}/ask-client`, { method: 'POST', body: JSON.stringify({ subject: ask?.subject ?? '', body: ask?.body ?? '' }) });
         window.dispatchEvent(new Event('conveyi:counts'));
         onResolved?.();
         void load().catch(() => {});
         return true;
       }
+      if (option === SETTLE) {
+        await api(`/decisions/${eventId}/resolve`, { method: 'POST', body: JSON.stringify({ option: 'approve', points: sheetAnswers(moves ?? {}) }) });
+        setDone('approve');
+        onResolved?.();
+        window.dispatchEvent(new Event('conveyi:counts'));
+        void load().catch(() => {});
+        return true;
+      }
       const selection = detail?.noteActions && option === 'approve' ? [...(picked ?? [])] : null;
-      await api(`/decisions/${eventId}/resolve`, { method: 'POST', body: JSON.stringify({ option, note: note.trim() || null, verification: isBank && option === 'verify' ? { method, reference: reference || null, cop: cop || null } : null, engagement, selection, warnings: option === 'approve' && warnings.length ? warnings.map((c) => ({ text: c.text, answer: (answers[c.text] ?? '').trim() })) : null, edited: option === 'approve' ? (detail?.noteActions?.messages?.length ? { messages: detail.noteActions.messages.filter((m) => (drafts[m.id] && (drafts[m.id].subject.trim() !== m.subject || drafts[m.id].body.trim() !== m.body.trim())) || (fileHow[m.id] && (fileHow[m.id].asAttachments !== !!m.asAttachments || fileHow[m.id].alwaysAttach)) || Object.keys(howFor(m.id, outlook)).length > 0).map((m) => ({ id: m.id, subject: drafts[m.id]?.subject.trim() || null, body: drafts[m.id]?.body.trim() || null, ...(fileHow[m.id] ? { asAttachments: fileHow[m.id].asAttachments, alwaysAttach: fileHow[m.id].asAttachments && fileHow[m.id].alwaysAttach } : {}), ...howFor(m.id, outlook) })) } : (() => { const c = editedCopy(); const h = howFor('msg', outlook); return c || Object.keys(h).length ? { ...(c ?? {}), ...h } : null; })()) : null, escalateTo: option === 'escalate' ? escalateTo || null : null }) });
+      await api(`/decisions/${eventId}/resolve`, { method: 'POST', body: JSON.stringify({ option, note: note.trim() || null, verification: isBank && option === 'verify' ? { method, reference: reference || null, cop: cop || null } : null, selection, warnings: option === 'approve' && warnings.length ? warnings.map((c) => ({ text: c.text, answer: (answers[c.text] ?? '').trim() })) : null, edited: option === 'approve' ? (detail?.noteActions?.messages?.length ? { messages: detail.noteActions.messages.filter((m) => (drafts[m.id] && (drafts[m.id].subject.trim() !== m.subject || drafts[m.id].body.trim() !== m.body.trim())) || (fileHow[m.id] && (fileHow[m.id].asAttachments !== !!m.asAttachments || fileHow[m.id].alwaysAttach)) || Object.keys(howFor(m.id, outlook)).length > 0).map((m) => ({ id: m.id, subject: drafts[m.id]?.subject.trim() || null, body: drafts[m.id]?.body.trim() || null, ...(fileHow[m.id] ? { asAttachments: fileHow[m.id].asAttachments, alwaysAttach: fileHow[m.id].asAttachments && fileHow[m.id].alwaysAttach } : {}), ...howFor(m.id, outlook) })) } : (() => { const c = editedCopy(); const h = howFor('msg', outlook); return c || Object.keys(h).length ? { ...(c ?? {}), ...h } : null; })()) : null, escalateTo: option === 'escalate' ? escalateTo || null : null }) });
       setEditing(false);
       setDone(option);
       // The list moves on at once; the panel's own refresh happens behind it.
@@ -563,29 +545,23 @@ export function DecisionPanel({ eventId, inline = false, onResolved }: { eventId
       setBusy(false);
     }
   };
-  useEffect(() => {
-    if (!countdown) return;
-    const t = setTimeout(() => { const o = countdown; setCountdown(null); void resolve(o); }, COUNTDOWN_MS);
-    return () => clearTimeout(t);
-  }, [countdown]); // eslint-disable-line react-hooks/exhaustive-deps
-
   if (!detail || !d) {
     return (
-      <div className="eg" style={{ padding: 24 }}>
+      <div className="eg" style={{ padding: 24, minHeight: inline ? waitHeight ?? 640 : undefined }}>
         <style>{ENGINE_CSS + CSS}</style>
         {err ? <div className="eg-err">{err}</div> : <div className="eg-sub">Loading…</div>}
       </div>
     );
   }
-  const who = (id: string | null | undefined) => (id ? detail.people[id] ?? (id === 'system' ? 'engine' : id === 'ai' ? 'AI' : id.slice(0, 8)) : '—');
+  const who = (id: string | null | undefined) => (id ? detail.people[id] ?? (id === 'system' ? 'engine' : id === 'ai' ? 'AI' : id.slice(0, 8)) : '-');
   const res = detail.resolution;
   const pdfSrc = source?.rawUrl ? `${source.rawUrl}#page=${page ?? 1}&view=FitH` : null;
 
   const ctx = detail.context;
   const checklist: NonNullable<NonNullable<typeof ctx>['checklist']> = ctx?.checklist ?? (ctx?.checks ?? []).map((text) => ({ text, status: 'open' as const, evidence: [] }));
   const lead = ctx?.headline ?? parsed.intro[0] ?? '';
-  const docLabel = (id: string): string => (source && id === source.id ? source.fileName ?? 'Source' : d.citations.find((c) => c.documentId === id)?.label.replace(/^[A-Z0-9_]+ — /, '') ?? checklist.flatMap((c) => c.evidence).find((e) => e.documentId === id)?.text.split(' · ')[0] ?? 'Document');
-  const docIds = Array.from(new Set([...(source ? [source.id] : []), ...d.citations.map((c) => c.documentId), ...checklist.flatMap((c) => c.evidence.map((e) => e.documentId)).filter((x): x is string => !!x)]));
+  const docLabel = (id: string): string => (source && id === source.id ? source.fileName ?? 'Source' : d.citations.find((c) => c.documentId === id)?.label.replace(/^[A-Z0-9_]+(?: —|:) /, '') ?? checklist.flatMap((c) => c.evidence).find((e) => e.documentId === id)?.text.split(' · ')[0] ?? 'Document');
+  const docIds = Array.from(new Set([...(source ? [source.id] : []), ...(ctx?.sheet ? [...ctx.sheet.points.flatMap((p) => p.shows.map((x) => x.link?.documentId)), ...ctx.sheet.rows.map((x) => x.link?.documentId)].filter((x): x is string => !!x) : []), ...d.citations.map((c) => c.documentId), ...checklist.flatMap((c) => c.evidence.map((e) => e.documentId)).filter((x): x is string => !!x)]));
   const showing = pickedDoc ?? source?.id ?? null;
   const shownOther = other && other.id === showing ? other : null;
   const shownPdf = shownOther ? shownOther.rawUrl : pdfSrc;
@@ -594,6 +570,9 @@ export function DecisionPanel({ eventId, inline = false, onResolved }: { eventId
   const unansweredCount = warnings.filter((c) => (answers[c.text] ?? '').trim().length < MIN_ANSWER).length;
   // A proposal is its message: no file cards, no narrative, no summary text under it.
   const isProposal = d?.kind === 'proposal';
+  // A review with a sheet shows the sheet and nothing else of the brief.
+  const sheet = ctx?.sheet ?? null;
+  const options = sheet?.settles ? [SETTLE, ...d.options.filter((o) => o === 'escalate')] : d.options;
   const narrative = isProposal ? [] : ctx?.narrative ?? [];
   const files = isProposal ? [] : ctx?.files ?? [];
   // A proposal's passes are its file's outbound rules (the message itself is what it is decided on).
@@ -624,27 +603,28 @@ export function DecisionPanel({ eventId, inline = false, onResolved }: { eventId
   );
 
   return (
-    <div className={`eg dp${inline ? ' inline' : ''}${d.kind === 'proposal' ? ' solo' : ''}`}>
-      <style>{ENGINE_CSS + CSS + PDF_CSS}</style>
+    <div className={`eg dp${inline ? ' inline' : ''}${d.kind === 'proposal' ? ' solo' : ''}${sheet ? ' sheeted' : ''}${noteLines && !noteLines.actions.length ? ' said' : ''}`}>
+      <style>{ENGINE_CSS + CSS + PDF_CSS + SHEET_CSS}</style>
 
       {/* ── The brief: the checks, each with what the file says; the decision pinned underneath ── */}
       <div className="dp-brief">
         <div className="dp-scroll">
           <div className="dp-head" style={inline ? { display: 'none' } : undefined}>
             <div style={{ minWidth: 0 }}>
-              <div className="dp-kind">{d.kind === 'note_actions' && noteLines?.title ? noteLines.title : `${KIND_LABEL[d.kind] ?? pretty(d.kind)}${d.subject && !/[0-9a-f]{8}-[0-9a-f]{4}-/i.test(d.subject) ? ` · ${d.subject.replace(/^[a-z_]+:/, '')}` : ''}`}</div>
+              <div className="dp-kind">{sheet ? sheetHeading(sheet) : d.kind === 'note_actions' ? 'Email' : `${KIND_LABEL[d.kind] ?? pretty(d.kind)}${d.kind !== 'proposal' && d.subject && !/[0-9a-f]{8}-[0-9a-f]{4}-/i.test(d.subject) ? ` · ${d.subject.replace(/^[a-z_]+:/, '')}` : ''}`}</div>
               <p className="dp-lead">{detail.matter?.propertyAddress ?? d.propertyAddress ?? d.matterRef}</p>
-              {ctx?.submitted ? <p className="dp-sub">{ctx.submitted.by}{ctx.submitted.at ? ` · ${fmtWhen(ctx.submitted.at)}` : ''}</p> : lead ? <p className="dp-sub">{lead}</p> : null}
+              {sheet ? null : ctx?.submitted ? <p className="dp-sub">{ctx.submitted.by}{ctx.submitted.at ? ` · ${fmtWhen(ctx.submitted.at)}` : ''}</p> : lead ? <p className="dp-sub">{lead}</p> : null}
             </div>
             <div className="dp-case" style={{ display: 'flex', gap: 8, alignItems: 'center', flexShrink: 0 }}>
               <CaseAttach api={api} matterId={d.matterId} onChanged={() => void load().catch(() => {})} />
               {detail.shadowed && <span className="eg-chip shadow">shadow</span>}
-              <span className={`eg-chip ${d.status === 'pending' ? 'pending' : d.status === 'actioned' ? 'ok' : 'info'}`}>{d.status}</span>
+              {!(sheet && pending) && <span className={`eg-chip ${d.status === 'pending' ? 'pending' : d.status === 'actioned' ? 'ok' : 'info'}`}>{d.status}</span>}
               <a href={`/conveyi/engine/${d.matterId}`} style={{ display: 'inline-flex', alignItems: 'center', gap: 2 }}>{detail.matter?.matterRef ?? d.matterRef}<ChevronRight size={16} /></a>
             </div>
           </div>
 
-          {inline && ctx?.submitted && <p className="dp-sub" style={{ marginTop: 0 }}>{ctx.submitted.by}{ctx.submitted.at ? ` · ${fmtWhen(ctx.submitted.at)}` : ''}</p>}
+          {sheet && <ReviewSheetView sheet={sheet} moves={sheet.settles && pending ? moves : null} tried={triedSheet} disabled={busy} shown={{ id: showing, quote: focusQuote }} onChange={(m) => { setMoves(m); }} onShow={(l) => void showDoc(l.documentId, l.page ?? null, l.quote ?? null)} />}
+          {!sheet && !msg && inline && ctx?.submitted && <p className="dp-sub" style={{ marginTop: 0 }}>{ctx.submitted.by}{ctx.submitted.at ? ` · ${fmtWhen(ctx.submitted.at)}` : ''}</p>}
           {msg && (
             <div className={`dp-msg${msg.kind !== 'action' && msg.channel === 'none' ? ' warn' : ''}`} aria-label="What would be sent">
               {editableMsg && pending && (
@@ -659,7 +639,7 @@ export function DecisionPanel({ eventId, inline = false, onResolved }: { eventId
                 </>
               ) : (
                 <>
-                  <div className="h">{msg.kind === 'form' ? 'The proof-of-funds form goes to' : msg.channel === 'whatsapp' ? 'WhatsApp to' : msg.channel === 'draft' ? 'Email drafted in Outlook to' : 'Email to'} {lowerTo(msg.to)}</div>
+                  <div className="h">{msg.kind === 'form' ? 'Email to' : msg.channel === 'whatsapp' ? 'WhatsApp to' : msg.channel === 'draft' ? 'Email drafted in Outlook to' : 'Email to'} {lowerTo(msg.to)}</div>
                   {msg.channel === 'none' && <p className="warn">No email address for {lowerTo(msg.to)} yet. Add it to the case's contacts, then approve.</p>}
                   {editing ? <>
                     <input className="dp-ed s" value={eSubject} onChange={(e) => setESubject(e.target.value)} aria-label="Subject" />
@@ -680,7 +660,7 @@ export function DecisionPanel({ eventId, inline = false, onResolved }: { eventId
           {copy && (
             <div className="dp-msg dp-copy" aria-label="Client Copy">
               <div className="h">Client Copy</div>
-              {pending ? <textarea className="dp-ed" rows={Math.min(28, Math.max(10, copyNow.split('\n').length + 2))} value={copyNow} onChange={(e) => { setCountdown(null); setCopyText(e.target.value); }} aria-label="Client Copy" disabled={busy} />
+              {pending ? <textarea className="dp-ed" rows={Math.min(28, Math.max(10, copyNow.split('\n').length + 2))} value={copyNow} onChange={(e) => { setCopyText(e.target.value); }} aria-label="Client Copy" disabled={busy} />
                 : <pre className="b">{copy.text}</pre>}
               {gaps.length > 0 && <>
                 <p className="warn">{gaps.length} {gaps.length === 1 ? 'Gap' : 'Gaps'} To Fill</p>
@@ -688,11 +668,12 @@ export function DecisionPanel({ eventId, inline = false, onResolved }: { eventId
               </>}
             </div>
           )}
-          {!isProposal && (ctx?.facts?.length ?? 0) > 0 && (
+          {!sheet && !isProposal && !(noteLines && !noteLines.actions.length) && (ctx?.facts?.length ?? 0) > 0 && (
             <p className="dp-facts" aria-label="The case">{ctx!.facts.filter((f) => f.k !== 'Transaction').map((f, i) => <span key={i}><b>{f.k.split(' ').map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join(' ')}</b> {f.k === 'Open issues' ? openCount(f.v) : f.v}</span>)}</p>
           )}
-          {narrative.length > 0 && renderLines(narrative)}
-          {files.length > 0 && (
+          {noteLines && !noteLines.actions.length && pending && <p className="dp-sub" style={{ marginTop: 0 }}>{parsed.intro.join(' ')}</p>}
+          {!sheet && narrative.length > 0 && renderLines(narrative)}
+          {!sheet && files.length > 0 && (
             <div className="dp-files" aria-label="Documents read">
               {files.map((f) => (
                 <details key={f.documentId} className={`dp-file${f.warn ? ' warn' : ''}`} open={!!f.warn}>
@@ -706,7 +687,7 @@ export function DecisionPanel({ eventId, inline = false, onResolved }: { eventId
               ))}
             </div>
           )}
-          {checklist.length > 0 || narrative.length > 0 ? (
+          {sheet ? null : checklist.length > 0 || narrative.length > 0 ? (
             <>
               {live.length > 0 && (
                 <ul className="dp-checks" aria-label="Checks">
@@ -719,7 +700,7 @@ export function DecisionPanel({ eventId, inline = false, onResolved }: { eventId
                       {pending && c.action && <WarningAction action={c.action} onDone={() => { void load().catch(() => {}); window.dispatchEvent(new Event('conveyi:counts')); }} />}
                       {pending && warnings.includes(c) && d.options.includes('approve') && (
                         <span className="ans-w">
-                          <input className="ans" value={answers[c.text] ?? ''} minLength={MIN_ANSWER} onChange={(e) => { setCountdown(null); setAnswers((a) => ({ ...a, [c.text]: e.target.value })); }} placeholder="Why it's fine" aria-label={`Why this is fine: ${c.text}`} />
+                          <input className="ans" value={answers[c.text] ?? ''} minLength={MIN_ANSWER} onChange={(e) => { setAnswers((a) => ({ ...a, [c.text]: e.target.value })); }} placeholder="Why it's fine" aria-label={`Why this is fine: ${c.text}`} />
                           {(answers[c.text] ?? '').trim().length < MIN_ANSWER && <span className="ans-n" aria-live="polite">{(answers[c.text] ?? '').trim().length}/{MIN_ANSWER}</span>}
                         </span>
                       )}
@@ -822,7 +803,7 @@ export function DecisionPanel({ eventId, inline = false, onResolved }: { eventId
                 const landed = !refused && (noteLines.applied ?? []).includes(a.id);
                 return (
                   <div key={a.id} className={`dp-line${refused ? ' refused' : landed ? ' on' : ' info'}`}>
-                    <span style={{ minWidth: 0 }}><b>{landed ? 'Recorded' : refused ? 'Refused' : noteLines.messagesSent?.length && !a.effect ? (a.kind === 'question' ? 'Answered In The Reply' : 'Covered In The Reply') : 'Not Recorded'} — {a.summary}</b><q>{a.quote}</q>{refused && <span className="eff">The machine would not take it: {refused.reason}</span>}</span>
+                    <span style={{ minWidth: 0 }}><b>{landed ? 'Recorded' : refused ? 'Refused' : noteLines.messagesSent?.length && !a.effect ? (a.kind === 'question' ? 'Answered In The Reply' : 'Covered In The Reply') : 'Not Recorded'}: {a.summary}</b><q>{a.quote}</q>{refused && <span className="eff">The machine would not take it: {refused.reason}</span>}</span>
                   </div>
                 );
               })}
@@ -856,16 +837,16 @@ export function DecisionPanel({ eventId, inline = false, onResolved }: { eventId
             <>
               {choice && needsReason(choice) && (
                 <div>
-                  <label style={{ fontSize: 12.5, fontWeight: 700 }}>Reason for “{optionLabel(choice)}”</label>
-                  <textarea className="eg-ta" rows={2} autoFocus value={note} onChange={(e) => setNote(e.target.value)} placeholder="What you checked, and why this is the right call…" />
+                  <label style={{ fontSize: 12.5, fontWeight: 700 }}>Reason</label>
+                  <textarea className="eg-ta" rows={2} ref={focusQuietly} value={note} onChange={(e) => setNote(e.target.value)} placeholder="Reason" />
                 </div>
               )}
               {choice === 'request_further' && asksClient(d.kind) && (
                 <div className="dp-ask">
                   <div className="h">Email to {ask?.to ?? 'the client'}</div>
                   {!ask ? <div className="dp-gate">Writing the email…</div> : <>
-                    <input className="dp-ed s" value={ask.subject} onChange={(e) => { setCountdown(null); setAsk({ ...ask, subject: e.target.value }); }} aria-label="Subject" />
-                    <textarea className="dp-ed" rows={8} autoFocus value={ask.body} onChange={(e) => { setCountdown(null); setAsk({ ...ask, body: e.target.value }); }} aria-label="Email to the client" />
+                    <input className="dp-ed s" value={ask.subject} onChange={(e) => { setAsk({ ...ask, subject: e.target.value }); }} aria-label="Subject" />
+                    <textarea className="dp-ed" rows={8} ref={focusQuietly} value={ask.body} onChange={(e) => { setAsk({ ...ask, body: e.target.value }); }} aria-label="Email to the client" />
                   </>}
                 </div>
               )}
@@ -873,40 +854,37 @@ export function DecisionPanel({ eventId, inline = false, onResolved }: { eventId
                 <div>
                   <label style={{ fontSize: 12.5, fontWeight: 700 }}>Escalate To</label>
                   <select className="eg-sel" style={{ display: 'block', minWidth: 260, marginTop: 4 }} value={escalateTo} onChange={(e) => setEscalateTo(e.target.value)}>
-                    <option value="">{people === null ? 'Loading…' : people.length ? 'Choose who…' : 'Nobody else can open this case'}</option>
+                    <option value="">{people === null ? 'Loading…' : people.length ? 'Select Colleague' : 'No colleague has access to this case'}</option>
                     {(people ?? []).map((p) => <option key={p.id} value={p.id}>{p.name}{p.title ? ` · ${p.title}` : ''}</option>)}
                   </select>
                 </div>
               )}
-              {choice && !needsReason(choice) && <textarea className="eg-ta" rows={1} value={note} onChange={(e) => setNote(e.target.value)} placeholder="Optional note for the record…" />}
+              {choice && choice !== SETTLE && !needsReason(choice) && <textarea className="eg-ta" rows={1} value={note} onChange={(e) => setNote(e.target.value)} placeholder="Note (Optional)" />}
               <div className="dp-opts">
-                {d.options.map((o) => {
-                  const blocked = busy || !engaged || (isBank && o === 'verify' && !method) || (!!noteLines && o === 'approve' && !picked?.size && noteLines.actions.some((a) => a.effect)) || (!!noteLines?.messages?.length && o === 'approve' && noteLines.messages.some((m) => picked?.has(m.id) && !(drafts[m.id]?.body ?? m.body).trim()));
-                  const ready = !(needsReason(o) && !note.trim()) && !(o === 'escalate' && !escalateTo) && !(o === 'approve' && unansweredCount > 0) && !(o === 'request_further' && asksClient(d.kind) && !(ask?.body.trim() && !/•\s*$/m.test(ask.body)));
-                  const counting = countdown === o;
+                {options.map((o) => {
+                  const blocked = busy || (isBank && o === 'verify' && !method) || (!!noteLines && o === 'approve' && !picked?.size && noteLines.actions.some((a) => a.effect)) || (!!noteLines?.messages?.length && o === 'approve' && noteLines.messages.some((m) => picked?.has(m.id) && !(drafts[m.id]?.body ?? m.body).trim()));
+                  const ready = !(o === SETTLE && sheetMissing(sheet, moves)) && !(needsReason(o) && !note.trim()) && !(o === 'escalate' && !escalateTo) && !(o === 'approve' && unansweredCount > 0) && !(o === 'request_further' && asksClient(d.kind) && !(ask?.body.trim() && !/•\s*$/m.test(ask.body)));
                   return (
                     <button
                       key={o}
-                      className={`dp-btn${o === 'approve' || o === 'verify' ? ' primary' : ''}${choice === o ? ' on' : ''}${counting ? ' counting' : ''}`}
-                      disabled={blocked || (!!countdown && !counting)}
-                      title={!engaged ? 'Read the source first' : isBank && o === 'verify' && !method ? 'Choose the verification method first' : noteLines && o === 'approve' && !picked?.size && noteLines.actions.some((a) => a.effect) ? 'Tick at least one line, or reject the reading with a reason' : counting ? 'Click to cancel' : OPTION_HELP[o] ?? ''}
+                      className={`dp-btn${o === 'approve' || o === 'verify' || o === SETTLE ? ' primary' : ''}${choice === o ? ' on' : ''}`}
+                      disabled={blocked}
+                      title={isBank && o === 'verify' && !method ? 'Choose the verification method first' : noteLines && o === 'approve' && !picked?.size && noteLines.actions.some((a) => a.effect) ? 'Tick at least one line, or reject the reading with a reason' : OPTION_HELP[o] ?? ''}
                       onClick={() => {
-                        if (counting) { setCountdown(null); return; }
                         setChoice(o);
                         if (o === 'approve' && unansweredCount > 0) setTriedApprove(true);
+                        if (o === SETTLE && sheetMissing(sheet, moves)) { setTriedSheet(true); return; }
                         if (o === 'request_further' && asksClient(d.kind) && !ask) void api<{ to: string; subject: string; body: string }>(`/decisions/${eventId}/ask-client`).then(setAsk).catch(() => setAsk({ to: 'the client', subject: '', body: '' }));
-                        // A reason or a person is needed first: the first click opens that, the next one counts down.
-                        if (ready) setCountdown(o);
+                        // A reason or a person is needed first: the first click opens that, the next one does it.
+                        if (ready) void resolve(o);
                       }}
                     >
-                      {busy && choice === o ? <Spin>Recording…</Spin> : counting ? `${DOING[o] ?? optionLabel(o)}… Click To Cancel` : `${optionLabel(o)}${o === 'approve' && openQueries > 0 ? ` (Withdraws ${openQueries} Open ${openQueries === 1 ? 'Query' : 'Queries'})` : ''}`}
-                      {counting && <span className="dp-cd" style={{ animationDuration: `${COUNTDOWN_MS}ms` }} aria-hidden />}
+                      {busy && choice === o ? <Spin>Recording…</Spin> : o === SETTLE ? sheetAction(sheet!, moves) : `${o === 'approve' && isProposal && msg && (msg.kind !== 'action' || msg.title.startsWith('Enquiry to')) ? 'Send' : optionLabel(o)}${o === 'approve' && openQueries > 0 ? ` (Withdraws ${openQueries} Open ${openQueries === 1 ? 'Query' : 'Queries'})` : ''}`}
                     </button>
                   );
                 })}
-                {unansweredCount > 0 && <span className="dp-gate" style={{ marginLeft: 'auto' }}>{unansweredCount} to answer before Approve</span>}
+                {!sheet && unansweredCount > 0 && <span className="dp-gate" style={{ marginLeft: 'auto' }}>{unansweredCount} to answer before Approve</span>}
               </div>
-              {!engaged && <div className="dp-gate">Unlocks once the source has been read.</div>}
             </>
           )}
         </div>
@@ -914,26 +892,21 @@ export function DecisionPanel({ eventId, inline = false, onResolved }: { eventId
 
       {/* ── The source: one document at a time, picked from what the checks cite ── */}
       {d.kind !== 'proposal' && (
-      <section className="dp-src" ref={srcRef} aria-label="Source document">
-        {/* An email (with nothing else to pick): its subject line carries the open link and the read gate, so no file name bar. */}
+      <section className="dp-src" aria-label="Source document">
+        {/* An email (with nothing else to pick): its subject line carries the open link, so no file name bar. */}
         {!emailShownId(source, showing, shownOther, focusQuote) && (
           <div className="dp-srcbar">
           {docIds.length > 1 ? (
             <select className="dp-pick" value={showing ?? ''} onChange={(e) => void showDoc(e.target.value, null)} aria-label="Document">
               {docIds.map((id) => <option key={id} value={id}>{docLabel(id)}</option>)}
             </select>
-          ) : <strong style={{ color: '#0f172a', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis' }}>{source?.fileName ?? 'Source'}</strong>}
-          {showing && <a href={`/api/v1/documents/${showing}/raw`} target="_blank" rel="noopener noreferrer">open ↗</a>}
+          ) : <strong style={{ color: '#0f172a', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis' }}>{(source?.fileName ?? 'Source').replace(/\.txt$/i, '')}</strong>}
+          {showing && <a href={`/api/v1/documents/${showing}/raw`} target="_blank" rel="noopener noreferrer">Open ↗</a>}
           {focusQuote && pdfFound === false && <span style={{ color: '#b45309', fontWeight: 700 }}>line not found on this copy (a scan has no text to search)</span>}
-          {pending && (
-            <span className="dp-gate">
-              {engaged ? <span style={{ color: '#15803d', fontWeight: 700 }}><Check size={12} /></span> : <span className="bar"><i style={{ width: `${Math.min(100, (dwell / UI_DWELL_MS) * 100)}%` }} /></span>}
-            </span>
-          )}
         </div>
         )}
-        <div className={`dp-srcbody${shownPdf || emailShownId(source, showing, shownOther, focusQuote) ? ' pdf' : ''}`} onScroll={(e) => { if ((e.currentTarget as HTMLElement).scrollTop > 40) setScrolled(true); }}>
-          {emailShownId(source, showing, shownOther, focusQuote) ? <EmailThread key={showing} matterId={d.matterId} documentId={emailShownId(source, showing, shownOther, focusQuote)!} onRead={() => setScrolled(true)} extra={<>{docIds.length > 1 && <select className="dp-pick" style={{ width: 150, flex: 'none' }} value={showing ?? ''} onChange={(e) => void showDoc(e.target.value, null)} aria-label="Document">{docIds.map((id) => <option key={id} value={id}>{docLabel(id)}</option>)}</select>}{showing && <a href={`/api/v1/documents/${showing}/raw`} target="_blank" rel="noopener noreferrer" style={{ display: 'inline-flex', alignItems: 'center', gap: 2 }}>Open<ChevronRight size={16} /></a>}{pending && (engaged ? <span style={{ color: '#15803d', display: 'inline-flex' }}><Check size={16} /></span> : <span className="dp-gate"><span className="bar"><i style={{ width: `${Math.min(100, (dwell / UI_DWELL_MS) * 100)}%` }} /></span></span>)}</>} /> : <>
+        <div className={`dp-srcbody${shownPdf || emailShownId(source, showing, shownOther, focusQuote) ? ' pdf' : ''}`} ref={srcBody}>
+          {emailShownId(source, showing, shownOther, focusQuote) ? <EmailThread key={showing} matterId={d.matterId} documentId={emailShownId(source, showing, shownOther, focusQuote)!} extra={<>{docIds.length > 1 && <select className="dp-pick" style={{ width: 150, flex: 'none' }} value={showing ?? ''} onChange={(e) => void showDoc(e.target.value, null)} aria-label="Document">{docIds.map((id) => <option key={id} value={id}>{docLabel(id)}</option>)}</select>}{showing && <a href={`/api/v1/documents/${showing}/raw`} target="_blank" rel="noopener noreferrer" style={{ display: 'inline-flex', alignItems: 'center', gap: 2 }}>Open<ChevronRight size={16} /></a>}</>} /> : <>
           {!source && <div className="eg-sub">{detail.shadowed ? 'The source is available from the timeline once this case or sub-flow leaves shadow mode.' : 'Loading the source…'}</div>}
           {shownOther && shownOther.content != null && <pre className="dp-pre">{withQuote(shownOther.content).map((p, i) => (typeof p === 'string' ? <span key={i}>{p}</span> : <mark key={i} className="on">{p.text}</mark>))}</pre>}
           {shownOther && shownOther.content == null && shownOther.rawUrl && (shownOther.pdf ? <PdfView key={shownOther.id} url={shownOther.rawUrl} page={page} quote={focusQuote} quotes={focusAlts} quoteIndex={focusIndex} onFound={setPdfFound} /> : <iframe key={shownPdfSrc ?? ''} className="dp-frame" title="Document" src={shownPdfSrc ?? shownOther.rawUrl} />)}

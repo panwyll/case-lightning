@@ -8,6 +8,7 @@
  *
  * The conveyancer here never opens the case: every action it takes is one the Tasks list offers.
  */
+import { isPill } from '@/lib/pills';
 import { matterWork } from '../../../lib/server/engine/work';
 import { test } from 'node:test';
 import { position } from '../../../lib/server/engine/money';
@@ -92,6 +93,7 @@ function lintTasks(s: MatterState, now: Date, c: Case, events: EngineEvent[] = [
       if (!prof.hasExchange && /\bexchang/i.test(x)) out.push(`a ${c.tt.replace(/_/g, ' ')} has no exchange, but "${x}" (${i.id})`);
     }
     if (i.chip && i.chip.split(/\s+/).some((w) => /^[a-z]/.test(w) && !['and', 'or', 'of', 'to', 'the', 'a', 'on', 'in', 'for', 'by', 'with'].includes(w))) out.push(`chip "${i.chip}" is not Title Case (${i.id})`);
+    if (i.bucket !== 'waiting' && !isPill(i.chip)) out.push(`pill "${i.chip}" is not on the fixed list (${i.id})`);
     const key = `${i.bucket}|${i.what.toLowerCase()}`;
     seen.set(key, [...(seen.get(key) ?? []), i.id]);
   }
@@ -183,7 +185,8 @@ async function drive(c: Case, policy: Policy = 'approve') {
         report_on_title_redraft: () => svc.draftReportOnTitle(TENANT, MATTER),
         report_on_title_send: () => svc.sendReportOnTitle(TENANT, MATTER, USER),
         official_copies: () => svc.titleReceived(TENANT, MATTER, doc(c.flagged ? F.titleWithCharge() : F.titleClear())),
-        contract_pack: () => run({ type: 'contract_pack_sent' }),
+        // The harness's case has no named files for every form: what a person does when the pack went another way.
+        contract_pack: () => svc.sendContractPack(TENANT, MATTER, USER).catch((e: Error) => { if (!/Already Sent/.test(e.message)) throw e; return run({ type: 'contract_pack_sent' }); }),
         management_pack_sale: () => run({ type: 'management_pack_requested', from: 'Block Managers Ltd' }),
         contract_approved_sale: () => run({ type: 'contract_approved' }),
         contract_approve: () => run({ type: 'contract_approved' }),
@@ -194,10 +197,14 @@ async function drive(c: Case, policy: Policy = 'approve') {
         bankruptcy_search: () => run({ type: 'bankruptcy_search_clear', subjects: s.partyNames?.length ? s.partyNames : ['Client'], documentId: doc({ content: 'K16' }) }),
         priority_search: () => run({ type: 'priority_search_made', expiresAt: F.completionDate(20), documentId: doc({ content: 'OS1' }) }),
         funds_request: async () => { const ours = await verified('firm_client_account'); const roles = [...profileOf(c.tt).fundsFrom, ...(s.shapes ?? []).map((sh) => SHAPE_SPEC[sh]?.fundsFrom).filter(Boolean)] as string[]; for (const from of roles.filter((f, i) => (f === 'client' || f === 'isa_provider') && roles.indexOf(f) === i).filter((f) => !s.waits.some((w) => w.key === 'funds' && w.subject === f))) await run({ type: 'funds_requested', fromRole: from as never, bankDetailsId: ours, ...(from === 'client' ? { amountPennies: PRICE - ((s.mortgage.facts as { amountPennies?: number } | null)?.amountPennies ?? (s.hasLender ? ADVANCE : 0)) } : {}) }); },
-        advance_request: async () => run({ type: 'funds_requested', fromRole: 'lender', bankDetailsId: await verified('firm_client_account') }),
+        // The case's own names and address are not in this harness: what a person does when the draft cannot be filled in.
+        draft_transfer: () => svc.sendDraftTransfer(TENANT, MATTER, USER).catch((e: Error) => { if (!/Already Sent/.test(e.message)) throw e; return run({ type: 'draft_transfer_sent' }); }),
+        transfer_approve: () => run({ type: 'draft_transfer_approved' }),
+        deposit_payment: async () => run({ type: 'payment_authorised', payeeKind: 'seller_solicitor', bankDetailsId: await verified('seller_solicitor'), amountPennies: PRICE / 10, purpose: 'deposit' }),
+        block_insurance: () => run({ type: 'buildings_insurance_confirmed' }),
         completion_monies: () => run({ type: 'funds_received', fromRole: 'buyer_solicitor', amountPennies: PRICE }),
         consideration: () => run({ type: 'funds_received', fromRole: 'incoming_owner', amountPennies: 5_000_000 }),
-        completion_payment: async () => run({ type: 'payment_authorised', payeeKind: 'seller_solicitor', bankDetailsId: await verified('seller_solicitor'), amountPennies: PRICE, purpose: 'completion_monies' }),
+        completion_payment: async () => run({ type: 'payment_authorised', payeeKind: 'seller_solicitor', bankDetailsId: await verified('seller_solicitor'), amountPennies: PRICE - s.payments.filter((p) => p.purpose === 'deposit').reduce((a, p) => a + (p.amountPennies ?? 0), 0), purpose: 'completion_monies' }),
         redemption_payment: async () => run({ type: 'payment_authorised', payeeKind: 'lender', bankDetailsId: await verified('lender'), amountPennies: s.redemption.redemptionPennies ?? 1, purpose: 'other' }),
         completion: () => run({ type: 'completion_confirmed' }),
         sdlt_payment: async () => run({ type: 'payment_authorised', payeeKind: 'hmrc', bankDetailsId: await verified('hmrc'), amountPennies: 500_000, purpose: 'other' }),
@@ -222,7 +229,6 @@ async function drive(c: Case, policy: Policy = 'approve') {
         longstop_date: () => run({ type: 'longstop_date_recorded', date: F.completionDate(26) }),
         undertaking: () => run({ type: 'undertaking_given', to: "The buyer's solicitor", terms: 'To redeem every charge and send the discharges' }),
         completion_information_reply: () => run({ type: 'completion_information_replied', documentId: doc({ content: 'TA13 replies sent' }) }),
-        completion_information: () => run({ type: 'completion_information_received', undertakingToRedeem: true, documentId: doc({ content: 'TA13 replies' }) }),
         undertaking_discharge: () => run({ type: 'undertaking_discharged' }),
         close_file: () => run({ type: 'close_matter' }),
       };
@@ -293,7 +299,8 @@ async function drive(c: Case, policy: Policy = 'approve') {
           const cmd = d === 'contract' ? { type: 'signed_contract_held', documentId: doc({ content: 'signed contract' }) } : d === 'transfer' ? { type: 'transfer_deed_executed', parties: s.partyNames?.length ? s.partyNames : ['Client'] } : d === 'mortgage_deed' ? { type: 'mortgage_deed_executed', witnessed: true } : { type: 'deed_of_trust_executed', parties: s.partyNames, shares: '50/50' };
           await run(cmd);
         },
-        transfer_deed: () => run({ type: 'transfer_deed_executed', parties: ['The seller'] }),
+        transfer_deed: () => run({ type: 'completed_transfer_received', documentId: doc({ content: 'dated TR1' }) }),
+        completion_information: () => run({ type: 'completion_information_received', undertakingToRedeem: true, transferHeld: true, documentId: doc({ content: 'TA13 replies' }) }),
         mortgage_offer: () => svc.mortgageOfferReceived(TENANT, MATTER, doc(c.flagged ? F.offerSpecial() : F.offerClear())),
         survey: () => run({ type: 'record_survey_plan', plan: 'none' }),
         deposit: () => run({ type: 'deposit_received', amountPennies: PRICE / 10 }),

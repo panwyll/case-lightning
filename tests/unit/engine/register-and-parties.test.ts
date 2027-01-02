@@ -19,7 +19,7 @@ test('possessory title is a critical defect; good leasehold needs the lender; no
   assert.deepEqual(kinds(title({ titleClass: 'good_leasehold' })), ['lender_approval:warning']);
   assert.deepEqual(kinds(title({ notices: [{ code: 'N1', text: 'Unilateral notice in respect of an option in favour of Acme Land Ltd' }, { code: 'N2', text: 'Agreed notice of a deed of variation dated 2019' }] })), ['title_defect:warning', 'third_party_encumbrance:warning']);
   const formA = title({ proprietors: ['Mary Jones'], restrictions: [{ code: 'A', text: 'No disposition by a sole proprietor of the registered estate under which capital money arises is to be registered' }] });
-  assert.match(titleFindings(formA, buyer).map((f) => f.title).join(' | '), /only one proprietor: two trustees/);
+  assert.match(titleFindings(formA, buyer).map((f) => f.title).join(' | '), /second trustee required \(sole proprietor\)/);
 });
 
 test('seller impersonation red flags: unencumbered, owner elsewhere or abroad, owned for years', () => {

@@ -150,7 +150,7 @@ async function main() {
   const out = path.join(ROOT, 'results', `${summary.at.slice(0, 16).replace(/[:T]/g, '-')}${only ? `-${only}` : ''}.json`);
   fs.writeFileSync(out, JSON.stringify({ summary, documents: docs, questions: asks }, null, 2));
   console.log('\n' + JSON.stringify(summary, null, 2));
-  for (const d of docs as Array<{ file: string; checks: Array<{ ok: boolean; pageOk: boolean | null; why: string; got: string }> }>) for (const c of d.checks) if (!c.ok || c.pageOk === false) console.log(`MISS ${d.file}: ${c.why}${c.pageOk === false ? ' (wrong page)' : ''} — got ${c.got}`);
+  for (const d of docs as Array<{ file: string; checks: Array<{ ok: boolean; pageOk: boolean | null; why: string; got: string }> }>) for (const c of d.checks) if (!c.ok || c.pageOk === false) console.log(`MISS ${d.file}: ${c.why}${c.pageOk === false ? ' (wrong page)' : ''}: got ${c.got}`);
   console.log(`\nWritten: ${path.relative(process.cwd(), out)}`);
 }
 

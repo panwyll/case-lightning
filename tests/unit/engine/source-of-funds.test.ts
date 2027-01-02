@@ -66,7 +66,7 @@ test('a gift: the donor\'s own recent windfall is asked about; a gift nobody has
   const recent = a.flags.find((x) => x.code === 'GIFT_DONOR_FUNDS_RECENT');
   assert.ok(recent, 'the donor\'s £85,000 arrived 40 days ago');
   assert.match(recent!.description, /COMPLETION MONIES/);
-  assert.match(a.queries.find((q) => q.flagCode === 'GIFT_DONOR_FUNDS_RECENT')!.question, /where that money came from/);
+  assert.match(a.queries.find((q) => q.flagCode === 'GIFT_DONOR_FUNDS_RECENT')!.question, /confirm its source/);
 
   const none = analyseSourceOfFunds(factsFromSubmission('r', sub([{ ...gift, gift: { ...gift.gift, donorEvidenceDocumentIds: [] } }]), 40_000_000), [], NOW.toISOString());
   assert.ok(none.flags.some((x) => x.code === 'GIFT_NOT_EVIDENCED'));

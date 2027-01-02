@@ -65,7 +65,7 @@ function Areas({ s, busy, onSave }: { s: Status; busy: boolean; onSave: (ids: st
   useEffect(() => setPicked(saved), [saved.join(',')]); // eslint-disable-line react-hooks/exhaustive-deps
   const areas = s.areas ?? [];
   const changed = picked.slice().sort().join(',') !== saved.slice().sort().join(',');
-  if (!areas.length) return <div className="eg-sub" style={{ marginTop: 8 }}>{s.areas === null ? `Could not read your ${s.areaWord.many} from ${s.label} just now.` : `${s.label} has no ${s.areaWord.many} set up, so matters are read by their description.`}</div>;
+  if (!areas.length) return <div className="eg-sub" style={{ marginTop: 8 }}>{s.areas === null ? `Could not read your ${s.areaWord.many} from ${s.label}.` : `${s.label} has no ${s.areaWord.many} set up, so matters are read by their description.`}</div>;
   return (
     <>
       <div className="eg-sub" style={{ marginTop: 6 }}>Only matters in the {s.areaWord.many} you tick come across. {picked.length ? '' : `With none ticked, CONVEYi goes by each ${s.areaWord.one}'s name.`}</div>

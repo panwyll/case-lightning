@@ -1,4 +1,5 @@
 'use client';
+import { noEmDash } from '@/lib/server/text';
 import { useEffect, useState } from 'react';
 import { KIND_LABEL, OPTION_LABEL, OPTION_LABEL_BY_KIND, VERIFICATION_METHOD_LABEL, fmtWhen, pretty, type Api, type DecisionRow, type ProposalPreview, type SourceDoc } from './types';
 import { ProposalMessage, PROPOSAL_MESSAGE_CSS } from './ProposalMessage';
@@ -95,29 +96,29 @@ export function DecisionCard({ decision: d, api, onResolved, compact = false, sh
       <div className="dc-top" onClick={() => compact && setExpanded((x) => !x)} style={compact ? { cursor: 'pointer' } : undefined}>
         <div>
           <div className="dc-kind">{KIND_LABEL[d.kind] ?? pretty(d.kind)}{subjectLabel(d.subject) ? ` · ${subjectLabel(d.subject)}` : ''}</div>
-          {showMatter && <div className="dc-ref">{d.matterRef ?? d.matterId}{d.propertyAddress ? ` — ${d.propertyAddress}` : ''}</div>}
+          {showMatter && <div className="dc-ref">{d.matterRef ?? d.matterId}{d.propertyAddress ? `: ${d.propertyAddress}` : ''}</div>}
         </div>
         <div className="dc-meta">{fmtWhen(d.createdAt)}</div>
       </div>
       {expanded && (
         <>
-          {msg ? <ProposalMessage msg={msg} /> : ownText && d.kind === 'proposal' ? null : <div className="dc-sum">{d.summary}</div>}
+          {msg ? <ProposalMessage msg={msg} /> : ownText && d.kind === 'proposal' ? null : <div className="dc-sum">{noEmDash(d.summary, ': ')}</div>}
           <div>
             {!ownText && d.citations.map((c, i) => (
               <div key={i} className="dc-cite">
                 ↳ {c.label}
                 {c.locator?.page ? ` (page ${c.locator.page}${c.locator.section ? `, ${c.locator.section}` : ''})` : ''}
-                {c.locator?.quote ? <span className="dc-quote"> — “{c.locator.quote}”</span> : null}
+                {c.locator?.quote ? <span className="dc-quote">: “{c.locator.quote}”</span> : null}
               </div>
             ))}
           </div>
-          {!ownText && <button className="dc-btn primary" disabled={busy} onClick={openSource}>{opened ? 'Source opened — open again' : 'Open source document'}</button>}
+          {!ownText && <button className="dc-btn primary" disabled={busy} onClick={openSource}>{opened ? 'Source opened. Open again' : 'Open source document'}</button>}
           {source && (
             <div className="dc-src">
               <strong>{source.fileName ?? source.id}</strong> {source.docType ? `· ${pretty(source.docType.toLowerCase())}` : ''}{' '}
               {source.webUrl ? <a href={source.webUrl} target="_blank" rel="noopener noreferrer">open in OneDrive</a> : null}
               {source.rawUrl ? <a href={source.rawUrl} target="_blank" rel="noopener noreferrer" style={{ marginLeft: 8 }}>open file</a> : null}
-              {source.rawUrl ? <iframe title="source document" src={source.rawUrl} /> : source.content ? <pre>{source.content}</pre> : source.webUrl ? <iframe title="source document" src={source.webUrl} /> : <div className="dc-warn">No inline preview — read the file itself before deciding.</div>}
+              {source.rawUrl ? <iframe title="source document" src={source.rawUrl} /> : source.content ? <pre>{source.content}</pre> : source.webUrl ? <iframe title="source document" src={source.webUrl} /> : <div className="dc-warn">No inline preview. Read the file itself before deciding.</div>}
             </div>
           )}
           {isBank && (

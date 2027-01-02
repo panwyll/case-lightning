@@ -12,7 +12,7 @@ const VARS = {
 };
 const KINDS = ['purchase', 'sale', 'remortgage', 'transfer'] as const;
 /** Sent only where there is a sale or purchase (the engine never sends them on a remortgage or transfer). */
-const SALE_OR_PURCHASE_ONLY = new Set(['deposit_request', 'chase_deposit', 'exchange_authority_request', 'chase_exchange_authority', 'proof_of_funds_request', 'proof_of_funds_request_again', 'chase_proof_of_funds', 'property_forms_request', 'chase_property_forms', 'report_on_title_sent', 'access_conditions']);
+const SALE_OR_PURCHASE_ONLY = new Set(['deposit_request', 'chase_deposit', 'exchange_authority_request', 'chase_exchange_authority', 'proof_of_funds_request', 'proof_of_funds_request_again', 'chase_proof_of_funds', 'property_forms_request', 'chase_property_forms', 'report_on_title_sent', 'access_conditions', 'tax_questions_request_cgt']);
 const all: Array<[string, Record<string, Template>]> = [['client', CLIENT_UPDATES], ['chase', CHASES], ['ack', ACKS], ['notice', PARTY_NOTICES]];
 
 test('every template reads as a letter for every kind of case', () => {

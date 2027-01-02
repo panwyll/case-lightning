@@ -30,7 +30,7 @@ test('enrolment starts at instruction with the required searches', () => {
   assert.throws(() => decide(state, { type: 'enrol', actor: USER, requireProofOfFunds: false, requireExchangeAuthority: false, hasLender: true }, { now }), EngineError);
 });
 
-test('every transition is automation or a decision — nothing else', () => {
+test('every transition is automation or a decision: nothing else', () => {
   const { log } = runPure([
     { type: 'enrol', actor: USER, requireProofOfFunds: false, requireExchangeAuthority: false, hasLender: false },
     { type: 'request_id_check', actor: USER, provider: 'p' },

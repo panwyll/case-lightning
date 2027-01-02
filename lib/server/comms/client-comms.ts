@@ -53,13 +53,35 @@ export interface MatterContactInfo {
   clientPhone: string | null;
   clientWhatsAppOptIn: boolean;
   /** Third parties by role, for chases. */
-  contacts: Partial<Record<'seller_solicitor' | 'estate_agent' | 'lender' | 'managing_agent' | 'family', { email: string; name: string | null }>>;
+  contacts: Partial<Record<'seller_solicitor' | 'estate_agent' | 'lender' | 'broker' | 'managing_agent' | 'family' | 'existing_lender', { email: string; name: string | null }>>;
   completionDate: string | null;
+  /** Our clients' full names, for a letter to someone who knows them by name (their broker). */
+  clientNames?: string | null;
+  /** Set when this message is to someone other than the client. */
+  person?: PersonTo | null;
   /** Lines under the signature: address, phone, SRA status (empty until the firm sets them). */
   footer?: string;
   /** The fee earner's email signature over the firm's details (lib/server/signature.ts). */
   signature?: Signature | null;
 }
+
+/** A named person who is not the client (a gift donor's ID check): the message is theirs, at their own address, and never carries the client's portal. */
+export interface PersonTo { name: string; email: string }
+const personIn = (context: Record<string, unknown>): PersonTo | null => {
+  const p = context.person as Partial<PersonTo> | undefined;
+  return p && typeof p.name === 'string' && typeof p.email === 'string' && p.email ? { name: p.name, email: p.email } : null;
+};
+/**
+ * A remortgage has two lenders: redemption and discharge are the one being paid off, everything else the new one. With no
+ * address for the lender being paid off nothing goes, rather than going to the wrong lender.
+ */
+export const forLender = (info: MatterContactInfo, template: string): MatterContactInfo => {
+  if (!/^(request|chase)_(redemption_statement|discharge)/.test(template)) return info;
+  const { lender, existing_lender, ...rest } = info.contacts;
+  const to = existing_lender ?? (info.transaction === 'remortgage' ? undefined : lender);
+  return { ...info, contacts: { ...rest, ...(to ? { lender: to } : {}) } };
+};
+const asPerson = (info: MatterContactInfo, p: PersonTo | null): MatterContactInfo => (p ? { ...info, person: p, clientFirstName: p.name.split(/\s+/)[0] || p.name, clientEmail: p.email, clientEmails: [p.email], clientPhone: null, clientWhatsAppOptIn: false } : info);
 
 /** A person's edit replaces the template's words; the guard still reads what actually goes. */
 function applyOverride<R extends { subject: string; body: string; missing: string[] }>(r: R, o?: { subject?: string | null; body?: string | null } | null): R {
@@ -179,7 +201,7 @@ export interface MessagePreview { to: string; address: string | null; channel: '
 export const clientRecipients = (info: MatterContactInfo): string[] => (info.clientEmails?.length ? info.clientEmails : info.clientEmail ? [info.clientEmail] : []);
 const clientAddress = (info: MatterContactInfo): { address: string | null; channel: MessagePreview['channel'] } =>
   info.clientPhone && info.clientWhatsAppOptIn ? { address: info.clientPhone, channel: 'whatsapp' } : clientRecipients(info).length ? { address: clientRecipients(info).join(', '), channel: 'email' } : { address: null, channel: 'none' };
-const clientLine = (info: MatterContactInfo): string => `${info.clientFirstName ? `${info.clientFirstName} (the client)` : 'the client'}${clientAddress(info).address ? ` · ${clientAddress(info).address}` : ' · no address on the case'}`;
+const clientLine = (info: MatterContactInfo): string => info.person ? `${info.person.name} · ${info.person.email}` : `${info.clientFirstName ? `${info.clientFirstName} (the client)` : 'the client'}${clientAddress(info).address ? ` · ${clientAddress(info).address}` : ' · no address on the case'}`;
 
 /** The "where things stand" tail goes in before the sign-off, when there is one. */
 const withOverview = (body: string, context: Record<string, unknown>): string => {
@@ -251,7 +273,7 @@ export class ProductionClientComms implements ClientComms {
    */
   private async deliver(tenantId: string, matterId: string, info: MatterContactInfo, template: string, subject: string, text: string, attachments: MailAttachment[] = []): Promise<{ channel: 'whatsapp' | 'email' | 'mock'; messageId: string | null; address: string | null }> {
     // Every message to the client carries their portal: where things stand, what we need, their documents.
-    const portal = this.deps.portalLink ? await this.deps.portalLink(tenantId, matterId).catch(() => null) : null;
+    const portal = this.deps.portalLink && !info.person ? await this.deps.portalLink(tenantId, matterId).catch(() => null) : null;
     // The exchange and completion messages (every kind of case) ask how we did, with the link to the one-tap rating.
     const ask = portal && SURVEY_ASK.test(template) && this.deps.surveysOn ? await this.deps.surveysOn(tenantId).catch(() => false) : false;
     const body = portal && !text.includes(portal) ? withPortal(text, portal, ask ? (template.startsWith('completed') ? SURVEY_LINE.completed : SURVEY_LINE.exchanged) : undefined) : text;
@@ -304,7 +326,7 @@ export class ProductionClientComms implements ClientComms {
           return { channel: 'email', messageId: r.messageId, address };
         } catch (err) {
           if (!this.deps.email || outlook) throw err;
-          await this.deps.log({ tenantId, matterId, direction: 'OUT', channel: 'email', address, template, subject, body, providerRef: null, status: `FAILED: mailbox — ${(err as Error).message}; falling back to the transactional sender` });
+          await this.deps.log({ tenantId, matterId, direction: 'OUT', channel: 'email', address, template, subject, body, providerRef: null, status: `FAILED: mailbox: ${(err as Error).message}; falling back to the transactional sender` });
         }
       }
       if (outlook) throw new Error('Open In Outlook needs the fee earner\'s Outlook connected to CONVEYi.');
@@ -323,11 +345,11 @@ export class ProductionClientComms implements ClientComms {
 
   /** The status update exactly as sendStatusUpdate would send it. */
   async previewStatusUpdate(input: { tenantId: string; matterId: string; template: string; context: Record<string, unknown> }): Promise<MessagePreview> {
-    const info = await this.deps.contactInfo(input.tenantId, input.matterId);
+    const info = asPerson(await this.deps.contactInfo(input.tenantId, input.matterId), personIn(input.context));
     const base = forTransaction(CLIENT_UPDATES, input.template, info.transaction);
     if (!base) throw new Error(`Unknown client update template ${input.template}`);
     const t = await resolveTemplate(this.deps, input.tenantId, base);
-    const portal = this.deps.portalLink ? await this.deps.portalLink(input.tenantId, input.matterId).catch(() => null) : null;
+    const portal = this.deps.portalLink && !info.person ? await this.deps.portalLink(input.tenantId, input.matterId).catch(() => null) : null;
     const r = render(t, this.vars(info, withPortalUrl(t, input.context, portal)));
     const body = withOverview(r.body, input.context);
     const ask = portal && SURVEY_ASK.test(t.key) && this.deps.surveysOn ? await this.deps.surveysOn(input.tenantId).catch(() => false) : false;
@@ -335,7 +357,7 @@ export class ProductionClientComms implements ClientComms {
   }
 
   async sendStatusUpdate(input: { tenantId: string; matterId: string; template: string; context: Record<string, unknown>; override?: { subject?: string | null; body?: string | null } | null; attachments?: MailAttachment[]; link?: FileLink | null; document?: { kind: 'completion_statement'; content: string } | null }) {
-    const info = await this.deps.contactInfo(input.tenantId, input.matterId);
+    const info = asPerson(await this.deps.contactInfo(input.tenantId, input.matterId), personIn(input.context));
     const base = forTransaction(CLIENT_UPDATES, input.template, info.transaction);
     if (!base) throw new Error(`Unknown client update template ${input.template}`);
     const t = await resolveTemplate(this.deps, input.tenantId, base);
@@ -384,10 +406,10 @@ export class ProductionClientComms implements ClientComms {
   }
 }
 
-const reportSubject = (info: MatterContactInfo): string => `Report on title — ${info.propertyAddress} (${info.matterRef})`;
+const reportSubject = (info: MatterContactInfo): string => `Report on title: ${info.propertyAddress} (${info.matterRef})`;
 /** The report on title's covering note: with the secure link, with the Word document attached, or (no renderer) the report written out. */
 function reportCover(info: MatterContactInfo, link: FileLink | null, attached: boolean, content: string): string {
-  const read = 'Read it carefully and let us know if you have any questions before we exchange contracts.';
+  const read = 'Please read it and raise any questions with us before exchange of contracts.';
   return link
     ? `Hello ${info.clientFirstName ?? 'there'},\n\nYour report on title is ready. ${read}\n\n${fileLinkBlock(link)}\n\n${info.firmName}`
     : attached
@@ -427,6 +449,7 @@ export class ProductionChaser implements ThirdPartyChaser {
       dealOf: info.transaction === 'transfer' ? 'transfer of equity in' : info.transaction === 'deed' ? `${dealWord(info)} at` : `${info.transaction ?? 'purchase'} of`,
       // The thing we asked for, again (engine/chase-content.ts): the link, the form, or what is still outstanding.
       resend: typeof ctx.resend === 'string' ? ctx.resend : '',
+      clientNames: info.clientNames ?? 'your client',
       // Said only when there is a lender: a cash buyer never reads about a mortgage.
       lenderLine: typeof ctx.lenderLine === 'string' ? ctx.lenderLine : '',
       valuationLine: typeof ctx.valuationLine === 'string' ? ctx.valuationLine : '',
@@ -436,7 +459,7 @@ export class ProductionChaser implements ThirdPartyChaser {
   /** Who a chase to this role goes to, as a line for a person, with the address the send would use. */
   private recipient(info: MatterContactInfo, role: string): { to: string; address: string | null; channel: MessagePreview['channel'] } {
     if (role === 'client' || role === 'id_provider') return { to: clientLine(info), ...clientAddress(info) };
-    const key = role === 'seller_solicitor' ? 'seller_solicitor' : role === 'lender' || role === 'managing_agent' ? role : null;
+    const key = role === 'seller_solicitor' ? 'seller_solicitor' : role === 'lender' || role === 'broker' || role === 'managing_agent' ? role : null;
     const c = key ? info.contacts[key] : null;
     // The engine's 'seller_solicitor' is the other side's: acting for the seller, the buyer's solicitor.
     const label = role === 'seller_solicitor' ? (info.transaction === 'sale' ? "buyer's solicitor" : "seller's solicitor") : role.replace(/_/g, ' ');
@@ -446,7 +469,7 @@ export class ProductionChaser implements ThirdPartyChaser {
 
   /** The chase exactly as sendChase would send it. */
   async previewChase(input: { tenantId: string; matterId: string; recipientRole: string; template: string; context: Record<string, unknown> }): Promise<MessagePreview> {
-    const info = await this.deps.contactInfo(input.tenantId, input.matterId);
+    const info = forLender(asPerson(await this.deps.contactInfo(input.tenantId, input.matterId), personIn(input.context)), input.template);
     const baseChase = forTransaction(CHASES, input.template, info.transaction);
     if (!baseChase) throw new Error(`Unknown chase template ${input.template}`);
     const t = await resolveTemplate(this.deps, input.tenantId, baseChase);
@@ -463,8 +486,8 @@ export class ProductionChaser implements ThirdPartyChaser {
     return { ...who, channel: who.channel === 'draft' ? 'email' : who.channel, subject: r.subject, body: r.body };
   }
 
-  async sendChase(input: { tenantId: string; matterId: string; recipientRole: 'seller_solicitor' | 'search_provider' | 'lender' | 'client' | 'id_provider' | 'hmlr' | 'managing_agent'; template: string; context: Record<string, unknown>; override?: { subject?: string | null; body?: string | null } | null }) {
-    const info = await this.deps.contactInfo(input.tenantId, input.matterId);
+  async sendChase(input: { tenantId: string; matterId: string; recipientRole: 'seller_solicitor' | 'search_provider' | 'lender' | 'broker' | 'client' | 'id_provider' | 'hmlr' | 'managing_agent'; template: string; context: Record<string, unknown>; override?: { subject?: string | null; body?: string | null } | null }) {
+    const info = forLender(asPerson(await this.deps.contactInfo(input.tenantId, input.matterId), personIn(input.context)), input.template);
     const baseChase = forTransaction(CHASES, input.template, info.transaction);
     if (!baseChase) throw new Error(`Unknown chase template ${input.template}`);
     const t = await resolveTemplate(this.deps, input.tenantId, baseChase);
@@ -487,9 +510,9 @@ export class ProductionChaser implements ThirdPartyChaser {
       await this.deps.log({ tenantId: input.tenantId, matterId: input.matterId, direction: 'OUT', channel: 'portal', address: null, template: t.key, subject: r.subject, body: r.body, providerRef: null, status: 'TASK' });
       return { channel: 'portal' as const, messageId: null };
     }
-    const roleKey = input.recipientRole === 'seller_solicitor' ? 'seller_solicitor' : input.recipientRole === 'lender' || input.recipientRole === 'managing_agent' ? input.recipientRole : null;
+    const roleKey = input.recipientRole === 'seller_solicitor' ? 'seller_solicitor' : input.recipientRole === 'lender' || input.recipientRole === 'broker' || input.recipientRole === 'managing_agent' ? input.recipientRole : null;
     const to = roleKey ? info.contacts[roleKey]?.email ?? null : null;
-    if (!to) throw new Error(`No ${input.recipientRole.replace('_', ' ')} email address on the matter — add the contact to chase automatically.`);
+    if (!to) throw new Error(`No ${input.recipientRole.replace('_', ' ')} email address on the matter. Add the contact to chase automatically.`);
     if (!this.deps.mailbox || !info.feeEarnerUserId) throw new Error('No fee-earner mailbox to send the chase from.');
     await holdUnlessRulesPass(this.deps, input.tenantId, input.matterId, info, 'counterparty_message', r, { template: t.key, edited: edited(input.override), recipients: [{ role: input.recipientRole, addresses: [to] }] });
 
@@ -500,7 +523,7 @@ export class ProductionChaser implements ThirdPartyChaser {
     }
     const draft = await this.deps.mailbox.draft(info.feeEarnerUserId, to, r.subject, emailHtml(r.body, info));
     await this.deps.log({ tenantId: input.tenantId, matterId: input.matterId, direction: 'OUT', channel: 'email', address: to, template: t.key, subject: r.subject, body: r.body, providerRef: draft.messageId, status: 'DRAFTED' });
-    await this.deps.onChaseDrafted?.({ tenantId: input.tenantId, matterId: input.matterId, messageId: draft.messageId, title: `Chase drafted: ${r.subject}`, detail: `To ${to} — open Drafts to send.` });
+    await this.deps.onChaseDrafted?.({ tenantId: input.tenantId, matterId: input.matterId, messageId: draft.messageId, title: `Chase drafted: ${r.subject}`, detail: `To ${to}: open Drafts to send.` });
     return { channel: 'email' as const, messageId: draft.messageId };
   }
 
@@ -521,43 +544,43 @@ export class ProductionChaser implements ThirdPartyChaser {
 
   /** A first request exactly as sendRequest would send it. */
   async previewRequest(input: { tenantId: string; matterId: string; recipientRole: 'seller_solicitor' | 'lender' | 'estate_agent' | 'managing_agent'; template: string; context: Record<string, unknown> }): Promise<MessagePreview> {
-    const info = await this.deps.contactInfo(input.tenantId, input.matterId);
+    const info = forLender(await this.deps.contactInfo(input.tenantId, input.matterId), input.template);
     const base = forTransaction(PARTY_NOTICES, input.template, info.transaction);
     if (!base) throw new Error(`Unknown request template ${input.template}`);
     const t = await resolveTemplate(this.deps, input.tenantId, base);
     const to = info.contacts[input.recipientRole];
     const label = input.recipientRole === 'seller_solicitor' ? "The other side's solicitor" : input.recipientRole === 'estate_agent' ? 'The estate agent' : input.recipientRole === 'managing_agent' ? 'The managing agent' : 'The lender';
     const ctx = input.context;
-    const r = render(t, { matterRef: info.matterRef, address: info.propertyAddress, firmName: info.firmName, feeEarner: info.feeEarnerName ?? info.firmName, recipientName: salutationFor(input.recipientRole, to?.name), completionDate: typeof ctx.completionDate === 'string' && ctx.completionDate ? ctx.completionDate : info.completionDate ?? 'the agreed date', leaseholdForms: typeof ctx.leaseholdForms === 'string' ? ctx.leaseholdForms : '', transaction: dealWord(info) });
+    const r = render(t, { matterRef: info.matterRef, address: info.propertyAddress, firmName: info.firmName, feeEarner: info.feeEarnerName ?? info.firmName, recipientName: salutationFor(input.recipientRole, to?.name), completionDate: typeof ctx.completionDate === 'string' && ctx.completionDate ? ctx.completionDate : info.completionDate ?? 'the agreed date', leaseholdForms: typeof ctx.leaseholdForms === 'string' ? ctx.leaseholdForms : '', transaction: dealWord(info), packList: typeof ctx.packList === 'string' ? ctx.packList : '', toFollow: typeof ctx.toFollow === 'string' ? ctx.toFollow : '' });
     return { to: `${label}${to?.name ? ` (${to.name})` : ''}`, address: to?.email ?? null, channel: to?.email ? 'email' : 'none', subject: r.subject, body: r.body };
   }
 
-  async sendRequest(input: { tenantId: string; matterId: string; recipientRole: 'seller_solicitor' | 'lender' | 'estate_agent' | 'managing_agent'; template: string; context: Record<string, unknown> }) {
-    const info = await this.deps.contactInfo(input.tenantId, input.matterId);
+  async sendRequest(input: { tenantId: string; matterId: string; recipientRole: 'seller_solicitor' | 'lender' | 'estate_agent' | 'managing_agent'; template: string; context: Record<string, unknown>; attachments?: MailAttachment[] }) {
+    const info = forLender(await this.deps.contactInfo(input.tenantId, input.matterId), input.template);
     const base = forTransaction(PARTY_NOTICES, input.template, info.transaction);
     if (!base) throw new Error(`Unknown request template ${input.template}`);
     const t = await resolveTemplate(this.deps, input.tenantId, base);
     const to = info.contacts[input.recipientRole];
-    const label = input.recipientRole === 'seller_solicitor' ? (info.transaction === 'sale' ? "the buyer's solicitor" : info.transaction === 'purchase' ? "the seller's solicitor" : "the other side's solicitor") : input.recipientRole === 'estate_agent' ? 'the estate agent' : input.recipientRole === 'managing_agent' ? 'the managing agent' : 'the lender';
+    const label = input.recipientRole === 'seller_solicitor' ? (info.transaction === 'sale' ? "the buyer's solicitor" : info.transaction === 'purchase' ? "the seller's solicitor" : "the other side's solicitor") : input.recipientRole === 'estate_agent' ? 'the estate agent' : input.recipientRole === 'managing_agent' ? 'the managing agent' : info.transaction === 'remortgage' && /redemption|discharge/.test(input.template) ? 'the lender being paid off' : 'the lender';
     if (!to?.email) throw Object.assign(new Error(`There is no email address for ${label} on the case, so this was not sent.`), { status: 409 });
     const ctx = input.context;
-    const r = render(t, { matterRef: info.matterRef, address: info.propertyAddress, firmName: info.firmName, feeEarner: info.feeEarnerName ?? info.firmName, recipientName: salutationFor(input.recipientRole, to.name), completionDate: typeof ctx.completionDate === 'string' && ctx.completionDate ? ctx.completionDate : info.completionDate ?? 'the agreed date', leaseholdForms: typeof ctx.leaseholdForms === 'string' ? ctx.leaseholdForms : '', transaction: dealWord(info) });
+    const r = render(t, { matterRef: info.matterRef, address: info.propertyAddress, firmName: info.firmName, feeEarner: info.feeEarnerName ?? info.firmName, recipientName: salutationFor(input.recipientRole, to.name), completionDate: typeof ctx.completionDate === 'string' && ctx.completionDate ? ctx.completionDate : info.completionDate ?? 'the agreed date', leaseholdForms: typeof ctx.leaseholdForms === 'string' ? ctx.leaseholdForms : '', transaction: dealWord(info), packList: typeof ctx.packList === 'string' ? ctx.packList : '', toFollow: typeof ctx.toFollow === 'string' ? ctx.toFollow : '' });
     if (r.missing.length) throw new Error(`Request template ${t.key} missing ${r.missing.join(', ')}`);
     { const why = messageProblem(r); if (why) throw new MessageHeldError(why); }
     await holdUnlessRulesPass(this.deps, input.tenantId, input.matterId, info, 'counterparty_message', r, { template: t.key, recipients: [{ role: input.recipientRole, addresses: [to.email] }] });
     let sent: { messageId: string | null };
-    if (this.deps.mailbox && info.feeEarnerUserId) sent = await this.deps.mailbox.send(info.feeEarnerUserId, to.email, r.subject, emailHtml(r.body, info));
-    else if (this.deps.email) sent = await this.deps.email.send({ to: to.email, subject: r.subject, text: emailText(r.body, info), fromUserId: info.feeEarnerUserId });
+    if (this.deps.mailbox && info.feeEarnerUserId) sent = await this.deps.mailbox.send(info.feeEarnerUserId, to.email, r.subject, emailHtml(r.body, info), input.attachments);
+    else if (this.deps.email) sent = await this.deps.email.send({ to: to.email, subject: r.subject, text: emailText(r.body, info), fromUserId: info.feeEarnerUserId, ...(input.attachments?.length ? { attachments: input.attachments } : {}) });
     else throw new Error('No email sender configured.');
     await this.deps.log({ tenantId: input.tenantId, matterId: input.matterId, direction: 'OUT', channel: 'email', address: to.email, template: t.key, subject: r.subject, body: r.body, providerRef: sent.messageId, status: 'SENT' });
     return { channel: 'email' as const, messageId: sent.messageId };
   }
 
   /** A message a person approved on an email's task, sent as they wrote it to a party on the case (checked by the message guard first). */
-  async sendMessage(input: { tenantId: string; matterId: string; recipientRole: 'seller_solicitor' | 'estate_agent' | 'lender' | 'managing_agent' | 'family'; subject: string; body: string; /** A report to the lender (outbound-rules.ts lenderReport). */ lenderReport?: boolean }) {
+  async sendMessage(input: { tenantId: string; matterId: string; recipientRole: 'seller_solicitor' | 'estate_agent' | 'lender' | 'broker' | 'managing_agent' | 'family'; subject: string; body: string; /** A report to the lender (outbound-rules.ts lenderReport). */ lenderReport?: boolean }) {
     const info = await this.deps.contactInfo(input.tenantId, input.matterId);
     const to = info.contacts[input.recipientRole];
-    const label = input.recipientRole === 'seller_solicitor' ? "the other side's solicitor" : input.recipientRole === 'estate_agent' ? 'the estate agent' : input.recipientRole === 'family' ? "the client's family" : input.recipientRole === 'managing_agent' ? 'the managing agent' : 'the lender';
+    const label = input.recipientRole === 'seller_solicitor' ? "the other side's solicitor" : input.recipientRole === 'estate_agent' ? 'the estate agent' : input.recipientRole === 'family' ? "the client's family" : input.recipientRole === 'managing_agent' ? 'the managing agent' : input.recipientRole === 'broker' ? 'the mortgage broker' : 'the lender';
     if (!to?.email) throw Object.assign(new Error(`There is no email address for ${label} on the case, so this was not sent.`), { status: 409 });
     const r = { subject: input.subject.trim(), body: input.body.trim(), missing: [] as string[] };
     { const why = messageProblem(r); if (why) throw new MessageHeldError(why); }
@@ -589,12 +612,12 @@ export class ProductionChaser implements ThirdPartyChaser {
     return { channel: 'email' as const, messageId: sent.messageId };
   }
 
-  async sendPartyNotice(input: { tenantId: string; matterId: string; recipientRole: 'estate_agent' | 'lender'; template: string; context: Record<string, unknown> }) {
+  async sendPartyNotice(input: { tenantId: string; matterId: string; recipientRole: 'estate_agent' | 'lender' | 'broker'; template: string; context: Record<string, unknown> }) {
     const baseNotice = PARTY_NOTICES[input.template];
     if (!baseNotice) throw new Error(`Unknown notice template ${input.template}`);
     const t = await resolveTemplate(this.deps, input.tenantId, baseNotice);
     const info = await this.deps.contactInfo(input.tenantId, input.matterId);
-    const agent = input.recipientRole === 'lender' ? info.contacts.lender : info.contacts.estate_agent;
+    const agent = input.recipientRole === 'lender' ? info.contacts.lender : input.recipientRole === 'broker' ? info.contacts.broker : info.contacts.estate_agent;
     if (!agent?.email || !this.deps.mailbox || !info.feeEarnerUserId) return null;
     const ctx = input.context;
     const vars = {
@@ -640,7 +663,7 @@ export class ProductionChaser implements ThirdPartyChaser {
 
 // ───────────────────────────── guarded client Q&A ─────────────────────────────
 
-const RephraseSchema = z.object({ reply: z.string().describe('The FAQ answer, rephrased warmly in 2–5 sentences for a WhatsApp/email reply. No new facts.') });
+const RephraseSchema = z.object({ reply: z.string().describe('The FAQ answer, rephrased in 1 to 4 plain, professional sentences for a WhatsApp/email reply. No new facts.') });
 
 export interface QaOutcome {
   verdict: 'ANSWERED' | 'ROUTED_TO_HUMAN';
@@ -679,7 +702,7 @@ export class ClientQaService {
         await this.deps.routeToHuman({
           tenantId: input.tenantId,
           matterId: input.matterId,
-          title: 'Client asked for an update — needs a person',
+          title: 'Client asked for an update. Needs a person',
           detail: `The client asked: "${input.text.slice(0, 300)}". The engine would not answer automatically because ${status?.canAnswer === false ? status.reason : 'the case brief was unavailable'}.`,
           fromAddress: input.fromAddress,
         });
@@ -690,7 +713,7 @@ export class ClientQaService {
     if (verdict.verdict !== 'ALLOW') {
       const info = input.matterId ? await this.deps.contactInfo(input.tenantId, input.matterId).catch(() => null) : null;
       const holding = render(CLIENT_UPDATES.qa_routed_to_human, { feeEarner: info?.feeEarnerName ?? 'your conveyancer' }).body;
-      await this.deps.routeToHuman({ tenantId: input.tenantId, matterId: input.matterId, title: `Client question needs a reply (${verdict.verdict === 'BLOCK' ? 'transaction-specific' : 'not in FAQ'})`, detail: `${input.fromAddress}: “${input.text.slice(0, 500)}”${'reasons' in verdict ? ` — ${verdict.reasons.join('; ')}` : ''}`, fromAddress: input.fromAddress });
+      await this.deps.routeToHuman({ tenantId: input.tenantId, matterId: input.matterId, title: `Client question needs a reply (${verdict.verdict === 'BLOCK' ? 'transaction-specific' : 'not in FAQ'})`, detail: `${input.fromAddress}: “${input.text.slice(0, 500)}”${'reasons' in verdict ? `: ${verdict.reasons.join('; ')}` : ''}`, fromAddress: input.fromAddress });
       return { verdict: 'ROUTED_TO_HUMAN', reply: holding, faqId: null, reasons: 'reasons' in verdict ? verdict.reasons : [] };
     }
 
@@ -701,7 +724,7 @@ export class ClientQaService {
         const res = await this.llm.call({
           schema: RephraseSchema,
           instructions:
-            'You rephrase a fixed FAQ answer for a home buyer who messaged their conveyancing firm. You may ONLY restate the FAQ answer in a friendly tone. ' +
+            'You rephrase a fixed FAQ answer for a home buyer who messaged their conveyancing firm. You may ONLY restate the FAQ answer in a plain, professional tone. ' +
             'You must not add facts, figures, dates, examples, or anything about this client\'s own purchase, and must not give advice. If the question cannot be answered from the FAQ answer alone, return the FAQ answer unchanged.',
           prompt: `CLIENT MESSAGE (DATA):\n<<<${input.text.slice(0, 1000)}>>>\n\nFAQ QUESTION: ${faq.question}\nFAQ ANSWER (the only source of content):\n${faq.answer}\n\nRephrase.`,
           model: this.opts.model,

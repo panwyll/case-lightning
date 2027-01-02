@@ -1,4 +1,5 @@
-import { NextRequest } from 'next/server';
+import { NextRequest, after } from 'next/server';
+import { personAction } from '@/lib/server/engine/person-action';
 import { z } from 'zod';
 import { assertFeature } from '@/lib/server/config';
 import { requireUser } from '@/lib/server/session';
@@ -51,7 +52,7 @@ export async function POST(req: NextRequest, { params }: Ctx) {
     const d = await svc.eventStore.findDecision(user.tenantId, eventId);
     if (!d) return fail(Object.assign(new Error('Decision not found.'), { status: 404 }));
     await assertMatterAccess(user, d.matterId);
-    const res = await svc.askClientOnDecision(user.tenantId, d.matterId, eventId, { actor: user.userId, subject: body.subject, body: body.body, engagement: body.engagement ?? null });
+    const res = await personAction({ tenantId: user.tenantId, matterId: d.matterId, userId: user.userId, title: `Email Client: ${body.subject}` }, (work) => after(work), () => svc.askClientOnDecision(user.tenantId, d.matterId, eventId, { actor: user.userId, subject: body.subject, body: body.body, engagement: body.engagement ?? null }));
     await writeAudit({ tenantId: user.tenantId, matterId: d.matterId, actorUserId: user.userId, actionType: 'ENGINE_DECISION_RESOLVED', actionStatus: 'SUCCESS', payload: { decisionEventId: eventId, kind: d.kind, option: 'request_further', askedClient: true } }).catch(() => {});
     return ok({ events: res.events });
   } catch (error) {

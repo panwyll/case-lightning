@@ -8,7 +8,7 @@ A decision is a person's call on something the engine read or wants to do. It is
 - **Every option leads somewhere** (`rules.ts OPTIONS_FOR`):
   - approve → the step proceeds;
   - request further → an enquiry/query goes and a wait opens; the answer comes back as a new decision;
-    on an ID check it is **Ask The Client For More Information**: the email to the client is written in place (drafted,
+    on an ID check it is **Ask Client For More Information**: the email to the client is written in place (drafted,
     then edited) and sent, and the check waits on the client again (`askClientOnDecision`);
   - refer to client / indemnity → recorded, the step proceeds on that basis;
   - reject (a proposal) → not sent; if the case still needs it, **Send It** ([triggers.md](triggers.md)); reject (a report) → **Draft Again**;

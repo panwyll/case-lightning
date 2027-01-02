@@ -59,7 +59,7 @@ test('decision spec always cites its source and explains each flag', () => {
   assert.match(d.citations[0].label, /p\.4, 3\.7/);
   assert.match(d.summary, /Enforcement notice/);
   assert.match(d.summary, /What this usually means/);
-  assert.match(d.summary, /escalate to senior/);
+  assert.match(d.summary, /escalate\.$/m);
   assert.equal(d.summarisedBy, 'template');
   // an AI summary replaces the prose but nothing else
   const ai = buildDecision({ kind: 'search', subjectLabel: 'CON29 search', flags: v.flags, sourceDocumentId: 'doc-1', summary: { text: 'Model prose', by: 'claude-x' } });

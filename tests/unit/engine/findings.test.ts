@@ -30,7 +30,7 @@ test('the register: a consent restriction, a non-lender charge and home rights e
 
 test('Form A bites only when our client sells alone', () => {
   const formA = title({ restrictions: [{ code: 'A', register: 'B', text: 'No disposition by a sole proprietor of the registered estate (except a trust corporation) under which capital money arises is to be registered unless authorised by an order of the court.' }] });
-  assert.equal(titleFindings(formA, { side: 'seller', hasLender: false, clients: 1 })[0]?.title, 'Form A restriction: a second trustee is needed');
+  assert.equal(titleFindings(formA, { side: 'seller', hasLender: false, clients: 1 })[0]?.title, 'Form A restriction: second trustee required');
   assert.equal(titleFindings(formA, { side: 'seller', hasLender: false, clients: 2 }).length, 0);
 });
 

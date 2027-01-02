@@ -58,7 +58,7 @@ test('every figure, date and name in a draft is matched to the register; the res
   assert.match(text, /rate of 4\.25%\. \[3, 4, 5\]/);
   assert.match(text, /\[NOT ON FILE: £250\] a year/);
   assert.match(text, /NOT FROM THE FILE\n- £250 \(amount\)/);
-  assert.match(text, /SOURCES\n1\. Official copy p\.1 — title\.number: ON123456 — “Title number ON123456”/);
+  assert.match(text, /SOURCES\n1\. Official copy p\.1, title\.number: ON123456, “Title number ON123456”/);
   const t = 'Rent £250 due 1 April 1999.';
   assert.equal(markUnsupported(t, checkDraft(t, register)), 'Rent [NOT ON FILE: £250] due [NOT ON FILE: 1 April 1999].');
 });
@@ -96,7 +96,7 @@ test('a report on title is filed as checked against the register: sentences cite
   const check = h.ports.documents.draftChecks.get(draftDoc.id)!;
   assert.ok(check, 'the check is kept with the draft');
   assert.ok(check.cited.some((f) => f.id === 'f-title'), 'the title number sentence cites the register fact');
-  assert.match(content, /SOURCES\n1\. Official copy p\.1 — title\.number/);
+  assert.match(content, /SOURCES\n1\. Official copy p\.1, title\.number/);
   assert.match(rot.summary, /figures, dates and names match the file/);
   assert.ok(rot.citations.some((c) => c.locator?.quote === `Title number ${title.titleNumber}`), 'the decision carries a citation to the fact quote');
   assert.equal(check.summary.struck, check.notFromFile.length);

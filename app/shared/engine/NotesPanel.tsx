@@ -59,7 +59,7 @@ export function NotesPanel({
         className="ep-input"
         rows={4}
         style={{ width: '100%', boxSizing: 'border-box', fontFamily: 'inherit' }}
-        placeholder="Spoke to the client. She is happy with the damp report and wants to press on. Her broker expects the revised offer on Friday…"
+        placeholder="Client accepts the damp report. Revised mortgage offer expected Friday."
         value={text}
         onChange={(e) => setText(e.target.value)}
       />
@@ -105,7 +105,7 @@ function Note({ n, open, onToggle, who }: { n: NoteRow; open: boolean; onToggle:
             return (
               <li key={a.id} style={{ color: why ? '#7f1d1d' : landed ? '#14532d' : '#64748b' }}>
                 {a.summary}
-                {why ? ` — refused: ${why}` : landed ? ' — recorded' : n.status === 'proposed' ? '' : ' — not recorded'}
+                {why ? `: refused: ${why}` : landed ? ': recorded' : n.status === 'proposed' ? '' : ': not recorded'}
               </li>
             );
           })}

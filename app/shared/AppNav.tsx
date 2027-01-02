@@ -2,6 +2,7 @@
 import Link from 'next/link';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import Tour, { type TourStep } from '@/app/shared/assist/Tour';
+import { ActivitySidebar } from './ActivitySidebar';
 import { DevEmailSidebar } from '@/app/shared/DevEmailSidebar';
 import { HelpChat } from '@/app/shared/HelpChat';
 import { Suspense, useEffect, useState } from 'react';
@@ -17,7 +18,7 @@ import { Mail, ClipboardList, Home, MailPlus, FileText, Users, Building, Scale, 
  * between pages swaps the content and leaves the shell exactly where it was. The admin
  * centre's tabs are ordinary links to ?tab=…; it reads the URL and switches in place.
  */
-export type AdminTab = 'mywork' | 'quotes' | 'billing' | 'workload' | 'templates' | 'docpacks' | 'team' | 'firm' | 'rules' | 'policy' | 'actions' | 'audit' | 'help';
+export type AdminTab = 'mywork' | 'billing' | 'workload' | 'templates' | 'docpacks' | 'team' | 'firm' | 'rules' | 'policy' | 'actions' | 'audit' | 'help';
 
 export interface Me { role: string; displayName: string | null; email: string; isDeveloper?: boolean; demo?: boolean; actor?: { displayName: string | null; email: string } | null }
 
@@ -40,7 +41,6 @@ const GROUPS: ReadonlyArray<{ label: string; items: NavItem[] }> = [
     label: 'Work',
     items: [
       { key: 'mywork', label: 'Tasks', icon: ClipboardList, href: paths.tasks, adminTab: 'mywork', match: (p) => p.startsWith(`${paths.product}/decisions/`), count: 'tasks' },
-      { key: 'quotes', label: 'Quotes', icon: FileText, href: `${paths.admin}?tab=quotes`, adminTab: 'quotes' },
       { key: 'email', label: 'Email', icon: Mail, href: paths.email, match: (p) => p.startsWith(paths.email), count: 'email' },
     ],
   },
@@ -172,7 +172,7 @@ function Items({ isAdmin, assistant }: { isAdmin: boolean; assistant: boolean })
 
 export function Brand() {
   return (
-    <Link href={paths.cases} style={{ display: 'flex', alignItems: 'center', gap: 10, textDecoration: 'none', color: '#0f172a' }} aria-label="CONVEYi — caseload">
+    <Link href={paths.cases} style={{ display: 'flex', alignItems: 'center', gap: 10, textDecoration: 'none', color: '#0f172a' }} aria-label="CONVEYi caseload">
       <svg viewBox="0 0 32 32" width="26" height="26" aria-hidden="true">
         <rect width="32" height="32" rx="7" fill="#5A27E0" />
         <path d="M5 16 C9 10 13 10 16 16 C19 22 23 22 27 16" fill="none" stroke="#fff" strokeWidth="3.4" strokeLinecap="round" />
@@ -208,7 +208,7 @@ function ShowMeAround() {
     { target: '[data-tour="task-open"]', wait: true, title: 'Do It Here', body: 'Open a task to do it in place: approve, fill in the form or upload, without leaving the list.' },
     { target: '[data-tour="task-panel"]', wait: true, title: 'The Task, Opened', body: 'The form, the documents it rests on and the case details, all in one place.', before: () => { if (!document.querySelector('[data-tour="task-panel"]')) click('[data-tour="task-open"]')(); } },
     { target: '[data-tour="task-case"]', wait: true, title: 'Its Case', body: 'The address opens the whole case.' },
-    { target: '[data-tour="case-raise-issue"]', wait: true, title: 'Raise An Issue', body: 'Something happened or something is wrong: pick it from the sections. The case works out what follows and puts it on the Tasks list.', before: caseOfFirstTask },
+    { target: '[data-tour="case-raise-issue"]', wait: true, title: 'Raise Issue', body: 'Something happened or something is wrong: pick it from the sections. The case works out what follows and puts it on the Tasks list.', before: caseOfFirstTask },
     { target: '[data-tour="case-take-over"]', wait: true, title: 'Take Over', body: 'Stop CONVEYi acting on this case by itself: you mark each step done by hand.' },
     { target: '[data-tour="case-tasks"]', wait: true, title: 'Everything On The Case', body: 'Its tasks, issues and steps, in the order the case runs.', before: click('[data-tour="case-tasks"]') },
   ];
@@ -294,6 +294,7 @@ export function AppShell({ me, children }: { me: Me | null; children: React.Reac
       </div>
       {/* Demo servers only: every email sent and filed on the case, as one conversation. */}
       {me?.demo && <DevEmailSidebar />}
+      {me && <Suspense fallback={null}><ActivitySidebar demo={!!me.demo} /></Suspense>}
       {/* The helper: how CONVEYi works, from its guides (lib/server/help). */}
       {me && <HelpChat />}
     </div>

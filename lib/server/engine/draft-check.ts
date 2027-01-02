@@ -171,10 +171,10 @@ export function renderChecked(text: string, check: DraftCheck): string {
   out += text.slice(cur);
   const lines = [out.trimEnd(), ''];
   if (check.notFromFile.length) {
-    lines.push('NOT FROM THE FILE', ...check.notFromFile.map((n) => `- ${n.text} (${KIND_LABEL[n.kind]}) — no document on the file states this`), '');
+    lines.push('NOT FROM THE FILE', ...check.notFromFile.map((n) => `- ${n.text} (${KIND_LABEL[n.kind]}): no document on the file states this`), '');
   }
   if (check.cited.length) {
-    lines.push('SOURCES', ...check.cited.map((f, i) => `${i + 1}. ${f.documentLabel}${f.page ? ` p.${f.page}` : ''} — ${f.key}: ${f.value}${f.quote ? ` — “${f.quote.slice(0, 160)}${f.quote.length > 160 ? '…' : ''}”` : ''}`), '');
+    lines.push('SOURCES', ...check.cited.map((f, i) => `${i + 1}. ${f.documentLabel}${f.page ? ` p.${f.page}` : ''}, ${f.key}: ${f.value}${f.quote ? `, “${f.quote.slice(0, 160)}${f.quote.length > 160 ? '…' : ''}”` : ''}`), '');
   }
   return lines.join('\n');
 }

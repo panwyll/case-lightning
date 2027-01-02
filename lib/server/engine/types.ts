@@ -259,6 +259,7 @@ export const EVENT_TYPES = [
   'related_matter_unlinked',
   'step_completed_manually',
   'manual_step_undone',
+  'action_undone',
   'step_reopened',
   'lender_requirements_recorded',
   'name_change_evidenced',
@@ -266,6 +267,11 @@ export const EVENT_TYPES = [
   'contract_pack_sent',
   'contract_pack_requested',
   'signed_transfer_requested',
+  // The transfer (TR1): the buyer's side drafts it, the seller's side approves it, and the dated one comes over after completion
+  'draft_transfer_sent',
+  'draft_transfer_approved',
+  'completed_transfer_received',
+  'completion_information_requested',
   'buyer_enquiries_received',
   'enquiry_replies_sent',
   'redemption_statement_requested',
@@ -414,7 +420,7 @@ export interface LeaseFacts {
 }
 export interface LeaseClause { code: string; topic: 'term' | 'rent' | 'service_charge' | 'repairs' | 'alienation' | 'alterations' | 'use' | 'insurance' | 'notices' | 'forfeiture' | 'other'; text: string; locator?: SourceLocator }
 
-/** One person's ID / AML check beyond the first client's: who they are to the matter and where the check stands. */
+/** One person's ID/AML check beyond the first client's: who they are to the matter and where the check stands. */
 export interface IdPartyCheck {
   party: string;
   label: string;
@@ -424,6 +430,9 @@ export interface IdPartyCheck {
   requestedAt: string | null;
   documentId: string | null;
   decisionEventId: string | null;
+  /** Their own email and mobile: the check is sent to them, not through the client. */
+  email?: string | null;
+  phone?: string | null;
   /** Their own link to the check, when the provider gave one. */
   link?: string | null;
   /** The result flagged a possible PEP: the reviewer decides whether it is them. */
@@ -606,7 +615,7 @@ export const NOTE_KINDS = ['typed', 'dictated', 'call', 'meeting', 'email'] as c
  * words may propose: only the client can make a client decision; anyone may report a
  * problem; nobody's say-so can clear ID, AML, source of funds or a search (notes.ts).
  */
-export const SENDER_RELATIONS = ['client', 'agent', 'other_side', 'lender', 'colleague', 'unknown'] as const;
+export const SENDER_RELATIONS = ['client', 'agent', 'other_side', 'lender', 'broker', 'colleague', 'unknown'] as const;
 export type SenderRelation = (typeof SENDER_RELATIONS)[number];
 export interface NoteSender { address: string; name: string | null; relation: SenderRelation; /** The firm sent it (the fee earner's Sent Items), not received it. */ sent?: boolean }
 export type NoteKind = (typeof NOTE_KINDS)[number];
@@ -647,7 +656,7 @@ export type NoteCommand =
   | { type: 'record_exchange'; completionDate: string | null }
   /** The other side's solicitor says completion has taken place: approving records it, as the Confirm Completion step does. */
   | { type: 'record_completion' }
-  | { type: 'raise_issue'; kind: IssueKind; title: string; detail: string | null; gate: IssueGate; /** Overrides the kind's usual severity (a withdrawn offer is High, not the usual Medium). */ severity?: 'info' | 'warning' | 'critical' }
+  | { type: 'raise_issue'; kind: IssueKind; title: string; detail: string | null; gate: IssueGate; /** Overrides the kind's usual severity (a withdrawn offer is High, not the usual Medium). */ severity?: 'info' | 'warning' | 'critical'; /** What raised it, where that has its own next steps (our own client's doubts). */ event?: string | null }
   /** The firm says it has done one of its own steps (in its case system, or by email): "I have ordered the searches", "please find our report on title". Only from the firm's own mail. */
   | { type: 'record_firm_act'; act: FirmAct; /** Who it went through, or what was raised ("via InfoTrack", "pre-contract enquiries"). */ detail: string | null; /** A reference the email gives (the SDLT UTRN). */ reference?: string | null };
 
@@ -672,7 +681,7 @@ export const signedLabel = (d: SignedDocument, job?: string | null): string => {
   return deed ? deed.replace(/^the /, '').replace(/^./, (c) => c.toUpperCase()) : SIGNED_DOCUMENT_LABEL[d];
 };
 export const SIGNED_DOCUMENT_LABEL: Record<SignedDocument, string> = { contract: 'Contract', transfer: 'Transfer (TR1)', mortgage_deed: 'Mortgage deed', deed_of_trust: 'Declaration of trust' };
-export const AVAILABILITY_PARTIES = ['client', 'seller_side', 'agent', 'lender'] as const;
+export const AVAILABILITY_PARTIES = ['client', 'seller_side', 'agent', 'lender', 'broker'] as const;
 export type AvailabilityParty = (typeof AVAILABILITY_PARTIES)[number];
 export interface AvailabilityWindow { id: string; party: AvailabilityParty; from: string; until: string; note: string; recordedAt: string }
 /** Windows still to come or in progress, as of now. */
@@ -699,7 +708,7 @@ export type NoteStatus = 'proposed' | 'applied' | 'discarded' | 'no_actions';
 /** A reply drafted to an email: every point in it answered from the case (the facts it was built from are kept with it). */
 export interface NoteReply { subject: string; body: string; drafter: string }
 /** Who an email's task can write to. `seller_solicitor` is the other side's solicitor, whichever side we act for. */
-export const MESSAGE_PARTIES = ['client', 'seller_solicitor', 'estate_agent', 'lender', 'managing_agent'] as const;
+export const MESSAGE_PARTIES = ['client', 'seller_solicitor', 'estate_agent', 'lender', 'broker', 'managing_agent'] as const;
 export type MessageParty = (typeof MESSAGE_PARTIES)[number];
 /** One message an email's task would send: to whom, why, and the draft (built from the case). `reply` answers the sender. */
 export interface NoteMessage { id: string; to: MessageParty; purposes: string[]; subject: string; body: string; drafter: string; /** Ticked when the task opens (the reply and anything the rules say must go); others are offered unticked. */ on: boolean; /** Files on the case that go with it: a document the client asked for is attached to the reply, not sent separately. `what` is the request in their words. */ attach?: MessageAttachment[]; /** The files go as attachments on this email rather than a secure link. */ asAttachments?: boolean; /** …and for this client from now on. */ alwaysAttach?: boolean }
@@ -862,7 +871,7 @@ export interface Engagement {
 export const TERMS_HOW = ['signed', 'email', 'portal', 'in_person'] as const;
 export type TermsHow = (typeof TERMS_HOW)[number];
 
-export const WAIT_KEYS = ['id_check', 'search', 'enquiry', 'funds', 'registration', 'proof_of_funds', 'management_pack', 'property_forms', 'redemption', 'lender_consent', 'discharge', 'contract_pack', 'transfer_deed', 'signed_documents', 'mortgage_offer', 'survey', 'deposit', 'client_decision', 'insurance', 'seller_discharge', 'retention_release', 'tax_answers', 'terms'] as const;
+export const WAIT_KEYS = ['id_check', 'search', 'enquiry', 'funds', 'registration', 'proof_of_funds', 'management_pack', 'property_forms', 'redemption', 'lender_consent', 'discharge', 'contract_pack', 'transfer_deed', 'signed_documents', 'mortgage_offer', 'survey', 'deposit', 'client_decision', 'insurance', 'seller_discharge', 'retention_release', 'tax_answers', 'terms', 'completion_information'] as const;
 /** Things the client arranges in their own time (their mortgage, their survey): opened by the timer, not by a request of ours, so they are checked on rather than left to drift. */
 export const EXPECTATION_KEYS = ['mortgage_offer', 'survey'] as const;
 export type ExpectationKey = (typeof EXPECTATION_KEYS)[number];
@@ -870,7 +879,7 @@ export type WaitKey = (typeof WAIT_KEYS)[number];
 
 /** The request that asks for what a wait is waiting for (its template), by wait key (or key:subject). */
 const REQUEST_FOR_WAIT: Record<string, string> = {
-  request_contract_pack: 'contract_pack', request_signed_transfer: 'transfer_deed', request_management_pack: 'management_pack', request_redemption_statement: 'redemption',
+  request_contract_pack: 'contract_pack', request_signed_transfer: 'transfer_deed', request_completion_information: 'completion_information', request_management_pack: 'management_pack', request_redemption_statement: 'redemption',
   request_lender_consent: 'lender_consent', property_forms_request: 'property_forms', deposit_request: 'deposit', buildings_insurance_request: 'insurance', terms_request: 'terms',
   exchange_authority_request: 'client_decision:exchange_authority', balance_request: 'funds:client', request_discharge: 'discharge', id_check_request: 'id_check', proof_of_funds_request: 'proof_of_funds',
 };
@@ -995,7 +1004,7 @@ export type ManualChannel = (typeof MANUAL_CHANNELS)[number];
 export interface ChaseSpec {
   waitKey: WaitKey;
   subject: string;
-  recipientRole: 'seller_solicitor' | 'search_provider' | 'lender' | 'client' | 'id_provider' | 'hmlr' | 'managing_agent';
+  recipientRole: 'seller_solicitor' | 'search_provider' | 'lender' | 'broker' | 'client' | 'id_provider' | 'hmlr' | 'managing_agent';
   template: string;
   channel: 'email' | 'whatsapp' | 'portal' | 'mock' | ManualChannel;
   messageId?: string | null;
@@ -1056,7 +1065,7 @@ export interface Payloads {
     requireExchangeAuthority?: boolean;
     /** Number of clients on our side (buyers / sellers / owners). More than one → co-ownership decisions apply on a purchase or a transfer. */
     parties?: number;
-    /** The clients by name, when known; every one beyond the first gets an ID / AML check of their own. */
+    /** The clients by name, when known; every one beyond the first gets an ID/AML check of their own. */
     partyNames?: string[];
     /** People acting for a client under a power of attorney: identified in their own right, the power seen (LSAG 6.14.9; Lenders' Handbook: powers of attorney). */
     attorneys?: string[];
@@ -1077,8 +1086,8 @@ export interface Payloads {
   manual_handling_required: { reason: string; detail?: string };
 
   /** Another person to identify: a co-buyer / co-owner named at enrolment, or a gift donor declared on the proof-of-funds form. */
-  id_party_added: { party: string; label: string; role: IdPartyCheck['role'] };
-  id_check_requested: { provider: string; reference?: string | null; /** the person's own link to the check, when the provider gave one */ link?: string | null; /** null / absent = the first client */ party?: string | null };
+  id_party_added: { party: string; label: string; role: IdPartyCheck['role']; email?: string | null; phone?: string | null };
+  id_check_requested: { provider: string; reference?: string | null; /** the person's own link to the check, when the provider gave one */ link?: string | null; /** null / absent = the first client */ party?: string | null; /** the address a named person's check went to */ email?: string | null };
   id_check_cleared: { facts: IdCheckFacts; reasons: string[]; party?: string | null };
   id_check_flagged: { facts: IdCheckFacts; flags: Flag[]; decision: DecisionSpec; party?: string | null };
   id_check_reviewed: { decisionEventId: string; option: DecisionOption; note?: string | null; engagement?: Engagement | null; party?: string | null };
@@ -1088,13 +1097,14 @@ export interface Payloads {
   search_extracted: { searchType: SearchType; facts: SearchFacts; extractor: string };
   search_cleared: { searchType: SearchType; reasons: string[] };
   search_flagged: { searchType: SearchType; flags: Flag[]; decision: DecisionSpec };
-  search_reviewed: { searchType: SearchType; decisionEventId: string; option: DecisionOption; note?: string | null; engagement?: Engagement | null };
+  /** advice, on any review: what the client must be told, kept for the report on title (review-sheet.ts). */
+  search_reviewed: { searchType: SearchType; advice?: string[] | null; decisionEventId: string; option: DecisionOption; note?: string | null; engagement?: Engagement | null };
 
   enquiry_raised: { enquiryId: string; subject: string; origin?: { decisionEventId?: string; followUpOf?: string; issueId?: string; alsoIssueIds?: string[]; formsQuestion?: string; purpose?: string; about?: string } | null; counterpartyType?: CounterpartyType | null };
   enquiry_reply_received: { enquiryId: string; facts?: EnquiryReplyFacts | null; counterpartyType?: CounterpartyType | null };
   enquiry_reply_cleared: { enquiryId: string; reasons: string[] };
   enquiry_reply_flagged: { enquiryId: string; flags: Flag[]; decision: DecisionSpec };
-  enquiry_reply_reviewed: { enquiryId: string; decisionEventId: string; option: DecisionOption; note?: string | null; engagement?: Engagement | null };
+  enquiry_reply_reviewed: { enquiryId: string; advice?: string[] | null; decisionEventId: string; option: DecisionOption; note?: string | null; engagement?: Engagement | null };
 
   mortgage_offer_received: { lender?: string | null };
   mortgage_offer_extracted: { facts: MortgageOfferFacts; extractor: string };
@@ -1125,7 +1135,7 @@ export interface Payloads {
     fromRole: 'lender' | 'client' | 'isa_provider';
     amountPennies?: number | null;
     /** The VERIFIED firm client-account record the payer is told to pay into (addendum 2 §5). */
-    bankDetailsId: string;
+    bankDetailsId: string | null;
     approvedBy: string;
   };
   funds_received: { fromRole: FundsRole; amountPennies?: number | null; /** Credited but not yet cleared (a cheque, a payment held by the bank): it cannot be paid out. */ uncleared?: boolean; receiptId?: string; /** The name on the sending account, as the bank shows it (LSAG 6.17: money must come from where the evidence said). */ remitter?: string | null };
@@ -1190,7 +1200,7 @@ export interface Payloads {
   /** A deed from the signing pack came back signed (filed): checked and recorded by a person (the deed's own command). */
   signed_document_received: { document: SignedDocument; documentId: string };
   contract_review_raised: { documentId: string; decision: DecisionSpec; /** The deposit the contract states, when read. */ depositPennies?: number | null; /** What the contract read says, for the review (missing on reviews raised before it was kept). */ terms?: Partial<ContractFacts> | null };
-  contract_reviewed: { decisionEventId: string; option: DecisionOption; note: string | null };
+  contract_reviewed: { advice?: string[] | null; decisionEventId: string; option: DecisionOption; note: string | null };
   clients_updated: { partyNames: string[]; previous: string[]; role: IdPartyCheck['role']; reason?: string | null };
   target_dates_changed: { targetExchangeDate: string | null; targetCompletionDate: string | null; reason?: string | null; previous: { targetExchangeDate: string | null; targetCompletionDate: string | null } };
   /** After exchange: the contractual completion date moved (by agreement, or a notice to complete). */
@@ -1213,7 +1223,7 @@ export interface Payloads {
   auto_clear_confirmed: { decisionEventId: string; subFlow: SubFlow; subject: string; option: DecisionOption; note?: string | null };
   // ── issues (docs/engine-issues.md) ──
   /** A person (or, for lender_approval, the machine) recorded that something is wrong and the matter has to wait for it. */
-  issue_raised: { /** The recorded event that raised it (a completion event): its own next steps (issues.ts STEPS_BY_EVENT). */ event?: string | null; issueId: string; kind: IssueKind; title: string; detail: string | null; gate: IssueGate; stage: Stage; sourceDocumentId: string | null; origin?: { issueId: string; resolution: IssueResolution } | null; party?: string | null; /** Severity at raise (defaults to the kind's). */ severity?: IssueSeverity | null; /** The issue whose investigation discovered this one (DISCOVERED_BY / chains of ordinary issues). */ causedBy?: string | null; resolveBy?: string | null; /** findings.ts code */ finding?: string | null };
+  issue_raised: { /** Already reported to the lender by the review that raised it: no letter is drafted. */ reported?: boolean; /** The recorded event that raised it (a completion event): its own next steps (issues.ts STEPS_BY_EVENT). */ event?: string | null; issueId: string; kind: IssueKind; title: string; detail: string | null; gate: IssueGate; stage: Stage; sourceDocumentId: string | null; origin?: { issueId: string; resolution: IssueResolution } | null; party?: string | null; /** Severity at raise (defaults to the kind's). */ severity?: IssueSeverity | null; /** The issue whose investigation discovered this one (DISCOVERED_BY / chains of ordinary issues). */ causedBy?: string | null; resolveBy?: string | null; /** findings.ts code */ finding?: string | null };
   /** Progress on an open issue: negotiating, a note, a gate change (e.g. accepted to carry to completion), the party it concerns. */
   issue_updated: { issueId: string; status: 'open' | 'negotiating'; note: string | null; gate?: IssueGate | null; party?: string | null; resolveBy?: string | null; /** What the date is ("The Landlord's 8 Weeks End"): each named date is kept, and the earliest still to come is the issue's own. */ dateLabel?: string | null; /** A named date that has been dealt with. */ dateMet?: string | null; /** Handed to someone in the firm (issues.ts REFER_TO). */ referredTo?: 'mlro' | 'partner' | 'colp' | null };
   /** Resolved with one of the kind's realistic outcomes and, where money changed hands, what it cost and who paid. Side-effects (price change, lender approval) are separate events that follow it. */
@@ -1225,7 +1235,7 @@ export interface Payloads {
   /** The agreed purchase price changed (renegotiation after a survey / down-valuation; recorded before exchange only). */
   price_changed: { fromPennies: number | null; toPennies: number; reason: string; issueId: string | null };
   /** The draft contract is approved as to form (readiness milestone; advisory, not a gate). */
-  contract_approved: { note?: string | null; decisionEventId?: string | null };
+  contract_approved: { advice?: string[] | null; note?: string | null; decisionEventId?: string | null };
   /** The client's signed contract is held on file (readiness milestone; advisory, not a gate). */
   signed_contract_held: { note?: string | null };
   // ── proof of funds (docs/proof-of-funds.md) ──
@@ -1279,7 +1289,7 @@ export interface Payloads {
   /** The discharges sent to the buyer's solicitor: our undertaking is fulfilled. */
   undertaking_discharged: { note: string | null };
   /** The seller's solicitor's replies to completion information (TA13): the undertaking to redeem the seller's charges. */
-  completion_information_received: { undertakingToRedeem: boolean; documentId: string | null };
+  completion_information_received: { undertakingToRedeem: boolean; documentId: string | null; /** They hold the TR1 their client has signed and release it on completion. Absent on older replies. */ transferHeld?: boolean | null };
   /** On a sale with nothing charged: our replies to the buyer's completion information (TA13) sent. */
   completion_information_replied: { documentId: string | null };
   longstop_date_recorded: { date: string };
@@ -1330,6 +1340,8 @@ export interface Payloads {
   related_matter_unlinked: { relatedMatterId: string; reason: string };
   step_completed_manually: { step: string; note: string; documentIds: string[]; facts?: ManualStepFacts | null; skipReason?: string | null };
   manual_step_undone: { step: string; completionEventId: string; reason: string };
+  /** A person took back what they had just done (docs/spec/undo.md): the events named are read as never having happened. */
+  action_undone: { actionId: string; title: string; eventIds: string[] };
   step_reopened: { step: string; reason: string };
   /** The lender's Part 2 answers that change a rule on this matter. */
   lender_requirements_recorded: { minUnexpiredYears?: number | null; maxSearchAgeMonths?: number | null; acceptsNonFamilyGift?: boolean | null; acceptsLoanDeposit?: boolean | null; acceptsDonorAbroad?: boolean | null; requiresEws1?: boolean | null; note?: string | null };
@@ -1338,11 +1350,15 @@ export interface Payloads {
   /** A person's name differs across documents for a documented reason (marriage, deed poll): the two names are the same person from here on. */
   name_change_evidenced: { party: string | null; from: string; to: string; reason: string; documentId?: string | null };
   /** Sale: draft contract, title and forms sent to the buyer's solicitor. */
-  contract_pack_sent: { includes: string[]; channel?: string | null; messageId?: string | null };
+  contract_pack_sent: { includes: string[]; channel?: string | null; messageId?: string | null; documentIds?: string[] };
   /** Purchase: the buyer's solicitor has asked the seller's solicitor for the draft contract, official copies, plan and forms; the wait opens here. */
   contract_pack_requested: { to: string };
   /** A purchase, after exchange: the seller's solicitor is asked for the TR1 their client has signed, for completion. */
   signed_transfer_requested: { to: string };
+  draft_transfer_sent: { documentId: string | null };
+  draft_transfer_approved: { amendments: string | null; documentId: string | null };
+  completed_transfer_received: { datedOn: string | null; documentId: string | null };
+  completion_information_requested: { to: string };
   /** Sale: the buyer's solicitor's enquiries arrived (each becomes an inbound enquiry awaiting our reply). */
   buyer_enquiries_received: { enquiries: Array<{ id: string; question: string }>; round: number };
   /** Sale: replies sent (a person sends; the client's answers are theirs). */
@@ -1504,9 +1520,9 @@ export const ENGINE_ACTION_LABEL: Record<EngineAction, string> = {
  */
 export const ENGINE_ACTION_SUBJECTS: Record<EngineAction, ReadonlyArray<{ key: string; label: string }>> = {
   counterparty_update: [
-    { key: 'searches_back', label: 'Our searches are back' },
-    { key: 'mortgage_offer', label: "Our client's mortgage offer is in" },
-    { key: 'ready_to_exchange', label: 'We are ready to exchange' },
+    { key: 'searches_back', label: 'Search results received' },
+    { key: 'mortgage_offer', label: 'Mortgage offer received' },
+    { key: 'ready_to_exchange', label: 'Ready to exchange' },
   ],
   acknowledgement: [
     { key: 'seller_solicitor', label: "Other side's solicitor" },
@@ -1532,7 +1548,7 @@ export const ENGINE_ACTION_SUBJECTS: Record<EngineAction, ReadonlyArray<{ key: s
     { key: 'terms', label: 'Our terms, agreed by the client' },
   ],
   client_update: [
-    { key: 'id_check_request', label: 'ID / AML check request' },
+    { key: 'id_check_request', label: 'ID/AML check request' },
     { key: 'proof_of_funds_request', label: 'Proof-of-funds form' },
     { key: 'searches_ordered', label: 'Searches ordered' },
     { key: 'searches_all_back', label: 'Searches all back' },
@@ -1558,7 +1574,7 @@ export const ENGINE_ACTION_SUBJECTS: Record<EngineAction, ReadonlyArray<{ key: s
     { key: 'CHANCEL', label: 'Chancel' },
   ],
   auto_clear: [
-    { key: 'id_check', label: 'ID / AML result' },
+    { key: 'id_check', label: 'ID/AML result' },
     { key: 'search', label: 'Search result' },
     { key: 'enquiry', label: 'Enquiry reply' },
     { key: 'mortgage', label: 'Mortgage offer' },
@@ -1889,6 +1905,8 @@ export interface MatterState {
   /** Joint clients' authority to exchange, each their own (parties.md 2.7). */
   authorityByParty?: Record<string, string>;
   /** What each buyer puts in and the declaration of trust's model, with each owner's share at purchase (co-owners.ts). */
+  /** What the reviews said the client must be told, for the report on title. */
+  clientAdvice?: Array<{ text: string; at: string }>;
   coOwnership?: { model: 'FIXED' | 'RING_FENCE' | 'CONTRIBUTION' | 'FLOATING'; contributions: Array<{ party: string; pennies: number }>; ratioPercent: Record<string, number> | null; shares: Array<{ party: string; shareBp: number }>; recordedAt: string } | null;
   /** After registration: the new register read against what it should say, and when (theme H). */
   registerCheckedAt?: string | null;
@@ -1911,7 +1929,9 @@ export interface MatterState {
   /** Our undertaking on a sale to redeem every charge, and when the discharges went to the buyer's solicitor. */
   undertaking: { givenAt: string; to: string; terms: string; dischargedAt: string | null } | null;
   /** On a purchase: the seller's solicitor's completion information (TA13), with their undertaking to redeem. */
-  completionInformation: { receivedAt: string; undertakingToRedeem: boolean; documentId: string | null } | null;
+  completionInformation: { receivedAt: string; undertakingToRedeem: boolean; documentId: string | null; transferHeld?: boolean | null } | null;
+  /** On a purchase: when the seller's solicitor was asked for it. */
+  completionInfoRequestedAt?: string | null;
   /** On a sale with nothing charged: when our replies to the buyer's completion information (TA13) went. */
   completionInfoReplied?: { at: string; documentId: string | null } | null;
   /** The client's money on this file, reconciled (engine/money.ts): asked for, received and cleared by payer; what is owed back. */
@@ -2010,7 +2030,7 @@ export interface MatterState {
   lenderConsent: { status: 'not_required' | 'not_started' | 'requested' | 'received'; lender: string | null; receivedAt: string | null; conditions: string | null };
   /** A deed or registration on its own: which job (deed-jobs.ts). */
   deedJob?: DeedJobId | null;
-  deeds: { mortgageDeedAt: string | null; certificateOfTitleAt: string | null; transferDeedAt: string | null; deedOfTrustAt: string | null; /** A purchase: when the seller's signed TR1 was asked for. */ transferRequestedAt?: string | null };
+  deeds: { mortgageDeedAt: string | null; certificateOfTitleAt: string | null; transferDeedAt: string | null; deedOfTrustAt: string | null; /** A purchase: when the dated TR1 was asked for, after completion. */ transferRequestedAt?: string | null; /** A purchase: our draft TR1 sent to the seller's solicitor. */ transferDraftSentAt?: string | null; /** A sale: the buyer's draft TR1 approved. */ transferApprovedAt?: string | null; /** A purchase: the dated TR1 received after completion, for the AP1. */ transferDatedAt?: string | null };
   sdltNotRequiredAt: string | null;
   /** Leasehold: the LPE1 / management pack. */
   managementPack: {
@@ -2314,6 +2334,8 @@ export const jobMoney = (s: Pick<MatterState, 'transactionType' | 'deedJob' | 'c
 export const jobAgreed = (s: MatterState): boolean => !Object.values(s.issues).some((i) => i.event === `job:${s.deedJob}` && (i.status === 'open' || i.status === 'negotiating'));
 /** A transfer of equity, or a deed on its own that is a land transaction of £40,000 or more: a tax return may be due. */
 export const ownerTax = (s: MatterState): boolean => s.transactionType === 'transfer_of_equity' || (!!deedJob(s.deedJob)?.taxable && jobMoney(s) >= 4_000_000);
+/** The title has covenants the seller stays liable on, so the transfer has the buyer's indemnity for them. */
+export const indemnifies = (s: MatterState): boolean => ((s.title?.facts as { covenants?: unknown[] } | null)?.covenants?.length ?? 0) > 0;
 export function deedsToSign(s: MatterState): SignedDocument[] {
   const tt = s.transactionType ?? 'freehold_purchase';
   const sale = tt === 'freehold_sale' || tt === 'leasehold_sale';
@@ -2321,24 +2343,26 @@ export function deedsToSign(s: MatterState): SignedDocument[] {
   const out: SignedDocument[] = [];
   // Each side signs its own part of the contract, once it is approved; it is held undated until exchange.
   if ((sale || purchase) && (s.readiness.contractApprovedAt || s.readiness.signedContractHeldAt)) out.push('contract');
-  // A buyer signs the TR1 when it holds something of theirs: joint buyers declaring how they hold (panel 10). A seller always signs.
-  if (sale || tt === 'transfer_of_equity' || jobDeed(s) || (purchase && (s.parties ?? 1) >= 2)) out.push('transfer');
+  // A buyer signs the TR1 when it holds something of theirs: joint buyers declaring how they hold (panel 10), or a promise to keep
+  // the covenants on the title and indemnify the seller (panel 11, Standard Condition 4.6.4). A seller always signs.
+  if (sale || tt === 'transfer_of_equity' || jobDeed(s) || (purchase && ((s.parties ?? 1) >= 2 || indemnifies(s)))) out.push('transfer');
   if (s.hasLender && (purchase || newLending(s))) out.push('mortgage_deed');
   if (TENANTS_IN_COMMON.has(String(s.clientDecisions?.ownership_basis?.decision ?? ''))) out.push('deed_of_trust');
   return out;
 }
 /**
  * The deeds ready to go to the client now: the mortgage deed once the offer is cleared (it does not wait for the contract),
- * the contract and a purchase's TR1 once the contract is approved, a sale's TR1 once the buyer's side has approved the
- * contract, a transfer of equity's TR1 once the lender consents, the declaration of trust once the clients chose to hold
+ * the contract once it is approved, a purchase's TR1 once our draft of it has gone to the seller's solicitor, a sale's TR1 once we have approved the buyer's draft of it, a transfer of equity's TR1 once the lender consents, the declaration of trust once the clients chose to hold
  * as tenants in common.
  */
+/** A purchase has the seller's TR1: the dated one, or (older cases) the one recorded before completion where no buyer signs it. */
+export const transferIn = (s: MatterState): boolean => !!s.deeds.transferDatedAt || (!!s.deeds.transferDeedAt && !deedsToSign(s).includes('transfer'));
 export function deedsReadyToSign(s: MatterState): SignedDocument[] {
   const tt = s.transactionType ?? 'freehold_purchase';
   const approved = !!(s.readiness.contractApprovedAt || s.readiness.signedContractHeldAt);
   return deedsToSign(s).filter((d) =>
     d === 'mortgage_deed' ? s.mortgage.status === 'cleared' || s.mortgage.status === 'reviewed'
-    : d === 'transfer' ? (tt === 'deed_registration' ? jobAgreed(s) && (s.lenderConsent.status === 'received' || s.lenderConsent.status === 'not_required') : tt === 'transfer_of_equity' ? newLending(s) || s.lenderConsent.status === 'received' || s.lenderConsent.status === 'not_required' : approved)
+    : d === 'transfer' ? (tt === 'deed_registration' ? jobAgreed(s) && (s.lenderConsent.status === 'received' || s.lenderConsent.status === 'not_required') : tt === 'transfer_of_equity' ? newLending(s) || s.lenderConsent.status === 'received' || s.lenderConsent.status === 'not_required' : tt === 'freehold_sale' || tt === 'leasehold_sale' ? approved && (!!s.deeds.transferApprovedAt || !!s.exchange.exchangedAt) : approved && (!!s.deeds.transferDraftSentAt || !!s.exchange.exchangedAt))
     : d === 'deed_of_trust' ? true
     : approved || soldAtHammer(s));
 }

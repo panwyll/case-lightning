@@ -64,3 +64,15 @@ export async function fileBytes(tenantId: string, id: string): Promise<{ name: s
   }
   return bytes ? { name: d.file_name ?? 'Document', bytes, contentType: d.mime_type ?? 'application/octet-stream' } : null;
 }
+
+/** The case's filed papers, newest first, with what each was read as: what the contract pack is picked from (contract-pack.ts). */
+export async function packDocuments(tenantId: string, matterId: string): Promise<import('./contract-pack').PackDocument[]> {
+  const rows = await query<{ id: string; file_name: string | null; doc_type: string | null; role: string | null }>(
+    `select id, file_name, doc_type, coalesce(extracted_facts->>'role', split_part(extracted_facts->'_pipeline'->>'role', ':', 1)) as role
+       from document
+      where tenant_id = $1 and matter_id = $2 and superseded_at is null and coalesce(doc_type, '') <> all($3::text[])
+      order by created_at desc limit 300`,
+    [tenantId, matterId, INTERNAL]
+  );
+  return rows.map((r) => ({ id: r.id, fileName: r.file_name, docType: r.doc_type, role: r.role }));
+}

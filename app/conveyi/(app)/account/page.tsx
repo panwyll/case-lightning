@@ -259,7 +259,7 @@ export default function AccountPage() {
           ))}
         </ul>
         <p className="mt-3 text-sm text-ink-soft">
-          Colleagues join by signing in with their Microsoft 365 account — in the CONVEYi add-in or on the web — and
+          Colleagues join by signing in with their Microsoft 365 account, in the CONVEYi add-in or on the web, and
           they’re added to your firm automatically. Seats are free: you pay per case, not per person.
         </p>
       </Card>

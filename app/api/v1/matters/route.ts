@@ -84,6 +84,7 @@ export async function POST(req: NextRequest) {
         otherParties: z.array(z.string().trim().min(1)).optional(),
         otherSide: z.object({ firm: z.string().trim().min(1), contactName: z.string().trim().optional(), email: z.string().trim().email() }).nullable().optional(),
         agent: z.object({ name: z.string().trim().min(1), email: z.string().trim().email().optional() }).nullable().optional(),
+        broker: z.object({ name: z.string().trim().min(1), email: z.string().trim().email() }).nullable().optional(),
         lenderContact: z.object({ name: z.string().trim().min(1), email: z.string().trim().email().optional() }).nullable().optional(),
       })
       .parse(await req.json());
@@ -113,6 +114,7 @@ export async function POST(req: NextRequest) {
       ...(body.parties ?? []).map((x) => ({ email: x.email, name: x.name, role: 'CLIENT', phone: x.phone || null })),
       ...(body.otherSide ? [{ email: body.otherSide.email, name: [body.otherSide.contactName, body.otherSide.firm].filter(Boolean).join(', '), role: 'OTHER_SIDE', phone: null }] : []),
       ...(body.agent?.email ? [{ email: body.agent.email, name: body.agent.name, role: 'AGENT', phone: null }] : []),
+      ...(body.broker ? [{ email: body.broker.email, name: body.broker.name, role: 'BROKER', phone: null }] : []),
       ...(body.lenderContact?.email ? [{ email: body.lenderContact.email, name: body.lenderContact.name, role: 'LENDER', phone: null }] : []),
     ];
     for (const c of contacts) {

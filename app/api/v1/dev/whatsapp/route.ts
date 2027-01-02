@@ -79,7 +79,7 @@ async function holder(tenantId: string, userId: string, as: As, matterId: string
 async function thread(tenantId: string, phone: string, clientOf: string | null): Promise<Msg[]> {
   const rows = await query<{ id: string; direction: 'IN' | 'OUT'; body: string; template: string | null; status: string; at: Date }>(
     `select id, direction, body, template, status, created_at as at from client_message
-      where tenant_id = $1 and channel = 'whatsapp' and regexp_replace(coalesce(address, ''), '\\D', '', 'g') = $2
+      where tenant_id = $1 and channel = 'whatsapp' and regexp_replace(coalesce(address, ''), '\\D', '', 'g') = $2 and status not in ('HELD', 'UNDONE')
       order by created_at asc, direction desc limit 300`,
     [tenantId, phone]
   );

@@ -50,7 +50,7 @@ export function ProposalMessage({ msg }: { msg: ProposalPreview }) {
   const none = msg.channel === 'none';
   return (
     <div className={`pm${none ? ' warn' : ''}`} aria-label="What would be sent">
-      <div className="h">{msg.kind === 'form' ? 'The proof-of-funds form goes to' : msg.channel === 'whatsapp' ? 'WhatsApp to' : msg.channel === 'draft' ? 'Email drafted in Outlook to' : 'Email to'} {lowerTo(msg.to)}</div>
+      <div className="h">{msg.kind === 'form' ? 'Email to' : msg.channel === 'whatsapp' ? 'WhatsApp to' : msg.channel === 'draft' ? 'Email drafted in Outlook to' : 'Email to'} {lowerTo(msg.to)}</div>
       {none && <p className="warn">No email address for {lowerTo(msg.to)} yet. Add it to the case's contacts, then approve.</p>}
       <div className="s">{msg.subject}</div>
       <pre className="b">{withLinks(msg.body)}</pre>

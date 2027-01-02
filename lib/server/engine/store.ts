@@ -24,6 +24,7 @@ import { caseHealth, summariseHealth, type HealthSummary } from './health';
 import { lifecycle, type Lifecycle } from './graph';
 import { matterWork } from './work';
 import { syncTaskRecords } from './task-record';
+import { claimEvents, currentAction } from './person-action';
 import { DEFAULT_LEVELS, ENGINE_ACTIONS, TRUST_LEVELS, type EngineAction, LEGACY_STAGE, STAGES, SUB_FLOWS, SUBFLOW_OF_KIND, openIssues, pendingDecisions, surfacedDecisions, withStateDefaults, type DecisionState, type EngineEvent, type MatterState, type NewEvent, type SubFlow, type LevelConfig, type TrustLevel, type TransactionType, type WaitKey } from './types';
 
 export interface MatterTx {
@@ -442,6 +443,7 @@ export class PgEventStore implements EventStore {
             );
             out.push(rowToEvent(r.rows[0]));
           }
+          if (currentAction()) await bestEffort(client, 'action', () => claimEvents(client, matterId, out.map((e) => e.id)));
           return out;
         },
         afterAppend: async (state, appended) => refreshReadModels(client, state, appended),
@@ -624,6 +626,12 @@ async function refreshReadModels(client: pg.PoolClient, state: MatterState, appe
        on conflict (event_id) do update set status = excluded.status, resolved_by = excluded.resolved_by, resolved_at = excluded.resolved_at, resolution = excluded.resolution, decision = excluded.decision`,
       [d.eventId, state.tenantId, state.matterId, d.kind, d.status, d.summary, d.sourceDocumentId, JSON.stringify(d.options), d.resolvedBy, d.resolvedAt, d.resolution, JSON.stringify(d), d.createdAt]
     );
+  }
+  const undo = appended.find((e) => e.type === 'action_undone');
+  if (undo) {
+    // Tasks the undone action had raised never were; the board goes back to the stage the case is at again.
+    await client.query(`delete from matter_decision where matter_id = $1 and tenant_id = $2 and event_id = any($3::uuid[])`, [state.matterId, state.tenantId, (undo.payload as { eventIds: string[] }).eventIds]);
+    if (!state.shadowMode) await bestEffort(client, 'undone_stage', () => client.query(`update matter set stage = $1, stage_entered_at = now(), updated_at = now() where id = $2 and tenant_id = $3 and stage is distinct from $1 and array_position($4::text[], stage) > array_position($4::text[], $1)`, [LEGACY_STAGE[state.stage], state.matterId, state.tenantId, LEGACY_ORDER]));
   }
   // Addendum 2: the versioned PayeeBankDetails read model. Insert-only; only status +
   // verification columns may change (the table's trigger enforces that too).

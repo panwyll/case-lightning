@@ -149,7 +149,7 @@ export function buildCompletionStatement(input: { state: MatterState; side: 'buy
   const balancePennies = pricePennies == null ? null : known.reduce((acc, l) => acc + l.sign * (l.pennies as number), 0);
   if (balancePennies != null) allowed.push(pounds(balancePennies));
 
-  const title = `COMPLETION STATEMENT (DRAFT — requires conveyancer approval before sending)`;
+  const title = `COMPLETION STATEMENT (DRAFT: requires conveyancer approval before sending)`;
   const width = 52;
   const row = (label: string, value: string) => `${label.padEnd(width)}${value.padStart(16)}`;
   const text = [
@@ -201,7 +201,7 @@ function ownerStatement(state: MatterState, register: RegisterFact[], address: s
   const known = lines.filter((l) => l.pennies != null && l.sign !== 0);
   const balancePennies = known.length ? known.reduce((acc, l) => acc + l.sign * (l.pennies as number), 0) : null;
   if (balancePennies != null) allowed.push(pounds(Math.abs(balancePennies)));
-  const title = 'STATEMENT OF ACCOUNT (DRAFT — requires conveyancer approval before sending)';
+  const title = 'STATEMENT OF ACCOUNT (DRAFT: requires conveyancer approval before sending)';
   const row = (label: string, value: string) => `${label.padEnd(52)}${value.padStart(16)}`;
   const text = [
     title, '', `Property: ${address ?? '[CONVEYANCER TO CONFIRM]'}`, `Owner: ${owners.join(' and ') || '[CONVEYANCER TO CONFIRM]'}`, `Completion date: ${completionDate ?? '[CONVEYANCER TO CONFIRM]'}`, '',

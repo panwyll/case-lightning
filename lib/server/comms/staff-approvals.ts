@@ -213,7 +213,13 @@ export async function answerDraftButton(tenantId: string, phone: string, buttonI
     await assertEntitled(tenantId);
     const option = b.op === 'ap' ? 'approve' : 'reject';
     const note = b.op === 'rj' ? 'Not sent: decided on WhatsApp.' : null;
-    await runAsSystem(() => svc.resolveDecision(tenantId, d.matterId, b.eventId, u.id, option, note, null, { scrolledSource: false, dwellMs: 0 }));
+    const [{ personAction }, { taskTitle }] = await Promise.all([import('../engine/person-action'), import('../engine/action-title')]);
+    // Run to the end here: a webhook answers once, and what follows must have happened.
+    const rest: Array<() => Promise<void>> = [];
+    await runAsSystem(async () => {
+      await personAction({ tenantId, matterId: d.matterId, userId: u.id, title: `${taskTitle(state, b.eventId)}: ${b.op === 'ap' ? 'Approved' : 'Rejected'}` }, (work) => { rest.push(work); }, () => svc.resolveDecision(tenantId, d.matterId, b.eventId, u.id, option, note, null, { scrolledSource: false, dwellMs: 0 }));
+      while (rest.length) await rest.shift()!();
+    });
     const { writeAudit } = await import('../audit');
     await writeAudit({ tenantId, matterId: d.matterId, actorUserId: u.id, actionType: 'ENGINE_DECISION_RESOLVED', actionStatus: 'SUCCESS', payload: { decisionEventId: b.eventId, kind: d.kind, option, via: 'whatsapp' } }).catch(() => {});
     await say(b.op === 'ap' ? 'Sent.' : "Not sent. If the case still needs it, it is on your Tasks as Send It.", d.matterId);

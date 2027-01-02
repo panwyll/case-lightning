@@ -18,12 +18,16 @@ test('attorneys, company officers, executors and occupiers named at enrolment: e
   const s = await h.svc.getState(TENANT, MATTER);
   const labels = Object.values(s.partyChecks).map((pc) => pc.label).sort();
   assert.deepEqual(labels, ['Dev Director (director / PSC)', 'Jane Attorney (attorney)', 'Priya PSC (director / PSC)']);
-  for (const pc of Object.values(s.partyChecks)) assert.equal(pc.status, 'requested', `${pc.label} requested on enrolment`);
+  for (const pc of Object.values(s.partyChecks)) assert.equal(pc.status, 'not_started', `${pc.label}: nobody to send it to until someone gives their address`);
+  const asks = pendingDecisions(s).filter((d) => s.proposals[d.eventId]?.detail.kind === 'id_check_request');
+  assert.equal(asks.length, 3, 'each waits on the Tasks list for an address, whatever the trust level');
+  const jane = asks.find((d) => /Jane/.test(JSON.stringify(s.proposals[d.eventId].detail)))!;
+  await assert.rejects(h.svc.resolveDecision(TENANT, MATTER, jane.eventId, USER, 'approve'), /Add Jane Attorney's email address first/);
   const kinds = openIssues(s).map((i) => i.kind).sort();
   assert.deepEqual(kinds, ['company_buyer_checks', 'company_buyer_checks', 'occupier_consent', 'power_of_attorney_issue', 'sdlt_basis']);
   assert.ok(openIssues(s).find((i) => i.kind === 'occupier_consent')!.title.includes('Sam Lodger'));
   assert.deepEqual(s.sdltBasis, { firstTimeBuyer: false, additionalProperty: true, nonUkResident: false });
-  assert.ok(stageBlockers(s).some((b) => /ID\/AML check for Jane Attorney \(attorney\) requested/.test(b)), 'the attorney holds Instruction like a co-client');
+  assert.ok(stageBlockers(s).some((b) => /ID\/AML check for Jane Attorney \(attorney\)/.test(b)), 'the attorney holds Instruction like a co-client');
 });
 
 test('add_party after enrolment; an unidentified party holds exchange as well as Instruction', async () => {
@@ -33,7 +37,7 @@ test('add_party after enrolment; an unidentified party holds exchange as well as
   await h.svc.idCheckResultReceived(TENANT, MATTER, h.doc(idClear()));
   let s = await h.svc.getState(TENANT, MATTER);
   assert.equal(s.stage, 'pre_contract');
-  await h.svc.run(TENANT, MATTER, { type: 'add_party', actor: USER, name: 'Late Executor', role: 'executor' });
+  await h.svc.run(TENANT, MATTER, { type: 'add_party', actor: USER, name: 'Late Executor', role: 'executor', email: 'late@executor.example' });
   await assert.rejects(h.svc.run(TENANT, MATTER, { type: 'add_party', actor: USER, name: 'Late Executor', role: 'executor' }), /already a party/);
   s = await h.svc.getState(TENANT, MATTER);
   const pc = s.partyChecks['executor:late-executor'];
@@ -41,7 +45,7 @@ test('add_party after enrolment; an unidentified party holds exchange as well as
   // At the exchange gate the machine names the unresolved person.
   const atExchange = { ...s, stage: 'pre_exchange' as const, requiredSearches: [], searches: {}, requireProofOfFunds: false, requireExchangeAuthority: false, exchange: { ...s.exchange, conditionsMet: true } };
   await readyContract(h);
-  assert.throws(() => decide(atExchange, { type: 'contracts_exchanged', actor: USER, completionDate: '2026-12-01' }, ctx), /Cannot exchange: ID \/ AML not resolved for Late Executor \(executor \/ trustee\)/);
+  assert.throws(() => decide(atExchange, { type: 'contracts_exchanged', actor: USER, completionDate: '2026-12-01' }, ctx), /Cannot exchange: ID\/AML not resolved for Late Executor \(executor \/ trustee\)/);
 });
 
 test("every purchase completes inside a priority period; the lender's own checks gate a lender-funded purchase, not a cash one; an expired priority period is refused; the deadline timer raises the OS1 two working days out", () => {

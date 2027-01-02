@@ -25,10 +25,10 @@ const KINDS: Array<{ id: string; label: string; evidence: string; gift?: boolean
   { id: 'drawings', label: 'Sole trader or partnership drawings', evidence: 'Business bank statements and your latest tax calculation (SA302) or accounts.' },
   { id: 'bonus', label: 'Bonus, commission or redundancy pay', evidence: 'The payslip showing it, or the settlement agreement for redundancy, and the statement showing it paid in.' },
   { id: 'bridging_loan', label: 'A bridging loan', evidence: 'The bridging lender\'s offer and how it will be repaid. Your mortgage lender will need to agree.' },
-  { id: 'cash', label: 'Cash', evidence: 'We cannot take cash. Pay it into your own bank account first, and tell us where it came from.' },
+  { id: 'cash', label: 'Cash', evidence: 'We do not accept cash. It must be paid into your own bank account, with evidence of its source.' },
   { id: 'crypto', label: 'Cryptoassets', evidence: 'Exchange statements showing the purchases, the sale to pounds and the transfer to your bank.' },
   { id: 'overseas', label: 'Money from overseas', evidence: 'Statements from the overseas account, evidence of the transfer, and how the money was earned.', overseas: true },
-  { id: 'other', label: 'Something else', evidence: 'Whatever shows where the money came from and that it is now yours.' },
+  { id: 'other', label: 'Other', evidence: 'Evidence of the source of the money and that it belongs to you.' },
 ];
 
 interface Source {
@@ -38,13 +38,14 @@ interface Source {
   bankName: string;
   accountHolder: string;
   files: Array<{ id: string; fileName: string }>;
-  jointHolderName: string; gift: { donorName: string; donorRelationship: string; donorAddress: string; repayable: boolean; donorAbroad: boolean; jointDonorName: string; files: Array<{ id: string; fileName: string }> };
+  jointHolderName: string; jointHolderEmail: string; gift: { donorName: string; donorRelationship: string; donorAddress: string; donorEmail: string; donorPhone: string; jointDonorEmail: string; repayable: boolean; donorAbroad: boolean; jointDonorName: string; files: Array<{ id: string; fileName: string }> };
   overseas: { country: string; alreadyInUk: boolean };
   owner: string;
   notYetReceived: boolean;
   giftMore: { donorCountry: string; expectsShare: boolean; willLiveThere: boolean; via: string; forBuyer: string };
 }
-const blank = (kind = 'savings'): Source => ({ kind, amount: '', description: '', bankName: '', accountHolder: '', jointHolderName: '', files: [], gift: { donorName: '', donorRelationship: '', donorAddress: '', repayable: false, donorAbroad: false, jointDonorName: '', files: [] }, overseas: { country: '', alreadyInUk: true }, owner: '', notYetReceived: false, giftMore: { donorCountry: '', expectsShare: false, willLiveThere: false, via: '', forBuyer: '' } });
+const isEmail = (v: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v.trim());
+const blank = (kind = 'savings'): Source => ({ kind, amount: '', description: '', bankName: '', accountHolder: '', jointHolderName: '', jointHolderEmail: '', files: [], gift: { donorName: '', donorRelationship: '', donorAddress: '', donorEmail: '', donorPhone: '', jointDonorEmail: '', repayable: false, donorAbroad: false, jointDonorName: '', files: [] }, overseas: { country: '', alreadyInUk: true }, owner: '', notYetReceived: false, giftMore: { donorCountry: '', expectsShare: false, willLiveThere: false, via: '', forBuyer: '' } });
 /** Money that may still be on its way when the form is filled in. */
 const LATER = new Set(['inheritance', 'investment_sale', 'pension', 'remortgage_equity', 'sale_proceeds', 'bonus', 'bridging_loan']);
 const pennies = (s: string): number => Math.round(Number(String(s).replace(/[^0-9.]/g, '') || 0) * 100);
@@ -119,7 +120,7 @@ export function ProofOfFundsForm({ token, preview }: { token: string; preview?: 
         if (j.previous) {
           if (j.previous.purchasePricePennies) setPrice(String(j.previous.purchasePricePennies / 100));
           if (j.previous.mortgageAdvancePennies) setMortgage(String(j.previous.mortgageAdvancePennies / 100));
-          setSources((j.previous.sources as Array<{ kind: string; amountPennies: number; description: string; bankName?: string | null; accountHolder?: string | null; jointHolderName?: string | null; files?: Array<{ id: string; fileName: string }>; gift: { donorName: string; donorRelationship: string; donorAddress?: string | null; repayable: boolean; donorAbroad: boolean; jointDonorName?: string | null; files?: Array<{ id: string; fileName: string }> } | null; overseas: { country: string; alreadyInUk: boolean } | null; owner?: string | null; notYetReceived?: boolean }>).map((s) => ({ ...blank(s.kind), owner: s.owner ?? '', notYetReceived: !!s.notYetReceived, giftMore: { donorCountry: (s.gift as { donorCountry?: string | null } | null)?.donorCountry ?? '', expectsShare: !!(s.gift as { expectsShare?: boolean } | null)?.expectsShare, willLiveThere: !!(s.gift as { willLiveThere?: boolean } | null)?.willLiveThere, via: (s.gift as { via?: string | null } | null)?.via ?? '', forBuyer: (s.gift as { forBuyer?: string | null } | null)?.forBuyer ?? '' }, amount: String(s.amountPennies / 100), description: s.description, bankName: s.bankName ?? '', accountHolder: s.accountHolder ?? '', jointHolderName: s.jointHolderName ?? '', files: s.files ?? [], gift: s.gift ? { donorName: s.gift.donorName, donorRelationship: s.gift.donorRelationship, donorAddress: s.gift.donorAddress ?? '', repayable: s.gift.repayable, donorAbroad: s.gift.donorAbroad, jointDonorName: s.gift.jointDonorName ?? '', files: s.gift.files ?? [] } : blank().gift, overseas: s.overseas ?? blank().overseas })));
+          setSources((j.previous.sources as Array<{ kind: string; amountPennies: number; description: string; bankName?: string | null; accountHolder?: string | null; jointHolderName?: string | null; files?: Array<{ id: string; fileName: string }>; gift: { donorName: string; donorRelationship: string; donorAddress?: string | null; repayable: boolean; donorAbroad: boolean; jointDonorName?: string | null; files?: Array<{ id: string; fileName: string }> } | null; overseas: { country: string; alreadyInUk: boolean } | null; owner?: string | null; notYetReceived?: boolean }>).map((s) => ({ ...blank(s.kind), owner: s.owner ?? '', notYetReceived: !!s.notYetReceived, giftMore: { donorCountry: (s.gift as { donorCountry?: string | null } | null)?.donorCountry ?? '', expectsShare: !!(s.gift as { expectsShare?: boolean } | null)?.expectsShare, willLiveThere: !!(s.gift as { willLiveThere?: boolean } | null)?.willLiveThere, via: (s.gift as { via?: string | null } | null)?.via ?? '', forBuyer: (s.gift as { forBuyer?: string | null } | null)?.forBuyer ?? '' }, amount: String(s.amountPennies / 100), description: s.description, bankName: s.bankName ?? '', accountHolder: s.accountHolder ?? '', jointHolderName: s.jointHolderName ?? '', jointHolderEmail: (s as { jointHolderEmail?: string | null }).jointHolderEmail ?? '', files: s.files ?? [], gift: s.gift ? { donorEmail: (s.gift as { donorEmail?: string | null }).donorEmail ?? '', donorPhone: (s.gift as { donorPhone?: string | null }).donorPhone ?? '', jointDonorEmail: (s.gift as { jointDonorEmail?: string | null }).jointDonorEmail ?? '', donorName: s.gift.donorName, donorRelationship: s.gift.donorRelationship, donorAddress: s.gift.donorAddress ?? '', repayable: s.gift.repayable, donorAbroad: s.gift.donorAbroad, jointDonorName: s.gift.jointDonorName ?? '', files: s.gift.files ?? [] } : blank().gift, overseas: s.overseas ?? blank().overseas })));
         }
       }
       if (preview) return;
@@ -130,7 +131,7 @@ export function ProofOfFundsForm({ token, preview }: { token: string; preview?: 
       if (r.ok && (connected || failed)) {
         try {
           const d = JSON.parse(localStorage.getItem(draftKey) ?? 'null');
-          if (d) { setSources(d.sources); setFullName(d.fullName); setPrice(d.price); setMortgage(d.mortgage); setCoDeclarants(d.coDeclarants ?? []); setEmail(d.email ?? ''); setPhone(d.phone ?? ''); setNote(d.note ?? ''); setDec(d.dec); setAnswers(d.answers ?? {}); }
+          if (d) { setSources((d.sources as Source[]).map((x) => { const b = blank(x.kind); return { ...b, ...x, gift: { ...b.gift, ...x.gift } }; })); setFullName(d.fullName); setPrice(d.price); setMortgage(d.mortgage); setCoDeclarants(d.coDeclarants ?? []); setEmail(d.email ?? ''); setPhone(d.phone ?? ''); setNote(d.note ?? ''); setDec(d.dec); setAnswers(d.answers ?? {}); }
         } catch { /* storage blocked: the form starts again, the connected accounts are still attached below */ }
       }
       // Every bank connected from this form is attached to its source, whichever browser it was finished in.
@@ -236,8 +237,9 @@ export function ProofOfFundsForm({ token, preview }: { token: string; preview?: 
           bankName: s.bankName.trim() || null,
           accountHolder: s.accountHolder.trim() || null,
           evidenceDocumentIds: s.files.map((f) => f.id),
-          gift: s.kind === 'gift' ? { donorName: s.gift.donorName.trim(), donorRelationship: s.gift.donorRelationship.trim(), donorAddress: s.gift.donorAddress.trim() || null, repayable: s.gift.repayable, donorAbroad: s.gift.donorAbroad, jointDonorName: s.gift.jointDonorName.trim() || null, donorEvidenceDocumentIds: s.gift.files.map((f) => f.id), donorCountry: s.gift.donorAbroad ? s.giftMore.donorCountry.trim() || null : null, expectsShare: s.giftMore.expectsShare, willLiveThere: s.giftMore.willLiveThere, via: s.giftMore.via.trim() || null, forBuyer: s.giftMore.forBuyer || null } : null,
+          gift: s.kind === 'gift' ? { donorName: s.gift.donorName.trim(), donorRelationship: s.gift.donorRelationship.trim(), donorAddress: s.gift.donorAddress.trim() || null, donorEmail: s.gift.donorEmail.trim() || null, donorPhone: s.gift.donorPhone.trim() || null, jointDonorEmail: s.gift.jointDonorName.trim() ? s.gift.jointDonorEmail.trim() || null : null, repayable: s.gift.repayable, donorAbroad: s.gift.donorAbroad, jointDonorName: s.gift.jointDonorName.trim() || null, donorEvidenceDocumentIds: s.gift.files.map((f) => f.id), donorCountry: s.gift.donorAbroad ? s.giftMore.donorCountry.trim() || null : null, expectsShare: s.giftMore.expectsShare, willLiveThere: s.giftMore.willLiveThere, via: s.giftMore.via.trim() || null, forBuyer: s.giftMore.forBuyer || null } : null,
           jointHolderName: s.kind !== 'gift' && s.kind !== 'mortgage' ? s.jointHolderName.trim() || null : null,
+          jointHolderEmail: s.kind !== 'gift' && s.kind !== 'mortgage' && s.jointHolderName.trim() ? s.jointHolderEmail.trim() || null : null,
           overseas: s.kind === 'overseas' ? { country: s.overseas.country.trim(), alreadyInUk: s.overseas.alreadyInUk } : null,
           owner: s.owner || null,
           notYetReceived: LATER.has(s.kind) ? s.notYetReceived : false,
@@ -272,19 +274,19 @@ export function ProofOfFundsForm({ token, preview }: { token: string; preview?: 
   const declaredTotal = sources.filter((s) => s.kind !== 'mortgage').reduce((n, s) => n + pennies(s.amount), 0);
   const needed = priceP ? Math.max(0, priceP - (mortgage ? pennies(mortgage) : 0)) : null;
   const shortfall = needed != null ? Math.max(0, needed - declaredTotal) : 0;
-  const canSubmit = shortfall === 0 && fullName.trim().length > 1 && sources.length > 0 && sources.every((s) => pennies(s.amount) > 0 && (s.kind !== 'gift' || (s.gift.donorName.trim() && s.gift.donorRelationship.trim())) && (s.kind !== 'overseas' || s.overseas.country.trim())) && dec.accurate && dec.noThirdPartyInterest && dec.noUndisclosedBorrowing;
+  const canSubmit = shortfall === 0 && fullName.trim().length > 1 && sources.length > 0 && sources.every((s) => pennies(s.amount) > 0 && (s.kind !== 'gift' || (s.gift.donorName.trim() && s.gift.donorRelationship.trim() && (isEmail(s.gift.donorEmail) || s.gift.donorPhone.trim().length > 7))) && (s.kind !== 'overseas' || s.overseas.country.trim())) && dec.accurate && dec.noThirdPartyInterest && dec.noUndisclosedBorrowing;
 
   return (
     <div className="pf"><style>{CSS}</style><div className="wrap">
       {obMsg && <div className={obMsg.ok ? 'ok' : 'err'} style={obMsg.ok ? { marginBottom: 12, padding: 12 } : undefined} role="status">{obMsg.text}</div>}
-      <h1>Proof of funds — {ctx.propertyAddress}</h1>
+      <h1>Proof of funds: {ctx.propertyAddress}</h1>
       <fieldset disabled={!!preview} style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
       <p className="sub">{ctx.firmName} must verify where the money for your purchase is coming from before contracts can be exchanged. This is a legal requirement on every purchase. It takes about ten minutes; you can attach photos or PDFs from your phone.</p>
-      {ctx.followUp && ctx.noteToClient && <div className="card" style={{ borderColor: '#fde68a', background: '#fffbeb' }}><b>Your conveyancer asked for a little more:</b><div style={{ marginTop: 6, whiteSpace: 'pre-wrap', fontSize: 14 }}>{ctx.noteToClient}</div></div>}
+      {ctx.followUp && ctx.noteToClient && <div className="card" style={{ borderColor: '#fde68a', background: '#fffbeb' }}><b>Further information required:</b><div style={{ marginTop: 6, whiteSpace: 'pre-wrap', fontSize: 14 }}>{ctx.noteToClient}</div></div>}
       {(ctx.queries?.length ?? 0) > 0 && (
         <div className="card" style={{ borderColor: '#c7d2fe', background: '#f5f3ff' }}>
           <b>Questions about your statements ({ctx.queries!.length})</b>
-          <div className="hint" style={{ marginBottom: 6 }}>These are routine: every purchase is checked this way. Answer in your own words and attach anything that shows it.</div>
+          <div className="hint" style={{ marginBottom: 6 }}>Please answer each question and attach supporting evidence.</div>
           {ctx.queries!.map((q, n) => (
             <div key={q.id} style={{ padding: '10px 0', borderTop: '1px solid #e0e7ff' }}>
               <div style={{ fontSize: 14 }}><b>{n + 1}.</b> {q.question}</div>
@@ -307,7 +309,7 @@ export function ProofOfFundsForm({ token, preview }: { token: string; preview?: 
             {ctx!.coBuyers!.map((n) => (
               <div className="chk" key={n}><input id={`pf-co-${n}`} type="checkbox" checked={coDeclarants.includes(n)} onChange={(e) => setCoDeclarants((cur) => (e.target.checked ? [...cur, n] : cur.filter((x) => x !== n)))} /><label htmlFor={`pf-co-${n}`} style={{ margin: 0, fontWeight: 400 }}>{n} confirms this declaration covers their money too</label></div>
             ))}
-            <div className="hint">Anyone not ticked will be sent their own form.</div>
+            <div className="hint">Each buyer not selected will receive a separate form.</div>
           </div>
         )}
         <div className="row">
@@ -325,7 +327,7 @@ export function ProofOfFundsForm({ token, preview }: { token: string; preview?: 
         return (
           <div className="card" key={i}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <b>Where the money comes from — part {i + 1}</b>
+              <b>Where the money comes from: part {i + 1}</b>
               {sources.length > 1 && <button className="btn" onClick={() => setSources((ss) => ss.filter((_, k2) => k2 !== i))}>Remove</button>}
             </div>
             <div className="row">
@@ -345,7 +347,8 @@ export function ProofOfFundsForm({ token, preview }: { token: string; preview?: 
               <>
                 <label htmlFor={`pf-joint-${i}`}>Anyone else named on this account who is not buying with you</label>
                 <input id={`pf-joint-${i}`} type="text" value={s.jointHolderName} onChange={(e) => setSources((ss) => ss.map((x, k2) => (k2 === i ? { ...x, jointHolderName: e.target.value } : x)))} placeholder="Leave blank if the account is yours alone or shared only with a co-buyer" />
-                <div className="hint">Their share of the money counts as a gift to you: they will be asked for ID and to sign to say so.</div>
+                {s.jointHolderName.trim() && <><label htmlFor={`pf-jemail-${i}`}>{s.jointHolderName.trim()}&apos;s email</label><input id={`pf-jemail-${i}`} type="email" value={s.jointHolderEmail} onChange={(e) => setSources((ss) => ss.map((x, k2) => (k2 === i ? { ...x, jointHolderEmail: e.target.value } : x)))} /></>}
+                <div className="hint">Their share is treated as a gift to you. They will need to verify their identity and sign a gift letter.</div>
               </>
             )}
             {k.gift && (
@@ -355,10 +358,16 @@ export function ProofOfFundsForm({ token, preview }: { token: string; preview?: 
                   <div><label htmlFor={`pf-rel-${i}`}>Their relationship to you</label><input id={`pf-rel-${i}`} type="text" value={s.gift.donorRelationship} onChange={(e) => setSources((ss) => ss.map((x, k2) => (k2 === i ? { ...x, gift: { ...x.gift, donorRelationship: e.target.value } } : x)))} placeholder="e.g. mother" /></div>
                 </div>
                 <label htmlFor={`pf-daddr-${i}`}>Their address</label><input id={`pf-daddr-${i}`} type="text" value={s.gift.donorAddress} onChange={(e) => setSources((ss) => ss.map((x, k2) => (k2 === i ? { ...x, gift: { ...x.gift, donorAddress: e.target.value } } : x)))} />
+                <div className="row">
+                  <div><label htmlFor={`pf-demail-${i}`}>Their email</label><input id={`pf-demail-${i}`} type="email" value={s.gift.donorEmail} onChange={(e) => setSources((ss) => ss.map((x, k2) => (k2 === i ? { ...x, gift: { ...x.gift, donorEmail: e.target.value } } : x)))} /></div>
+                  <div><label htmlFor={`pf-dphone-${i}`}>Their mobile</label><input id={`pf-dphone-${i}`} type="tel" value={s.gift.donorPhone} onChange={(e) => setSources((ss) => ss.map((x, k2) => (k2 === i ? { ...x, gift: { ...x.gift, donorPhone: e.target.value } } : x)))} /></div>
+                </div>
+                <div className="hint">We will write to {s.gift.donorName.trim() || 'them'} ourselves to check their ID. Please let them know to expect it.</div>
                 <div className="chk"><input id={`pf-repay-${i}`} type="checkbox" checked={s.gift.repayable} onChange={(e) => setSources((ss) => ss.map((x, k2) => (k2 === i ? { ...x, gift: { ...x.gift, repayable: e.target.checked } } : x)))} /><label htmlFor={`pf-repay-${i}`} style={{ margin: 0, fontWeight: 400 }}>I will have to pay this money back</label></div>
                 <label htmlFor={`pf-jdonor-${i}`}>Is the account the gift comes from in joint names? Name the other account holder</label>
                 <input id={`pf-jdonor-${i}`} type="text" value={s.gift.jointDonorName} onChange={(e) => setSources((ss) => ss.map((x, k2) => (k2 === i ? { ...x, gift: { ...x.gift, jointDonorName: e.target.value } } : x)))} placeholder="e.g. my father, if the gift comes from my parents' joint account" />
-                <div className="hint">Both account holders are giving the money, so both will be asked for ID and to sign the gift letter.</div>
+                {s.gift.jointDonorName.trim() && <><label htmlFor={`pf-jdemail-${i}`}>{s.gift.jointDonorName.trim()}&apos;s email</label><input id={`pf-jdemail-${i}`} type="email" value={s.gift.jointDonorEmail} onChange={(e) => setSources((ss) => ss.map((x, k2) => (k2 === i ? { ...x, gift: { ...x.gift, jointDonorEmail: e.target.value } } : x)))} /></>}
+                <div className="hint">Both account holders will need to verify their identity and sign the gift letter.</div>
                 <div className="chk"><input id={`pf-abroad-${i}`} type="checkbox" checked={s.gift.donorAbroad} onChange={(e) => setSources((ss) => ss.map((x, k2) => (k2 === i ? { ...x, gift: { ...x.gift, donorAbroad: e.target.checked } } : x)))} /><label htmlFor={`pf-abroad-${i}`} style={{ margin: 0, fontWeight: 400 }}>They live outside the UK</label></div>
                 {s.gift.donorAbroad && <><label htmlFor={`pf-dcountry-${i}`}>Which country they live in</label><input id={`pf-dcountry-${i}`} type="text" value={s.giftMore.donorCountry} onChange={(e) => setSources((ss) => ss.map((x, k2) => (k2 === i ? { ...x, giftMore: { ...x.giftMore, donorCountry: e.target.value } } : x)))} /></>}
                 <div className="chk"><input id={`pf-share-${i}`} type="checkbox" checked={s.giftMore.expectsShare} onChange={(e) => setSources((ss) => ss.map((x, k2) => (k2 === i ? { ...x, giftMore: { ...x.giftMore, expectsShare: e.target.checked } } : x)))} /><label htmlFor={`pf-share-${i}`} style={{ margin: 0, fontWeight: 400 }}>They expect to own part of the property</label></div>
@@ -391,9 +400,9 @@ export function ProofOfFundsForm({ token, preview }: { token: string; preview?: 
       <button className="btn" onClick={() => setSources((ss) => [...ss, blank()])}>+ Add another source of money</button>
 
       <div className="card" style={{ marginTop: 12 }}>
-        <div className="tot"><span>Purchase price</span><b>{priceP ? gbp(priceP) : '—'}</b></div>
-        <div className="tot"><span>Mortgage advance</span><b>{mortgageP ? gbp(mortgageP) : '—'}</b></div>
-        <div className="tot"><span>You need to find</span><b>{required != null ? gbp(required) : '—'}</b></div>
+        <div className="tot"><span>Purchase price</span><b>{priceP ? gbp(priceP) : '-'}</b></div>
+        <div className="tot"><span>Mortgage advance</span><b>{mortgageP ? gbp(mortgageP) : '-'}</b></div>
+        <div className="tot"><span>You need to find</span><b>{required != null ? gbp(required) : '-'}</b></div>
         <div className="tot"><span>You have declared (excluding mortgage)</span><b style={{ color: required != null && nonMortgage < required ? '#b91c1c' : '#14532d' }}>{gbp(nonMortgage)}</b></div>
         {required != null && nonMortgage < required && <div className="hint">This is {gbp(required - nonMortgage)} short of what is needed. You can still submit; your conveyancer will ask about the difference.</div>}
       </div>
@@ -403,7 +412,7 @@ export function ProofOfFundsForm({ token, preview }: { token: string; preview?: 
         <div className="chk"><input id="pf-d1" type="checkbox" checked={dec.accurate} onChange={(e) => setDec({ ...dec, accurate: e.target.checked })} /><label htmlFor="pf-d1" style={{ margin: 0, fontWeight: 400 }}>The information I have given is complete and accurate.</label></div>
         <div className="chk"><input id="pf-d2" type="checkbox" checked={dec.noThirdPartyInterest} onChange={(e) => setDec({ ...dec, noThirdPartyInterest: e.target.checked })} /><label htmlFor="pf-d2" style={{ margin: 0, fontWeight: 400 }}>No one else has an interest in this money or will have an interest in the property, except as I have stated.</label></div>
         <div className="chk"><input id="pf-d3" type="checkbox" checked={dec.noUndisclosedBorrowing} onChange={(e) => setDec({ ...dec, noUndisclosedBorrowing: e.target.checked })} /><label htmlFor="pf-d3" style={{ margin: 0, fontWeight: 400 }}>None of this money is borrowed, except as I have stated.</label></div>
-        <label htmlFor="pf-note">Anything else your conveyancer should know (optional)</label>
+        <label htmlFor="pf-note">Further information (optional)</label>
         <textarea id="pf-note" value={note} onChange={(e) => setNote(e.target.value)} />
       </div>
 

@@ -35,7 +35,7 @@ test('one of two buyers dies after exchange: the survivor is asked, completion i
 
 test('loss of capacity with and without a power of attorney; a seller\'s bankruptcy makes the trustee the seller', () => {
   const lpa = fold(purchase({ hasLender: false }), { type: 'record_party_event', event: 'capacity_lost', party: 'Asha Patel', hasAttorney: true });
-  assert.match(Object.values(lpa.issues)[0].title, /instructions from the attorney/);
+  assert.match(Object.values(lpa.issues)[0].title, /attorney to instruct/);
   const none = fold(purchase({ hasLender: false }), { type: 'record_party_event', event: 'capacity_lost', party: 'Asha Patel', hasAttorney: false });
   assert.match(Object.values(none.issues)[0].detail ?? '', /Court of Protection/);
   const sale = fold(purchase({ transactionType: 'freehold_sale', hasLender: false }), { type: 'record_party_event', event: 'bankrupt', party: 'Asha Patel' });

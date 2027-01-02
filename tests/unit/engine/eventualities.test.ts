@@ -31,7 +31,7 @@ async function toPreExchange(h: ReturnType<typeof harness>, opts: { expiry?: str
   return s;
 }
 
-test('abandonment: the client withdraws mid pre-contract — the matter closes to further commands, waits close, timers stop, corrections still allowed', async () => {
+test('abandonment: the client withdraws mid pre-contract: the matter closes to further commands, waits close, timers stop, corrections still allowed', async () => {
   const h = harness();
   await h.svc.run(TENANT, MATTER, { type: 'enrol', actor: USER, requireProofOfFunds: false, requireExchangeAuthority: false, hasLender: false, requiredSearches: ['CON29'] });
   await h.svc.requestIdCheck(TENANT, MATTER, USER);
@@ -52,7 +52,7 @@ test('abandonment: the client withdraws mid pre-contract — the matter closes t
   await h.svc.run(TENANT, MATTER, { type: 'final_bill_delivered', actor: USER, amountPennies: 0 });
   for (const p of Object.values((await h.svc.getState(TENANT, MATTER)).proposals).filter((x) => x.status === 'pending')) await h.svc.resolveDecision(TENANT, MATTER, p.eventId, USER, 'reject', 'Told them by phone');
   assert.equal((await h.store.listActiveMatters(TENANT)).length, 0, 'off the sweep once nothing is owed');
-  const c = await h.svc.run(TENANT, MATTER, { type: 'record_correction', actor: USER, aboutEventId: r.events[0].id, reason: 'Abandoned in error — the seller came back; a new matter was opened' });
+  const c = await h.svc.run(TENANT, MATTER, { type: 'record_correction', actor: USER, aboutEventId: r.events[0].id, reason: 'Abandoned in error: the seller came back; a new matter was opened' });
   assert.equal(c.events[0].type, 'correction_recorded');
   assert.equal(c.state.corrections, 1);
 });
@@ -111,7 +111,7 @@ test('dates: target dates re-planned before exchange; after exchange the contrac
   await readyContract(h);
   await h.svc.run(TENANT, MATTER, { type: 'contracts_exchanged', actor: USER, completionDate: '2026-12-11' });
   await assert.rejects(h.svc.run(TENANT, MATTER, { type: 'set_target_dates', actor: USER, targetExchangeDate: '2027-01-01' }), /contractual/);
-  const c = await h.svc.run(TENANT, MATTER, { type: 'change_completion_date', actor: USER, completionDate: '2026-12-18', reason: 'Agreed with the seller — removals' });
+  const c = await h.svc.run(TENANT, MATTER, { type: 'change_completion_date', actor: USER, completionDate: '2026-12-18', reason: 'Agreed with the seller: removals' });
   assert.equal(c.state.exchange.completionDate, '2026-12-18');
   // The seller serves a notice to complete.
   const notice = h.doc({ content: 'NOTICE TO COMPLETE under Standard Condition 6.8' }, 'NOTICE');
@@ -171,7 +171,6 @@ test('deadlines we owe: mortgage offer expiry before exchange and the 14-day SDL
   await h.svc.run(TENANT, MATTER, { type: 'priority_search_made', actor: USER, expiresAt: '2026-11-10' });
   await h.svc.run(TENANT, MATTER, { type: 'buildings_insurance_confirmed', actor: USER });
   await h.svc.run(TENANT, MATTER, { type: 'certificate_of_title_sent', actor: USER });
-  await h.svc.run(TENANT, MATTER, { type: 'funds_requested', actor: USER, fromRole: 'lender', bankDetailsId: firmId });
   await h.svc.run(TENANT, MATTER, { type: 'funds_received', actor: USER, fromRole: 'lender' });
   await h.svc.run(TENANT, MATTER, { type: 'payment_authorised', actor: USER, payeeKind: 'seller_solicitor', bankDetailsId: solId, purpose: 'completion_monies' });
   h.ports.setNow(new Date('2026-10-02T14:00:00Z'));

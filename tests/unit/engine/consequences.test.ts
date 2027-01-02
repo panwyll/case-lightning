@@ -62,8 +62,8 @@ test('the completion date moves after exchange: the statement, the lender (with 
   const { events } = decide(moving, { type: 'change_completion_date', actor: USER, completionDate: '2026-10-27', reason: 'Seller cannot vacate' }, { now: new Date('2026-10-14T10:00:00Z') });
   const titles = events.filter((e) => e.type === 'issue_raised').map((e) => (e.payload as { title: string }).title);
   assert.ok(titles.some((t) => /Completion statement: re-issue for Tuesday, 27 October 2026/.test(t)));
-  assert.ok(titles.some((t) => /Tell the lender: completion moved/.test(t)));
-  assert.ok(titles.some((t) => /Linked case: move its completion date/.test(t)));
-  const lender = events.find((e) => (e.payload as { title?: string }).title?.startsWith('Tell the lender'))!.payload as { detail: string };
+  assert.ok(titles.some((t) => /Report to lender: completion moved/.test(t)));
+  assert.ok(titles.some((t) => /Linked case: completion date to move/.test(t)));
+  const lender = events.find((e) => (e.payload as { title?: string }).title?.startsWith('Report to lender'))!.payload as { detail: string };
   assert.match(lender.detail, /advance is already with us/);
 });

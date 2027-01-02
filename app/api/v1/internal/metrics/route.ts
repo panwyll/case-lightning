@@ -77,7 +77,7 @@ export async function GET(req: NextRequest) {
   try {
     assertFeature('db');
     if (!config.internalDashboardKey) {
-      return fail(new Error('INTERNAL_DASHBOARD_KEY is not set — internal dashboard is disabled.'));
+      return fail(new Error('INTERNAL_DASHBOARD_KEY is not set, internal dashboard is disabled.'));
     }
     if (!authorize(req)) {
       return new Response(JSON.stringify({ error: 'Unauthorized' }), { status: 401, headers: { 'content-type': 'application/json' } });

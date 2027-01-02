@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { harness, TENANT, MATTER, USER } from './helpers';
 
 /**
- * Every instruction starts the same way without a button: the ID / AML check goes to the
+ * Every instruction starts the same way without a button: the ID/AML check goes to the
  * provider and, on a purchase that needs one, the proof-of-funds form goes to the client.
  * The trust level decides whether a person is asked first.
  */

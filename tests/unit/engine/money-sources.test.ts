@@ -121,7 +121,7 @@ test('money events: an incentive and a deposit paid direct; a fee dispute and a 
 test('ISAs: both bonuses at enrol, a Lifetime ISA too new, the Help to Buy claim deadline, the bonus before exchange', async () => {
   const h = harness();
   const r = await h.svc.run(TENANT, MATTER, { type: 'enrol', actor: USER, transactionType: 'freehold_purchase', hasLender: true, requiredSearches: [], shapes: ['lifetime_isa', 'help_to_buy_isa'] });
-  assert.ok(Object.values(r.state.issues).some((i) => i.title.startsWith('Both a Lifetime ISA and a Help to Buy ISA')));
+  assert.ok(Object.values(r.state.issues).some((i) => i.title.startsWith('Lifetime ISA and Help to Buy ISA')));
   let s = purchase({ shapes: ['lifetime_isa', 'help_to_buy_isa'], targetCompletionDate: '2026-12-01' });
   s = fold(s, { type: 'record_isa', isa: 'lifetime_isa', openedOn: '2026-03-01' });
   const lisa = open(s).find((i) => i.title.startsWith('Lifetime ISA open only since'))!;
@@ -129,7 +129,7 @@ test('ISAs: both bonuses at enrol, a Lifetime ISA too new, the Help to Buy claim
   s = fold(s, { type: 'record_isa', isa: 'help_to_buy_isa', closedOn: '2030-06-01' });
   assert.ok(open(s).some((i) => i.title === 'Claim the Help to Buy ISA bonus by 2030-12-01'), 'capped at 1 December 2030');
   const isaMoney = fold({ ...s, waits: [{ key: 'funds', subject: 'isa_provider', openedAt: '2026-09-20T10:00:00Z', closedAt: null, openedByEventId: 'e', closedByEventId: null, chases: [], escalatedAt: null } as never] }, { type: 'funds_received', fromRole: 'isa_provider' });
-  assert.ok(open(isaMoney).some((i) => i.title.startsWith('Help to Buy ISA bonus before exchange')));
+  assert.ok(open(isaMoney).some((i) => i.title.startsWith('Help to Buy ISA bonus: not available')));
 });
 
 test('price cut after completion: amend the SDLT return within 12 months of filing', () => {

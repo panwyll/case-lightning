@@ -39,17 +39,17 @@ export function CaseAttach({ api, matterId, onChanged }: { api: Api; matterId: s
   return (
     <span className="ca" ref={box}>
       <style>{CSS}</style>
-      <button type="button" className={`ca-b${open ? ' on' : ''}`} aria-label="Add A File Or A Call" title="Add A File Or A Call" onClick={() => { setMsg(null); setErr(null); setOpen(open ? null : 'menu'); }}><Paperclip size={16} /></button>
+      <button type="button" className={`ca-b${open ? ' on' : ''}`} aria-label="Add File Or A Call" title="Add File Or A Call" onClick={() => { setMsg(null); setErr(null); setOpen(open ? null : 'menu'); }}><Paperclip size={16} /></button>
       {open && (
         <span className="ca-pop" role="dialog" aria-label="Add To The Case">
           <b>Add To The Case</b>
           <span className="ca-row">
-            <UploadButton label="Upload A File" className="ep-btn" onFiles={async (files, progress) => {
+            <UploadButton label="Upload File" className="ep-btn" onFiles={async (files, progress) => {
               setErr(null);
               try { const r = await uploadFor(api, matterId, undefined, files, progress); done(r.text || 'Filed on the case.'); return true; }
               catch (e: unknown) { setErr(e instanceof Error ? e.message : 'The upload failed.'); return false; }
             }} />
-            <button type="button" className={`ep-btn${open === 'call' ? ' primary' : ''}`} onClick={() => { setMsg(null); setOpen(open === 'call' ? 'menu' : 'call'); }}>Record A Call</button>
+            <button type="button" className={`ep-btn${open === 'call' ? ' primary' : ''}`} onClick={() => { setMsg(null); setOpen(open === 'call' ? 'menu' : 'call'); }}>Record Call</button>
           </span>
           {open === 'call' && (
             <>

@@ -58,7 +58,7 @@ export async function maybeAdvanceStage(
         tenantId,
         matterId,
         `Stage → ${hit.stage.toLowerCase().replace(/_/g, ' ')} (automatic)`,
-        `${hit.label} — detected in email${emailSubject ? `: “${emailSubject.slice(0, 140)}”` : ''}. Drag the card back if this is wrong.`,
+        `${hit.label}: detected in email${emailSubject ? `: “${emailSubject.slice(0, 140)}”` : ''}. Drag the card back if this is wrong.`,
       ]
     ).catch(() => {});
     return hit.stage;

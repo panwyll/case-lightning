@@ -38,7 +38,7 @@ test('renderSummary keeps the deterministic flag list and options; the model onl
   const s = renderSummary('search', 'CON29 search', flags, good);
   assert.match(s, /1\. \[HIGH\] Enforcement notice registered 2024 re: rear extension \(see p\.4, 3\.7\)/);
   assert.match(s, /2\. \[LOW\] Property is in a conservation area \(see p\.2\)/);
-  assert.match(s, /Options: approve — proceed as standard/);
+  assert.match(s, /Options: approve \(proceed as standard\)/);
   assert.match(s, /Check in the source: Page 4/);
 });
 

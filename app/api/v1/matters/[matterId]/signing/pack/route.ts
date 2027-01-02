@@ -1,5 +1,6 @@
 import { assertEntitled } from '@/lib/server/plan';
-import { NextRequest } from 'next/server';
+import { NextRequest, after } from 'next/server';
+import { personAction } from '@/lib/server/engine/person-action';
 import { z } from 'zod';
 import { assertFeature } from '@/lib/server/config';
 import { requireUser } from '@/lib/server/session';
@@ -20,7 +21,7 @@ export async function POST(_req: NextRequest, { params }: { params: Promise<{ ma
     await assertEntitled(user.tenantId);
     const { matterId } = z.object({ matterId: z.string().uuid() }).parse(await params);
     await assertMatterAccess(user, matterId);
-    const r = await engine().sendSigningPack(user.tenantId, matterId);
+    const r = await personAction({ tenantId: user.tenantId, matterId, userId: user.userId, title: 'Send Signing Pack' }, (work) => after(work), () => engine().sendSigningPack(user.tenantId, matterId));
     return ok({ ok: true, signing: r.state.signing });
   } catch (error) {
     return fail(error);

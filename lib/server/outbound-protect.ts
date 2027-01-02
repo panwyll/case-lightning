@@ -6,6 +6,7 @@
  */
 import { generatePassword } from './pdf-lock';
 import { clientComms } from './comms/adapters';
+import { sendNow } from './comms/outbound-hold';
 
 export interface ProtectedBundle { fileName: string; buffer: Buffer; contentType: string; password: string; inside: string[] }
 
@@ -20,5 +21,5 @@ export async function protectFiles(files: Array<{ fileName: string; buffer: Buff
 
 /** Tell the client the password, on a different channel from the file. Throws when there is no channel; the caller holds the send. */
 export async function sendFilePassword(tenantId: string, matterId: string, bundle: ProtectedBundle): Promise<{ channel: string; messageId: string | null }> {
-  return clientComms().sendStatusUpdate({ tenantId, matterId, template: 'file_password', context: { fileName: bundle.fileName, password: bundle.password, inside: bundle.inside.join(', ') } });
+  return sendNow(() => clientComms().sendStatusUpdate({ tenantId, matterId, template: 'file_password', context: { fileName: bundle.fileName, password: bundle.password, inside: bundle.inside.join(', ') } }));
 }

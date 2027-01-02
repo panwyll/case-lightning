@@ -1,4 +1,5 @@
-import { NextRequest } from 'next/server';
+import { NextRequest, after } from 'next/server';
+import { personAction } from '@/lib/server/engine/person-action';
 import { z } from 'zod';
 import { assertFeature } from '@/lib/server/config';
 import { requireUser } from '@/lib/server/session';
@@ -18,7 +19,7 @@ export async function POST(_req: NextRequest, { params }: { params: Promise<{ ma
     requireWriter(user);
     const { matterId, messageId } = z.object({ matterId: z.string().uuid(), messageId: z.string().uuid() }).parse(await params);
     await assertMatterAccess(user, matterId);
-    return ok(await resendClientMessage(user.tenantId, matterId, messageId, user.userId));
+    return ok(await personAction({ tenantId: user.tenantId, matterId, userId: user.userId, title: 'Resend Message' }, (work) => after(work), () => resendClientMessage(user.tenantId, matterId, messageId, user.userId)));
   } catch (error) {
     return fail(error);
   }

@@ -100,8 +100,8 @@ export const CASELOAD_CSS = `
 export function House({ band, size = 30, title, untracked = false }: { band: HealthBand; size?: number; title?: string; untracked?: boolean }) {
   if (untracked) {
     return (
-      <svg width={size} height={size} viewBox="0 0 24 24" role="img" aria-label={`${title ? `${title} — ` : ''}not tracked yet`}>
-        {title ? <title>{`${title} — not tracked by CONVEYi yet`}</title> : null}
+      <svg width={size} height={size} viewBox="0 0 24 24" role="img" aria-label={`${title ? `${title}: ` : ''}not tracked yet`}>
+        {title ? <title>{`${title}: not tracked by CONVEYi yet`}</title> : null}
         <path d="M1.6 9.6 L12 1.6 L22.4 9.6 Z" fill="none" stroke="#94a3b8" strokeWidth="1" strokeDasharray="2 1.6" strokeLinejoin="round" />
         <rect x="4" y="9.6" width="16" height="11.4" fill="none" stroke="#94a3b8" strokeWidth="1" strokeDasharray="2 1.6" />
       </svg>
@@ -109,8 +109,8 @@ export function House({ band, size = 30, title, untracked = false }: { band: Hea
   }
   const c = COLOUR[band];
   return (
-    <svg width={size} height={size} viewBox="0 0 24 24" role="img" aria-label={`${title ? `${title} — ` : ''}${HEALTH_LABEL[band]}`}>
-      {title ? <title>{`${title} — ${HEALTH_LABEL[band]}`}</title> : null}
+    <svg width={size} height={size} viewBox="0 0 24 24" role="img" aria-label={`${title ? `${title}: ` : ''}${HEALTH_LABEL[band]}`}>
+      {title ? <title>{`${title}: ${HEALTH_LABEL[band]}`}</title> : null}
       <ellipse cx="12" cy="22.3" rx="9" ry="1.1" fill="#0f172a" opacity=".12" />
       <rect x="15.2" y="3.4" width="2.4" height="4.4" rx=".4" fill={c.line} />
       <rect x="4.3" y="10" width="15.4" height="11.6" rx="1.2" fill={c.wall} stroke={c.line} strokeWidth=".9" />
@@ -189,7 +189,7 @@ export function CaseloadMap({ rows, rollup, onOpen, title, actions, corner, comp
       onMouseEnter={(e) => setTip({ t, x: e.clientX, y: e.clientY })}
       onMouseMove={(e) => setTip({ t, x: e.clientX, y: e.clientY })}
       onMouseLeave={() => setTip(null)}
-      aria-label={`${t.propertyAddress ?? t.matterRef ?? 'Case'} — ${HEALTH_LABEL[t.health.band]}`}
+      aria-label={`${t.propertyAddress ?? t.matterRef ?? 'Case'}: ${HEALTH_LABEL[t.health.band]}`}
     >
       <House band={t.health.band} size={Math.max(6, Math.round(28 * zoom))} />
     </button>

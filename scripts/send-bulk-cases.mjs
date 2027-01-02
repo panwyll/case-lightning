@@ -112,67 +112,67 @@ const para = (...l) => l.join('\n\n');
 // --- email stage templates (ordered lifecycle) ---
 const STAGES = [
   (c) => ({
-    persona: `${c.agentRep} — ${c.agent}`,
+    persona: `${c.agentRep}: ${c.agent}`,
     local: localPart(c.agent),
-    subject: `Sale agreed — ${c.address}`,
+    subject: `Sale agreed: ${c.address}`,
     body: para(`Dear ${c.buyer},`,
       `Your offer of ${c.price} on ${c.address} has been accepted. Memorandum of sale issued to all parties. The property is ${c.tenure}.`,
       `Your solicitor: ${c.bSol}. Vendor's solicitor: ${c.sSol}.`,
       `Kind regards,\n${c.agentRep}\n${c.agent}`),
   }),
   (c) => ({
-    persona: `${c.bSolRep} — ${c.bSol}`,
+    persona: `${c.bSolRep}: ${c.bSol}`,
     local: localPart(c.bSol),
-    subject: `We're now acting for you — ${c.address} [Ref ${c.ref}]`,
+    subject: `We're now acting for you: ${c.address} [Ref ${c.ref}]`,
     body: para(`Dear ${c.buyer},`,
       `Thank you for instructing ${c.bSol} on your purchase of ${c.address}. Matter reference ${c.ref}.`,
       `Next we'll request the contract pack, order searches, and carry out ID checks. We'll need the £350 search fee on account and confirmation of how you're funding the ${c.deposit} deposit.`,
       `Kind regards,\n${c.bSolRep}\n${c.bSol}`),
   }),
   (c) => ({
-    persona: `${c.brokerRep} — ${c.broker}`,
+    persona: `${c.brokerRep}: ${c.broker}`,
     local: localPart(c.broker),
-    subject: `Mortgage offer received — ${c.lender}, ${c.address}`,
+    subject: `Mortgage offer received: ${c.lender}, ${c.address}`,
     body: para(`Hi ${c.buyer},`,
       `${c.lender} has issued your formal mortgage offer. The valuation came back at the full purchase price of ${c.price}. The offer is valid for 6 months; a copy has gone to ${c.bSol}.`,
       `Best,\n${c.brokerRep}\n${c.broker}`),
   }),
   (c) => ({
-    persona: `${c.sSolRep} — ${c.sSol} (vendor)`,
+    persona: `${c.sSolRep}: ${c.sSol} (vendor)`,
     local: localPart(c.sSol),
-    subject: `Draft contract pack — ${c.address}`,
+    subject: `Draft contract pack: ${c.address}`,
     body: para(`Dear Sirs,`,
       `We act for the vendor. Enclosed: draft contract, office copy entries, TA6 Property Information Form, TA10 Fittings & Contents, and EPC. The property is sold ${c.tenure} with vacant possession.`,
       `Yours faithfully,\n${c.sSolRep}\n${c.sSol}`),
   }),
   (c) => ({
-    persona: `${c.surveyorRep} — ${c.surveyor}`,
+    persona: `${c.surveyorRep}: ${c.surveyor}`,
     local: localPart(c.surveyor),
-    subject: `RICS HomeBuyer Report — ${c.address}`,
+    subject: `RICS HomeBuyer Report: ${c.address}`,
     body: para(`Dear ${c.buyer},`,
       `Your Level 2 survey for ${c.address} is attached. The property is generally sound for its age. Items to note: minor damp to a ground-floor wall (condition rating 3) and some perished pointing to the chimney (rating 2). Nothing that should stop you proceeding.`,
       `Regards,\n${c.surveyorRep}\n${c.surveyor}`),
   }),
   (c) => ({
-    persona: `${c.bSolRep} — ${c.bSol}`,
+    persona: `${c.bSolRep}: ${c.bSol}`,
     local: localPart(c.bSol),
-    subject: `RE: Searches back — enquiries raised [Ref ${c.ref}]`,
+    subject: `RE: Searches back: enquiries raised [Ref ${c.ref}]`,
     body: para(`Dear ${c.buyer},`,
       `Search results for ${c.address} are in: local authority clear, mains water & drainage connected, environmental low risk. Following your survey we've raised enquiries with the vendor's solicitor about the damp and the last gas safety check. Nothing for you to do yet.`,
       `Kind regards,\n${c.bSolRep}\n${c.bSol}`),
   }),
   (c) => ({
-    persona: `${c.bSolRep} — ${c.bSol}`,
+    persona: `${c.bSolRep}: ${c.bSol}`,
     local: localPart(c.bSol),
-    subject: `Ready to exchange — completion date [Ref ${c.ref}]`,
+    subject: `Ready to exchange: completion date [Ref ${c.ref}]`,
     body: para(`Dear ${c.buyer},`,
       `We can now exchange contracts on ${c.address}. We need your signed contract and TR1, the ${c.deposit} deposit in cleared funds, and confirmation of the proposed completion date. On exchange the agreement becomes legally binding.`,
       `Kind regards,\n${c.bSolRep}\n${c.bSol}`),
   }),
   (c) => ({
-    persona: `${c.bSolRep} — ${c.bSol}`,
+    persona: `${c.bSolRep}: ${c.bSol}`,
     local: localPart(c.bSol),
-    subject: `Completion confirmed — keys released! [Ref ${c.ref}]`,
+    subject: `Completion confirmed: keys released! [Ref ${c.ref}]`,
     body: para(`Dear ${c.buyer},`,
       `Completion of ${c.address} has taken place. Funds sent and receipt confirmed; keys released to you at the agent's office. We'll deal with SDLT and Land Registry on your behalf. Congratulations!`,
       `Warm regards,\n${c.bSolRep}\n${c.bSol}`),
@@ -220,9 +220,9 @@ for (const m of messages) {
     const { data, error } = await resend.emails.send({
       from, to: TO, subject: m.subject, html: toHtml(m.body), text: m.body,
     });
-    if (error) { failed++; console.error(`✗ [${m.ref}] ${m.subject} — ${JSON.stringify(error)}`); }
+    if (error) { failed++; console.error(`✗ [${m.ref}] ${m.subject}: ${JSON.stringify(error)}`); }
     else { sent++; if (sent % 10 === 0) console.log(`  …${sent} sent`); }
-  } catch (err) { failed++; console.error(`✗ [${m.ref}] ${m.subject} — ${err?.message || err}`); }
+  } catch (err) { failed++; console.error(`✗ [${m.ref}] ${m.subject}: ${err?.message || err}`); }
   await sleep(DELAY);
 }
 

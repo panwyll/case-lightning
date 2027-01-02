@@ -1,6 +1,7 @@
 'use client';
 import { useEffect, useRef, useState } from 'react';
 import { Minus, Plus } from '@/app/shared/icons';
+import { scrollWithin } from '@/app/shared/scroll-within';
 
 /**
  * A PDF drawn page by page with pdf.js, so a quoted line can be found in the text layer and
@@ -149,7 +150,7 @@ export function PdfView({ url, page, quote, quotes, quoteIndex = 0, onFound }: {
     if (!el) return;
     const scroller = host.current?.closest('.dp-srcbody') as HTMLElement | null;
     if (scroller) scroller.scrollTo({ top: el.offsetTop + (y ?? 0) * zoom - 80, behavior: 'smooth' });
-    else el.scrollIntoView({ block: 'start' });
+    else scrollWithin(el);
   };
 
   if (failed) return <iframe className="dp-frame" title="Source document" src={`${url}#page=${page ?? 1}&view=FitH`} />;
@@ -193,7 +194,7 @@ export const PDF_CSS = `
 .pdfv{display:grid;gap:10px;padding:8px;position:relative;justify-content:start}
 .pdfv.pan{cursor:grab}
 .pdfv.pan:active{cursor:grabbing}
-.pdfv-zoom{position:sticky;top:6px;left:6px;z-index:5;justify-self:start;display:inline-flex;align-items:center;background:#fff;border:1px solid #e2e8f0;border-radius:9px;box-shadow:0 4px 14px rgba(15,23,42,.12);overflow:hidden;margin-bottom:-38px}
+.pdfv-zoom{position:sticky;bottom:6px;left:6px;order:99;z-index:5;justify-self:start;display:inline-flex;align-items:center;background:#fff;border:1px solid #e2e8f0;border-radius:9px;box-shadow:0 4px 14px rgba(15,23,42,.12);overflow:hidden;margin-bottom:-38px}
 .pdfv-zoom button{border:0;background:#fff;color:#334155;height:30px;min-width:30px;padding:0 6px;display:inline-flex;align-items:center;justify-content:center;cursor:pointer;font:inherit;font-size:12px;font-weight:700}
 .pdfv-zoom button:hover:not(:disabled){background:#f5f3ff;color:#5A27E0}
 .pdfv-zoom button:disabled{color:#cbd5e1;cursor:default}

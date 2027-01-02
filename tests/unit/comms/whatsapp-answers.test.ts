@@ -59,7 +59,7 @@ test('what is waiting on them: their portal\'s to-do list, with the portal link,
   assert.match(reply, /Identity Check/);
   assert.match(reply, /Proof Of Funds/);
   assert.match(reply, /portal\/abc/);
-  assert.match(reply, /automatic reply/);
+  assert.match(reply, /automated reply/);
   assert.doesNotMatch(reply, /will reply/);
 });
 
@@ -71,7 +71,7 @@ test('where things are and how long: typical times, never a promised exchange da
   assert.match(status, /stage/);
   const timing = answerClient('timing', ctx(state, now))!;
   assert.match(timing, /usually|typical/i);
-  assert.match(timing, /not promises/);
+  assert.match(timing, /estimates/);
   assert.doesNotMatch(timing, /you will exchange on|completion is on/i);
 });
 
@@ -182,9 +182,9 @@ test('the portal link and when we chase next are answered by the line itself', a
   const state = await h.svc.getState(TENANT, MATTER);
   const portal = answerClient('portal', ctx(state, now))!;
   assert.match(portal, /portal\/abc/);
-  assert.match(portal, /automatic reply/);
+  assert.match(portal, /automated reply/);
   const chase = answerClient('chasing', ctx(state, now, { chasing: [{ who: "the seller's solicitor", what: 'Replies to our enquiries', next: '2099-03-02', chasesSent: 2 }] }))!;
   assert.match(chase, /Replies to our enquiries, from the seller's solicitor: we chase on 2 March/);
   assert.match(chase, /chased 2 times/);
-  assert.match(answerClient('chasing', ctx(state, now, { chasing: [] }))!, /nobody to chase/);
+  assert.match(answerClient('chasing', ctx(state, now, { chasing: [] }))!, /not waiting for a response/);
 });

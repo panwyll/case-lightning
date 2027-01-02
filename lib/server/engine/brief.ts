@@ -141,7 +141,7 @@ export function caseBrief(s: MatterState, now: Date = new Date(), cal: WorkingCa
     health: { band: health.band, headline: health.reasons[0]?.headline ?? null },
     workstreams: workstreams(s, now).map((w) => ({ id: w.id, label: w.label, status: w.status, detail: w.detail })),
     waiting,
-    away: activeAvailability(s, now).map((w) => ({ who: w.party === 'client' ? 'you' : w.party === 'seller_side' ? "the seller's side" : w.party === 'agent' ? 'the estate agent' : 'your lender', from: w.from, until: w.until })),
+    away: activeAvailability(s, now).map((w) => ({ who: w.party === 'client' ? 'you' : w.party === 'seller_side' ? "the seller's side" : w.party === 'agent' ? 'the estate agent' : w.party === 'broker' ? 'your mortgage broker' : 'your lender', from: w.from, until: w.until })),
     context: openIssues(s).filter((i) => ISSUE_KIND_SPEC[i.kind]?.context).map((i) => ({ kind: i.kind, label: ISSUE_KIND_SPEC[i.kind]?.label ?? i.kind, title: i.title.replace(/\s*\[[a-z-]+:[^\]]*\]/g, '').trim() })),
     issues: openIssues(s).filter((i) => !ISSUE_KIND_SPEC[i.kind]?.context).map((i) => ({ id: i.id, kind: i.kind, label: ISSUE_KIND_SPEC[i.kind]?.label ?? i.kind, title: i.title, gate: i.gate, severity: i.severity, clientToldAt: i.clientToldAt ?? null })),
     decisionsPending: pendingDecisions(s).filter((d) => d.kind !== 'auto_clear').map((d) => ({ kind: d.kind, subject: d.subject })),
@@ -166,13 +166,13 @@ export function caseBrief(s: MatterState, now: Date = new Date(), cal: WorkingCa
  */
 export function renderForDrafting(b: CaseBrief): string {
   const L: string[] = [];
-  L.push(`CASE STATE (from the conveyancing engine — these are facts, use them instead of guessing):`);
+  L.push(`CASE STATE (from the conveyancing engine: these are facts, use them instead of guessing):`);
   L.push(`- ${b.transactionLabel}, ${b.lifecycleLabel.toLowerCase()}, day ${b.dayOfCase}.`);
   L.push(`- Workstreams: ${b.workstreams.filter((w) => w.status !== 'not_applicable').map((w) => `${w.label} ${w.status === 'under_review' ? 'with us to check' : w.status.replace(/_/g, ' ')}`).join('; ')}.`);
   if (b.waiting.length) {
     L.push(`- Outstanding with others:`);
     for (const w of b.waiting) {
-      L.push(`    · ${w.detail} — with ${w.who}, ${w.sinceWorkingDays} working days, ${w.chasesSent} chase${w.chasesSent === 1 ? '' : 's'} sent${w.escalated ? ', ESCALATED' : ''}.`);
+      L.push(`    · ${w.detail}: with ${w.who}, ${w.sinceWorkingDays} working days, ${w.chasesSent} chase${w.chasesSent === 1 ? '' : 's'} sent${w.escalated ? ', ESCALATED' : ''}.`);
     }
   } else L.push('- Nothing is outstanding with a third party.');
   if (b.context.length) {
@@ -183,7 +183,7 @@ export function renderForDrafting(b: CaseBrief): string {
     L.push(`- Open issues:`);
     for (const i of b.issues) L.push(`    · ${i.id} ${i.label}: ${i.title} (${i.gate === 'none' ? 'holds nothing' : `holds ${i.gate}`}, ${i.severity}).${i.clientToldAt ? ` ALREADY TOLD THE CLIENT on ${i.clientToldAt.slice(0, 16).replace('T', ' ')}: do not explain it again as news; if they ask for an update or about it, one line that it is still open and what we are doing.` : ''}`);
   }
-  if (b.decisionsPending.length) L.push(`- Internal (never tell the client) — waiting on a decision from us: ${b.decisionsPending.map((d) => d.kind.replace(/_/g, ' ')).join(', ')}.`);
+  if (b.decisionsPending.length) L.push(`- Internal (never tell the client): waiting on a decision from us: ${b.decisionsPending.map((d) => d.kind.replace(/_/g, ' ')).join(', ')}.`);
   const m = b.milestones;
   const dates = [m.exchangedAt && `exchanged ${m.exchangedAt.slice(0, 10)}`, m.completionDate && `completion ${m.completionDate}`, !m.exchangedAt && m.targetExchangeDate && `target exchange ${m.targetExchangeDate}`, m.reportOnTitleSentAt && `report on title sent ${m.reportOnTitleSentAt.slice(0, 10)}`].filter(Boolean);
   if (dates.length) L.push(`- Dates: ${dates.join('; ')}.`);
@@ -221,7 +221,7 @@ export function clientStatusAnswer(b: CaseBrief, now: Date = new Date()): Client
   if (b.issues.some((i) => i.severity === 'critical')) return { canAnswer: false, reason: 'a critical issue is open' };
   if (b.decisionsPending.some((d) => d.kind === 'bank_details')) return { canAnswer: false, reason: 'a payment hard stop is open' };
   if (b.health.band === 'critical' || b.health.band === 'blocked') return { canAnswer: false, reason: `the case reads ${b.health.band}` };
-  if (b.milestones.completedAt) return { canAnswer: false, reason: 'the matter has completed — say so personally' };
+  if (b.milestones.completedAt) return { canAnswer: false, reason: 'the matter has completed: say so personally' };
 
   const facts: string[] = [];
   const parts: string[] = [];

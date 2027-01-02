@@ -48,6 +48,10 @@ export function useEngine(matterId: string, api: Api, onChanged?: () => void, op
 
   useEffect(() => {
     void load();
+    // Something taken back from Activity: the case is shown as it was before it.
+    const on = () => void load();
+    window.addEventListener('conveyi:undone', on);
+    return () => window.removeEventListener('conveyi:undone', on);
   }, [load]);
 
   // A confirmation is read once and goes; a warning lingers a little longer; an error stays until the next action.

@@ -35,7 +35,7 @@ export async function reviewRule(tenantId: string, userId: string, ruleId: strin
 /** The proposed changes as a brief a developer can build from: current behaviour, the firm's proposal, and where the code lives. */
 export function proposalsMarkdown(firm: string, rules: ReviewedRule[], now = new Date()): string {
   const changes = rules.filter((r) => r.status === 'change_proposed');
-  const L: string[] = [`# Proposed playbook changes — ${firm}`, '', `Exported ${now.toISOString().slice(0, 10)}. ${changes.length} proposed change${changes.length === 1 ? '' : 's'} of ${rules.length} rules; ${rules.filter((r) => r.status === 'approved').length} approved as they stand.`, '', 'Each section is one rule: what the system does now, what the firm wants instead, and the code that implements it. Rule ids are stable (lib/server/engine/playbook.ts).', ''];
+  const L: string[] = [`# Proposed playbook changes: ${firm}`, '', `Exported ${now.toISOString().slice(0, 10)}. ${changes.length} proposed change${changes.length === 1 ? '' : 's'} of ${rules.length} rules; ${rules.filter((r) => r.status === 'approved').length} approved as they stand.`, '', 'Each section is one rule: what the system does now, what the firm wants instead, and the code that implements it. Rule ids are stable (lib/server/engine/playbook.ts).', ''];
   for (const r of changes) {
     L.push(`## ${r.signal} \`${r.id}\``, '', `**Source:** ${SOURCE_LABEL[r.source]} · **Stage:** ${r.stage}`, '', '**Current behaviour**', '', `- Detects: ${r.detects}`);
     if (r.from) L.push(`- From: ${r.from}`);

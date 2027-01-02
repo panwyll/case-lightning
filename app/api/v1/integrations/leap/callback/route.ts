@@ -25,7 +25,7 @@ export async function GET(req: NextRequest) {
     const st = JSON.parse(decryptSecret(raw)) as { state: string; verifier: string; tenantId: string; userId: string; at: number };
     const q = req.nextUrl.searchParams;
     if (q.get('error')) return fail(Object.assign(new Error(`LEAP refused the connection: ${q.get('error_description') ?? q.get('error')}`), { status: 400 }));
-    if (q.get('state') !== st.state || st.tenantId !== user.tenantId || Date.now() - st.at > 600_000) return fail(Object.assign(new Error('LEAP connection state mismatch — start again.'), { status: 400 }));
+    if (q.get('state') !== st.state || st.tenantId !== user.tenantId || Date.now() - st.at > 600_000) return fail(Object.assign(new Error('LEAP connection state mismatch. Start again.'), { status: 400 }));
     const code = q.get('code');
     if (!code) return fail(Object.assign(new Error('No authorization code from LEAP.'), { status: 400 }));
 

@@ -38,13 +38,15 @@ import { buildCompletionStatement } from './completion-statement';
 import { createHash } from 'node:crypto';
 import { clientCopy, gapsReason } from './client-copy';
 import { providerName } from './provider-name';
-import { idRequestMessage } from './id-request';
+import { idRequestMessage, personName, thirdPartyOf } from './id-request';
 import { OutboundHeldError } from './outbound-rules';
 import { caseBrief } from './brief';
+import { reviewLetters, type SettledPoint } from './review-sheet';
 import { decide, assertCanSendReport, reportReady, reportDraftProblem, taxQuestionsKind, type Command } from './machine';
 import { profileOf } from './transactions';
 import { SHAPE_SPEC } from './shapes';
-import { applyEvent, project } from './projection';
+import { applyEvent, project, rewrites } from './projection';
+import { undoRefusal } from './undo';
 import { deferral, outsideDeferral } from './defer';
 
 /** A known state with later events applied (a copy; the known state is untouched). */
@@ -72,7 +74,6 @@ export const ACKNOWLEDGE: Partial<Record<EventType, { recipient: 'seller_solicit
   specialist_report_received: { recipient: 'client', what: 'the specialist report' },
   property_forms_received: { recipient: 'client', what: 'your completed property forms' },
   proof_of_funds_submitted: { recipient: 'client', what: 'your proof-of-funds form' },
-  mortgage_offer_received: { recipient: 'client', what: 'your mortgage offer' },
 };
 /** One acknowledgement per party per delivery, not one per attachment. */
 const ACK_WINDOW_MS = 4 * 60 * 60 * 1000;
@@ -80,6 +81,8 @@ import type { EventStore } from './store';
 import { evaluateSearch, evaluateEnquiryReply, evaluateMortgageOffer, evaluateLease, evaluateTitle, evaluateIdCheck } from './rules';
 import { describeIdDocument, reviewIdDocument } from './id-document';
 import { declarationPdf } from './declaration-pdf';
+import { contractPack, packContext, packFiles, packIncludes, packMissing, packProblem, type PackItem } from './contract-pack';
+import { depositAsked, draftTransferGaps, draftTransferProblem, draftTransferText } from './draft-transfer';
 import { evaluateProofOfFunds, factsFromSubmission, renderDeclaration, reviewTransactions, type EvidenceDocument, type ProofOfFundsSubmission, type StatementFacts } from './proof-of-funds';
 import type { Flag as PofFlag } from './types';
 import { deedJob } from './deed-jobs';
@@ -98,7 +101,7 @@ import { FOLLOW_UP_PARTY, PARTY_LABEL, whoNeedsToHear } from './recipients';
 const fileNameForClient = (doc: DocumentRef | null, id: string): string => (doc?.docType === 'REPORT_ON_TITLE_DRAFT' || doc?.docType === 'REPORT_ON_TITLE' ? 'Report on title.docx' : (doc?.fileName ?? `Document ${id.slice(0, 8)}`).replace(/\.txt$/i, '.docx'));
 const weActFor = (s: MatterState): string => { const side = profileOf(s.transactionType).side; return side === 'seller' ? 'the seller' : side === 'owner' ? 'the owner (a remortgage or transfer)' : 'the buyer'; };
 /** A party, as the client would read it in a reply. */
-const PARTY_WORDS: Record<MessageParty, string> = { client: 'you', seller_solicitor: "the other side's solicitor", estate_agent: 'the estate agent', lender: 'the lender', managing_agent: 'the managing agent' };
+const PARTY_WORDS: Record<MessageParty, string> = { client: 'you', seller_solicitor: "the other side's solicitor", estate_agent: 'the estate agent', lender: 'the lender', broker: 'your mortgage broker', managing_agent: 'the managing agent' };
 import type { MessageOverride } from './ports';
 import { accessEnquiry, evidenceEnquiry, sortLegalPoints, surveyAdvice, surveyContext, surveyEnquiries, surveyNeedsAdvice, templateAdvice } from './survey-review';
 import type { SurveyFacts } from './types';
@@ -107,7 +110,7 @@ import { EXPECTATION_KEYS } from './types';
 import { expectationDue, FORMS_ISSUE_PREFIX } from './machine';
 const ARRIVAL_ISSUES = new Set<string>(['survey_report_outstanding', 'mortgage_offer_outstanding', 'search_delayed', 'freeholder_info_outstanding']);
 import type { IssueKind } from './issues';
-import { issueSteps, ISSUE_KIND_SPEC } from './issues';
+import { asksIfProceeding, issueSteps, SELLERS_LENDER, ISSUE_KIND_SPEC } from './issues';
 import { sendHow, sendHowOf, withSendHow } from '../comms/send-how';
 
 export interface RunResult {
@@ -126,9 +129,10 @@ export interface RunResult {
 /** Source-of-funds issues still open (what a further proof-of-funds round must answer). */
 export const openFundsIssues = (s: MatterState) => Object.values(s.issues).filter((i) => i.kind === 'source_of_funds' && (i.status === 'open' || i.status === 'negotiating') && !i.title.startsWith('Money still to arrive'));
 
-export interface FirstRequest { to: 'seller_solicitor' | 'lender' | 'estate_agent' | 'managing_agent' | 'client'; template: string; /** Who is asked when we act for the seller, when that is someone else. */ sellerTo?: 'managing_agent'; buyerOnly?: boolean; optional?: boolean }
+export interface FirstRequest { to: 'seller_solicitor' | 'lender' | 'estate_agent' | 'managing_agent' | 'client'; template: string; /** Who is asked when we act for the seller, when that is someone else. */ sellerTo?: 'managing_agent'; buyerOnly?: boolean; sellerOnly?: boolean; optional?: boolean }
 export const FIRST_REQUESTS: Partial<Record<EventType, FirstRequest>> = {
   contract_pack_requested: { to: 'seller_solicitor', template: 'request_contract_pack' },
+  completion_information_requested: { to: 'seller_solicitor', template: 'request_completion_information', buyerOnly: true },
   signed_transfer_requested: { to: 'seller_solicitor', template: 'request_signed_transfer', buyerOnly: true },
   management_pack_requested: { to: 'seller_solicitor', template: 'request_management_pack', sellerTo: 'managing_agent' },
   redemption_statement_requested: { to: 'lender', template: 'request_redemption_statement' },
@@ -138,45 +142,46 @@ export const FIRST_REQUESTS: Partial<Record<EventType, FirstRequest>> = {
   undertaking_discharged: { to: 'seller_solicitor', template: 'undertaking_discharged' },
   completion_statement_generated: { to: 'client', template: 'completion_statement' },
   contracts_exchanged: { to: 'estate_agent', template: 'exchanged_agent', optional: true },
-  completion_confirmed: { to: 'estate_agent', template: 'completed_agent', optional: true },
+  // The keys are the seller's to release, so it is the seller's solicitor who tells the agent.
+  completion_confirmed: { to: 'estate_agent', template: 'completed_agent', sellerOnly: true, optional: true },
 };
 
 /** Phase junctions the client hears about (a progress update), by the stage the case moves into. The flowchart shows the same. */
 export const PHASE_DONE: Record<string, Partial<Record<'buyer' | 'seller' | 'owner', { done: string; line: string }>>> = {
   // Entering pre-contract already tells them (searches ordered), as does the report going out: only this junction is news on its own.
   contract_review: {
-    buyer: { done: 'investigations complete', line: 'The searches are back and our enquiries of the seller\'s solicitor are answered: the investigation of the property is complete.' },
-    seller: { done: "the buyer's enquiries answered", line: "The buyer's solicitor's enquiries on the property are answered: their side of the paperwork is settled." },
-    owner: { done: 'checks on the property complete', line: 'The title and the searches are back and checked: the investigation of the property is complete.' },
+    buyer: { done: 'investigations complete', line: 'We have received and reviewed the searches and the replies to our enquiries. Our investigation of the property is complete.' },
+    seller: { done: "the buyer's enquiries answered", line: "The buyer's solicitor's enquiries have been answered." },
+    owner: { done: 'checks on the property complete', line: 'We have reviewed the title and the searches. Our investigation of the property is complete.' },
   },
 };
 /** What happens next, by the stage the case is in and whose side we act for: one sentence in the client's update. */
 const STAGE_NEXT: Record<'buyer' | 'seller' | 'owner', Record<string, string>> = {
   buyer: {
-    instruction: 'Once your checks are through we get the contract papers and the searches under way.',
-    pre_contract: 'Once the contract papers and the search results are in, we raise our enquiries with the seller\'s solicitor and report to you before exchange.',
-    contract_review: 'Next we send you our report on title. Once you have read it, and the deposit is with us, we can exchange.',
-    pre_exchange: 'When you have read the report and are ready, and the deposit is with us, we can exchange.',
+    instruction: 'Once your identity and source-of-funds checks are complete, we will obtain the contract papers and order the searches.',
+    pre_contract: 'Once we have the contract papers and search results, we will raise enquiries with the seller\'s solicitor and report to you before exchange.',
+    contract_review: 'We will now send you our report on title. We can exchange contracts once you have read it and we hold your deposit.',
+    pre_exchange: 'We can exchange contracts once you have read the report and authorised exchange, and we hold your deposit.',
   },
   seller: {
-    instruction: "Once your checks are through and your property forms are back, we send the contract papers to the buyer's solicitor.",
-    pre_contract: "The buyer's solicitor now does their searches and sends us their enquiries; we answer them, with your help where we need it.",
-    contract_review: "Once the buyer's solicitor is happy with the replies and you have signed the contract, we can look at exchanging.",
-    pre_exchange: 'When you have signed the contract and the buyer is ready, we can exchange.',
+    instruction: "Once your identity check is complete and we have your property forms, we will send the contract papers to the buyer's solicitor.",
+    pre_contract: "The buyer's solicitor will now carry out searches and raise enquiries. We will contact you where we need information to answer them.",
+    contract_review: "We can exchange contracts once the buyer's solicitor has accepted the replies and you have signed the contract.",
+    pre_exchange: 'We can exchange contracts once you have signed the contract and the buyer is ready.',
   },
   owner: {
-    instruction: 'Once your checks are through and the searches the lender needs are back, we report to the lender and send you the mortgage deed to sign.',
-    pre_contract: 'Once the title and the searches are in and checked, we report to the lender and send you the mortgage deed to sign.',
-    contract_review: 'Next we report to the lender and send you the mortgage deed to sign.',
+    instruction: 'Once your identity check and the searches your lender requires are complete, we will report to the lender and send you the mortgage deed to sign.',
+    pre_contract: 'Once we have reviewed the title and the searches, we will report to the lender and send you the mortgage deed to sign.',
+    contract_review: 'We will now report to the lender and send you the mortgage deed to sign.',
   },
 };
 
 /** A transfer or a deed on its own has no lender's report and often no mortgage deed: what comes next, in its own words. */
 function ownerNext(s: MatterState): Record<string, string> {
   const job = deedJob(s.deedJob);
-  const sign = job ? (job.deed ? `we send you ${job.deed} to sign` : 'we make the application') : `we send you the transfer deed${newLending(s) ? ' and the new mortgage deed' : ''} to sign`;
+  const sign = job ? (job.deed ? `we will send you ${job.deed} to sign` : 'we will make the application') : `we will send you the transfer deed${newLending(s) ? ' and the new mortgage deed' : ''} to sign`;
   const settled = job ? `the paperwork for your ${job.word} is agreed` : s.lenderConsent.status !== 'not_required' ? 'your lender has agreed' : 'the title is checked';
-  return { instruction: `Once your checks are through and ${settled}, ${sign}.`, pre_contract: `Once ${settled}, ${sign}.`, contract_review: `Next ${sign}.` };
+  return { instruction: `Once your identity check is complete and ${settled}, ${sign}.`, pre_contract: `Once ${settled}, ${sign}.`, contract_review: `${sign.charAt(0).toUpperCase()}${sign.slice(1)}.` };
 }
 
 export const CLIENT_UPDATE_TEMPLATES: Partial<Record<EventType, string>> = {
@@ -193,24 +198,24 @@ export const CLIENT_UPDATE_TEMPLATES: Partial<Record<EventType, string>> = {
 /** What the client hears when we ask the seller's side something: what it was for, plainly, and what happens next. */
 function enquiryLine(purpose: string, about: string | null, side: 'buyer' | 'seller' | 'owner' = 'buyer'): string {
   // Acting for the seller our questions go to the buyer's solicitor; on a remortgage or transfer there is no other side.
-  if (side === 'owner') return "We've raised a question on the papers for your property. We'll let you know what comes back and whether it needs anything from you.";
+  if (side === 'owner') return "We have raised an enquiry on the papers for your property and will update you on the reply.";
   if (side === 'seller') return enquiryLine(purpose, about, 'buyer').replace(/seller's solicitor/g, "buyer's solicitor").replace(/your purchase/g, 'your sale').replace(/contract papers/g, 'contract papers we sent');
   switch (purpose) {
-    case 'followup': return "We've asked the seller's solicitor a further question arising from our checks. We'll let you know what they say.";
-    case 'client_instruction': return `We've asked the seller's solicitor ${about ? `about ${about.replace(/^[A-Z]/, (c) => c.toLowerCase())}` : 'for what you wanted'}, as you asked. We'll let you know what they say.`;
-    case 'evidence': return "We've asked the seller's solicitor for any reports, certificates or guarantees that answer the points in your survey. We'll send on whatever they have.";
-    case 'access': return "We've asked the seller's solicitor whether your specialists can get in, and when. We'll pass on their answer as soon as we have it.";
-    case 'survey': return "We've put the points your surveyor raised for us (planning, building regulations, guarantees and the like) to the seller's solicitor. We'll let you know what comes back.";
-    case 'forms': return "We've sent the seller's solicitor our questions on the contract papers. Replies usually take a week or two; we'll chase if they're slow and tell you if anything needs you.";
-    default: return "We've sent the seller's solicitor a question on your purchase. We'll let you know what they say.";
+    case 'followup': return "We have raised a further enquiry with the seller's solicitor following our review and will update you on the reply.";
+    case 'client_instruction': return `As you instructed, we have ${about ? `asked the seller's solicitor about ${about.replace(/^[A-Z](?![A-Z])/, (c) => c.toLowerCase())}` : "put your request to the seller's solicitor"}. We will update you on the reply.`;
+    case 'evidence': return "We have asked the seller's solicitor for any reports, certificates or guarantees relevant to your survey and will send you copies of anything we receive.";
+    case 'access': return "We have asked the seller's solicitor to arrange access for your specialists and will confirm the reply.";
+    case 'survey': return "We have raised enquiries with the seller's solicitor on the legal points in your survey, including planning, building regulations and guarantees, and will update you on the replies.";
+    case 'forms': return "We have raised enquiries on the contract papers with the seller's solicitor. Replies usually take one to two weeks.";
+    default: return "We have raised an enquiry with the seller's solicitor on your purchase and will update you on the reply.";
   }
 }
 
 /** A source-of-funds question as the client reads it (the issue's title is ours, not theirs). */
 export function fundsAsk(title: string): string {
-  if (/^Extra money from the client/i.test(title)) return 'Where the extra money you are putting in comes from, with a bank statement that shows it.';
-  if (/^Money still to arrive/i.test(title)) return 'When the rest of the money will reach the account, and from where.';
-  if (/gift/i.test(title)) return 'The gift: who it is from, a signed gift letter, and a statement showing the money leaving their account and reaching yours.';
+  if (/^Extra money from the client/i.test(title)) return 'The source of the additional money, with a bank statement as evidence.';
+  if (/^Money still to arrive/i.test(title)) return 'The date the remaining money will be received, and its source.';
+  if (/gift/i.test(title)) return 'For the gift: the donor\'s name, a signed gift letter, and statements showing the payment from their account to yours.';
   return `${title.replace(/^[^:]+:\s*/, '').replace(/^./, (c) => c.toUpperCase()).replace(/\.?$/, '.')}`;
 }
 
@@ -272,12 +277,14 @@ export class EngineService {
     const result = await this.store.withMatterLock(tenantId, matterId, async (tx) => {
       // The state as last known plus whatever was appended since, under the lock; the whole log only the first time.
       const known = this.kept(tenantId, matterId);
-      const state = known && tx.loadAfter ? foldOnto(known, await tx.loadAfter(known.lastSeq)) : project(tenantId, matterId, await tx.load());
+      const tail = known && tx.loadAfter ? await tx.loadAfter(known.lastSeq) : null;
+      // An undo done on another server since this state was kept: rebuilt, not folded onto.
+      const state = known && tail && !rewrites(tail) ? foldOnto(known, tail) : project(tenantId, matterId, await tx.load());
       const now = this.ports.now();
       const { events } = decide(state, cmd, { now, levels: subflows });
       const appended = await tx.append(events, state.lastSeq, now, this.ports.newId);
       // Undoing a completion rewrites what it did: the case is rebuilt from the whole log, not folded forward.
-      const next = appended.some((e) => e.type === 'manual_step_undone') ? project(tenantId, matterId, [...(await tx.load()).filter((x) => x.seq <= state.lastSeq), ...appended]) : foldOnto(state, appended);
+      const next = rewrites(appended) ? project(tenantId, matterId, [...(await tx.load()).filter((x) => x.seq <= state.lastSeq), ...appended]) : foldOnto(state, appended);
       await tx.afterAppend(next, appended);
       return { events: appended, state: next };
     });
@@ -400,16 +407,23 @@ export class EngineService {
       await this.run(tenantId, matterId, { type: 'record_client_update', update: { template: `cp_${d.milestone}:${d.to}`, recipientRole: d.to, channel: sent.channel, messageId: sent.messageId, triggeredByEventId: d.triggeredByEventId } });
     } else if (action === 'chase' && (detail as { kind?: string }).kind === 'party_message') {
       // A message a person approved on an email's task, to a party on the case, as they wrote it.
-      const d = detail as { recipientRole: 'seller_solicitor' | 'lender' | 'estate_agent' | 'family'; subject: string; body: string };
+      const d = detail as { recipientRole: 'seller_solicitor' | 'lender' | 'broker' | 'estate_agent' | 'family'; subject: string; body: string };
       // As the person approved it: their edits, not the draft.
       const ed = (detail as { edited?: MessageOverride }).edited ?? null;
       if (!this.ports.chaser.sendMessage) throw new Error('Messages to other parties are not configured on this deployment.');
       await this.ports.chaser.sendMessage({ tenantId, matterId, recipientRole: d.recipientRole, subject: ed?.subject?.trim() || d.subject, body: ed?.body?.trim() || d.body, ...(d.recipientRole === 'lender' ? { lenderReport: true } : {}) });
     } else if (action === 'chase' && (detail as { kind?: string }).kind === 'request') {
       // A first request to another party (not a chase): the template, to the role, once.
-      const d = detail as { recipientRole: 'seller_solicitor' | 'lender' | 'estate_agent'; template: string; context: Record<string, unknown> };
+      const d = detail as { recipientRole: 'seller_solicitor' | 'lender' | 'estate_agent'; template: string; context: Record<string, unknown>; attachFileIds?: string[] };
       if (!this.ports.chaser.sendRequest) throw new Error('Requests to other parties are not configured on this deployment.');
-      const sent = await this.ports.chaser.sendRequest({ tenantId, matterId, recipientRole: d.recipientRole, template: d.template, context: d.context });
+      // Files that go with it: every one, or nothing is sent.
+      const attachments: Array<{ name: string; bytes: Buffer; contentType: string }> = [];
+      for (const id of d.attachFileIds ?? []) {
+        const f = this.ports.files ? await this.ports.files.bytes(tenantId, id) : null;
+        if (!f) throw Object.assign(new Error('A file could not be read, so this was not sent. Upload it again.'), { status: 409 });
+        attachments.push(f);
+      }
+      const sent = await this.ports.chaser.sendRequest({ tenantId, matterId, recipientRole: d.recipientRole, template: d.template, context: d.context, ...(attachments.length ? { attachments } : {}) });
       // Recorded once sent, like every message: the case's history, and the workload baseline's count of what CONVEYi sent.
       await this.run(tenantId, matterId, { type: 'record_request_sent', request: { recipientRole: d.recipientRole, template: d.template, channel: String((sent as { channel?: string } | undefined)?.channel ?? 'email'), messageId: (sent as { messageId?: string | null } | undefined)?.messageId ?? null } }).catch((err) => this.ports.log('request could not be recorded', err));
     } else if (action === 'chase') {
@@ -424,7 +438,7 @@ export class EngineService {
         const deeds = unsignedDeeds(state);
         sent = await this.ports.signing.sendPack({ tenantId, matterId, wet: deeds.filter((x) => x.method === 'wet').map((x) => x.document), electronic: deeds.filter((x) => x.method === 'electronic').map((x) => x.document), signers: state.partyNames ?? [], reminder: { alreadyWithProvider: deeds.filter((x) => state.signing.envelopes[x.document]).map((x) => x.document) }, override: edited });
       } else {
-        sent = await this.ports.chaser.sendChase({ tenantId, matterId, recipientRole: d.recipientRole as never, template: d.template, context, override: edited });
+        sent = await this.ports.chaser.sendChase({ tenantId, matterId, recipientRole: d.recipientRole as never, template: 'person' in context && d.template === 'chase_id_documents' ? 'chase_id_documents_party' : d.template, context, override: edited });
       }
       // One chase can cover several waits (every unanswered enquiry to the same solicitor): each is recorded as chased.
       const subjects = [d.subject, ...(d.alsoSubjects ?? [])];
@@ -434,7 +448,7 @@ export class EngineService {
         await this.run(tenantId, matterId, { type: 'record_chase', chase: { waitKey: d.waitKey as never, subject: subj, recipientRole: d.recipientRole as never, template: d.template, channel: sent.channel as never, messageId: sent.messageId, ...(typeof d.context?.sentBy === 'string' ? { sentBy: d.context.sentBy, sentByName: typeof d.context.sentByName === 'string' ? d.context.sentByName : null } : {}) } });
       }
     } else if (action === 'client_update' && (detail as { kind?: string }).kind === 'id_check_request') {
-      await this.requestIdCheck(tenantId, matterId, SYSTEM, (detail as { party?: string | null }).party ?? null);
+      { const d = detail as { party?: string | null; edited?: { to?: string | null } | null }; await this.requestIdCheck(tenantId, matterId, SYSTEM, d.party ?? null, d.edited?.to ?? null); }
     } else if (action === 'client_update' && (detail as { kind?: string }).kind === 'signing_pack') {
       await this.sendSigningPack(tenantId, matterId, (detail as { documents?: SignedDocument[] }).documents ?? null);
     } else if (action === 'client_update' && (detail as { kind?: string }).kind === 'proof_of_funds_request') {
@@ -519,7 +533,8 @@ export class EngineService {
   async getState(tenantId: string, matterId: string): Promise<MatterState> {
     const known = this.kept(tenantId, matterId);
     const at = known?.lastSeq;
-    const state = known ? foldOnto(known, await this.store.listEvents(tenantId, matterId, { afterSeq: known.lastSeq })) : project(tenantId, matterId, await this.store.listEvents(tenantId, matterId));
+    const tail = known ? await this.store.listEvents(tenantId, matterId, { afterSeq: known.lastSeq }) : null;
+    const state = known && tail && !rewrites(tail) ? foldOnto(known, tail) : project(tenantId, matterId, await this.store.listEvents(tenantId, matterId));
     // Nothing new since it was kept: this caller already has its own copy.
     if (known && state.lastSeq === at) return state;
     this.remember(tenantId, matterId, state);
@@ -564,18 +579,22 @@ export class EngineService {
   // ───────────── sub-flows (external wait → extraction → rule → clear/flag) ─────────────
 
   /** ID/AML: ask the provider, then record the request. */
-  async requestIdCheck(tenantId: string, matterId: string, actor: string, party: string | null = null): Promise<RunResult> {
+  async requestIdCheck(tenantId: string, matterId: string, actor: string, party: string | null = null, email: string | null = null): Promise<RunResult> {
     // Enrolment already asks the provider; a second request while that one is in flight is a no-op, not an error.
     const before = await this.getState(tenantId, matterId);
     const pc = party ? before.partyChecks[party] : null;
     if ((pc ? pc.status : before.idCheck.status) === 'requested') return { state: before, events: [] };
+    // Someone who is not our client is asked at their own address, never through the client.
+    const person = thirdPartyOf(before, party);
+    const personEmail = person ? email?.trim() || person.email || null : null;
+    if (person && !personEmail) throw Object.assign(new Error(`Add ${personName(person.label)}'s email address, so the check goes to them.`), { status: 400 });
     // A person asked for this: their click is the approval, whatever the trust levels say.
-    const { reference, link, provider } = await this.ports.idCheckProvider.requestCheck({ tenantId, matterId, party, label: pc?.label ?? null });
-    const result = await this.run(tenantId, matterId, { type: 'request_id_check', actor, provider: provider ?? this.ports.idCheckProvider.name, reference, party, link: link ?? null });
-    // The client hears it from us, not only from the provider: why, and the link (or who it comes from). For anyone else named
-    // on the case the client is asked to pass it on. Something always goes: a step that asks for something sends.
+    const { reference, link, provider } = await this.ports.idCheckProvider.requestCheck({ tenantId, matterId, party, label: pc?.label ?? null, ...(person ? { email: personEmail, phone: person.phone ?? null } : {}) });
+    const result = await this.run(tenantId, matterId, { type: 'request_id_check', actor, provider: provider ?? this.ports.idCheckProvider.name, reference, party, link: link ?? null, email: personEmail });
+    // They hear it from us, not only from the provider: why, and the link (or who it comes from).
+    // Something always goes: a step that asks for something sends.
     const { idProviderSendsLink, idProviderLabel } = this.idProviderOpts(tenantId);
-    const { template, context } = idRequestMessage(before, pc ? party : null, { link: link ?? null, providerSendsLink: !!idProviderSendsLink, providerLabel: idProviderLabel ?? '' });
+    const { template, context } = idRequestMessage(result.state, pc ? party : null, { link: link ?? null, providerSendsLink: !!idProviderSendsLink, providerLabel: idProviderLabel ?? '' });
     try {
       const sent = await this.ports.clientComms.sendStatusUpdate({ tenantId, matterId, template, context });
       const ev = result.events.find((e) => e.type === 'id_check_requested') ?? result.events[0];
@@ -618,13 +637,48 @@ export class EngineService {
     return { state: await this.getState(tenantId, matterId), events: [] };
   }
 
+  /** Our draft of the transfer (TR1) to the seller's solicitor to approve, filled in from the title and the case. A failed send leaves the step on the list. */
+  async sendDraftTransfer(tenantId: string, matterId: string, actor: string): Promise<RunResult> {
+    const s = await this.getState(tenantId, matterId);
+    if (s.deeds.transferDraftSentAt) throw Object.assign(new Error('The draft transfer has already gone.'), { status: 409 });
+    const lines = await this.draftTransferLines(tenantId, matterId, s);
+    const gaps = draftTransferGaps(lines);
+    if (gaps.length) throw Object.assign(new Error(draftTransferProblem(gaps)), { status: 409 });
+    const doc = this.ports.draftTransfer ? await this.ports.draftTransfer(tenantId, matterId, actor, lines) : null;
+    await this.perform(tenantId, matterId, 'chase', { kind: 'request', recipientRole: 'seller_solicitor', template: 'draft_transfer', context: { transaction: 'purchase' }, triggeredByEventId: `draft_transfer:${actor}`, ...(doc ? { sendHow: { attach: [doc.id] } } : {}) });
+    return this.run(tenantId, matterId, { type: 'draft_transfer_sent', actor, documentId: doc?.id ?? null });
+  }
+
+  /** The contract pack as it would go now: each item, and the file on the case that is it. */
+  async contractPack(tenantId: string, matterId: string, s?: MatterState): Promise<PackItem[]> {
+    return contractPack(s ?? (await this.getState(tenantId, matterId)), this.ports.packDocuments ? await this.ports.packDocuments(tenantId, matterId) : []);
+  }
+
+  /** The contract pack to the buyer's solicitor, attached. Nothing goes with a required item missing, or a file that cannot be read; a failed send leaves the step on the list. */
+  async sendContractPack(tenantId: string, matterId: string, actor: string): Promise<RunResult> {
+    const s = await this.getState(tenantId, matterId);
+    const items = await this.contractPack(tenantId, matterId, s);
+    const files = packFiles(items);
+    const sent: Command = { type: 'contract_pack_sent', actor, includes: packIncludes(items), documentIds: files.map((f) => f.id) };
+    // The same refusals as recording it, before anything goes.
+    decide(s, sent, { now: this.ports.now(), levels: await this.levels(tenantId) });
+    const missing = packMissing(items);
+    if (missing.length) throw Object.assign(new Error(packProblem(missing)), { status: 409 });
+    await this.perform(tenantId, matterId, 'chase', { kind: 'request', recipientRole: 'seller_solicitor', template: 'send_contract_pack', context: { transaction: 'sale', ...packContext(items) }, triggeredByEventId: `contract_pack:${actor}`, attachFileIds: files.map((f) => f.id) });
+    return this.run(tenantId, matterId, sent);
+  }
+
+  async draftTransferLines(tenantId: string, matterId: string, s?: MatterState): Promise<string[]> {
+    const c = await this.caseRecord(tenantId, matterId).catch(() => null);
+    return draftTransferText(s ?? (await this.getState(tenantId, matterId)), { propertyAddress: c?.propertyAddress ?? null, buyerNames: c?.buyerNames, sellerNames: c?.sellerNames, purchasePricePennies: c?.purchasePricePennies, firmName: (this.ports.firmName ? await this.ports.firmName(tenantId).catch(() => null) : null) ?? "the buyer's conveyancer" });
+  }
+
   /** The deposit asked for again, after it was sent back. The wait opens when the message goes. */
   async requestDeposit(tenantId: string, matterId: string, actor: string): Promise<RunResult> {
     const s = await this.getState(tenantId, matterId);
     if (s.deposit.received) throw Object.assign(new Error('The deposit is already in.'), { status: 409 });
     if (s.exchange.exchangedAt || !s.readiness.contractApprovedAt) throw Object.assign(new Error('The deposit is asked for once the contract is approved and before exchange.'), { status: 409 });
-    const price = (s.purchasePricePennies ?? 0) / 100;
-    await this.perform(tenantId, matterId, 'client_update', { template: 'deposit_request', context: { depositAmount: price ? ` (normally 10% of the price: £${Math.round(price / 10).toLocaleString('en-GB')})` : '' }, triggeredByEventId: `deposit:${actor}` });
+    await this.perform(tenantId, matterId, 'client_update', { template: 'deposit_request', context: { depositAmount: depositAsked(s) }, triggeredByEventId: `deposit:${actor}` });
     return { state: await this.getState(tenantId, matterId), events: [] };
   }
 
@@ -639,7 +693,7 @@ export class EngineService {
     const template = opts.followUpOf ? 'proof_of_funds_request_again' : 'proof_of_funds_request';
     // A further round always says what more is needed: the person's note, else the questions going with it.
     const asked = openPofQueries(state).filter((q) => q.status === 'draft');
-    const note = opts.noteToClient?.trim() || (opts.followUpOf ? (asked.length ? asked.map((q) => `• ${q.question}`).join('\n') : 'A few of your answers need a little more detail; you will see what when you open the form.') : '');
+    const note = opts.noteToClient?.trim() || (opts.followUpOf ? (asked.length ? asked.map((q) => `• ${q.question}`).join('\n') : 'Some of your answers need more detail. These are marked on the form.') : '');
     // The form exists whether or not the message gets out. A send failure (no client email on
     // the case, the mailbox not connected, a provider down) must not lose the request: record
     // it as unsent with the reason and the link, so the conveyancer can send it themselves.
@@ -688,7 +742,7 @@ export class EngineService {
         const read = this.ports.extractor.extractEvidence ? await this.ports.extractor.extractEvidence(ref) : await this.ports.extractor.extractStatement(ref).then((st) => ({ kind: st ? ('bank_statement' as const) : ('other' as const), statement: st, payslip: null }));
         evidence.push({ id, fileName, sourceIndex, donorFor, kind: read.kind, payslip: read.payslip, statement: read.statement, unreadable: null });
       } catch (err) {
-        this.ports.log(`statement extraction failed for ${id} — flagged for a person`, err);
+        this.ports.log(`statement extraction failed for ${id}: flagged for a person`, err);
         evidence.push({ id, fileName, sourceIndex, donorFor, statement: null, unreadable: err instanceof Error ? err.message : 'unreadable' });
       }
     };
@@ -702,13 +756,13 @@ export class EngineService {
     // each declared source against what the accounts show. A credit it explains is not asked about.
     // One question per point: the growth check stands down where the line review already asked about the balance.
     const balanceAskedOn = new Set(lineReview.queries.filter((q) => q.flagCode === 'BALANCE_JUMP').map((q) => q.documentId));
-    const analysis = analyseSourceOfFunds(facts, evidence, sub.submittedAt, undefined, { balanceAskedOn });
+    const analysis = analyseSourceOfFunds(facts, evidence, sub.submittedAt, undefined, { balanceAskedOn, lineQueries: lineReview.queries });
     const explained = lineReview.queries.filter((q) => analysis.explainedKeys.includes(q.key));
     const isExplained = (f: PofFlag) => explained.some((q) => q.flagCode === f.code && q.transaction && f.locator?.quote?.startsWith(`${q.transaction.date} ${q.transaction.description}`));
     const review = { ...lineReview, flags: [...lineReview.flags.filter((f) => !isExplained(f)), ...analysis.flags], queries: [...lineReview.queries.filter((q) => !analysis.explainedKeys.includes(q.key)), ...analysis.queries] };
     const declaration = renderDeclaration(facts, sub, evidenceNames) + (analysis.report ? `\n${analysis.report}` : '');
     // What the conveyancer opens is the form laid out as the client filled it in; the text is what is read and searched.
-    const pdf = (() => { try { return declarationPdf(facts, sub, evidenceNames, { analysis: analysis.report ?? null }); } catch (err) { this.ports.log('proof-of-funds form PDF failed — the text alone is filed', err); return null; } })();
+    const pdf = (() => { try { return declarationPdf(facts, sub, evidenceNames, { analysis: analysis.report ?? null }); } catch (err) { this.ports.log('proof-of-funds form PDF failed: the text alone is filed', err); return null; } })();
     const doc = await this.ports.documents.createGenerated({ tenantId, matterId, docType: 'PROOF_OF_FUNDS_DECLARATION', fileName: readableName(`Proof of funds declaration${facts.round > 1 ? ` (round ${facts.round})` : ''}`, this.ports.now()), content: declaration, pdf });
     const verdict = evaluateProofOfFunds(facts, { coBuyers: state.partyNames.slice(1), hasLinkedSale: state.relatedMatter?.relation === 'sale' ? true : state.relatedMatter ? undefined : false, acceptsNonFamilyGift: state.lenderRequirements?.acceptsNonFamilyGift ?? null, acceptsLoanDeposit: state.lenderRequirements?.acceptsLoanDeposit ?? null, acceptsDonorAbroad: state.lenderRequirements?.acceptsDonorAbroad ?? null });
     const flags = [...(verdict.outcome === 'flag' ? verdict.flags : []), ...review.flags];
@@ -717,7 +771,7 @@ export class EngineService {
       try {
         summary = await this.ports.pofSummariser.summarise({ facts, flags, source: doc, state, review, answers: sub.answers ?? [] });
       } catch (err) {
-        this.ports.log('proof-of-funds summariser failed — using the template briefing', err);
+        this.ports.log('proof-of-funds summariser failed: using the template briefing', err);
       }
     }
     return this.run(tenantId, matterId, { type: 'proof_of_funds_submitted', actor: EXTERNAL, requestId, documentId: doc.id, facts, review, answers: sub.answers ?? null, summary });
@@ -729,7 +783,7 @@ export class EngineService {
   async surveyReceived(tenantId: string, matterId: string, documentId: string, surveyType: import('./types').SurveyType | null = null): Promise<RunResult> {
     const doc = await this.requireDoc(tenantId, matterId, documentId);
     const facts = await this.ports.extractor.extractSurvey(doc).catch((err) => {
-      this.ports.log('survey extraction failed — recorded with no recommendations read; a person must read it', err);
+      this.ports.log('survey extraction failed, recorded with no recommendations read; a person must read it', err);
       return { surveyType: surveyType ?? 'level2', recommendations: [{ code: 'UNREAD', text: 'The report could not be read automatically; a person must read it and record the recommendations.', furtherInvestigation: false, severity: 'medium' as const }], confidence: 0 } satisfies import('./types').SurveyFacts;
     });
     return this.run(tenantId, matterId, { type: 'survey_received', actor: EXTERNAL, documentId, surveyType: surveyType ?? facts.surveyType, facts, extractor: this.ports.extractor.name });
@@ -739,7 +793,7 @@ export class EngineService {
   async specialistReportReceived(tenantId: string, matterId: string, documentId: string, forIssueId: string | null = null): Promise<RunResult> {
     const doc = await this.requireDoc(tenantId, matterId, documentId);
     const facts = await this.ports.extractor.extractSurvey(doc).catch((err) => {
-      this.ports.log('specialist report extraction failed — recorded as recommending further investigation until a person reads it', err);
+      this.ports.log('specialist report extraction failed: recorded as recommending further investigation until a person reads it', err);
       return { surveyType: 'specialist' as const, recommendations: [{ code: 'UNREAD', text: 'The report could not be read automatically; a person must read it.', furtherInvestigation: true, severity: 'medium' as const }], confidence: 0 } satisfies import('./types').SurveyFacts;
     });
     return this.run(tenantId, matterId, { type: 'specialist_report_received', actor: EXTERNAL, documentId, facts: { ...facts, surveyType: 'specialist' }, forIssueId, extractor: this.ports.extractor.name });
@@ -758,7 +812,7 @@ export class EngineService {
   /** The management pack (LPE1) arrived: read into the review table, then always a decision citing it (a failed read still raises the decision, with nothing filled in). */
   async managementPackReceived(tenantId: string, matterId: string, documentId: string): Promise<RunResult> {
     const doc = await this.requireDoc(tenantId, matterId, documentId);
-    const facts = await this.ports.extractor.extractManagementPack(doc).catch((err) => { this.ports.log('management pack extraction failed — the decision goes up unread', err); return null; });
+    const facts = await this.ports.extractor.extractManagementPack(doc).catch((err) => { this.ports.log('management pack extraction failed: the decision goes up unread', err); return null; });
     return this.run(tenantId, matterId, { type: 'management_pack_received', actor: EXTERNAL, documentId, facts });
   }
 
@@ -766,7 +820,7 @@ export class EngineService {
   async leaseReceived(tenantId: string, matterId: string, documentId: string): Promise<RunResult> {
     const doc = await this.requireDoc(tenantId, matterId, documentId);
     const facts = await this.ports.extractor.extractLease(doc).catch((err) => {
-      this.ports.log('lease extraction failed — routing to human', err);
+      this.ports.log('lease extraction failed: routing to human', err);
       return { confidence: 0, flags: [], clauses: [] } as LeaseFacts;
     });
     const summary = await this.summarise('title', `Lease${facts.demise ? ` of ${facts.demise}` : ''}`, evaluateLease(facts), doc, tenantId, matterId);
@@ -781,7 +835,7 @@ export class EngineService {
     }
     const doc = await this.requireDoc(tenantId, matterId, documentId);
     const read = await this.ports.extractor.extractIdCheck(doc).catch((err) => {
-      this.ports.log('id check extraction failed — routing to human', err);
+      this.ports.log('id check extraction failed: routing to human', err);
       return { provider: 'unknown', outcome: 'refer' as const, flags: [], confidence: 0 } as IdCheckFacts;
     });
     const state = await this.getState(tenantId, matterId);
@@ -793,7 +847,7 @@ export class EngineService {
       const clients = label ? [label] : profileOf(state.transactionType ?? 'freehold_purchase').side === 'seller' ? record?.sellerNames ?? [] : record?.buyerNames ?? [];
       facts = reviewIdDocument(read, clients, this.ports.now());
     }
-    const what = facts.source === 'document' ? `ID document${label ? ` — ${label}` : ''}: ${describeIdDocument(facts)}` : label ? `ID/AML check — ${label} (${facts.provider})` : `ID/AML check (${facts.provider})`;
+    const what = facts.source === 'document' ? `ID document${label ? `: ${label}` : ''}: ${describeIdDocument(facts)}` : label ? `ID/AML check: ${label} (${facts.provider})` : `ID/AML check (${facts.provider})`;
     const summary = await this.summarise('id_check', what, evaluateIdCheck(facts), doc, tenantId, matterId);
     return this.run(tenantId, matterId, { type: 'id_check_result', actor: EXTERNAL, documentId, facts, summary, party });
   }
@@ -823,7 +877,7 @@ export class EngineService {
     // A placeholder from the stand-in provider carries its own (empty) facts: there is nothing to read.
     const facts: SearchFacts = known ?? await this.ports.extractor.extractSearch(doc, searchType).catch((err) => {
       // Extraction failed → confidence 0 → the rule layer flags it. Never guess, never stall.
-      this.ports.log(`search extraction failed for ${searchType} — routing to human`, err);
+      this.ports.log(`search extraction failed for ${searchType}: routing to human`, err);
       return { searchType, flags: [], confidence: 0 };
     });
     const summary = known ? { text: `Placeholder ${searchType} search: no search was carried out (no provider connected). Order the real search before exchange.`, by: 'template' } : await this.summarise('search', `${searchType} search`, evaluateSearch(facts), doc, tenantId, matterId);
@@ -833,7 +887,7 @@ export class EngineService {
   async enquiryReplyReceived(tenantId: string, matterId: string, enquiryId: string, documentId: string): Promise<RunResult> {
     const doc = await this.requireDoc(tenantId, matterId, documentId);
     const facts: EnquiryReplyFacts | null = await this.ports.extractor.extractEnquiryReply(doc, enquiryId).catch((err) => {
-      this.ports.log(`enquiry reply extraction failed for ${enquiryId} — routing to human`, err);
+      this.ports.log(`enquiry reply extraction failed for ${enquiryId}: routing to human`, err);
       return null;
     });
     const state = await this.getState(tenantId, matterId);
@@ -846,7 +900,7 @@ export class EngineService {
     const doc = await this.requireDoc(tenantId, matterId, documentId);
     await this.run(tenantId, matterId, { type: 'mortgage_offer_received', actor: EXTERNAL, documentId });
     const facts = await this.ports.extractor.extractMortgageOffer(doc).catch((err) => {
-      this.ports.log('mortgage offer extraction failed — routing to human', err);
+      this.ports.log('mortgage offer extraction failed: routing to human', err);
       return { lender: 'unknown', conditions: [], confidence: 0 };
     });
     // The firm's lender directory: this lender's Part 2 answers go on the matter before the offer is judged, so the rules read them.
@@ -870,7 +924,7 @@ export class EngineService {
   /** The seller's property forms: read answer by answer, then the side's own command (the purchase reads the seller's; the sale files our client's). */
   async propertyFormsReceived(tenantId: string, matterId: string, documentId: string): Promise<RunResult> {
     const doc = await this.requireDoc(tenantId, matterId, documentId);
-    const facts = await this.ports.extractor.extractPropertyForms(doc).catch((err) => { this.ports.log('property forms extraction failed — filed without a read', err); return null; });
+    const facts = await this.ports.extractor.extractPropertyForms(doc).catch((err) => { this.ports.log('property forms extraction failed: filed without a read', err); return null; });
     const state = await this.getState(tenantId, matterId);
     const side = profileOf(state.transactionType ?? 'freehold_purchase').side;
     if (side === 'seller') return this.run(tenantId, matterId, { type: 'property_forms_received', actor: EXTERNAL, forms: facts?.forms?.length ? facts.forms : ['TA6'], facts, documentId });
@@ -879,7 +933,7 @@ export class EngineService {
 
   async contractReceived(tenantId: string, matterId: string, documentId: string): Promise<RunResult> {
     const doc = await this.requireDoc(tenantId, matterId, documentId);
-    const facts = await this.ports.extractor.extractContract(doc).catch((err) => { this.ports.log('contract extraction failed — the review table will be empty', err); return null; });
+    const facts = await this.ports.extractor.extractContract(doc).catch((err) => { this.ports.log('contract extraction failed: the review table will be empty', err); return null; });
     // Our clients' signed part coming back is the signed contract, not a new draft to approve.
     if (facts?.signedBy?.length && (await this.signedContractReturned(tenantId, matterId, documentId, facts))) {
       const st = await this.getState(tenantId, matterId);
@@ -929,8 +983,10 @@ export class EngineService {
     if ((e.type === 'matter_created' || e.type === 'clients_updated') && (side === 'buyer' || tt === 'transfer_of_equity') && s.parties > 1 && !s.clientDecisions.ownership_basis && !asked('ownership_basis_request')) await askClient('ownership_basis_request');
     // Selling a flat: the leaseholder deed of certificate is the seller's to give (Building Safety Act 2022, Sch 8).
     // England only: the leaseholder protections do not apply to a flat in Wales.
-    if (to === 'pre_contract' && tt === 'leasehold_sale' && knownWales(s, (await this.caseRecord(tenantId, matterId).catch(() => null))?.propertyAddress) !== true && !Object.values(s.issues).some((i) => i.event === 'deed_of_certificate')) await safe('deed of certificate', () => this.run(tenantId, matterId, { type: 'raise_issue', actor: SYSTEM, kind: 'building_safety', title: 'Leaseholder deed of certificate from our client', detail: "Under the Building Safety Act 2022 the seller gives a leaseholder deed of certificate: whether the building is a relevant building (11 m or 5 storeys or more), whether the flat was their main home on 14 February 2022 and how many properties they owned then. The landlord needs it to apply the leaseholder protections; the buyer and the buyer's lender will ask for it. Under 11 m and 5 storeys, none is needed: record that instead.", gate: 'exchange', severity: 'warning', event: 'deed_of_certificate' } as never));
+    if (to === 'pre_contract' && tt === 'leasehold_sale' && knownWales(s, (await this.caseRecord(tenantId, matterId).catch(() => null))?.propertyAddress) !== true && !Object.values(s.issues).some((i) => i.event === 'deed_of_certificate')) await safe('deed of certificate', () => this.run(tenantId, matterId, { type: 'raise_issue', actor: SYSTEM, kind: 'building_safety', title: 'Leaseholder deed of certificate required', detail: "Under the Building Safety Act 2022 the seller gives a leaseholder deed of certificate: whether the building is a relevant building (11 m or 5 storeys or more), whether the flat was their main home on 14 February 2022 and how many properties they owned then. The landlord needs it to apply the leaseholder protections; the buyer and the buyer's lender will ask for it. Under 11 m and 5 storeys, none is needed: record that instead.", gate: 'exchange', severity: 'warning', event: 'deed_of_certificate' } as never));
     if (to === 'pre_contract' && tt === 'leasehold_purchase' && s.managementPack.status === 'not_started') await safe('management pack request', () => this.run(tenantId, matterId, { type: 'management_pack_requested', actor: SYSTEM, from: "the seller's solicitor" }));
+    // The buyer of a house insures it from the day of exchange, so they are asked before it, in time to have a policy ready (exchange.md 4.9).
+    if (to === 'pre_exchange' && side === 'buyer' && !isLeasehold(s) && !s.preCompletion.insuranceConfirmedAt && !asked('buildings_insurance_request')) await askClient('buildings_insurance_request');
     if (to === 'pre_exchange' && s.requireExchangeAuthority && s.clientDecisions.exchange_authority?.decision !== 'authorised' && !asked('exchange_authority_request')) {
       await askClient('exchange_authority_request', { completionLine: s.targetCompletionDate ? `, with completion on ${prettyDate(s.targetCompletionDate)} or the date we agree with you` : '' });
     }
@@ -945,8 +1001,8 @@ export class EngineService {
     // which the database will not let write a report_on_title_sent (migration 071), so the approver's send leaves it.
     if (e.type === 'report_on_title_approved' && s.reportOnTitle.status === 'approved' && isUserActor(e.actor)) await safe('report on title send', () => (this.ports.asApprover ?? ((f) => f()))(() => this.sendReportOnTitle(tenantId, matterId, e.actor)));
     if (e.type === 'contracts_exchanged') {
-      // Every buyer of a freehold is asked to insure from exchange; with a lender it is also a completion gate (exchange.md 4.9).
-      if (side === 'buyer' && (s.hasLender || !isLeasehold(s)) && !s.preCompletion.insuranceConfirmedAt && !asked('buildings_insurance_request')) await askClient('buildings_insurance_request');
+      // Exchanged without being asked first (an auction): asked now. A flat's building is the landlord's to insure, checked in the management pack.
+      if (side === 'buyer' && !isLeasehold(s) && !s.preCompletion.insuranceConfirmedAt && !asked('buildings_insurance_request')) await askClient('buildings_insurance_request');
       if (!s.completion.statementGeneratedAt) await safe('completion statement draft', () => this.draftCompletionStatement(tenantId, matterId));
     }
     // Completion money is requested by a person (it names our verified client account: never automation); the Tasks list asks for it.
@@ -962,16 +1018,15 @@ export class EngineService {
     const side = profileOf(fresh.transactionType ?? 'freehold_purchase').side;
     const first = side === 'seller' && asked.sellerTo ? { ...asked, to: asked.sellerTo } : asked;
     // A remortgage or transfer has no estate agent: nobody to tell about keys.
-    if ((!first.buyerOnly || side === 'buyer') && !(first.to === 'estate_agent' && side === 'owner')) {
+    if ((!first.buyerOnly || side === 'buyer') && (!first.sellerOnly || side === 'seller') && !(first.to === 'estate_agent' && side === 'owner')) {
       const p = (e.payload ?? {}) as Record<string, unknown>;
       const leasehold = /leasehold/.test(fresh.transactionType ?? '');
-      const price = fresh.purchasePricePennies;
       const context: Record<string, unknown> = {
         ...extra,
         eventType: e.type, payload: e.payload,
         leaseholdForms: leasehold ? ', with the Leasehold Information Form (TA7)' : '',
         completionDate: typeof p.completionDate === 'string' ? p.completionDate : fresh.exchange.completionDate ?? '',
-        depositAmount: price ? ` (normally 10% of the price: £${Math.round(price / 1000).toLocaleString('en-GB')})` : '',
+        depositAmount: depositAsked(fresh),
         transaction: side === 'seller' ? 'sale' : 'purchase',
       };
       const toClient = first.to === 'client';
@@ -1087,7 +1142,7 @@ export class EngineService {
     }
     const doc = await this.requireDoc(tenantId, matterId, documentId);
     const facts: TitleFacts = await this.ports.extractor.extractTitle(doc).catch((err) => {
-      this.ports.log('title extraction failed — routing to human', err);
+      this.ports.log('title extraction failed: routing to human', err);
       return { titleNumber: 'unknown', tenure: 'unknown' as const, restrictions: [], charges: [], covenants: [], confidence: 0 };
     });
     // A title plan filed as the title: it is read as a plan, and never stands in for the register.
@@ -1117,10 +1172,10 @@ export class EngineService {
     if (!documentId) {
       const stamp = this.ports.now().toISOString().slice(0, 16).replace('T', ' ');
       documentId = await this.ports.documents
-        .createGenerated({ tenantId, matterId, docType: 'FILE_NOTE', fileName: `${input.kind === 'call' ? 'Call note' : 'File note'} — ${stamp}.txt`, content: input.text, createdBy: input.actor })
+        .createGenerated({ tenantId, matterId, docType: 'FILE_NOTE', fileName: `${input.kind === 'call' ? 'Call note' : 'File note'} - ${stamp}.txt`, content: input.text, createdBy: input.actor })
         .then((d) => d.id)
         .catch((err) => {
-          this.ports.log('the note could not be filed as a document — it is still on the log', err);
+          this.ports.log('the note could not be filed as a document. It is still on the log', err);
           return null;
         });
     }
@@ -1142,7 +1197,7 @@ export class EngineService {
     const drafts = await reader
       .extract({ tenantId, matterId, text: input.text, kind: input.kind, from: input.from ?? null, attachments: input.attachments ?? [], waits: input.from?.relation === 'client' ? openWaits(recorded.state).filter((w) => this.owedByClient(w.key, w.subject)).map((w) => ({ waitKey: w.key, subject: w.subject ?? '', label: WAIT_LABEL[w.key] })) : [], context: await this.replyContext(tenantId, matterId, recorded.state, input.from ?? null).catch(() => undefined), now: this.ports.now().toISOString(), caseLine: `${brief.transactionLabel}, ${brief.lifecycleLabel.toLowerCase()}` })
       .catch((err) => {
-        this.ports.log('note extraction failed — the note is still on the file', err);
+        this.ports.log('note extraction failed, the note is still on the file', err);
         return [];
       });
     const stranger = input.kind === 'email' && (input.from?.relation ?? 'unknown') === 'unknown';
@@ -1244,7 +1299,7 @@ export class EngineService {
     const now = this.ports.now();
     const facts = replyFacts(state, now);
     const property = (await this.caseRecord(tenantId, matterId).catch(() => null))?.propertyAddress ?? null;
-    const recipients = whoNeedsToHear(from, lines);
+    const recipients = whoNeedsToHear(from, lines, { broker: !!(await this.brokerOn(tenantId, matterId)) });
     // A document the client asked for goes back attached to the reply, when it is on the file.
     const attach: MessageAttachment[] = [];
     if (this.ports.files && (from.relation === 'client' || from.relation === 'colleague')) {
@@ -1330,8 +1385,8 @@ export class EngineService {
     // A scenario's or a job's kind ("Other", "Contract term") says nothing to the reader: the property and our reference do.
     const topic = issue.event && /^(sc|job):/.test(issue.event) || issue.kind === 'other' ? null : ISSUE_KIND_SPEC[issue.kind]?.label ?? null;
     const subject = step.to === 'client'
-      ? `${property ? `Your ${side === 'seller' ? 'sale' : side === 'buyer' ? 'purchase' : 'property'}: ${property}` : 'Your transaction'} — an update${ref}`
-      : `${property ?? 'Our client\'s transaction'}${topic ? ` — ${topic.charAt(0).toUpperCase()}${topic.slice(1)}` : ''}${ref}`;
+      ? `${property ? `Your ${side === 'seller' ? 'sale' : side === 'buyer' ? 'purchase' : 'property'}: ${property}` : 'Your transaction'}: an update${ref}`
+      : `${property ?? 'Our client\'s transaction'}${topic ? `: ${topic.charAt(0).toUpperCase()}${topic.slice(1)}` : ''}${ref}`;
     // The issue's explanation is our own guidance: only a letter to the client is written from it.
     const about = `THE ISSUE ON THE CASE (DATA): ${issue.title}${issue.detail && step.to === 'client' ? `\n${issue.detail}` : ''}`;
     // A scenario's or a job's letter to anyone but the client goes as it is written: exact, at once, and with nothing of ours in it.
@@ -1380,6 +1435,33 @@ export class EngineService {
     return result;
   }
 
+  /**
+   * A review settled point by point (review-sheet.ts): recorded first, so a refusal stops it before anything is sent, then
+   * one email to the client and one to the lender carry what those points say. The enquiry goes with its own event.
+   */
+  async settleReview(tenantId: string, matterId: string, decisionEventId: string, userId: string, points: SettledPoint[], engagement?: Engagement | null): Promise<RunResult> {
+    const before = await this.getState(tenantId, matterId);
+    const d = before.decisions[decisionEventId];
+    if (!d || d.status !== 'pending') throw Object.assign(new Error('This task has been dealt with already.'), { status: 409 });
+    const letters = reviewLetters(before, d, points);
+    const result = await this.run(tenantId, matterId, { type: 'settle_review', userId, decisionEventId, points, engagement: engagement ?? null });
+    const send = async (action: 'client_update' | 'chase', detail: Record<string, unknown>) => {
+      try { await this.perform(tenantId, matterId, action, detail); } catch (err) { this.ports.log('a review\'s message could not be sent', err); await this.recordSendFailure(tenantId, matterId, action, detail, err); }
+    };
+    if (letters.client) {
+      const first = before.partyNames[0]?.split(' ')[0] ?? 'there';
+      const where = (await this.caseRecord(tenantId, matterId).catch(() => null))?.propertyAddress;
+      const about = d.kind === 'id_check' ? 'identity check' : points.some((p) => p.move === 'question') ? 'information required' : d.kind === 'contract' ? 'draft contract' : 'advice on the property';
+      const subject = where ? `${where}: ${about}` : `${about.charAt(0).toUpperCase()}${about.slice(1)}`;
+      const body = letters.client.body(first);
+      await send('client_update', { template: 'email_reply', context: { subject, ...(letters.client.person ? { person: letters.client.person } : {}) }, triggeredByEventId: `review:${decisionEventId}:client`, edited: { subject, body } });
+    }
+    if (letters.lender) {
+      await send('chase', { kind: 'party_message', recipientRole: 'lender', subject: await this.lenderSubject(tenantId, matterId, null), body: `${await this.lenderOpening(tenantId, matterId, before)}\n\n${letters.lender}`, triggeredByEventId: `review:${decisionEventId}:lender` });
+    }
+    return result;
+  }
+
   // ───────────── decisions (dashboard #6) ─────────────
 
   /** The handler opened the source. Logged, and a precondition of resolving. Returns the document so the UI can show it. */
@@ -1412,7 +1494,7 @@ export class EngineService {
         matterId,
         docType: 'BANK_DETAILS_NOTE',
         fileName: readableName(`Bank details for the ${input.payeeKind.replace(/_/g, ' ')}`, this.ports.now()),
-        content: [`Bank details keyed in by ${input.actorName || 'a member of the firm'} (received by ${input.sourceChannel.replace(/_/g, ' ')}) on ${this.ports.now().toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Europe/London' })}`, `Payee: ${input.payeeKind.replace(/_/g, ' ')}${input.payeeRef ? ` — ${input.payeeRef}` : ''}`, `Account name: ${input.details.accountName}`, `Sort code: ${input.details.sortCode}  Account: ${input.details.accountNumber}`, input.details.firmName ? `Firm: ${input.details.firmName}` : '', input.note ? `Note: ${input.note}` : ''].filter(Boolean).join('\n'),
+        content: [`Bank details keyed in by ${input.actorName || 'a member of the firm'} (received by ${input.sourceChannel.replace(/_/g, ' ')}) on ${this.ports.now().toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Europe/London' })}`, `Payee: ${input.payeeKind.replace(/_/g, ' ')}${input.payeeRef ? `: ${input.payeeRef}` : ''}`, `Account name: ${input.details.accountName}`, `Sort code: ${input.details.sortCode}  Account: ${input.details.accountNumber}`, input.details.firmName ? `Firm: ${input.details.firmName}` : '', input.note ? `Note: ${input.note}` : ''].filter(Boolean).join('\n'),
       });
       sourceDocumentId = doc.id;
     }
@@ -1472,7 +1554,7 @@ export class EngineService {
     const doc = await this.ports.documents.createGenerated({ tenantId, matterId, docType: 'REPORT_ON_TITLE_DRAFT', fileName: readableName(state.reportOnTitle.interim || state.stage === 'pre_contract' ? 'Report on title (interim draft)' : 'Report on title (draft)', this.ports.now()), content });
     if (check && this.ports.documents.writeDraftCheck) await this.ports.documents.writeDraftCheck(tenantId, doc.id, check).catch(() => {});
     const citations = [...draft.citations];
-    for (const f of check?.cited ?? []) if (!citations.some((c) => c.documentId === f.documentId && c.locator?.quote === (f.quote ?? undefined))) citations.push({ documentId: f.documentId, label: `${f.documentLabel}${f.page ? ` p.${f.page}` : ''} — ${f.key.replace(/^[a-z_]+\./, '').replace(/[._]/g, ' ')}: ${f.value}`, locator: { page: f.page ?? undefined, quote: f.quote ?? undefined } });
+    for (const f of check?.cited ?? []) if (!citations.some((c) => c.documentId === f.documentId && c.locator?.quote === (f.quote ?? undefined))) citations.push({ documentId: f.documentId, label: `${f.documentLabel}${f.page ? ` p.${f.page}` : ''}: ${f.key.replace(/^[a-z_]+\./, '').replace(/[._]/g, ' ')}: ${f.value}`, locator: { page: f.page ?? undefined, quote: f.quote ?? undefined } });
     return this.run(tenantId, matterId, { type: 'draft_report_on_title', draftId, draftDocumentId: doc.id, model: draft.model, summary, citations, basedOn: draft.basedOn });
   }
 
@@ -1488,7 +1570,7 @@ export class EngineService {
     const side = profileOf(s.transactionType).side === 'seller' ? 'seller' : 'buyer';
     const other = side === 'seller' ? 'buyer' : 'seller';
     const content = [
-      'NOTICE TO COMPLETE (DRAFT — check, sign and serve)',
+      'NOTICE TO COMPLETE (DRAFT: check, sign and serve)',
       '',
       `Property: ${record?.propertyAddress ?? '[PROPERTY]'}`,
       `Contract dated: ${prettyDate(s.exchange.exchangedAt.slice(0, 10))}`,
@@ -1611,6 +1693,18 @@ export class EngineService {
     }
   }
 
+  /** What lets a lender find the loan: the property and our reference in the subject, the borrower and the property in the first line. */
+  private async lenderSubject(tenantId: string, matterId: string, about: string | null): Promise<string> {
+    const r = await this.caseRecord(tenantId, matterId).catch(() => null);
+    return `${r?.propertyAddress ? `${r.propertyAddress}: report to lender` : 'Report to lender'}${about ? `, ${about.charAt(0).toLowerCase()}${about.slice(1)}` : ''}${r?.matterRef ? ` (our ref ${r.matterRef})` : ''}`;
+  }
+  private async lenderOpening(tenantId: string, matterId: string, s: MatterState): Promise<string> {
+    const r = await this.caseRecord(tenantId, matterId).catch(() => null);
+    const side = profileOf(s.transactionType).side;
+    const names = s.partyNames.length ? s.partyNames : (side === 'seller' ? r?.sellerNames : r?.buyerNames) ?? [];
+    return `We act for ${names.length ? `${names.join(' and ')}, the ${side === 'seller' ? 'seller' : side === 'owner' ? 'borrower' : 'buyer'}${names.length > 1 ? 's' : ''}` : `the ${side === 'seller' ? 'seller' : side === 'owner' ? 'borrower' : 'buyer'}`}${r?.propertyAddress ? ` of ${r.propertyAddress}` : ''}.`;
+  }
+
   private async caseRecord(tenantId: string, matterId: string): Promise<{ matterRef: string | null; propertyAddress: string | null; purchasePricePennies: number | null; buyerNames: string[]; sellerNames: string[] } | null> {
     try {
       const { loadCaseRecord } = await import('./crosscheck-run');
@@ -1722,7 +1816,7 @@ export class EngineService {
     // Deadlines we owe (offer expiry, SDLT, notice to complete, requisitions): raised once, in time, with a dossier.
     for (const d of deadlineActions(state, now)) {
       try {
-        const doc = await this.ports.documents.createGenerated({ tenantId, matterId, docType: 'DEADLINE_DOSSIER', fileName: readableName(`Deadline - ${d.kind.replace(/_/g, ' ')} due ${d.dueDate}`, this.ports.now()), content: [`DEADLINE — ${d.kind.replace(/_/g, ' ').toUpperCase()}`, `Due: ${d.dueDate}`, `Working days left: ${d.workingDaysLeft}`, `Stage: ${state.stage}`, '', d.summary].join('\n') });
+        const doc = await this.ports.documents.createGenerated({ tenantId, matterId, docType: 'DEADLINE_DOSSIER', fileName: readableName(`Deadline - ${d.kind.replace(/_/g, ' ')} due ${d.dueDate}`, this.ports.now()), content: [`DEADLINE: ${d.kind.replace(/_/g, ' ').toUpperCase()}`, `Due: ${d.dueDate}`, `Working days left: ${d.workingDaysLeft}`, `Stage: ${state.stage}`, '', d.summary].join('\n') });
         await this.run(tenantId, matterId, { type: 'raise_deadline_escalation', kind: d.kind, dueDate: d.dueDate, subject: d.subject, summary: d.summary, sourceDocumentId: doc.id });
         escalations += 1;
       } catch (err) {
@@ -1741,13 +1835,14 @@ export class EngineService {
     for (const a of actions) {
       try {
         if (a.kind === 'chase') {
+          a.rule = await this.chaseRule(tenantId, matterId, a.wait.key, a.rule);
           // Nobody is chased while they are away: the reminder waits for them to be back.
-          const awayParty = a.rule.recipientRole === 'client' ? 'client' : a.rule.recipientRole === 'seller_solicitor' ? 'seller_side' : a.rule.recipientRole === 'lender' ? 'lender' : null;
+          const awayParty = a.rule.recipientRole === 'client' ? 'client' : a.rule.recipientRole === 'seller_solicitor' ? 'seller_side' : a.rule.recipientRole === 'lender' ? 'lender' : a.rule.recipientRole === 'broker' ? 'broker' : null;
           if (awayParty && awayNow(state, awayParty, now)) continue;
           const grouped = a.wait.key === 'enquiry';
           const also = grouped ? openWaits(state).filter((w) => w.key === 'enquiry' && w.subject !== a.wait.subject).map((w) => w.subject) : [];
           const context: Record<string, unknown> = { waitKey: a.wait.key, subject: a.wait.subject, openedAt: a.wait.openedAt, ageWorkingDays: a.ageWorkingDays, priorChases: a.wait.chasesSentAt.length, ...this.chaseExtras(tenantId, state, a.wait.key, a.wait.subject) };
-          const detail = { waitKey: a.wait.key, subject: a.wait.subject, recipientRole: a.rule.recipientRole, template: a.rule.template, context, ...(also.length ? { alsoSubjects: also } : {}) };
+          const detail = { waitKey: a.wait.key, subject: a.wait.subject, recipientRole: a.rule.recipientRole, template: 'person' in context && a.rule.template === 'chase_id_documents' ? 'chase_id_documents_party' : a.rule.template, context, ...(also.length ? { alsoSubjects: also } : {}) };
           const summary = `CHASE\n\nTo: ${a.rule.recipientRole.replace(/_/g, ' ')}\nAbout: ${grouped ? `${1 + also.length} unanswered ${also.length ? 'enquiries' : 'enquiry'}` : `${a.wait.key.replace(/_/g, ' ')}${a.wait.subject ? ` ${a.wait.subject}` : ''}`}\nWaiting since: ${a.wait.openedAt.slice(0, 10)} (${a.ageWorkingDays} working days)\nPrevious chases: ${a.wait.chasesSentAt.length}\n\nA reminder that puts what we asked for back in front of them: ${String(context.resend ?? '').split('\n')[0] || 'what is outstanding'}.`;
           if (await this.proposeUnless(tenantId, matterId, subflows, 'chase', a.wait.key, grouped ? 'enquiry:replies' : `${a.wait.key}:${a.wait.subject}`, detail, summary)) continue;
           try { await this.perform(tenantId, matterId, 'chase', detail); } catch (err) { this.ports.log(`chase could not be sent (${a.wait.key})`, err); await this.recordSendFailure(tenantId, matterId, 'chase', detail, err); continue; }
@@ -1755,7 +1850,7 @@ export class EngineService {
         } else {
           // The escalation's SOURCE is the chase dossier — every decision points at a document.
           const dossier = [
-            `ESCALATION DOSSIER — ${a.wait.key}${a.wait.subject ? ` ${a.wait.subject}` : ''}`,
+            `ESCALATION DOSSIER: ${a.wait.key}${a.wait.subject ? ` ${a.wait.subject}` : ''}`,
             `Waiting since: ${a.wait.openedAt}`,
             `Working days elapsed: ${a.ageWorkingDays} (SLA: chase at ${a.rule.chaseAfter}, escalate at ${a.rule.escalateAfter})`,
             `Chases sent: ${a.wait.chasesSentAt.length ? a.wait.chasesSentAt.join(', ') : 'none'}`,
@@ -1772,10 +1867,22 @@ export class EngineService {
     return { chases, escalations };
   }
 
+  private async brokerOn(tenantId: string, matterId: string): Promise<{ name: string | null; email: string } | null> {
+    return this.ports.broker ? this.ports.broker(tenantId, matterId).catch(() => null) : null;
+  }
+
+  /** Who a chase goes to on this case: the mortgage offer to the client's broker when there is one, else the client. Never both. */
+  private async chaseRule(tenantId: string, matterId: string, key: WaitKey, rule: SlaConfig[WaitKey]): Promise<SlaConfig[WaitKey]> {
+    if (key !== 'mortgage_offer' || rule.recipientRole !== 'client' || !(await this.brokerOn(tenantId, matterId))) return rule;
+    return { ...rule, recipientRole: 'broker', template: 'chase_mortgage_offer_broker' };
+  }
+
   /** What a chase carries beyond the reminder: the link, the form, or the list of what is still outstanding (chase-content.ts). */
-  private chaseExtras(tenantId: string, state: MatterState, waitKey: string, subject: string | null): Record<string, string> {
+  private chaseExtras(tenantId: string, state: MatterState, waitKey: string, subject: string | null): Record<string, unknown> {
     const sale = state.transactionType === 'freehold_sale' || state.transactionType === 'leasehold_sale';
-    return { transaction: sale ? 'sale' : 'purchase', ...chaseContent(state, waitKey, subject, this.idProviderOpts(tenantId)) };
+    // Someone else's ID check is chased with them, not with the client.
+    const who = waitKey === 'id_check' ? thirdPartyOf(state, subject) : null;
+    return { transaction: sale ? 'sale' : 'purchase', ...chaseContent(state, waitKey, subject, this.idProviderOpts(tenantId)), ...(who?.email ? { person: { name: personName(who.label), email: who.email } } : {}) };
   }
 
   /** How the ID provider reaches the client, for the words a chase or an update uses (and their previews). */
@@ -1793,7 +1900,7 @@ export class EngineService {
     const wait = openWaits(state).find((w) => w.key === waitKey && (w.subject || null) === (subject || null));
     if (!wait) throw Object.assign(new Error(`No open ${waitKey.replace(/_/g, ' ')} wait${subject ? ` for ${subject}` : ''} on this case.`), { status: 409 });
     const sla = await this.store.loadSla(tenantId);
-    const rule = sla[waitKey];
+    const rule = sla[waitKey] && (await this.chaseRule(tenantId, matterId, waitKey, sla[waitKey]));
     if (!rule) throw Object.assign(new Error(`No chase rule for ${waitKey}.`), { status: 400 });
     const ageWorkingDays = workingDaysBetween(new Date(wait.openedAt), this.ports.now());
     const context = { waitKey: wait.key, subject: wait.subject, openedAt: wait.openedAt, ageWorkingDays, priorChases: wait.chasesSentAt.length, sentBy: actor, sentByName: actorName };
@@ -1871,7 +1978,7 @@ export class EngineService {
     const batch = written ? [`Additional enquiries arising from our client's survey:`, '', ...written.enquiries.map((q, i) => `${i + 1}. ${q}`)].join('\n') : surveyEnquiries(seller);
     const enqKey = `enquiry_draft:survey:${docKey}${stamp}`;
     if (batch && (opts.replace || (!Object.values(after.enquiries).some((q) => q.subject === batch) && !already(enqKey)))) {
-      const detail = { subject: batch, question: null, origin: 'survey', title: 'Enquiries from the survey' };
+      const detail = { subject: batch, question: null, origin: 'survey', title: 'Enquiries from survey' };
       const check = ours.length ? `\n\nNot for the seller; check these ourselves:\n${ours.map((o) => `• ${o}`).join('\n')}` : '';
       if (!(await this.proposeUnless(tenantId, matterId, subflows, 'enquiry_draft', 'survey', enqKey, detail, `ENQUIRIES FROM THE SURVEY\n\nTo: the seller's solicitor\n${seller.length} point${seller.length === 1 ? '' : 's'} the surveyor raised for the legal adviser, as one set.\n\n${batch}${check}`))) {
         try { await this.perform(tenantId, matterId, 'enquiry_draft', detail); } catch (err) { this.ports.log('survey enquiries could not be raised', err); await this.recordSendFailure(tenantId, matterId, 'enquiry_draft', detail, err); }
@@ -1984,14 +2091,14 @@ export class EngineService {
     await this.run(tenantId, matterId, { type: 'request_id_check', actor: SYSTEM, provider: INTOUCH_PROVIDER, reference: null, party, link: null });
   }
 
-  /** At the start of a case: the client's ID / AML check and (firm policy) proof of funds, proposed or sent as the trust level says. */
+  /** At the start of a case: the client's ID/AML check and (firm policy) proof of funds, proposed or sent as the trust level says. */
   private async startClientChecks(tenantId: string, matterId: string, subflows: LevelConfig, key: string): Promise<void> {
     const state = await this.getState(tenantId, matterId);
     if (state.idCheck.status === 'not_started' && (await this.orderedInInTouch(tenantId, matterId)).idChecks) {
       await this.recordIdFromInTouch(tenantId, matterId, null).catch((err) => this.ports.log('ID check from InTouch not recorded', err));
     } else if (state.idCheck.status === 'not_started') {
       const detail = { kind: 'id_check_request', provider: this.ports.idCheckProvider.name };
-      if (!(await this.proposeUnless(tenantId, matterId, subflows, 'client_update', 'id_check_request', `id_check_request:${key}`, detail, `ID / AML CHECK\n\nTo: the client, via ${providerName(this.ports.idCheckProvider.name)}\nWhy: every instruction starts with identity and AML.\n\nThe check costs the firm a fee.`))) {
+      if (!(await this.proposeUnless(tenantId, matterId, subflows, 'client_update', 'id_check_request', `id_check_request:${key}`, detail, `ID/AML CHECK\n\nTo: the client, via ${providerName(this.ports.idCheckProvider.name)}\nWhy: every instruction starts with identity and AML.\n\nThe check costs the firm a fee.`))) {
         try { await this.perform(tenantId, matterId, 'client_update', detail); } catch (err) { this.ports.log('ID check could not be requested on enrolment', err); await this.recordSendFailure(tenantId, matterId, 'client_update', detail, err); }
       }
     }
@@ -2021,7 +2128,7 @@ export class EngineService {
         await this.perform(tenantId, matterId, 'search_order', detail);
       } catch (err) {
         // Provider down: the search stays un-ordered, and it is a task (not a log line nobody reads).
-        this.ports.log(`could not order ${searchType} search — manual fallback needed`, err);
+        this.ports.log(`could not order ${searchType} search: manual fallback needed`, err);
         await this.recordSendFailure(tenantId, matterId, 'search_order', detail, err);
       }
     }
@@ -2045,7 +2152,7 @@ export class EngineService {
           const property = (await this.caseRecord(tenantId, matterId).catch(() => null))?.propertyAddress ?? 'the property';
           for (const m of deathPlaybook(state, party, profileOf(state.transactionType).side, property)) {
             const label = { seller_solicitor: "THE OTHER SIDE'S SOLICITOR", estate_agent: 'THE ESTATE AGENT', lender: 'THE LENDER', client: 'THE CLIENT', family: 'THE FAMILY' }[m.to];
-            const title = m.to === 'family' ? `Send condolences to ${party}'s family` : m.to === 'client' ? `Tell the client that ${party} has died` : `Tell ${m.to === 'seller_solicitor' ? "the other side's solicitor" : m.to === 'estate_agent' ? 'the estate agent' : 'the lender'} that ${party} has died`;
+            const title = m.to === 'family' ? `Send condolences to ${party}'s family` : m.to === 'client' ? `Notify client: death of ${party}` : `Notify ${m.to === 'seller_solicitor' ? "other side's solicitor" : m.to === 'estate_agent' ? 'estate agent' : 'lender'}: death of ${party}`;
             const [action, detail] = m.to === 'seller_solicitor' || m.to === 'estate_agent'
               ? ['counterparty_update' as const, { to: m.to, milestone: 'client_died', letter: true, title, subject: m.subject, body: m.body, triggeredByEventId: e.id }]
               : m.to === 'client'
@@ -2060,7 +2167,7 @@ export class EngineService {
           const property = (await this.caseRecord(tenantId, matterId).catch(() => null))?.propertyAddress ?? 'the property';
           const ours = profileOf(state.transactionType).side === 'seller' ? 'seller' : 'buyer';
           for (const to of ['seller_solicitor', 'estate_agent'] as const) {
-            const detail = { to, milestone: 'withdrawn', title: 'Our client is not proceeding', subject: `${property}: our client is not proceeding`, body: `We write to let you know that our ${ours} client has instructed us that they are not proceeding with the ${ours === 'seller' ? 'sale' : 'purchase'} of ${property}. Please treat the transaction as withdrawn${ours === 'buyer' ? ' and return any documents we sent on your side' : ''}.`, triggeredByEventId: e.id };
+            const detail = { to, milestone: 'withdrawn', title: 'Client not proceeding', subject: `${property}: our client is not proceeding`, body: `We write to let you know that our ${ours} client has instructed us that they are not proceeding with the ${ours === 'seller' ? 'sale' : 'purchase'} of ${property}. Please treat the transaction as withdrawn${ours === 'buyer' ? ' and return any documents we sent on your side' : ''}.`, triggeredByEventId: e.id };
             try {
               if (!(await this.proposeUnless(tenantId, matterId, subflows, 'counterparty_update', 'withdrawn', `cp:withdrawn:${to}`, detail, `UPDATE TO ${to === 'seller_solicitor' ? "THE OTHER SIDE'S SOLICITOR" : 'THE ESTATE AGENT'}\n\nWhat: our client is not proceeding\n\n${detail.body}`))) await this.perform(tenantId, matterId, 'counterparty_update', detail);
             } catch (err) { this.ports.log('withdrawal notice could not be sent', err); }
@@ -2070,7 +2177,7 @@ export class EngineService {
         if (e.type === 'matter_abandoned' && state.relatedMatter) {
           const other = state.relatedMatter.matterId;
           const was = state.relatedMatter.relation === 'sale' ? 'purchase' : 'sale';
-          await this.run(tenantId, other, { type: 'raise_issue', actor: SYSTEM, issueId: `CHAIN-FELL-${matterId.slice(0, 8)}`, kind: 'chain_dependency', title: `The client's linked ${was} has fallen through`, detail: `The ${was} on the linked file was abandoned (${String((e.payload as { reason?: string }).reason ?? '').replace(/_/g, ' ')}). Take the client's instructions: ${was === 'sale' ? 'can they still buy (bridging, other funds), or does this purchase stop too?' : 'do they still want to sell, and when?'} Tell the other side and the lender.`, gate: 'exchange', severity: 'critical' } as never).catch((err) => this.ports.log('linked file could not be told', err));
+          await this.run(tenantId, other, { type: 'raise_issue', actor: SYSTEM, issueId: `CHAIN-FELL-${matterId.slice(0, 8)}`, kind: 'chain_dependency', title: `Linked ${was} fallen through`, detail: `The ${was} on the linked file was abandoned (${String((e.payload as { reason?: string }).reason ?? '').replace(/_/g, ' ')}). Take the client's instructions: ${was === 'sale' ? 'can they still buy (bridging, other funds), or does this purchase stop too?' : 'do they still want to sell, and when?'} Tell the other side and the lender.`, gate: 'exchange', severity: 'critical' } as never).catch((err) => this.ports.log('linked file could not be told', err));
           // The purchase relied on the sale for the replacement exception (tax.md A17): without it the higher rates apply.
           if (was === 'sale') {
             const purchase = await this.getState(tenantId, other).catch(() => null);
@@ -2081,7 +2188,7 @@ export class EngineService {
               const now = computeSdlt(price, { ...basis, company: false });
               const higher = computeSdlt(price, { ...basis, additionalProperty: true, firstTimeBuyer: false, company: false });
               const extra = higher.totalPennies - now.totalPennies;
-              if (extra > 0) await this.run(tenantId, other, { type: 'raise_issue', actor: SYSTEM, issueId: `SDLT-HR-${matterId.slice(0, 8)}`, kind: 'completion_funds_shortfall', title: `The higher rates now apply: ${pounds(extra)} more Stamp Duty`, detail: `The client's sale fell through, so at completion they will still own their old home: the higher rates apply (${pounds(higher.totalPennies)} instead of ${pounds(now.totalPennies)}). Ask the client for the extra before completion, and tell them it is refundable if the old home is sold within three years (amend the return within 12 months of that sale).`, gate: 'completion' } as never).catch((err) => this.ports.log('higher-rates shortfall could not be raised', err));
+              if (extra > 0) await this.run(tenantId, other, { type: 'raise_issue', actor: SYSTEM, issueId: `SDLT-HR-${matterId.slice(0, 8)}`, kind: 'completion_funds_shortfall', title: `Higher rates of Stamp Duty apply: ${pounds(extra)} additional`, detail: `The client's sale fell through, so at completion they will still own their old home: the higher rates apply (${pounds(higher.totalPennies)} instead of ${pounds(now.totalPennies)}). Ask the client for the extra before completion, and tell them it is refundable if the old home is sold within three years (amend the return within 12 months of that sale).`, gate: 'completion' } as never).catch((err) => this.ports.log('higher-rates shortfall could not be raised', err));
             }
           }
         }
@@ -2093,7 +2200,7 @@ export class EngineService {
           const planned = purchase?.proofOfFunds.facts?.sources.filter((x) => x.kind === 'sale_proceeds').reduce((a, x) => a + x.amountPennies, 0) ?? 0;
           if (net != null && planned > 0 && net < planned - 100) {
             const short = planned - net;
-            await this.run(tenantId, other, { type: 'raise_issue', actor: SYSTEM, issueId: `CHAIN-SHORT-${matterId.slice(0, 8)}`, kind: 'completion_funds_shortfall', title: `The client's sale nets ${pounds(short)} less than planned`, detail: `The proof of funds counted on ${pounds(planned)} from the sale; its completion statement leaves ${pounds(net)} after the mortgage, fees and costs. The client must find ${pounds(short)} before completion of the purchase (with its own proof of funds).`, gate: 'completion' } as never).catch((err) => this.ports.log('chain shortfall could not be raised on the purchase', err));
+            await this.run(tenantId, other, { type: 'raise_issue', actor: SYSTEM, issueId: `CHAIN-SHORT-${matterId.slice(0, 8)}`, kind: 'completion_funds_shortfall', title: `Linked sale proceeds: ${pounds(short)} below plan`, detail: `The proof of funds counted on ${pounds(planned)} from the sale; its completion statement leaves ${pounds(net)} after the mortgage, fees and costs. The client must find ${pounds(short)} before completion of the purchase (with its own proof of funds).`, gate: 'completion' } as never).catch((err) => this.ports.log('chain shortfall could not be raised on the purchase', err));
           }
         }
         // The seller's forms: ONE enquiry to the seller's solicitor covering every point they raise and every "not known"
@@ -2140,7 +2247,7 @@ export class EngineService {
           await this.ports.mailFolders.archiveCase(tenantId, matterId).catch((err) => this.ports.log('case mail folders could not be archived', err));
         }
         // The deeds are ready to sign once the contract is approved (on a remortgage, the offer is cleared; on a transfer of equity, the lender consents): the pack is proposed.
-        if (e.type === 'contract_approved' || e.type === 'mortgage_offer_cleared' || e.type === 'mortgage_condition_reviewed' || e.type === 'lender_consent_received' || (e.type === 'issue_resolved' && !!(await this.getState(tenantId, matterId)).deedJob && deedsReadyToSign(await this.getState(tenantId, matterId)).includes('transfer')) || (e.type === 'client_decision_recorded' && (e.payload as { subject?: string }).subject === 'ownership_basis' && (await this.getState(tenantId, matterId)).signing.packSentAt)) {
+        if (e.type === 'contract_approved' || e.type === 'draft_transfer_sent' || e.type === 'mortgage_offer_cleared' || e.type === 'mortgage_condition_reviewed' || e.type === 'lender_consent_received' || (e.type === 'issue_resolved' && !!(await this.getState(tenantId, matterId)).deedJob && deedsReadyToSign(await this.getState(tenantId, matterId)).includes('transfer')) || (e.type === 'client_decision_recorded' && (e.payload as { subject?: string }).subject === 'ownership_basis' && (await this.getState(tenantId, matterId)).signing.packSentAt)) {
           // (A tenants-in-common decision after the pack went adds the declaration of trust: it goes on its own.)
           await this.proposeSigningPack(tenantId, matterId, subflows);
         }
@@ -2159,7 +2266,7 @@ export class EngineService {
         // Raised from an email task that wrote to the same party: that message carried the follow-up (recipients.ts), so the automatic one does not also go.
         const covered = e.type === 'issue_raised' && !!e.sourceDocumentId && Object.values((await this.getState(tenantId, matterId)).notes).some((n) => n.documentId === e.sourceDocumentId && (n.messagesSentTo ?? []).includes(FOLLOW_UP_PARTY[(e.payload as { kind: string }).kind] as MessageParty));
         if (e.type === 'issue_raised' && !covered) {
-          const p = e.payload as { issueId: string; kind: string; detail: string | null; title: string };
+          const p = e.payload as { issueId: string; kind: string; detail: string | null; title: string; reported?: boolean; event?: string | null; party?: string | null };
           if (p.kind === 'survey_report_outstanding') {
             const detail = { template: 'request_survey_report', context: { eventType: e.type }, triggeredByEventId: e.id };
             if (!(await this.proposeUnless(tenantId, matterId, subflows, 'client_update', 'request_survey_report', `request_survey_report:${p.issueId}`, detail, 'CLIENT UPDATE\n\nTo: the client\nWhat: the survey has been done; ask for the report\nTemplate: request_survey_report'))) {
@@ -2168,10 +2275,10 @@ export class EngineService {
           }
           // One recorded from the register brings its own letters to the client and the lender.
           if (p.kind === 'mortgage_at_risk' && !(e.payload as { event?: string | null }).event?.startsWith('sc:')) {
-            const fromLender = /^Reported by the lender or broker/.test(p.detail ?? '');
+            const fromLender = /^Reported by the (lender|broker)\b/.test(p.detail ?? '');
             // Reported by the broker or lender: they are asked to confirm where the offer stands, and the client is told. Otherwise the client is asked what changed.
             const detail = fromLender
-              ? { template: 'mortgage_status_client', partyTemplate: 'confirm_offer_status', partyRole: 'lender', context: { eventType: e.type, quote: p.title.slice(0, 200) }, triggeredByEventId: e.id }
+              ? { template: 'mortgage_status_client', partyTemplate: 'confirm_offer_status', partyRole: /^Reported by the broker\b/.test(p.detail ?? '') ? 'broker' : 'lender', context: { eventType: e.type, quote: p.title.slice(0, 200) }, triggeredByEventId: e.id }
               : { template: 'mortgage_change_query', context: { eventType: e.type, quote: p.title.slice(0, 200) }, triggeredByEventId: e.id };
             const summary = fromLender ? 'CLIENT UPDATE + LENDER\n\nTo: the lender or broker (confirm whether the offer stands) and the client (told what was said)\nTemplate: confirm_offer_status / mortgage_status_client' : 'CLIENT UPDATE\n\nTo: the client\nWhat: a change may affect the mortgage; ask what changed and say the lender must be told\nTemplate: mortgage_change_query';
             if (!(await this.proposeUnless(tenantId, matterId, subflows, 'client_update', detail.template, `${detail.template}:${p.issueId}`, detail, summary))) {
@@ -2181,22 +2288,22 @@ export class EngineService {
           // Something the lender must be told (a gifted deposit, an indemnity policy, a price change): the letter is drafted at
           // once and waits to be sent, like any send. The issue is in hand while it waits and once it has gone (work.ts issueInHand);
           // the lender's confirmation is recorded on the issue when it comes.
-          if (p.kind === 'lender_approval' && state.hasLender) {
-            const title = p.title.replace(/^Tell the lender:\s*/i, '').replace(/\s*\[[a-z-]+:[^\]]*\]/g, '').trim();
-            const side = profileOf(state.transactionType).side;
+          // Selling, the only lender is the one being repaid: it hears from us only about that (issues.ts SELLERS_LENDER).
+          if (p.kind === 'lender_approval' && state.hasLender && !p.reported && (profileOf(state.transactionType).side !== 'seller' || SELLERS_LENDER.has(p.event ?? ''))) {
+            const title = p.title.replace(/^(?:Tell the lender|Report to lender):\s*/i, '').replace(/\s*\[[a-z-]+:[^\]]*\]/g, '').trim();
             // What is reported, not the issue's own note (that is for us).
-            const body = `We act for the ${side === 'seller' ? 'seller' : side === 'owner' ? 'borrower' : 'buyer'} on this matter. We report the following under the UK Finance Mortgage Lenders' Handbook: ${title.charAt(0).toLowerCase()}${title.slice(1)}.\n\nPlease confirm your instructions.`;
-            const detail = { kind: 'party_message', recipientRole: 'lender', subject: `Report to the lender: ${title}`, body, issueId: p.issueId, triggeredByEventId: e.id };
+            const body = `${await this.lenderOpening(tenantId, matterId, state)} We report the following under the UK Finance Mortgage Lenders' Handbook: ${title.charAt(0).toLowerCase()}${title.slice(1)}.\n\nPlease confirm your instructions.`;
+            const detail = { kind: 'party_message', recipientRole: 'lender', subject: await this.lenderSubject(tenantId, matterId, title), reports: title, body, issueId: p.issueId, triggeredByEventId: e.id };
             if (!(await this.proposeUnless(tenantId, matterId, subflows, 'chase', 'lender', `lender_report:${p.issueId}`, detail, `REPORT TO THE LENDER\n\nTo: the lender\nWhat: ${title}`))) {
               try { await this.perform(tenantId, matterId, 'chase', detail); } catch (err) { this.ports.log('report to the lender could not be sent', err); await this.recordSendFailure(tenantId, matterId, 'chase', detail, err); }
             }
           }
-          if (p.kind === 'transaction_at_risk') {
+          if (asksIfProceeding({ kind: p.kind as IssueKind, event: p.event, party: p.party }, state.partyNames ?? [])) {
             // Their client's side of the deal: they buy what we sell, and sell what we buy. Our own note of what we were told stays ours.
             const theirs = profileOf(state.transactionType).side === 'seller' ? 'purchase' : 'sale';
             const subject = `We have been told that your client may not be proceeding with the ${theirs}. Please confirm by return whether your client intends to proceed and, if so, on what timetable; our client is incurring costs in reliance on the transaction.`;
             const detail = { subject, issueId: p.issueId };
-            if (!(await this.proposeUnless(tenantId, matterId, subflows, 'enquiry_draft', 'chain', `enquiry_draft:at_risk:${p.issueId}`, detail, `ENQUIRY — IS THE ${profileOf(state.transactionType).side === 'seller' ? 'PURCHASE' : 'SALE'} PROCEEDING?\n\nTo: the other side's solicitor\nFor: ${p.title}\n\n${subject}`))) {
+            if (!(await this.proposeUnless(tenantId, matterId, subflows, 'enquiry_draft', 'chain', `enquiry_draft:at_risk:${p.issueId}`, detail, `ENQUIRY: IS THE ${profileOf(state.transactionType).side === 'seller' ? 'PURCHASE' : 'SALE'} PROCEEDING?\n\nTo: the other side's solicitor\nFor: ${p.title}\n\n${subject}`))) {
               try { await this.perform(tenantId, matterId, 'enquiry_draft', detail); } catch (err) { this.ports.log('proceeding enquiry could not be raised', err); await this.recordSendFailure(tenantId, matterId, 'enquiry_draft', detail, err); }
             }
           }
@@ -2251,7 +2358,7 @@ export class EngineService {
             await this.recordSendFailure(tenantId, matterId, p.action, { ...p.detail, __proposalEventId: p.proposalEventId }, err);
           }
         }
-        // Enrolment → the two things every instruction starts with: the ID / AML check with
+        // Enrolment → the two things every instruction starts with: the ID/AML check with
         // the provider and, on a purchase that needs one, the proof-of-funds form to the client.
         // Nobody should have to press a button for either; the trust level decides whether a
         // person is asked first.
@@ -2264,7 +2371,9 @@ export class EngineService {
           const p = e.payload as { party: string; label: string; role: string };
           const detail = { kind: 'id_check_request', provider: this.ports.idCheckProvider.name, party: p.party, label: p.label };
           const why = p.role === 'donor' ? 'a gift donor is a source of funds: identity and AML are checked as for the client' : 'every client on the matter is identified in their own right';
-          if (!(await this.proposeUnless(tenantId, matterId, subflows, 'client_update', 'id_check_request', `id_check_request:${p.party}`, detail, `ID / AML CHECK — ${p.label}\n\nTo: ${p.label}, via ${providerName(this.ports.idCheckProvider.name)}\nWhy: ${why}.`))) {
+          // No address for them yet: a person adds it on the task, whatever the trust level.
+          const noAddress = !!thirdPartyOf(await this.getState(tenantId, matterId), p.party) && !(e.payload as { email?: string | null }).email;
+          if (!(await this.proposeUnless(tenantId, matterId, subflows, 'client_update', 'id_check_request', `id_check_request:${p.party}`, detail, `ID/AML CHECK: ${p.label}\n\nTo: ${p.label}, via ${providerName(this.ports.idCheckProvider.name)}\nWhy: ${why}.`, noAddress))) {
             try { await this.perform(tenantId, matterId, 'client_update', detail); } catch (err) { this.ports.log(`ID check could not be requested for ${p.label}`, err); await this.recordSendFailure(tenantId, matterId, 'client_update', detail, err); }
           }
         }
@@ -2330,7 +2439,7 @@ export class EngineService {
         if (e.type === 'proof_of_funds_reviewed' && (e.payload as { option: string }).option === 'request_further') {
           const p = e.payload as { requestId: string; note?: string | null };
           const detail = { kind: 'proof_of_funds_request', followUpOf: p.requestId, noteToClient: p.note ?? null, requestedBy: e.actor };
-          if (!(await this.proposeUnless(tenantId, matterId, subflows, 'client_update', 'proof_of_funds_request', `proof_of_funds_request:${e.id}`, detail, `PROOF OF FUNDS — FURTHER EVIDENCE\n\nTo: the client\nWhy: the conveyancer asked for more on the source of funds.${p.note ? `\nNote to the client: ${p.note}` : ''}\n\nThe form goes back to the client with that note; they answer in it.`))) {
+          if (!(await this.proposeUnless(tenantId, matterId, subflows, 'client_update', 'proof_of_funds_request', `proof_of_funds_request:${e.id}`, detail, `PROOF OF FUNDS: FURTHER EVIDENCE\n\nTo: the client\nWhy: the conveyancer asked for more on the source of funds.${p.note ? `\nNote to the client: ${p.note}` : ''}\n\nThe form goes back to the client with that note; they answer in it.`))) {
             try { await this.perform(tenantId, matterId, 'client_update', detail); } catch (err) { this.ports.log('proof-of-funds form could not be sent again', err); await this.recordSendFailure(tenantId, matterId, 'client_update', detail, err); }
           }
         }
@@ -2412,7 +2521,7 @@ export class EngineService {
                 // The client cannot find a document: it goes back to them, attached, if it is on the file.
                 const found = await this.requestedFiles(tenantId, matterId, await this.getState(tenantId, matterId), c.what);
                 if (!found.length) {
-                  await this.run(tenantId, matterId, { type: 'raise_issue', actor: SYSTEM, kind: 'other', title: `The client asked for a copy of ${c.what.trim().slice(0, 60)}: not found on the file`, detail: `Find it and send it to them, or tell them when it will be available. They wrote: "${action.quote ?? c.what}"`, gate: 'none', severity: 'warning', event: 'copy_not_found' } as never);
+                  await this.run(tenantId, matterId, { type: 'raise_issue', actor: SYSTEM, kind: 'other', title: `Copy requested, not on file: ${c.what.trim().slice(0, 60)}`, detail: `Find it and send it to them, or tell them when it will be available. They wrote: "${action.quote ?? c.what}"`, gate: 'none', severity: 'warning', event: 'copy_not_found' } as never);
                 } else {
                   const detail = { template: 'file_copy', context: { fileList: found.map((f) => f.fileName).join(', '), what: c.what.trim() }, triggeredByEventId: e.id, attachFileIds: found.map((f) => f.id) };
                   if (!(await this.proposeUnless(tenantId, matterId, subflows, 'client_update', 'file_copy', `file_copy:${p.noteId}:${id}`, detail, `CLIENT UPDATE\n\nTo: the client\nWhat: a copy of ${c.what.trim()}\nAttached: ${found.map((f) => f.fileName).join(', ')}`))) {
@@ -2477,9 +2586,11 @@ export class EngineService {
             // When we will chase again, so the update says so and nobody asks.
             const rule = (await this.store.loadSla(tenantId))[chase.waitKey as keyof SlaConfig];
             const nextChase = rule?.chaseEvery ? addWorkingDays(this.ports.now(), rule.chaseEvery).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' }) : '';
-            const context = { eventType: e.type, payload: e.payload, waitingOn: w.who, waitingFor: w.what, nextChase, transaction: brief.side === 'seller' ? 'sale' : 'purchase' };
-            const detail = { template: 'chase_update', context, triggeredByEventId: e.id, agentTemplate: 'chase_update_agent' };
-            const summary = `CLIENT UPDATE\n\nTo: the client (and the estate agent)\nWhat: we have chased ${w.who} for ${w.what}${nextChase ? `; we will chase again on ${nextChase}` : ''}\nTemplate: chase_update\n\nA short status line so they know it is in hand and nobody has to ask.`;
+            // The agent hears what holds up the deal before completion, never our dealings with the lender or HM Land Registry.
+            const tellAgent = !fresh.completion.confirmedAt && ['enquiry', 'contract_pack', 'management_pack', 'search'].includes(chase.waitKey);
+            const context = { eventType: e.type, payload: e.payload, waitingOn: chase.recipientRole === 'broker' ? 'your mortgage broker' : w.who, waitingFor: w.what, nextChase, transaction: brief.side === 'seller' ? 'sale' : 'purchase' };
+            const detail = { template: 'chase_update', context, triggeredByEventId: e.id, ...(tellAgent ? { agentTemplate: 'chase_update_agent' } : {}) };
+            const summary = `CLIENT UPDATE\n\nTo: the client${tellAgent ? ' (and the estate agent)' : ''}\nWhat: we have chased ${w.who} for ${w.what}${nextChase ? `; we will chase again on ${nextChase}` : ''}\nTemplate: chase_update\n\nA short status line so they know it is in hand and nobody has to ask.`;
             if (!(await this.proposeUnless(tenantId, matterId, subflows, 'client_update', 'chase_update', `chase_update:${e.id}`, detail, summary))) {
               await this.perform(tenantId, matterId, 'client_update', detail);
             }
@@ -2531,7 +2642,7 @@ export class EngineService {
     const role = typeof detail.recipientRole === 'string' ? ROLE[detail.recipientRole] ?? `the ${detail.recipientRole.replace(/_/g, ' ')}` : 'the client';
     // The title says what did not go; why, and what to do, are the issue's detail.
     const what = action === 'counterparty_update' ? `Update to ${String(detail.to) === 'estate_agent' ? 'the estate agent' : "the other side's solicitor"}` : kind === 'party_message' ? `Message to ${role}` : kind === 'signing_pack' ? 'Signing pack to the client' : kind === 'proof_of_funds_request' ? 'Proof-of-funds form to the client' : kind === 'id_check_request' ? 'ID check request to the client' : kind === 'request' ? `Request to ${role}` : action === 'chase' ? `Chase to ${role}` : action === 'acknowledgement' ? `Acknowledgement to ${role}` : action === 'search_order' ? 'Search order' : action === 'client_update' ? 'Update to the client' : action.replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase());
-    const title = `${what} unsuccessful`;
+    const title = action === 'held_send' ? `Email to ${String(detail.to).slice(0, 120)} unsuccessful` : `${what} unsuccessful`;
     const proposalId = typeof detail.__proposalEventId === 'string' ? detail.__proposalEventId : null;
     const outside = this.ports.outsideAutomation ?? (<T,>(fn: () => Promise<T>) => fn());
     try {
@@ -2637,12 +2748,42 @@ export class EngineService {
     const { action, detail } = JSON.parse(Buffer.from(packed, 'base64url').toString('utf8')) as { action: EngineAction; detail: Record<string, unknown> };
     try {
       // The report on title goes again as its approver sent it (the database lets only the approver record it sent).
-      if ((action as string) === 'report_on_title') await (this.ports.asApprover ?? ((f) => f()))(() => this.sendReportOnTitle(tenantId, matterId, s.reportOnTitle.approvedBy ?? userId));
+      if ((action as string) === 'held_send') {
+        const { heldOutcome, releaseNow, retryHeld } = await import('../comms/outbound-hold');
+        const id = String(detail.heldId);
+        if (!(await retryHeld(id))) throw new Error('It is no longer waiting to be sent.');
+        await releaseNow({ tenantId, limit: 50 });
+        const r = await heldOutcome(id);
+        if (r?.status === 'failed') throw new Error(r.error ?? 'It did not go.');
+      } else if ((action as string) === 'report_on_title') await (this.ports.asApprover ?? ((f) => f()))(() => this.sendReportOnTitle(tenantId, matterId, s.reportOnTitle.approvedBy ?? userId));
       else await this.perform(tenantId, matterId, action, detail);
     } catch (err) {
       throw Object.assign(new Error(explainSendError(err).reason), { status: 502 });
     }
     return this.run(tenantId, matterId, { type: 'resolve_issue', actor: userId, issueId, resolution: 'other', note: 'Sent on retry.' });
+  }
+
+  /**
+   * Take back a person's action (docs/spec/undo.md): its events are named on the log as undone and the case is rebuilt
+   * without them. Whether it may be undone at all is the caller's to check (undo.ts); what the log itself forbids is here.
+   */
+  async undoEvents(tenantId: string, matterId: string, a: { actionId: string; title: string; eventIds: string[]; actor: string }): Promise<RunResult> {
+    const result = await this.store.withMatterLock(tenantId, matterId, async (tx) => {
+      const log = await tx.load();
+      const why = undoRefusal(log, a.eventIds);
+      if (why) throw Object.assign(new Error(why), { status: 409 });
+      const appended = await tx.append([{ type: 'action_undone', actor: a.actor as Actor, payload: { actionId: a.actionId, title: a.title, eventIds: a.eventIds } }], log[log.length - 1].seq, this.ports.now(), this.ports.newId);
+      const state = project(tenantId, matterId, [...log, ...appended]);
+      await tx.afterAppend(state, appended);
+      return { events: appended, state };
+    });
+    this.remember(tenantId, matterId, result.state);
+    return result;
+  }
+
+  /** A queued message that could not go when its two minutes were up: the same task any failed send makes. */
+  async recordHeldSendFailure(tenantId: string, matterId: string, held: { id: string; to: string; subject: string | null }, err: unknown): Promise<void> {
+    await this.recordSendFailure(tenantId, matterId, 'held_send', { heldId: held.id, to: held.to, subject: held.subject }, err);
   }
 
   /** Send the client the proof-of-funds form again: the same link, the same round. For "they never got it". */
@@ -2655,7 +2796,7 @@ export class EngineService {
     let sent: { channel: string; messageId: string | null; address?: string | null };
     try {
       // The same round, the same words: a further round's note again (it is required), else its open questions.
-      const again = template === 'proof_of_funds_request_again' ? (openPofQueries(s).filter((q) => q.status === 'sent').map((q) => `• ${q.question}`).join('\n') || 'A few of your answers need a little more detail; you will see what when you open the form.') : '';
+      const again = template === 'proof_of_funds_request_again' ? (openPofQueries(s).filter((q) => q.status === 'sent').map((q) => `• ${q.question}`).join('\n') || 'Some of your answers need more detail. These are marked on the form.') : '';
       sent = await this.ports.clientComms.sendStatusUpdate({ tenantId, matterId, template, context: { formUrl: pof.formUrl, noteToClient: again, requestId: pof.requestId, queryCount: 0, resend: 'yes' } });
     } catch (err) {
       await this.recordSendFailure(tenantId, matterId, 'client_update', { kind: 'proof_of_funds_request', formUrl: pof.formUrl }, err);
@@ -2695,7 +2836,7 @@ export class EngineService {
       const state = await this.getState(tenantId, matterId);
       return await this.ports.summariser.summarise({ kind, subjectLabel, flags: verdict.flags, source, state });
     } catch (err) {
-      this.ports.log('summariser failed — using template prose', err);
+      this.ports.log('summariser failed: using template prose', err);
       return null;
     }
   }

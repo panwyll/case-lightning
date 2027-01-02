@@ -2,7 +2,7 @@ import type { Metadata } from 'next';
 import { NavHeader, SiteFooter, ctaHref, ROUTES } from '../../_components/shared';
 
 export const metadata: Metadata = {
-  title: 'Document templates — CONVEYi',
+  title: 'Document templates | CONVEYi',
   description:
     'How to set up and use document templates in CONVEYi: upload your firm’s Word documents, drop in {{placeholders}}, and generate ready-to-send client documents from any case, with AI-written sections where you want them.',
 };
@@ -44,7 +44,7 @@ export default function DocPacksGuidePage() {
         <h1 className="mt-2 text-3xl font-bold md:text-4xl">Document templates</h1>
         <p className="mt-4 text-lg text-ink/70">
           Upload your firm’s standard documents once. From then on, anyone can generate a
-          filled-in copy for any case in a single click — the client care letter, completion
+          filled-in copy for any case in a single click: the client care letter, completion
           statement, report on title and anything else you send regularly.
         </p>
 
@@ -65,14 +65,14 @@ export default function DocPacksGuidePage() {
           <li>
             <span className="font-semibold">3. Click Generate.</span> CONVEYi fills the template with
             that case’s data and saves the finished document into the case’s OneDrive folder, where
-            it appears under <span className="font-semibold">Case files</span> — ready to review and send.
+            it appears under <span className="font-semibold">Case files</span>: ready to review and send.
           </li>
         </ol>
 
         {/* Placeholders */}
         <h2 className="mt-12 text-2xl font-semibold">Placeholders</h2>
         <p className="mt-3 text-ink/70">
-          Type these anywhere in your document — in a sentence, a heading, a table cell. They’re
+          Type these anywhere in your document: in a sentence, a heading, a table cell. They’re
           replaced with the case’s details instantly, with no AI involved.
         </p>
         <div className="mt-4 overflow-hidden rounded-xl border border-ink/10">
@@ -90,7 +90,7 @@ export default function DocPacksGuidePage() {
           </table>
         </div>
         <p className="mt-3 text-sm text-ink/50">
-          If a detail isn’t recorded on the case yet, its placeholder is simply left blank — the
+          If a detail isn’t recorded on the case yet, its placeholder is simply left blank, and the
           document still generates.
         </p>
 
@@ -99,8 +99,8 @@ export default function DocPacksGuidePage() {
           AI-written sections
         </h2>
         <p className="mt-3 text-ink/70">
-          For the parts of a document that change with each case — a tailored summary, a paragraph
-          explaining the next steps — you can ask Claude to write them. Use double square brackets and
+          For the parts of a document that change with each case: a tailored summary, a paragraph
+          explaining the next steps. You can ask Claude to write them. Use double square brackets and
           write the instruction in plain English:
         </p>
         <pre className="mt-4 overflow-x-auto rounded-xl border border-ink/10 bg-ink/[0.03] p-4 text-sm">
@@ -114,7 +114,7 @@ will be in touch with next steps shortly.]]`}
           instruction, as above.
         </p>
         <ul className="mt-4 space-y-2 text-sm text-ink/70">
-          <li>• Keep instructions specific — say what to write and roughly how long.</li>
+          <li>• Keep instructions specific: say what to write and roughly how long.</li>
           <li>• Always read AI-written sections before sending. They’re a first draft, not advice.</li>
           <li>
             • On plans without AI sections, <Mono>[[ … ]]</Mono> blocks are left blank, so the rest of
@@ -125,14 +125,14 @@ will be in touch with next steps shortly.]]`}
         {/* Tips */}
         <h2 className="mt-12 text-2xl font-semibold">Tips</h2>
         <ul className="mt-4 space-y-2 text-ink/70">
-          <li>• Start from a document you already use — just swap the variable bits for placeholders.</li>
+          <li>• Start from a document you already use. Just swap the variable bits for placeholders.</li>
           <li>• The generated file is named after the template, so re-generating updates the same document (we’ll ask before overwriting).</li>
           <li>• Not sure where to begin? In <Mono>Admin → Doc packs</Mono>, click <span className="font-semibold">Load example templates</span> for a client care letter, completion statement and an AI-powered report on title to copy from.</li>
         </ul>
 
         <div className="mt-12 rounded-xl border border-ink/10 bg-ink/[0.02] p-5 text-sm text-ink/70">
           <span className="font-semibold text-ink">Admins:</span> manage your template library in{' '}
-          <Mono>Admin → Doc packs</Mono> — upload, download, reorder or remove templates there.
+          <Mono>Admin → Doc packs</Mono>: upload, download, reorder or remove templates there.
         </div>
       </section>
 

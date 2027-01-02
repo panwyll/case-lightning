@@ -55,7 +55,7 @@ const MARK: Record<string, { g: React.ReactNode; cls: string }> = {
   under_review: { g: <AlertTriangle size={12} />, cls: 'risk' },
   at_risk: { g: <AlertTriangle size={12} />, cls: 'risk' },
   blocked: { g: <Ban size={12} />, cls: 'blocked' },
-  not_applicable: { g: '—', cls: 'na' },
+  not_applicable: { g: '-', cls: 'na' },
 };
 
 const WHO: Record<string, string> = { system: 'Us', conveyancer: 'Us', client: 'Client', third_party: 'Third party', seller_side: 'Other side', lender: 'Lender', mlro: 'MLRO' };
@@ -66,7 +66,7 @@ function activityLine(e: EngineEvent): string | null {
   const s = (k: string) => (typeof p[k] === 'string' ? (p[k] as string) : '');
   switch (e.type) {
     case 'enquiry_reply_received': return `Reply received to enquiry ${s('enquiryId')}`;
-    case 'enquiry_raised': return `Enquiry ${s('enquiryId')} raised — ${s('subject')}`;
+    case 'enquiry_raised': return `Enquiry ${s('enquiryId')} raised: ${s('subject')}`;
     case 'search_returned': return `${s('searchType')} search returned`;
     case 'search_ordered': return `${s('searchType')} search ordered`;
     case 'search_cleared': return `${s('searchType')} search reviewed and cleared`;
@@ -78,8 +78,8 @@ function activityLine(e: EngineEvent): string | null {
     case 'mortgage_offer_cleared': return 'Mortgage offer checked and clear';
     case 'mortgage_condition_flagged': return 'Mortgage condition flagged';
     case 'mortgage_offer_withdrawn': return 'Mortgage offer withdrawn';
-    case 'id_check_cleared': return 'ID / AML cleared';
-    case 'id_check_flagged': return 'ID / AML flagged';
+    case 'id_check_cleared': return 'ID/AML cleared';
+    case 'id_check_flagged': return 'ID/AML flagged';
     case 'proof_of_funds_submitted': return 'Client submitted the proof-of-funds form';
     case 'proof_of_funds_reviewed': return `Source of funds ${pretty(s('resolution') || 'reviewed')}`;
     case 'management_pack_received': return 'Management pack received';
@@ -93,14 +93,14 @@ function activityLine(e: EngineEvent): string | null {
     case 'acknowledgement_sent': return `Acknowledged ${s('what')} to ${pretty(s('recipientRole'))}`;
     case 'request_sent': return `Asked ${pretty(s('recipientRole'))} for ${pretty(s('template').replace(/^request_/, ''))}`;
     case 'escalation_raised': return `Escalated: ${s('reason') || pretty(s('waitKey'))}`;
-    case 'issue_raised': return `Issue raised — ${s('title')}`;
-    case 'issue_resolved': return `Issue resolved — ${pretty(s('resolution'))}`;
+    case 'issue_raised': return `Issue raised: ${s('title')}`;
+    case 'issue_resolved': return `Issue resolved: ${pretty(s('resolution'))}`;
     case 'report_on_title_sent': return 'Report on title sent to the client';
-    case 'contracts_exchanged': return `Contracts exchanged — completion ${s('completionDate')}`;
+    case 'contracts_exchanged': return `Contracts exchanged: completion ${s('completionDate')}`;
     case 'completion_confirmed': return 'Completion confirmed';
     case 'funds_received': return `Funds received from ${pretty(s('fromRole'))}`;
     case 'stage_advanced': return `Moved to ${STAGE_LABEL[s('to')] ?? pretty(s('to'))}`;
-    case 'client_decision_recorded': return `Client decided: ${pretty(s('subject'))} — ${pretty(s('decision'))}`;
+    case 'client_decision_recorded': return `Client decided: ${pretty(s('subject'))}: ${pretty(s('decision'))}`;
     default: return null;
   }
 }

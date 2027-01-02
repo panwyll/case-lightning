@@ -31,7 +31,7 @@ test('issue kinds carry behaviour: severity, workstreams, milestones threatened,
   assert.match(exp.actions[0], /broker/);
 });
 
-test('survey: facts are automated (report received, further investigation recommended, specialist finds nothing), the client\'s satisfaction is a client decision — and the chain of ordinary issues is visible', async () => {
+test('survey: facts are automated (report received, further investigation recommended, specialist finds nothing), the client\'s satisfaction is a client decision: and the chain of ordinary issues is visible', async () => {
   const h = harness();
   await h.svc.run(TENANT, MATTER, { type: 'enrol', actor: USER, requireProofOfFunds: false, requireExchangeAuthority: false, hasLender: false, requiredSearches: ['CON29'] });
   await h.svc.requestIdCheck(TENANT, MATTER, USER);
@@ -175,7 +175,7 @@ test('time as a source of events: the offer goes VALID → EXPIRING (warning) �
   assert.equal(expired.severity, 'critical');
   assert.equal(expired.gate, 'exchange');
   assert.equal(s.issues[exp.id].status, 'resolved', 'the expiring issue closed itself: a different offer situation now');
-  assert.ok(nextActions(s, h.ports.now()).some((a) => /Fresh application/.test(a.what) && a.who === 'client'));
+  assert.ok(nextActions(s, h.ports.now()).some((a) => /fresh application/.test(a.what) && a.who === 'client'));
 });
 
 test('close: a file closes only after registration with no open issues; the lifecycle reads CLOSED; nothing further is accepted', async () => {

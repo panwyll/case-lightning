@@ -314,7 +314,7 @@ export default function EmailTemplates() {
                 </div>
               )}
               <label style={lbl}>Subject</label>
-              <input value={cur.subjectTemplate ?? ''} onChange={(e) => set({ subjectTemplate: e.target.value })} onBlur={() => void save(cur)} placeholder="e.g. {{matter_ref}} — update on your purchase" style={input} />
+              <input value={cur.subjectTemplate ?? ''} onChange={(e) => set({ subjectTemplate: e.target.value })} onBlur={() => void save(cur)} placeholder="e.g. {{matter_ref}}: update on your purchase" style={input} />
               <label style={lbl}>Body</label>
               <textarea ref={bodyRef} value={cur.bodyTemplate} onChange={(e) => set({ bodyTemplate: e.target.value })} onBlur={() => void save(cur)} rows={18} style={{ ...input, fontFamily: 'inherit', lineHeight: 1.5, resize: 'vertical' }} />
             </div>

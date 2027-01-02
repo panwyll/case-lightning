@@ -49,7 +49,7 @@ test('brief for drafting: facts a fee-earner may use, and an instruction not to 
   const text = renderForDrafting(caseBrief(await h.svc.getState(TENANT, MATTER), h.ports.now()));
   assert.match(text, /Freehold purchase/);
   assert.match(text, /Outstanding with others:/);
-  assert.match(text, /the property searches \(CON29\) — with the local authority and search providers, \d+ working days, 1 chase sent/);
+  assert.match(text, /the property searches \(CON29\): with the local authority and search providers, \d+ working days, 1 chase sent/);
   assert.match(text, /Do not state anything about this matter that is not above or in the thread\./);
 });
 
@@ -59,7 +59,7 @@ test('"any update?" is answered from the case: who has it, when we chased, when 
   const s = clientStatusAnswer(b);
   assert.ok(s.canAnswer, `expected an answer: ${s.canAnswer === false ? s.reason : ''}`);
   if (!s.canAnswer) return;
-  assert.match(s.text, /ID \/ AML is complete|complete/i);
+  assert.match(s.text, /ID\/AML is complete|complete/i);
   assert.match(s.text, /waiting for the local authority and search providers/);
   assert.match(s.text, /We chased (today|yesterday|\d+ days ago)/);
   assert.match(s.text, /There is nothing you need to do at the moment\./);
@@ -80,7 +80,7 @@ test('the client is told what WE need from them, when that is the thing holding 
   assert.doesNotMatch(s.text, /nothing you need to do/i);
 });
 
-test('a machine does not reassure a client whose case has a legal problem on it — it fetches a person', async () => {
+test('a machine does not reassure a client whose case has a legal problem on it: it fetches a person', async () => {
   const h = await midFlight();
   await h.svc.run(TENANT, MATTER, { type: 'raise_issue', actor: USER, kind: 'title_defect', title: 'Restriction in the register requires a certificate on transfer', gate: 'exchange' });
   const blocked = clientStatusAnswer(caseBrief(await h.svc.getState(TENANT, MATTER), h.ports.now()));
@@ -103,7 +103,7 @@ test('the guard still comes first: a status question that is really a transactio
   assert.ok(!guardClientQuestion('Any update?').blocked);
 });
 
-test('a chase to a third party also tells the client — once a day, an ordinary issue or not; not while the case reads Critical', async () => {
+test('a chase to a third party also tells the client: once a day, an ordinary issue or not; not while the case reads Critical', async () => {
   const h = harness();
   await h.svc.run(TENANT, MATTER, { type: 'enrol', actor: USER, hasLender: false, requiredSearches: ['CON29', 'LLC1'], requireProofOfFunds: false, requireExchangeAuthority: false });
   await h.svc.requestIdCheck(TENANT, MATTER, USER);

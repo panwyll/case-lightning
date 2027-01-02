@@ -199,7 +199,7 @@ export const fromBaselineCategory = (category: string | null | undefined): EpaKi
 function draftOf(sub: string, chip: string): EpaKind {
   const p = partyOfChip(chip);
   if (/acknowledg/i.test(sub) || /Acknowledgement/.test(chip)) return 'acknowledging';
-  if (sub === 'chase') return /Request\b/.test(chip) ? byParty('request', p) : /^Letter To|Update$/i.test(chip) ? byParty('update', p) : byParty('chaser', p);
+  if (sub === 'chase') return /Request\b/.test(chip) ? byParty('request', p) : /^Letter To|(Letter|Update)$/i.test(chip) ? byParty('update', p) : byParty('chaser', p);
   if (sub === 'id_check_request' || sub === 'proof_of_funds_request' || sub.endsWith('_request') || /Request\b/.test(chip)) return byParty('request', p);
   if (sub === 'signing_pack' || /Send .*Documents/.test(chip)) return byParty('send', p);
   if (sub === 'file_copy') return 'resending_to_client';
@@ -258,7 +258,8 @@ export function fromChip(chip: string): EpaWork {
     if (/^Chase /.test(chip)) return byParty('chaser', partyOfChip(chip.replace(/^Chase /, '')));
     if (/Chaser$/.test(chip)) return byParty('chaser', partyOfChip(chip));
     if (/Request$/.test(chip)) return byParty('request', partyOfChip(chip));
-    if (/Update$/.test(chip)) return byParty('update', partyOfChip(chip));
+    if (/^No Reply Needed|Acknowledgement$/.test(chip)) return 'acknowledging';
+    if (/(Update|Letter)$/.test(chip)) return byParty('update', partyOfChip(chip));
     if (/^Reply To Enquiries/.test(chip)) return 'reviewing_replies';
     if (/Enquiries$/.test(chip)) return 'raising_enquiries';
     if (/^Exchange Contracts/.test(chip)) return 'exchange';

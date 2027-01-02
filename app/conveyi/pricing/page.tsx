@@ -3,7 +3,7 @@ import type { Metadata } from 'next';
 import { ctaHref, ROUTES, Cta, NavHeader, SiteFooter } from '../../_components/shared';
 
 export const metadata: Metadata = {
-  title: 'Pricing — CONVEYi',
+  title: 'Pricing | CONVEYi',
   description:
     'Pay nothing until your team handles double the cases. Then one price: £80 + VAT per case. No seats, no tiers, no monthly fee.',
 };
@@ -18,7 +18,7 @@ const included = [
   'AI document packs & document review',
   'Per-case OneDrive knowledge base & live case board',
   'Unlimited email volume & onboarding lookback',
-  'Unlimited seats — the whole firm, no per-user fee',
+  'Unlimited seats: the whole firm, no per-user fee',
   'Case board, workload dashboard & assignment',
   'Team roles & admin oversight',
 ];
@@ -26,7 +26,7 @@ const included = [
 const whatCounts = [
   ['Charged once per case', 'The first time CONVEYi drafts a reply, reviews or generates a document, or reconciles a case, that case is opened and £80 + VAT goes on the month’s invoice. Never again for that case.'],
   ['Free: everything before that', 'Triage, matching, summaries and the knowledge base run on every email at no charge. A case you never draft on costs nothing.'],
-  ['Free: until your team handles double the cases', 'Cases CONVEYi works on before your firm’s capacity has doubled against your baseline are never charged — not then, and not after.'],
+  ['Free: until your team handles double the cases', 'Cases CONVEYi works on before your firm’s capacity has doubled against your baseline are never charged, not then, and not after.'],
 ];
 
 export default function PricingPage() {
@@ -98,7 +98,7 @@ export default function PricingPage() {
           <p className="font-serif text-2xl font-semibold tracking-tight">
             Earn it back: <span className="text-violet">£10 for every case</span> run by a firm you refer.
           </p>
-          <p className="mt-2 text-ink-soft">£10 for every case each firm you refer is billed for — as account credit, for as long as they stay a customer. A few referrals and your own cases pay for themselves.</p>
+          <p className="mt-2 text-ink-soft">£10 for every case each firm you refer is billed for, as account credit, for as long as they stay a customer. A few referrals and your own cases pay for themselves.</p>
         </div>
         )}
 

@@ -51,7 +51,7 @@ async function windowOf(tenantId: string, from: Date, to: Date): Promise<Messagi
       `select c.status like 'FAILED%' as bounced,
               exists (select 1 from epa_action r where r.tenant_id = c.tenant_id and r.source = 'received' and r.case_id = c.matter_id::text
                          and r.category in ('question', 'update_request', 'chaser_received') and r.at > c.created_at and r.at <= c.created_at + interval '2 days') as followed
-         from client_message c where c.tenant_id = $1 and c.direction = 'OUT' and c.channel = 'email' and c.created_at >= $2 and c.created_at < $3`, [tenantId, from, to]
+         from client_message c where c.tenant_id = $1 and c.direction = 'OUT' and c.channel = 'email' and c.status not in ('HELD', 'UNDONE') and c.created_at >= $2 and c.created_at < $3`, [tenantId, from, to]
     ).catch(() => []),
     queryOne<{ n: number; opened: number }>(
       `select count(*)::int as n, count(first_opened_at)::int as opened from file_share where tenant_id = $1 and created_at >= $2 and created_at < $3`, [tenantId, from, to]

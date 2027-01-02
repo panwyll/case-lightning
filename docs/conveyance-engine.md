@@ -273,7 +273,7 @@ logs and still replay, but nothing emits them and nothing is hidden from a perso
   1. The AI summary with inline citation markers `[n]` attached to the line that references each citation (unplaced citations listed beneath); clicking one jumps the source to the cited page (PDF `#page=`) or the highlighted passage (text).
   2. The source, **rendered inline and visible without a click**, auto-scrolled to the decision's locator and highlighted. Opening the panel on a pending decision logs `decision_source_opened` (the source is on screen), which is the machine's precondition for resolving.
   3. The action row, built from the decision's options. Anything other than approve/verify asks for a free-text reason, required, stored on the resolving event (`note`); the machine refuses a non-approve action without one (400).
-  * **Engagement gate**: no action is enabled until the handler has scrolled the source section or dwelt on it while it is in view (8 s in the UI). The engagement (`scrolledSource`, `dwellMs`) is sent with the resolution, recorded on the resolving event, and checked again server-side — `POST /decisions/:id/resolve` returns 412 without it (`assertEngaged`, 5 s floor), so the gate holds even if the UI is bypassed.
+  * **No read gate**: every action is enabled at once, works on the click, and can be undone from Activity (`docs/spec/undo.md`).
   * Resolved decisions open read-only: the option, reason, who, when, verification method, engagement, who opened the source, and a link to the escalation it raised if any. Shadow decisions open with a "not actionable" notice and no actions.
 
 ## The machine as data: `/engine/map`

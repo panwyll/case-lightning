@@ -6,7 +6,8 @@ import { dismissedRefs } from '@/lib/server/task-dismissal';
 import { assistantMay } from '@/lib/server/engine/http';
 import { actionable } from '@/lib/server/engine/work';
 import { toFileCount } from '@/lib/server/mail/filing-queue';
-import { quotesDue } from '@/lib/server/quotes';
+import { releaseSoon } from '@/lib/server/comms/outbound-hold';
+import { after } from 'next/server';
 import { ok, fail } from '@/lib/server/http';
 
 export const runtime = 'nodejs';
@@ -22,7 +23,8 @@ export async function GET() {
   try {
     assertFeature('auth');
     const user = await requireUser();
-    const [tasks, email, quotes] = await Promise.all([
+    after(() => releaseSoon(user.tenantId));
+    const [tasks, email] = await Promise.all([
       // The badge counts the person's own tasks: cases assigned to them (an assistant, who is on no case, counts what they may do anywhere). Dismissed tasks are out.
       Promise.all([workItems(user, { all: user.role === 'ASSISTANT', who: user.userId }), dismissedRefs(user.tenantId)])
         .then(([{ items }, gone]) => actionable(withoutDeleted(items, gone)).filter((i) => (user.role !== 'ASSISTANT' || assistantMay(i.kind))).length)
@@ -35,10 +37,8 @@ export async function GET() {
             return 0;
           })
         : Promise.resolve(0),
-      // Quotes to follow up are on the Tasks page, so they are in its number.
-      quotesDue(user).then((q) => q.length).catch(() => 0),
     ]);
-    return ok({ tasks: tasks + quotes, email });
+    return ok({ tasks, email });
   } catch (error) {
     return fail(error);
   }

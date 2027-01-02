@@ -10,6 +10,7 @@
  * sequential passes with different delimiters so both syntaxes coexist cleanly.
  */
 
+import { noEmDash } from './text';
 import { checkDraft, markUnsupported, type RegisterFact } from './engine/draft-check';
 import { PgDocumentRepository } from './engine/pg-documents';
 import PizZip from 'pizzip';
@@ -133,7 +134,7 @@ async function callForDocFill(
         'You are filling in a section of a UK conveyancing document on behalf of the solicitor firm. ' +
         'Write professional, concise, legally appropriate text based on the matter details provided. ' +
         'Every figure, date, title number, postcode and name you write must come from the matter details or the facts on the file below; anything else is marked "not on file" before the document is used, so leave it out. ' +
-        'Return ONLY the text to insert — no preamble, no quotes, no explanation.',
+        'Return ONLY the text to insert: no preamble, no quotes, no explanation.',
       messages: [
         {
           role: 'user',
@@ -173,7 +174,7 @@ async function callForDocFill(
     latencyMs: Date.now() - startedAt,
   }).catch(() => {});
 
-  return resp.content?.[0]?.type === 'text' ? (resp.content[0].text as string).trim() : '';
+  return resp.content?.[0]?.type === 'text' ? noEmDash((resp.content[0].text as string).trim()) : '';
 }
 
 // ── Single template fill ──────────────────────────────────────────────────────
@@ -458,7 +459,7 @@ export async function generateDocTemplate(
 
   let finalParas = sanitizeTemplateParagraphs(paragraphs, allowAiBlocks);
   if (!finalParas.some((s) => s.trim())) {
-    throw new Error('The AI returned an empty template — try a more specific description.');
+    throw new Error('The AI returned an empty template. Try a more specific description.');
   }
   let hasLlmPrompts = finalParas.some((s) => /\[\[[\s\S]+?\]\]/.test(s));
   let content = createMinimalDocx(finalParas);
@@ -500,23 +501,21 @@ export const EXAMPLE_TEMPLATES: ExampleTemplate[] = [
       'Thank you for instructing us on your {{transaction}} of the above property. ' +
         'We are pleased to act on your behalf and write to confirm the terms of our retainer.',
       '',
-      'Your case is being handled by {{assigned_to}}. ' +
-        'They will keep you up to date, and you can reach them by replying to any of our messages.',
+      '{{assigned_to}} is responsible for your case and can be contacted by replying to any of our emails.',
       '',
-      'Our fee, VAT and the costs we pay out for you are as set out in the quote you accepted. If the work turns out to be more than we quoted for, we will tell you, and agree the extra cost with you, before we do it.',
+      'Our fees, VAT and disbursements are set out in our fee estimate. If further work is required, we will confirm any additional cost with you before carrying it out.',
       '',
-      'Where we act for more than one of you, we act for you jointly. What one of you tells us about this transaction we cannot keep from the other, ' +
-        'and if your instructions differ we may have to stop acting for one or both of you.',
+      'Where we act for more than one client, we act for you jointly. We cannot keep information relating to this transaction confidential between you. If your instructions conflict, we may have to cease acting for one or both of you.',
       '',
-      'We must check who you are and where your money comes from before we can go far with your case. We hold money for you in a client account, separate from our own.',
+      'We are required by the Money Laundering Regulations 2017 to verify your identity and your source of funds. Client money is held in our client account, separately from our own.',
       '',
-      'If you are ever unhappy with our service or our bill, please tell us first, so we can put it right. If we have not settled it within eight weeks, you can ask the Legal Ombudsman to look at it (www.legalombudsman.org.uk). It normally expects you to go to it within six months of our final answer.',
+      'If you are dissatisfied with our service or our bill, please contact us and we will deal with your complaint under our complaints procedure. If it is not resolved within eight weeks, you may refer it to the Legal Ombudsman (www.legalombudsman.org.uk), normally within six months of our final response.',
       '',
-      'If you instructed us online, by phone or by email, you can usually cancel within 14 days of agreeing these terms. If you ask us to start work in that time and then cancel, you pay a fair share for what we have done.',
+      'If you instructed us online, by telephone or by email, you may normally cancel within 14 days of agreeing these terms. If you ask us to begin work within that period and then cancel, you will be charged for the work carried out.',
       '',
-      'To cancel, write to us or use these words: "To {{firm_name}}: I give notice that I cancel my contract for your services." Add your name, your address, the date you instructed us and today\'s date.',
+      'To cancel, write to us or use these words: "To {{firm_name}}: I give notice that I cancel my contract for your services." Include your name, your address, the date you instructed us and today\'s date.',
       '',
-      'If anything here is not clear, or is not what you expected, please ask us before you agree.',
+      'Please contact us before agreeing these terms if you have any questions.',
       '',
       'Yours sincerely,',
       '',
@@ -591,7 +590,7 @@ export const EXAMPLE_TEMPLATES: ExampleTemplate[] = [
       'We have approved the contract and are working towards exchange on {{exchange_date}}. To exchange we need the deposit of £[DEPOSIT] in cleared funds on our client account by [DATE].',
       '', 'Our client account details are set out below. We will never change these by email; if you receive a message asking you to pay elsewhere, telephone us on a number you already hold before doing anything.',
       '', '[CLIENT ACCOUNT DETAILS]', '',
-      'Please send the funds from an account in your own name and let us know when they are on their way.',
+      'Please send the funds from an account in your own name and confirm when they have been sent.',
       '', 'Yours sincerely,', '', '{{assigned_to}}', '{{firm_name}}',
     ],
   },
@@ -784,7 +783,7 @@ export const EXAMPLE_TEMPLATES: ExampleTemplate[] = [
     paragraphs: [
       '{{firm_name}}', '', '{{today}}', '', '[LENDER NAME AND ADDRESS]', '', 'Dear Sirs,', '',
       'RE: {{property_address}}   Borrower(s): {{client_names}}   Account: [ACCOUNT NUMBER]   Our ref: {{matter_ref}}', '',
-      'We act for your borrower(s) on a transfer of equity of the above property: [the transfer to be made and to whom]. Please confirm your consent, and let us know any conditions (a deed of covenant, a new mortgage deed, or a release of the outgoing borrower) and the documents you require.',
+      'We act for your borrower(s) on a transfer of equity of the above property: [the transfer to be made and to whom]. Please confirm your consent and any conditions (a deed of covenant, a new mortgage deed, or a release of the outgoing borrower) and the documents you require.',
       '', 'Yours faithfully,', '', '{{firm_name}}',
     ],
   },

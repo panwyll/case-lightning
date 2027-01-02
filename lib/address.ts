@@ -16,7 +16,9 @@ export const UK_POSTCODE_RE = /([A-Z]{1,2}\d[A-Z\d]?)\s*(\d[A-Z]{2})/i;
 /** Parts → the one-line display string stored in property_address. */
 export function composeAddress(a: AddrParts): string {
   const line1 = [a.building, a.street].map((s) => (s || '').trim()).filter(Boolean).join(' ');
-  return [line1, a.town, a.postcode, a.country].map((s) => (s || '').trim()).filter(Boolean).join(', ');
+  const s = (v?: string | null) => (v || '').trim();
+  // As it is written in a letter: "9 Beech Lane, Leeds LS6 3AB", with the country only outside England.
+  return [line1, [s(a.town), s(a.postcode)].filter(Boolean).join(' '), /^england$/i.test(s(a.country)) ? '' : s(a.country)].filter(Boolean).join(', ');
 }
 
 /**

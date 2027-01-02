@@ -39,29 +39,29 @@ export function counterpartyStatus(s: MatterState, now: Date, to: 'seller_solici
   if (exchanged) {
     lines.push(`Contracts were exchanged on ${day(s.exchange.exchangedAt!)}${s.exchange.completionDate ? `, with completion on ${day(s.exchange.completionDate)}` : ''}.`);
   } else if (side === 'buyer') {
-    if (ws.searches === 'complete') lines.push('Our searches are back.');
-    else if (ws.searches === 'awaiting' || ws.searches === 'under_review') lines.push('Our searches are ordered and awaited.');
-    else if (ws.searches === 'not_started') lines.push('Our searches are not yet ordered.');
-    if (ws.enquiries === 'awaiting') lines.push('We have raised enquiries and are waiting for the replies.');
-    else if (ws.enquiries === 'under_review') lines.push('We have the replies to our enquiries and are considering them.');
-    else if (ws.enquiries === 'complete') lines.push('Our enquiries are dealt with.');
-    if (s.hasLender) lines.push(done('mortgage') ? "Our client's mortgage offer is in." : "Our client's mortgage offer is not yet in.");
+    if (ws.searches === 'complete') lines.push("Our search results have been received.");
+    else if (ws.searches === 'awaiting' || ws.searches === 'under_review') lines.push("Our searches have been ordered and the results are awaited.");
+    else if (ws.searches === 'not_started') lines.push("Our searches have not yet been ordered.");
+    if (ws.enquiries === 'awaiting') lines.push("We have raised enquiries and await the replies.");
+    else if (ws.enquiries === 'under_review') lines.push("We have received replies to our enquiries and are reviewing them.");
+    else if (ws.enquiries === 'complete') lines.push("Our enquiries have been resolved.");
+    if (s.hasLender) lines.push(done('mortgage') ? "Our client's mortgage offer has been received." : "Our client's mortgage offer is awaited.");
     // The survey's findings are the client's; only that it is done.
-    if (ws.survey === 'complete') lines.push("Our client's survey is done.");
+    if (ws.survey === 'complete') lines.push("Our client's survey has been carried out.");
   } else if (side === 'seller') {
     if (s.contractPack.sentAt) lines.push(`We sent the contract pack on ${day(s.contractPack.sentAt)}.`);
     else lines.push('We are preparing the contract pack.');
-    if (ws.enquiries === 'in_progress') lines.push('We are working on the replies to your enquiries.');
-    else if (ws.enquiries === 'complete') lines.push('We have replied to all the enquiries raised.');
-    if (ws.leasehold === 'complete') lines.push('We have the management pack.');
-    else if (ws.leasehold === 'awaiting') lines.push('The management pack is requested and awaited.');
-    if (ws.redemption === 'complete') lines.push('We have the redemption statement.');
+    if (ws.enquiries === 'in_progress') lines.push("We are preparing replies to your enquiries.");
+    else if (ws.enquiries === 'complete') lines.push("We have replied to all enquiries raised.");
+    if (ws.leasehold === 'complete') lines.push("We have received the management pack.");
+    else if (ws.leasehold === 'awaiting') lines.push("The management pack has been requested and is awaited.");
+    if (ws.redemption === 'complete') lines.push("We have received the redemption statement.");
     if (s.readiness.signedContractHeldAt) lines.push('We hold our client\'s signed contract.');
   }
 
   // The client's own chain: only on their say-so.
-  if (s.shareChain && s.chainLinks?.length) lines.push(`Further along the chain: ${s.chainLinks.filter((l) => l.status === 'ready').length} of ${s.chainLinks.length} ready.`);
-  if (s.shareChain && s.relatedMatter) lines.push(`Our client also has a linked ${s.relatedMatter.relation}; ${ws.chain === 'blocked' ? 'there is a delay further along the chain, which we are following up' : 'it is progressing'}.`);
+  if (s.shareChain && s.chainLinks?.length) lines.push(`Chain: ${s.chainLinks.filter((l) => l.status === 'ready').length} of ${s.chainLinks.length} ready.`);
+  if (s.shareChain && s.relatedMatter) lines.push(`Our client also has a linked ${s.relatedMatter.relation}; ${ws.chain === 'blocked' ? 'there is a delay further along the chain, which we are pursuing' : 'it is progressing'}.`);
 
   // Ready to exchange: nothing on our side outstanding (the client's checks are named only as "our side").
   const ours = side === 'buyer'
@@ -70,12 +70,12 @@ export function counterpartyStatus(s: MatterState, now: Date, to: 'seller_solici
   const signed = !!s.readiness.signedContractHeldAt;
   const readyToExchange = !exchanged && ours.length === 0 && signed;
   if (!exchanged) {
-    if (readyToExchange) lines.push('We are ready to exchange on our side.');
-    else if (ours.length === 0 && !signed) lines.push("Everything on our side is done except our client's signature to the contract, which we are arranging.");
-    else if (ours.some((id) => ['id_aml', 'source_of_funds', 'deposit', 'co_ownership', 'report_on_title'].includes(id))) lines.push('We are completing our own pre-exchange steps with our client.');
+    if (readyToExchange) lines.push("We are ready to exchange.");
+    else if (ours.length === 0 && !signed) lines.push("Our client's signature to the contract is the only item outstanding on our side.");
+    else if (ours.some((id) => ['id_aml', 'source_of_funds', 'deposit', 'co_ownership', 'report_on_title'].includes(id))) lines.push("We are completing our pre-exchange steps with our client.");
   }
   if (!exchanged && (s.targetExchangeDate || s.targetCompletionDate)) {
-    lines.push(`We are working towards ${[s.targetExchangeDate ? `exchange by ${day(s.targetExchangeDate)}` : null, s.targetCompletionDate ? `completion around ${day(s.targetCompletionDate)}` : null].filter(Boolean).join(' and ')}.`);
+    lines.push(`Our target is ${[s.targetExchangeDate ? `exchange by ${day(s.targetExchangeDate)}` : null, s.targetCompletionDate ? `completion around ${day(s.targetCompletionDate)}` : null].filter(Boolean).join(' and ')}.`);
   }
 
   // What is with them (their solicitor): the other side's outstanding items, by name.
@@ -102,8 +102,8 @@ export function templateCounterpartyUpdate(s: MatterState, now: Date, to: 'selle
   const c = counterpartyStatus(s, now, to);
   const side = profileOf(s.transactionType).side === 'seller' ? 'seller' : 'buyer';
   const open = to === 'seller_solicitor' ? 'Dear Colleagues,' : 'Hello,';
-  const P = [open, `We act for the ${side}${property ? ` in the matter of ${property}` : ''}. Where things stand on our side:`, c.lines.map((l) => `• ${l}`).join('\n')];
-  if (c.fromThem.length) P.push(`We are waiting for ${listOf(c.fromThem)} from you.`);
+  const P = [open, `We act for the ${side}${property ? ` in the matter of ${property}` : ''}. The position on our side is as follows:`, c.lines.map((l) => `• ${l}`).join('\n')];
+  if (c.fromThem.length) P.push(`We await the following from you: ${listOf(c.fromThem)}.`);
   return P.join('\n\n');
 }
 
@@ -112,8 +112,8 @@ export function templateCounterpartyUpdate(s: MatterState, now: Date, to: 'selle
  * and recipient. Mortgage offer: status only, never its terms.
  */
 export const COUNTERPARTY_MILESTONES = [
-  { key: 'searches_back', side: 'buyer', to: ['seller_solicitor'], title: 'Our searches are back', when: (s: MatterState, c: CounterpartyStatus) => !s.exchange.exchangedAt && c.lines.includes('Our searches are back.') },
-  { key: 'mortgage_offer', side: 'buyer', to: ['seller_solicitor', 'estate_agent'], title: "Our client's mortgage offer is in", when: (s: MatterState, c: CounterpartyStatus) => !s.exchange.exchangedAt && s.hasLender && c.lines.includes("Our client's mortgage offer is in.") },
+  { key: 'searches_back', side: 'buyer', to: ['seller_solicitor'], title: "Our search results have been received", when: (s: MatterState, c: CounterpartyStatus) => !s.exchange.exchangedAt && c.lines.includes("Our search results have been received.") },
+  { key: 'mortgage_offer', side: 'buyer', to: ['seller_solicitor', 'estate_agent'], title: "Our client's mortgage offer has been received", when: (s: MatterState, c: CounterpartyStatus) => !s.exchange.exchangedAt && s.hasLender && c.lines.includes("Our client's mortgage offer has been received.") },
   { key: 'ready_to_exchange', side: 'any', to: ['seller_solicitor', 'estate_agent'], title: 'We are ready to exchange', when: (_s: MatterState, c: CounterpartyStatus) => c.readyToExchange },
 ] as const;
 export type CounterpartyMilestone = (typeof COUNTERPARTY_MILESTONES)[number]['key'];
@@ -143,6 +143,6 @@ export function counterpartyNotice(s: MatterState, now: Date, n: { key: Counterp
   const rest = c.lines.filter((l) => l.replace(/\.$/, '') !== n.title && !(n.key === 'ready_to_exchange' && /^We are ready to exchange/.test(l)));
   const P = [n.to === 'seller_solicitor' ? 'Dear Colleagues,' : 'Hello,', `We act for the ${side}${property ? ` in the matter of ${property}` : ''}. ${n.title}.`];
   if (rest.length) P.push(rest.join(' '));
-  if (c.fromThem.length) P.push(`We are waiting for ${listOf(c.fromThem)} from you.`);
+  if (c.fromThem.length) P.push(`We await the following from you: ${listOf(c.fromThem)}.`);
   return { subject: `${property ?? 'Our client\'s transaction'}: ${n.title.charAt(0).toLowerCase()}${n.title.slice(1)}`, body: P.join('\n\n') };
 }

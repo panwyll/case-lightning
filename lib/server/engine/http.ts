@@ -7,6 +7,7 @@ import { DEED_JOB_IDS, type DeedJobId } from './deed-jobs';
 import { SCENARIO_IDS, type ScenarioId } from './case-scenarios';
 import { CASE_SHAPES } from './shapes';
 import { WAIT_KEYS } from './types';
+import { MOVES } from './review-sheet';
 import { z } from 'zod';
 import type { SessionUser } from '../types';
 import { ForbiddenError } from '../session';
@@ -44,7 +45,7 @@ const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'YYYY-MM-DD');
 /** Commands a user may POST to /matters/:id/engine. Mirrors machine.ts USER_COMMANDS. */
 export const userCommandSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('enrol'), deedJob: z.enum(DEED_JOB_IDS as [DeedJobId, ...DeedJobId[]]).nullish(), transactionType: z.enum(TRANSACTION_TYPES).nullish(), requireProofOfFunds: z.boolean().nullish(), requireExchangeAuthority: z.boolean().nullish(), parties: z.number().int().min(1).max(4).nullish(), hasExistingMortgage: z.boolean().nullish(), considerationPennies: z.number().int().nonnegative().nullish(), hasLender: z.boolean(), requiredSearches: z.array(searchType).optional(), targetExchangeDate: isoDate.nullish(), targetCompletionDate: isoDate.nullish(), counterpartyType: z.enum(['internal', 'external']).nullish(), shadowMode: z.boolean().optional(), shapes: z.array(z.enum(CASE_SHAPES)).max(8).optional(), partyNames: z.array(z.string().min(1).max(120)).max(4).optional(), attorneys: z.array(z.string().min(1).max(120)).max(4).optional(), officers: z.array(z.string().min(1).max(120)).max(10).optional(), executors: z.array(z.string().min(1).max(120)).max(6).optional(), occupiers: z.array(z.string().min(1).max(120)).max(6).optional(), sdlt: z.object({ firstTimeBuyer: z.boolean(), additionalProperty: z.boolean(), nonUkResident: z.boolean(), mixedUse: z.boolean().optional(), linkedConsiderationPennies: z.number().int().nonnegative().nullish() }).nullish() }),
-  z.object({ type: z.literal('add_party'), name: z.string().min(1).max(120), role: z.enum(['buyer', 'seller', 'owner', 'donor', 'attorney', 'director', 'executor']) }),
+  z.object({ type: z.literal('add_party'), name: z.string().min(1).max(120), email: z.string().email().max(200).nullish().or(z.literal('')), role: z.enum(['buyer', 'seller', 'owner', 'donor', 'attorney', 'director', 'executor']) }),
   z.object({ type: z.literal('set_funding'), hasLender: z.boolean(), reason: z.string().min(3).max(300) }),
   z.object({ type: z.literal('record_survey_plan'), plan: z.enum(['none', 'booked']), date: isoDate.nullish(), note: z.string().max(500).nullish() }),
   z.object({ type: z.literal('link_related_matter'), relatedMatterId: z.string().uuid(), relation: z.enum(['sale', 'purchase']).nullish(), note: z.string().max(500).nullish() }),
@@ -66,12 +67,12 @@ export const userCommandSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('retry_issue'), issueId: z.string().min(1).max(40) }),
   // Addendum 3 §2: shadow mode is switched by an admin, and the switch is itself an event.
   z.object({ type: z.literal('set_shadow_mode'), shadowMode: z.boolean(), reason: z.string().max(500).nullish() }),
-  z.object({ type: z.literal('request_id_check'), party: z.string().max(80).nullish() }),
+  z.object({ type: z.literal('request_id_check'), party: z.string().max(80).nullish(), email: z.string().email().max(200).nullish() }),
   z.object({ type: z.literal('raise_enquiry'), enquiryId: z.string().min(1).max(60).nullish(), subject: z.string().min(1).max(500), origin: z.object({ issueId: z.string().min(1).max(60).optional() }).nullish() }),
   z.object({ type: z.literal('deposit_received'), amountPennies: z.number().int().nonnegative().nullish() }),
   z.object({ type: z.literal('contracts_exchanged'), completionDate: isoDate.nullish(), onNotice: z.boolean().nullish(), exchangedAt: z.string().datetime().nullish(), formula: z.string().max(12).nullish(), spokeWith: z.string().max(160).nullish(), depositRoute: z.enum(['held_by_us', 'sent_to_seller_solicitor', 'up_the_chain']).nullish() }),
   z.object({ type: z.literal('completion_statement_generated'), documentId: z.string().uuid().nullish(), balancePennies: z.number().int().nullish() }),
-  z.object({ type: z.literal('funds_requested'), fromRole: z.enum(['lender', 'client', 'isa_provider']), amountPennies: z.number().int().nonnegative().nullish(), bankDetailsId: z.string().min(1).max(60) }),
+  z.object({ type: z.literal('funds_requested'), fromRole: z.enum(['lender', 'client', 'isa_provider']), amountPennies: z.number().int().nonnegative().nullish(), bankDetailsId: z.string().min(1).max(60).nullish() }),
   // Addendum 2 — payment verification
   z.object({
     type: z.literal('record_bank_details'),
@@ -117,10 +118,15 @@ export const userCommandSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('completion_information_replied'), documentId: z.string().uuid().nullish() }),
   z.object({ type: z.literal('undertaking_given'), to: z.string().min(1).max(200), terms: z.string().min(1).max(1000) }),
   z.object({ type: z.literal('undertaking_discharged'), note: z.string().max(500).nullish() }),
-  z.object({ type: z.literal('completion_information_received'), undertakingToRedeem: z.boolean().nullish(), documentId: z.string().uuid().nullish(), chargesCovered: z.array(z.string().max(160)).max(10).nullish() }),
+  z.object({ type: z.literal('completion_information_received'), undertakingToRedeem: z.boolean().nullish(), transferHeld: z.boolean().nullish(), documentId: z.string().uuid().nullish(), chargesCovered: z.array(z.string().max(160)).max(10).nullish() }),
   z.object({ type: z.literal('return_client_money') }),
   z.object({ type: z.literal('client_money_reviewed'), reason: z.string().min(1).max(500), reviewOn: isoDate }),
   z.object({ type: z.literal('request_terms') }),
+  z.object({ type: z.literal('send_draft_transfer') }),
+  z.object({ type: z.literal('send_contract_pack') }),
+  z.object({ type: z.literal('draft_transfer_sent'), documentId: z.string().uuid().nullish() }),
+  z.object({ type: z.literal('draft_transfer_approved'), amendments: z.string().max(1000).nullish(), documentId: z.string().uuid().nullish() }),
+  z.object({ type: z.literal('completed_transfer_received'), datedOn: isoDate.nullish(), documentId: z.string().uuid().nullish() }),
   z.object({ type: z.literal('request_deposit') }),
   z.object({ type: z.literal('terms_agreed'), how: z.enum(TERMS_HOW), agreedOn: isoDate.nullish(), startNow: z.boolean().nullish(), documentId: z.string().uuid().nullish() }),
   z.object({ type: z.literal('records_destroyed'), what: z.enum(['cdd', 'file']) }),
@@ -200,6 +206,8 @@ export const completionSchema = z.object({
   party: z.object({ who: z.string().max(200), channel: z.string().max(60), at: z.string().max(40) }).nullish(),
   note: z.string().max(2000).nullish(),
   readDocument: z.boolean().nullish(),
+  signatories: z.array(z.string().max(200)).max(20).nullish(),
+  witness: z.string().max(400).nullish(),
 });
 
 /** Turn validated input into a machine Command (attaching the acting user). Service-level commands return null. */
@@ -209,6 +217,8 @@ export function toCommand(input: UserCommandInput, userId: string): Command | nu
     case 'request_proof_of_funds':
     case 'request_tax_answers':
     case 'request_terms':
+    case 'send_draft_transfer':
+    case 'send_contract_pack':
     case 'request_deposit':
     case 'draft_report_on_title':
     case 'draft_completion_statement':
@@ -242,33 +252,21 @@ export const ingestSchema = z.discriminatedUnion('role', [
 /** Addendum 3 §3: how the handler engaged with the source section before acting — stored on the resolving event. */
 export const engagementSchema = z.object({ scrolledSource: z.boolean(), dwellMs: z.number().int().nonnegative().max(86_400_000) });
 
-/** The dwell the server accepts as engagement when the source was not scrolled (short enough to fit on one screen). */
-export const MIN_SOURCE_DWELL_MS = 3300;
-
-/**
- * The UI does not enable any action until the handler has scrolled the source or dwelt
- * on it; the server refuses (412) without the same evidence, so the gate is not a UI nicety.
- */
-export function assertEngaged(engagement: Engagement | null | undefined): Engagement {
-  if (!engagement || !(engagement.scrolledSource || engagement.dwellMs >= MIN_SOURCE_DWELL_MS)) {
-    throw Object.assign(new Error('Read the source section before acting: scroll it, or spend a few seconds on it.'), { status: 412 });
-  }
-  return engagement;
-}
-
 export const resolveSchema = z.object({
   option: z.enum(DECISION_OPTIONS),
   /** Escalating: the colleague it goes to (someone who can open the case). */
   escalateTo: z.string().uuid().nullish(),
   /** A proposal approved with its words changed: what actually goes. */
-  edited: z.object({ subject: z.string().max(300).nullish(), body: z.string().max(100000).nullish(), /** A proposal's document (the completion statement): the client's copy as edited. */ document: z.string().max(100000).nullish(), /** Case files added to the email (Attach), by id; Open In Outlook (a draft there, not sent). */ attach: z.array(z.string().uuid()).max(20).nullish(), outlook: z.boolean().nullish(), messages: z.array(z.object({ id: z.string().max(60), subject: z.string().max(300).nullish(), body: z.string().max(20000).nullish(), asAttachments: z.boolean().optional(), alwaysAttach: z.boolean().optional(), attach: z.array(z.string().uuid()).max(20).nullish(), outlook: z.boolean().nullish() })).max(10).nullish() }).nullish(),
+  edited: z.object({ /** Where someone else's ID check goes, added on the task. */ to: z.string().email().max(200).nullish(), subject: z.string().max(300).nullish(), body: z.string().max(100000).nullish(), /** A proposal's document (the completion statement): the client's copy as edited. */ document: z.string().max(100000).nullish(), /** Case files added to the email (Attach), by id; Open In Outlook (a draft there, not sent). */ attach: z.array(z.string().uuid()).max(20).nullish(), outlook: z.boolean().nullish(), messages: z.array(z.object({ id: z.string().max(60), subject: z.string().max(300).nullish(), body: z.string().max(20000).nullish(), asAttachments: z.boolean().optional(), alwaysAttach: z.boolean().optional(), attach: z.array(z.string().uuid()).max(20).nullish(), outlook: z.boolean().nullish() })).max(10).nullish() }).nullish(),
   note: z.string().max(4000).nullish(),
   /** Addendum 2: required for option 'verify' on a bank-details decision; the machine validates the method. */
   verification: z.object({ method: z.string().max(60), reference: z.string().max(200).nullish(), cop: z.enum(['match', 'close_match', 'no_match', 'unavailable']).nullish() }).nullish(),
-  /** Addendum 3 §3: required — see assertEngaged. */
+  /** How the source was read, for the log. */
   engagement: engagementSchema.nullish(),
   /** note_actions: which of the note's proposals the conveyancer is applying. Omitted means all of them. */
   selection: z.array(z.string().min(1).max(60)).max(40).nullish(),
+  /** A review settled point by point (review-sheet.ts): what to do about each, in the words that go. */
+  points: z.array(z.object({ key: z.string().max(200), move: z.enum(MOVES), text: z.string().max(6000) })).max(60).nullish(),
   /** Approving a review with warnings: why each flagged line is fine (lib/server/engine/warnings.ts). */
   warnings: z.array(z.object({ text: z.string().max(600), answer: z.string().max(1000) })).max(40).nullish(),
 });

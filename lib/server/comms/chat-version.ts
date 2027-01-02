@@ -37,7 +37,7 @@ export function chatTopic(subject: string | null | undefined, property?: string 
   if (!t) return null;
   t = t.replace(/^your (purchase|sale|remortgage|transfer of equity)( of| in)?\s+/i, '');
   if (property?.trim()) t = t.replace(new RegExp(`^${escape(property.trim())}\\s*`, 'i'), '');
-  t = t.replace(/^[^—:]*\d[^—:]*\s[—:]\s*/, '').replace(/^[—:\s]+/, '').trim();
+  t = t.replace(/^[^—:]*\d[^—:]*(?:\s—|:)\s+/, '').replace(/^[—:\s]+/, '').trim();
   return t ? t.charAt(0).toUpperCase() + t.slice(1) : null;
 }
 

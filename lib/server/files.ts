@@ -147,7 +147,7 @@ export async function processMatterFile(
   let draftSubject: string | null = null;
   if (substantive) {
     const where = matter.property_address ? ` (${matter.property_address})` : '';
-    draftSubject = `${matter.matter_ref} — ${documentType} received`;
+    draftSubject = `${matter.matter_ref}: ${documentType} received`;
     const bodyHtml =
       `<p>Dear Sir or Madam,</p>` +
       `<p>We confirm that we now hold the following document on the above case${escapeHtml(where)}: ` +
@@ -164,7 +164,7 @@ export async function processMatterFile(
         tenantId: user.tenantId,
         matterId,
         dedupKey: `doc:${opts.itemId}`,
-        title: `Acknowledgement drafted — ${documentType} received`,
+        title: `Acknowledgement drafted: ${documentType} received`,
         detail: draftSubject,
         graphMessageId: (draft?.id as string) ?? null,
       });
@@ -190,8 +190,8 @@ export async function processMatterFile(
     reason: substantive
       ? null
       : readable
-      ? 'File looks empty or uninformative — filed, no notification drafted.'
-      : 'This file type can’t be auto-read — filed; draft an update manually if needed.',
+      ? 'File looks empty or uninformative, filed, no notification drafted.'
+      : 'This file type can’t be auto-read, filed; draft an update manually if needed.',
   };
 }
 
@@ -269,7 +269,7 @@ export async function summarizeAttachments(
         .join('; ');
       if (review.summary) documents.push({ name, docType: review.documentType ?? 'Document', summary: [review.summary, risks ? `⚠ ${risks}` : '', checks ? `Doesn’t match the case: ${checks}` : ''].filter(Boolean).join(' ') });
       parts.push(
-        `ATTACHED DOCUMENT — ${name} [${review.documentType ?? 'document'}]: ${review.summary ?? ''}` +
+        `ATTACHED DOCUMENT: ${name} [${review.documentType ?? 'document'}]: ${review.summary ?? ''}` +
           (risks ? ` Risks: ${risks}.` : '') +
           (checks ? ` Discrepancies vs case: ${checks}.` : '')
       );
@@ -975,6 +975,7 @@ export async function senderRelation(tenantId: string, matterId: string, address
   if (role === 'AGENT') return 'agent';
   if (role === 'OTHER_SIDE') return 'other_side';
   if (role === 'LENDER') return 'lender';
+  if (role === 'BROKER') return 'broker';
   if (role === 'OUR_FIRM') return 'colleague';
   const self = await tenantSelfAddresses(tenantId).catch(() => null);
   if (self && (self.emails.has(email) || self.domains.has(email.split('@')[1] ?? ''))) return 'colleague';

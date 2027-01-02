@@ -163,17 +163,17 @@ function harness(leap: LeapApi, opts: { shadow?: boolean } = {}) {
 // ───────────────────────────── mapping ─────────────────────────────
 
 test('mapping: LEAP raw JSON in several plausible spellings normalises to one shape', () => {
-  const m1 = toMatter({ MatterId: 'm-1', MatterNumber: '2026/0042', Description: 'Purchase 14 Oak St', Status: 'Open', MatterType: { Id: 'mt', Name: 'Purchase — Freehold', AreaOfLaw: 'Conveyancing' }, PersonResponsible: { Id: 's1', Name: 'Alice', Email: 'A@x.com' }, Property: { AddressLine1: '14 Oak St', Town: 'Reading', Postcode: 'RG1 4QT' }, KeyDates: { Completion: '2026-12-18T00:00:00Z' }, DateModified: '2026-09-01T10:00:00Z' });
+  const m1 = toMatter({ MatterId: 'm-1', MatterNumber: '2026/0042', Description: 'Purchase 14 Oak St', Status: 'Open', MatterType: { Id: 'mt', Name: 'Purchase: Freehold', AreaOfLaw: 'Conveyancing' }, PersonResponsible: { Id: 's1', Name: 'Alice', Email: 'A@x.com' }, Property: { AddressLine1: '14 Oak St', Town: 'Reading', Postcode: 'RG1 4QT' }, KeyDates: { Completion: '2026-12-18T00:00:00Z' }, DateModified: '2026-09-01T10:00:00Z' });
   assert.equal(m1.id, 'm-1');
   assert.equal(m1.number, '2026/0042');
   assert.equal(m1.status, 'open');
-  assert.equal(m1.matterType?.name, 'Purchase — Freehold');
+  assert.equal(m1.matterType?.name, 'Purchase: Freehold');
   assert.equal(m1.responsibleStaff?.email, 'A@x.com');
   assert.equal(m1.propertyAddress, '14 Oak St, Reading, RG1 4QT');
   assert.equal(m1.completionDate, '2026-12-18');
-  const m2 = toMatter({ id: 'm-2', number: 'X', description: 'y', state: 'Closed', type: 'Sale — Freehold' });
+  const m2 = toMatter({ id: 'm-2', number: 'X', description: 'y', state: 'Closed', type: 'Sale: Freehold' });
   assert.equal(m2.status, 'closed');
-  assert.equal(m2.matterType?.name, 'Sale — Freehold');
+  assert.equal(m2.matterType?.name, 'Sale: Freehold');
   assert.equal(pick({ a: { B: { c: 1 } } }, ['a.b.c']), 1);
 
   const c = toCard({ CardId: 'c-1', FirstName: 'Priya', Surname: 'Shah', EmailAddress: 'Priya@Example.com', Mobile: '07700 900123' });
@@ -186,11 +186,11 @@ test('mapping: LEAP raw JSON in several plausible spellings normalises to one sh
   assert.deepEqual(['Client', "Vendor's Solicitor", 'Mortgagee', 'Estate Agent', 'Lender Solicitor', 'Vendor', 'Surveyor'].map(normaliseRole), ['client', 'other_side_solicitor', 'lender', 'agent', 'lender_solicitor', 'other_side', 'other']);
   assert.equal(contactRoleOf('other_side_solicitor'), 'OTHER_SIDE');
 
-  assert.equal(isEnrollableMatterType({ id: 'x', name: 'Purchase — Freehold', areaOfLaw: 'Conveyancing' }), true);
-  assert.equal(isEnrollableMatterType({ id: 'x', name: 'Purchase — Leasehold', areaOfLaw: 'Conveyancing' }), false, 'leasehold is out of scope for v1');
-  assert.equal(isEnrollableMatterType({ id: 'x', name: 'Sale — Freehold', areaOfLaw: 'Conveyancing' }), false);
+  assert.equal(isEnrollableMatterType({ id: 'x', name: 'Purchase: Freehold', areaOfLaw: 'Conveyancing' }), true);
+  assert.equal(isEnrollableMatterType({ id: 'x', name: 'Purchase: Leasehold', areaOfLaw: 'Conveyancing' }), false, 'leasehold is out of scope for v1');
+  assert.equal(isEnrollableMatterType({ id: 'x', name: 'Sale: Freehold', areaOfLaw: 'Conveyancing' }), false);
   assert.equal(isEnrollableMatterType({ id: 'x', name: 'Will', areaOfLaw: 'Wills' }), false);
-  assert.equal(trackOf({ id: 'x', name: 'Sale — Freehold', areaOfLaw: 'Conveyancing' }), 'SALE');
+  assert.equal(trackOf({ id: 'x', name: 'Sale: Freehold', areaOfLaw: 'Conveyancing' }), 'SALE');
 
   assert.deepEqual(documentHint(toDocument({ id: 'd', name: 'Local search CON29R.pdf', folder: 'Searches' })), { role: 'search', searchType: 'CON29' });
   assert.deepEqual(documentHint(toDocument({ id: 'd', name: 'Drainage and water CON29DW - 14 Oak Street.pdf', folder: 'Searches' })), { role: 'search', searchType: 'DRAINAGE_WATER' });
@@ -271,7 +271,7 @@ test('sync: a webhook for a new LEAP document on an enrolled matter lands in the
   assert.match(out.reason, /matter mirrored and enrolled/);
 });
 
-test('sync: LEAP matters are enrolled live — every decision surfaces; what the engine does unasked is the firm\'s trust levels', async () => {
+test('sync: LEAP matters are enrolled live: every decision surfaces; what the engine does unasked is the firm\'s trust levels', async () => {
   const leap = new MockLeap();
   const { oak } = seedFirm(leap);
   const h = harness(leap);
@@ -282,7 +282,7 @@ test('sync: LEAP matters are enrolled live — every decision surfaces; what the
   assert.equal((await h.store.listQueue(TENANT)).length, 1);
 });
 
-test('sync: documents arrive in LEAP in any order — a search result filed before the ID check clears waits (PENDING) and is taken on the next sync', async () => {
+test('sync: documents arrive in LEAP in any order: a search result filed before the ID check clears waits (PENDING) and is taken on the next sync', async () => {
   const leap = new MockLeap();
   const { oak } = seedFirm(leap);
   // The firm filed the CON29 before the ID report.
@@ -331,7 +331,7 @@ test('write-back: a surfaced decision becomes a LEAP task; its resolution comple
   let dump = leap.dump(oak.id);
   const task = dump.tasks.find((t) => t.externalRef === `decision:${d.eventId}`)!;
   assert.ok(task, 'a LEAP task for the flagged search');
-  assert.match(task.title, /decision needed — search · CON29/);
+  assert.match(task.title, /decision needed: search · CON29/);
   // The link a LEAP task carries must be the real one, wherever the app lives.
   assert.ok(task.description!.includes(`https://conveyi.test${paths.decision('')}`), task.description!);
   assert.equal(task.assigneeStaffId, 'staff-1', 'assigned to LEAP\'s responsible staff');

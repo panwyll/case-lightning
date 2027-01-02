@@ -110,7 +110,7 @@ export async function redeemSignInLink(token: string): Promise<{ userId: string;
     if (a.length !== b.length || !timingSafeEqual(a, b)) throw Object.assign(new Error('That sign-in link is not valid.'), { status: 400 });
     if (row.used_at) throw Object.assign(new Error('That sign-in link has already been used. Ask for a new one.'), { status: 400 });
     if (row.removed) throw Object.assign(new Error('This account no longer has access. Ask the firm\'s admin.'), { status: 403 });
-    if (row.expired) throw Object.assign(new Error(`That sign-in link has expired — they last ${TTL_MINUTES} minutes. Ask for a new one.`), { status: 400 });
+    if (row.expired) throw Object.assign(new Error(`That sign-in link has expired. They last ${TTL_MINUTES} minutes. Ask for a new one.`), { status: 400 });
 
     // Single use: claim it, and only accept the claim we won.
     const claimed = await queryOne<{ id: string }>(`update sign_in_link set used_at = now() where id = $1 and used_at is null returning id`, [row.id]);
@@ -139,14 +139,14 @@ async function sendLinkEmail(to: string, name: string | null, link: string, firm
   await resend.emails.send({
     from: config.resendFromEmail,
     to,
-    subject: firm ? `Your CONVEYi sign-in link — ${firm}` : 'Your CONVEYi sign-in link',
-    text: `${hello}\n\nHere is your sign-in link${firm ? ` for ${firm}` : ''}. It works once and lasts ${TTL_MINUTES} minutes:\n\n${link}\n\nIf you did not ask for this, you can ignore it — nobody can sign in as you without this email.\n`,
+    subject: firm ? `Your CONVEYi sign-in link: ${firm}` : 'Your CONVEYi sign-in link',
+    text: `${hello}\n\nHere is your sign-in link${firm ? ` for ${firm}` : ''}. It works once and lasts ${TTL_MINUTES} minutes:\n\n${link}\n\nIf you did not ask for this, you can ignore it. Nobody can sign in as you without this email.\n`,
     html: `
       <p>${escapeHtml(hello)}</p>
       <p>Here is your sign-in link${firm ? ` for <strong>${escapeHtml(firm)}</strong>` : ''}. It works once and lasts ${TTL_MINUTES} minutes.</p>
       <p><a href="${link}" style="display:inline-block;padding:11px 20px;background:#5A27E0;color:#fff;border-radius:8px;text-decoration:none;font-weight:600">Sign in to CONVEYi</a></p>
       <p style="color:#64748b;font-size:13px">If the button doesn’t work, paste this into your browser:<br>${link}</p>
-      <p style="color:#64748b;font-size:13px">If you did not ask for this, you can ignore it — nobody can sign in as you without this email.</p>`,
+      <p style="color:#64748b;font-size:13px">If you did not ask for this, you can ignore it. Nobody can sign in as you without this email.</p>`,
   });
 }
 

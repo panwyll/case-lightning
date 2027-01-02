@@ -55,7 +55,7 @@ test('"surveys are all complete" from the client asks for the report, and record
   // And the issue does what its label promises: the client is asked for the report.
   // One email, not two: the reply asks for the report, and the issue's own request does not also go.
   const reply = h.ports.clientComms.sent.find((m) => m.template === 'email_reply');
-  assert.match(reply?.override?.body ?? '', /send us the survey report/, 'the client was asked for the report, in the reply');
+  assert.match(reply?.override?.body ?? '', /send us a copy of the survey report/, 'the client was asked for the report, in the reply');
   assert.ok(!h.ports.clientComms.sent.some((m) => m.template === 'request_survey_report'), 'no second email asking the same');
 });
 
@@ -319,7 +319,7 @@ test('the broker reporting a problem with the offer: the broker is asked to conf
   const BROKER: NoteSender = { address: 'broker@mortgages.example', name: 'Best Broker', relation: 'lender' };
   const res = await email(h, "Just a heads up, the lender has said the offer may be withdrawn following the valuation.", BROKER);
   const cmd = Object.values(res.state.notes)[0].actions.find((a) => (a.command as { kind?: string } | null)?.kind === 'mortgage_at_risk')?.command as { detail: string } | undefined;
-  assert.match(cmd?.detail ?? '', /^Reported by the lender or broker/);
+  assert.match(cmd?.detail ?? '', /^Reported by the lender/);
   await approve(h);
   assert.ok(h.ports.chaser.notices.some((n) => n.recipientRole === 'lender' && n.template === 'confirm_offer_status'), 'the broker is asked');
   assert.ok(h.ports.clientComms.sent.some((m) => m.template === 'mortgage_status_client'), 'the client is told');
@@ -329,7 +329,7 @@ test('the broker reporting a problem with the offer: the broker is asked to conf
 
 test('a reply is read for its new words only; the quoted history is not proposed again', async () => {
   const { stripQuotedReply } = await import('../../../lib/server/text');
-  const reply = 'Hi, survey attached\nThanks, Pete\n\nFrom: Peter Anwyll <pete@example.com>\nSent: 27 September 2026 23:16\nTo: jo@example.com\nSubject: Your purchase — your survey report\n\nHello Jo, we would like to exchange on 7 November and complete on 14 November.';
+  const reply = 'Hi, survey attached\nThanks, Pete\n\nFrom: Peter Anwyll <pete@example.com>\nSent: 27 September 2026 23:16\nTo: jo@example.com\nSubject: Your purchase: your survey report\n\nHello Jo, we would like to exchange on 7 November and complete on 14 November.';
   assert.equal(stripQuotedReply(reply), 'Hi, survey attached\nThanks, Pete');
   assert.equal(stripQuotedReply('Yes fine.\n\nOn Mon, 28 Sep 2026 at 09:00, Jo <jo@example.com> wrote:\n> can we complete on 14 November?'), 'Yes fine.');
   assert.equal(stripQuotedReply('Agreed.\n-----Original Message-----\nFrom: x'), 'Agreed.');
@@ -352,7 +352,7 @@ test('the survey arriving closes "survey done, report not on file" by itself', a
 test('the reply in the screenshot: only "Hi, survey attached" is read, from Outlook\'s HTML or the text fallback', async () => {
   const { htmlToText, newWordsOf } = await import('../../../lib/server/text');
   // Outlook on the web: the new words, then divRplyFwdMsg and the quoted request.
-  const outlook = '<html><body><div dir="ltr">Hi, survey attached&nbsp;</div><div>Thanks, Pete</div><div id="appendonsend"></div><hr style="display:inline-block;width:98%" tabindex="-1"><div id="divRplyFwdMsg" dir="ltr"><font face="Calibri"><b>From:</b> Peter Anwyll &lt;pete@killerdotdev.onmicrosoft.com&gt;<br><b>Sent:</b> 27 September 2026 23:16<br><b>To:</b> peteranwyll@hotmail.com<br><b>Subject:</b> Your purchase — your survey report</font></div><div>Hello Peter, We understand your survey of 9 Arthur Road has been carried out.</div></body></html>';
+  const outlook = '<html><body><div dir="ltr">Hi, survey attached&nbsp;</div><div>Thanks, Pete</div><div id="appendonsend"></div><hr style="display:inline-block;width:98%" tabindex="-1"><div id="divRplyFwdMsg" dir="ltr"><font face="Calibri"><b>From:</b> Peter Anwyll &lt;pete@killerdotdev.onmicrosoft.com&gt;<br><b>Sent:</b> 27 September 2026 23:16<br><b>To:</b> peteranwyll@hotmail.com<br><b>Subject:</b> Your purchase: your survey report</font></div><div>Hello Peter, We understand your survey of 9 Arthur Road has been carried out.</div></body></html>';
   assert.equal(newWordsOf({ body: { content: outlook } }), 'Hi, survey attached\nThanks, Pete');
   // Exchange's own cut wins when it is there.
   assert.equal(newWordsOf({ uniqueBody: { content: '<div>Hi, survey attached</div>' }, body: { content: outlook } }), 'Hi, survey attached');
@@ -416,7 +416,7 @@ test('an email the reader cannot place goes to a person to read and answer, neve
   assert.ok(d, 'a task is raised');
   const { matterWork } = await import('../../../lib/server/engine/work');
   const item = matterWork(s, new Date()).items.find((i) => i.ref.id === d.eventId)!;
-  assert.match(item.what, /^Answer the client's question: “.*garden fence/, 'a client asking something gets a drafted reply, named by the question');
+  assert.match(item.what, /^Reply to client: “.*garden fence/, 'a client asking something gets a drafted reply, named by the question');
   assert.equal(item.chip, 'Client Email');
 });
 
@@ -462,7 +462,7 @@ test('an acknowledgement both checks agree on still reaches a person at Propose,
   const s = await h.svc.getState(TENANT, MATTER);
   const { matterWork } = await import('../../../lib/server/engine/work');
   const item = matterWork(s, new Date()).items.find((i) => i.kind === 'note_actions:ack')!;
-  assert.equal(item.what, "Confirm no reply is needed to the client's acknowledgement: “Will do, cheers”");
+  assert.equal(item.what, "Dismiss acknowledgement from client: “Will do, cheers”");
   // One click, without opening the email: its words are the title.
   await h.svc.resolveDecision(TENANT, MATTER, item.ref.id, USER, 'approve');
   assert.equal((await h.svc.getState(TENANT, MATTER)).decisions[item.ref.id].status, 'actioned');

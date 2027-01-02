@@ -134,7 +134,7 @@ export function CasePicker({ item, busy, onFile, onNotACase, searchCases, showOu
         </div>
       )}
       <div className="ef-acts">
-        <button className={item.suggestions.length ? 'ef-alt' : 'ef-file'} disabled={busy} onClick={() => setPicking((p) => !p)}>{picking ? 'Cancel' : item.suggestions.length ? 'A Different Case…' : 'Choose A Case…'}</button>
+        <button className={item.suggestions.length ? 'ef-alt' : 'ef-file'} disabled={busy} onClick={() => setPicking((p) => !p)}>{picking ? 'Cancel' : item.suggestions.length ? 'A Different Case…' : 'Choose Case…'}</button>
         <button className={`ef-alt${spin('aside') ? ' working' : ''}`} disabled={busy} onClick={() => { setDoing('aside'); onNotACase(); }}>{spin('aside') ? <><Spinner /> Setting Aside…</> : <><X size={16} /> Not A Case</>}</button>
         {showOutlook && item.webLink && <a className="ef-alt" href={item.webLink} target="_blank" rel="noopener noreferrer"><Mail size={16} /> Outlook</a>}
       </div>

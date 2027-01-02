@@ -31,7 +31,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ us
         [admin.tenantId]
       );
       if (Number(admins?.n ?? '0') <= 1) {
-        return fail(new Error('Cannot remove the last admin — promote another admin first.'));
+        return fail(new Error('Cannot remove the last admin. Promote another admin first.'));
       }
     }
 

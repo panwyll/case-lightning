@@ -45,12 +45,12 @@ export async function uploadFor(api: Api, matterId: string, spec: { wants: strin
 export const stepActionLabel = (key: string): string | undefined => STEP_ACTION_LABEL[key] ?? STEP_ACTION_LABEL[key.split(':')[0]];
 export const STEP_ACTION_LABEL: Record<string, string> = {
   confirm_placement: 'Confirm',
-  report_on_title_send: 'Send To Client', contract_pack: 'Record Sent', management_pack_sale: 'Request The Pack', contract_approved_sale: 'Record Approved', contract_approve: 'Approve Contract', proof_of_funds_request: 'Send The Form', proof_of_funds_followup: 'Send The Form', report_on_title_redraft: 'Draft Again', buyer_enquiries: 'Record Replies Sent',
-  exchange: 'Contracts Exchanged', completion_statement: 'Send To Client', certificate_of_title: 'Record Sent', bankruptcy_search: 'Record Clear',
-  priority_search: 'Record Made', funds_request: 'Request Funds', advance_request: 'Request The Advance', completion_monies: 'Record Received', consideration: 'Record Received',
-  completion_payment: 'Authorise', redemption_payment: 'Authorise', completion: 'Confirm Completion', balance_to_client: 'Authorise', death_close: 'Close The Case', agent_commission: 'Authorise', sdlt_payment: 'Authorise',
-  refund: 'Record Sent', client_terms: 'Send The Terms', abortive_bill: 'Record Bill', held_money: 'Record Why', destroy_records: 'Record Destroyed', shortfall_request: 'Ask The Client', funds_cleared: 'Record Cleared',
-  deposit_in: 'Record Received', final_bill: 'Record Sent', completion_payment_sent: 'Record Sent', contributions: 'Record Contributions', register_check: 'Record Checked', requisition_extend: 'Record More Time', sdlt_facts: 'Record Answers', cgt_facts: 'Record Answers', tax_questions: 'Send The Questions', longstop_date: 'Record Date', auction_result: 'Record Result', completion_notice: 'Record Date', charge_statement: 'Record Figure', charge_redeemed: 'Record Paid Off', undertaking: 'Give Undertaking', completion_information: 'Record Replies', undertaking_discharge: 'Record Sent',
+  report_on_title_send: 'Send To Client', contract_pack: 'Send Pack', management_pack_sale: 'Request Pack', contract_approved_sale: 'Record Approved', contract_approve: 'Approve Contract', proof_of_funds_request: 'Send Form', proof_of_funds_followup: 'Send Form', report_on_title_redraft: 'Draft Again', buyer_enquiries: 'Record Replies Sent',
+  exchange: 'Contracts Exchanged', completion_statement: 'Send To Client', certificate_of_title: 'Record Sent', bankruptcy_search: 'Record Result',
+  priority_search: 'Record Result', funds_request: 'Request Funds', draft_transfer: 'Send Draft', transfer_approve: 'Approve Draft', deposit_payment: 'Authorise', block_insurance: 'Record Checked', completion_monies: 'Record Received', consideration: 'Record Received',
+  completion_payment: 'Authorise', redemption_payment: 'Authorise', completion: 'Confirm Completion', balance_to_client: 'Authorise', death_close: 'Close Case', agent_commission: 'Authorise', sdlt_payment: 'Authorise',
+  refund: 'Record Sent', client_terms: 'Send Terms', abortive_bill: 'Record Bill', held_money: 'Record Why', destroy_records: 'Record Destroyed', shortfall_request: 'Ask Client', funds_cleared: 'Record Cleared',
+  deposit_in: 'Record Received', final_bill: 'Record Sent', completion_payment_sent: 'Record Sent', contributions: 'Record Contributions', register_check: 'Record Checked', requisition_extend: 'Record More Time', sdlt_facts: 'Record Answers', cgt_facts: 'Record Answers', tax_questions: 'Send Questions', longstop_date: 'Record Date', auction_result: 'Record Result', completion_notice: 'Record Date', charge_statement: 'Record Figure', charge_redeemed: 'Record Paid Off', undertaking: 'Give Undertaking', completion_information: 'Record Replies', undertaking_discharge: 'Record Sent',
   signed_deed: 'Check And Record',   mortgage_redeemed: 'Record Redeemed', sdlt: 'Record Filed', ap1: 'Record Lodged', notice_of_assignment: 'Record Served', close_file: 'Close File',
 };
 
@@ -61,16 +61,17 @@ export const STEP_ACTION_LABEL: Record<string, string> = {
  */
 export type WaitAction = { label: string; upload?: { wants: string[]; what: string; routing?: (subject: string) => Record<string, unknown> } };
 export const WAIT_ACTIONS: Record<string, WaitAction> = {
-  contract_pack: { label: 'Upload The Pack', upload: { wants: ['contract', 'title', 'title_plan', 'property_forms'], what: 'the contract pack' } },
-  search: { label: 'Upload The Result', upload: { wants: ['search'], what: 'the search result', routing: (subject) => ({ role: 'search', searchType: subject }) } },
-  enquiry: { label: 'Upload The Replies', upload: { wants: ['enquiry_reply'], what: 'the replies', routing: (subject) => ({ role: 'enquiry_reply', enquiryId: subject }) } },
-  mortgage_offer: { label: 'Upload The Offer', upload: { wants: ['mortgage_offer'], what: 'the mortgage offer', routing: () => ({ role: 'mortgage_offer' }) } },
-  survey: { label: 'Upload The Survey', upload: { wants: ['survey'], what: 'the survey', routing: () => ({ role: 'survey' }) } },
-  management_pack: { label: 'Upload The Pack', upload: { wants: ['management_pack'], what: 'the management pack', routing: () => ({ role: 'management_pack' }) } },
-  property_forms: { label: 'Upload The Forms', upload: { wants: ['property_forms'], what: "the property forms", routing: () => ({ role: 'property_forms' }) } },
-  id_check: { label: 'Upload The Result', upload: { wants: ['id_check'], what: 'the ID check result', routing: () => ({ role: 'id_check' }) } },
+  contract_pack: { label: 'Upload Pack', upload: { wants: ['contract', 'title', 'title_plan', 'property_forms'], what: 'the contract pack' } },
+  search: { label: 'Upload Result', upload: { wants: ['search'], what: 'the search result', routing: (subject) => ({ role: 'search', searchType: subject }) } },
+  enquiry: { label: 'Upload Replies', upload: { wants: ['enquiry_reply'], what: 'the replies', routing: (subject) => ({ role: 'enquiry_reply', enquiryId: subject }) } },
+  mortgage_offer: { label: 'Upload Offer', upload: { wants: ['mortgage_offer'], what: 'the mortgage offer', routing: () => ({ role: 'mortgage_offer' }) } },
+  survey: { label: 'Upload Survey', upload: { wants: ['survey'], what: 'the survey', routing: () => ({ role: 'survey' }) } },
+  management_pack: { label: 'Upload Pack', upload: { wants: ['management_pack'], what: 'the management pack', routing: () => ({ role: 'management_pack' }) } },
+  property_forms: { label: 'Upload Forms', upload: { wants: ['property_forms'], what: "the property forms", routing: () => ({ role: 'property_forms' }) } },
+  id_check: { label: 'Upload Result', upload: { wants: ['id_check'], what: 'the ID check result', routing: () => ({ role: 'id_check' }) } },
   signed_documents: { label: 'Record Signed Copy' },
-  transfer_deed: { label: 'Record Signed TR1' },
+  transfer_deed: { label: 'Record Dated TR1' },
+  completion_information: { label: 'Record Replies' },
   funds: { label: 'Record Received' },
   deposit: { label: 'Record Received' },
   redemption: { label: 'Record Received' },
@@ -87,12 +88,14 @@ export const WAIT_ACTIONS: Record<string, WaitAction> = {
 
 /** Steps with nothing to fill in: done straight from the row (no form to open). The command each one sends. */
 export function directStep(key: string): { label: string; busy: string; done: string; body: Record<string, unknown> } | null {
-  if (key.startsWith('resend:')) return { label: 'Send It', busy: 'Sending…', done: 'Sent', body: { type: 'retry_action', proposalEventId: key.slice('resend:'.length) } };
-  if (key === 'death_close') return { label: 'Close The Case', busy: 'Closing…', done: 'Closed', body: { type: 'abandon_matter', reason: 'client_died', detail: 'Our client has died' } };
-  if (key === 'client_terms') return { label: 'Send The Terms', busy: 'Sending…', done: 'Sent', body: { type: 'request_terms' } };
-  if (key === 'deposit_again') return { label: 'Ask The Client', busy: 'Sending…', done: 'Sent', body: { type: 'request_deposit' } };
-  if (key === 'tax_questions') return { label: 'Send The Questions', busy: 'Sending…', done: 'Sent', body: { type: 'request_tax_answers' } };
-  if (key === 'proof_of_funds_request' || key === 'proof_of_funds_followup') return { label: 'Send The Form', busy: 'Sending…', done: 'Sent', body: { type: 'request_proof_of_funds' } };
+  if (key.startsWith('resend:')) return { label: 'Send', busy: 'Sending…', done: 'Sent', body: { type: 'retry_action', proposalEventId: key.slice('resend:'.length) } };
+  if (key === 'death_close') return { label: 'Close Case', busy: 'Closing…', done: 'Closed', body: { type: 'abandon_matter', reason: 'client_died', detail: 'Our client has died' } };
+  if (key === 'client_terms') return { label: 'Send Terms', busy: 'Sending…', done: 'Sent', body: { type: 'request_terms' } };
+  if (key === 'contract_pack') return { label: 'Send Pack', busy: 'Sending…', done: 'Sent', body: { type: 'send_contract_pack' } };
+  if (key === 'draft_transfer') return { label: 'Send Draft', busy: 'Sending…', done: 'Sent', body: { type: 'send_draft_transfer' } };
+  if (key === 'deposit_again') return { label: 'Ask Client', busy: 'Sending…', done: 'Sent', body: { type: 'request_deposit' } };
+  if (key === 'tax_questions') return { label: 'Send Questions', busy: 'Sending…', done: 'Sent', body: { type: 'request_tax_answers' } };
+  if (key === 'proof_of_funds_request' || key === 'proof_of_funds_followup') return { label: 'Send Form', busy: 'Sending…', done: 'Sent', body: { type: 'request_proof_of_funds' } };
   if (key === 'report_on_title_redraft') return { label: 'Draft Again', busy: 'Drafting…', done: 'Drafted', body: { type: 'draft_report_on_title' } };
   if (key === 'report_on_title_send') return { label: 'Send To Client', busy: 'Sending…', done: 'Sent', body: { type: 'send_report_on_title' } };
   if (key.startsWith('funds_cleared:')) return { label: 'Record Cleared', busy: 'Recording…', done: 'Cleared', body: { type: 'funds_cleared', receiptId: key.slice('funds_cleared:'.length) } };

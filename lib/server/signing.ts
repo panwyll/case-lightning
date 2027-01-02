@@ -6,7 +6,8 @@
 import { query, queryOne } from './db';
 import { realEmail } from '../contact-email';
 import { getBlob } from './blob-store';
-import { addAttachmentToMessage, createDraftMessage, downloadDriveItem, sendDraftMessage } from './graph';
+import { downloadDriveItem } from './graph';
+import { placeHeld, statusOf } from './comms/outbound-hold';
 import { getFirmProfile, postalAddress } from './firm';
 import { getPolicy } from './policy';
 import { driveUserFor } from './matter-drive';
@@ -63,10 +64,10 @@ function packLetter(a: { transactionType: string | null; job?: string | null; fi
     property: a.property,
     dealOf: deedJob(a.job) ? `${deedJob(a.job)!.word} at` : a.transactionType === 'transfer_of_equity' ? 'transfer of equity in' : `${/_sale$/.test(a.transactionType ?? '') ? 'sale' : a.transactionType === 'remortgage' ? 'remortgage' : 'purchase'} of`,
     signingIntro: a.reminder
-      ? `A reminder that we still need ${labels([...inInk, ...envelopes, ...withProvider])} signed. We cannot complete without ${inInk.length + envelopes.length + withProvider.length === 1 ? 'it' : 'them'}${[...inInk, ...envelopes, ...withProvider].includes('mortgage_deed') ? ', and your lender will not release the mortgage money until we hold the signed mortgage deed' : ''}. Everything is below again, so you do not have to look for our earlier email.`
-      : `Here ${inInk.length + envelopes.length === 1 ? 'is the document' : 'are the documents'} you need to sign: ${labels([...inInk, ...envelopes])}.`,
-    wetBlock: inInk.length ? `To sign in ink (${labels(inInk)}, attached):\n• Print ${inInk.length === 1 ? 'it' : 'them'} single-sided and sign where marked.\n${inInk.some((d) => d !== 'contract') ? '• Sign the deeds in front of an independent adult witness: not a relative, not your partner, and not anyone with an interest in the property. The witness signs and adds their name and address.\n' : ''}${inInk.includes('contract') ? '• The contract needs no witness. Do not date it: we date it when contracts are exchanged.\n' : ''}• Post the signed originals to:\n${(address ?? []).join('\n')}\n\n` : '',
-    electronicBlock: (withProvider.length ? `To sign electronically (${labels(withProvider)}): use the link in the email ${a.providerLabel ?? 'our signing provider'} sent you. If you cannot find it (it is worth looking in junk), reply to this email and we will have it sent again.\n\n` : '') + (envelopes.length ? `To sign electronically (${labels(envelopes)}): you will receive an email from ${a.providerLabel ?? 'our signing provider'} with a link. Your witness must be with you in person when you sign, and will get their own link to sign as witness.\n\n` : ''),
+      ? `We have not yet received ${labels([...inInk, ...envelopes, ...withProvider])} signed by you. We cannot complete without ${inInk.length + envelopes.length + withProvider.length === 1 ? 'it' : 'them'}${[...inInk, ...envelopes, ...withProvider].includes('mortgage_deed') ? ', and your lender will not release the mortgage money until we hold the signed mortgage deed' : ''}.`
+      : `Please sign ${labels([...inInk, ...envelopes])} as set out below.`,
+    wetBlock: inInk.length ? `To sign in ink (${labels(inInk)}, attached):\n• Print ${inInk.length === 1 ? 'it' : 'them'} single-sided and sign where marked.\n${inInk.some((d) => d !== 'contract') ? '• Sign each deed in the presence of an independent adult witness, who must then sign and add their name and address. A relative, partner or anyone with an interest in the property cannot act as witness.\n' : ''}${inInk.includes('contract') ? '• The contract does not need a witness.\n' : ''}• Post the signed originals to:\n${(address ?? []).join('\n')}\n\n` : '',
+    electronicBlock: (withProvider.length ? `To sign electronically (${labels(withProvider)}): use the link in the email ${a.providerLabel ?? 'our signing provider'} sent you. If you cannot find it, check your junk folder or reply to this email.\n\n` : '') + (envelopes.length ? `To sign electronically (${labels(envelopes)}): you will receive an email from ${a.providerLabel ?? 'our signing provider'} with a link. Your witness must be physically present when you sign and will receive their own link.\n\n` : ''),
     feeEarner: a.feeEarner,
     firmName: a.firmName,
   });
@@ -184,13 +185,13 @@ export const productionSigning: SigningPort = {
     const body = signedText(r.body, sig);
     const html = signedHtml(r.body, sig);
     // Every client signs, so every client gets the pack.
-    const draft = await createDraftMessage(sender, r.subject, html, m.client_emails?.length ? m.client_emails : [m.client_email]);
-    for (const { f } of files) await addAttachmentToMessage(sender, draft.id, f.fileName, f.bytes, f.mime);
-    await sendDraftMessage(sender, draft.id);
+    const { sendFromMailbox } = await import('./comms/adapters');
+    const sent = await sendFromMailbox(sender, m.client_emails?.length ? m.client_emails : [m.client_email], r.subject, html, files.map(({ f }) => ({ name: f.fileName, bytes: f.bytes, contentType: f.mime })));
     await query(
-      `insert into client_message (tenant_id, matter_id, direction, channel, address, template, subject, body, provider_ref, status) values ($1,$2,'OUT','email',$3,$7,$4,$5,$6,'SENT')`,
-      [tenantId, matterId, (m.client_emails?.length ? m.client_emails : [m.client_email]).join(', '), r.subject, body, draft.id ?? null, reminder ? 'chase_signed_documents' : 'signing_pack']
+      `insert into client_message (tenant_id, matter_id, direction, channel, address, template, subject, body, provider_ref, status) values ($1,$2,'OUT','email',$3,$7,$4,$5,$6,$8)`,
+      [tenantId, matterId, (m.client_emails?.length ? m.client_emails : [m.client_email]).join(', '), r.subject, body, sent.messageId, reminder ? 'chase_signed_documents' : 'signing_pack', statusOf(sent.messageId, 'SENT')]
     ).catch(() => {});
-    return { channel: 'email', messageId: draft.id ?? null, attached: files.map(({ f }) => f.fileName), envelopes, fellBackToWet };
+    await placeHeld(sent.messageId, matterId);
+    return { channel: 'email', messageId: sent.messageId, attached: files.map(({ f }) => f.fileName), envelopes, fellBackToWet };
   },
 };

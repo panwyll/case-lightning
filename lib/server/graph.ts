@@ -4,6 +4,7 @@
  * thread, creating draft-only replies, and the per-case OneDrive folder. No send
  * endpoint exists by design.
  */
+import { noEmDash } from './text';
 import { openToken, sealToken } from './crypto';
 import { isStandInEmail, realEmail } from '../contact-email';
 import { Client, GraphError, ResponseType } from '@microsoft/microsoft-graph-client';
@@ -75,7 +76,7 @@ export function describeGraphError(error: unknown): string {
     const detail = error.message || (typeof error.body === 'string' ? error.body : '') || error.code || '';
     const status = error.statusCode && error.statusCode > 0 ? ` (HTTP ${error.statusCode})` : '';
     if (error.statusCode === 401) {
-      return `Microsoft Graph denied access to the mailbox${status}. This account has no Graph-readable Outlook/Exchange mailbox — onboarding needs a licensed mailbox it can read.`;
+      return `Microsoft Graph denied access to the mailbox${status}. This account has no Graph-readable Outlook/Exchange mailbox. Onboarding needs a licensed mailbox it can read.`;
     }
     // OneDrive/SharePoint provisioning (the matter folder) fails when
     // the tenant has no SharePoint Online licence — Graph returns a 400 whose body
@@ -355,7 +356,7 @@ export async function getMessage(userId: string, messageId: string): Promise<any
 export async function sendDraftMessage(userId: string, messageId: string): Promise<{ subject: string | null }> {
   const client = await graphClientForUser(userId);
   const msg = await client.api(`/me/messages/${messageId}`).select('isDraft,subject').get();
-  if (!msg?.isDraft) throw new Error('That message is no longer a draft — it may already have been sent.');
+  if (!msg?.isDraft) throw new Error('That message is no longer a draft. It may already have been sent.');
   await client.api(`/me/messages/${messageId}/send`).post({});
   return { subject: msg.subject ?? null };
 }
@@ -426,7 +427,7 @@ export async function createReplyDraft(
     }
   } catch { /* the words go without a signature rather than not at all */ }
   const updateBody: Record<string, unknown> = {
-    body: { contentType: 'HTML', content: signed },
+    body: { contentType: 'HTML', content: noEmDash(signed) },
     ...stamp('draft'),
   };
 
@@ -572,8 +573,8 @@ export async function createDraftMessage(
 ): Promise<any> {
   const client = await graphClientForUser(userId);
   return client.api('/me/messages').post({
-    subject,
-    body: { contentType: 'HTML', content: bodyHtml },
+    subject: noEmDash(subject, ': '),
+    body: { contentType: 'HTML', content: noEmDash(bodyHtml) },
     toRecipients: toRecipients.filter((a) => realEmail(a)).map((address) => ({ emailAddress: { address } })),
     ...stamp('draft'),
   });
@@ -598,7 +599,7 @@ export async function setMessageCategory(userId: string, messageId: string, cate
 export async function sendMailTracked(userId: string, to: string | string[], subject: string, bodyHtml: string, attachments: Array<{ name: string; bytes: Buffer; contentType: string }> = []): Promise<{ internetMessageId: string | null }> {
   assertSendable(to);
   const client = await graphClientForUser(userId);
-  const draft = await client.api('/me/messages').post({ subject, body: { contentType: 'HTML', content: bodyHtml }, toRecipients: (Array.isArray(to) ? to : [to]).map((address) => ({ emailAddress: { address } })), ...stamp('sent') });
+  const draft = await client.api('/me/messages').post({ subject: noEmDash(subject, ': '), body: { contentType: 'HTML', content: noEmDash(bodyHtml) }, toRecipients: (Array.isArray(to) ? to : [to]).map((address) => ({ emailAddress: { address } })), ...stamp('sent') });
   const id = String(draft?.id ?? '');
   for (const a of attachments) await addAttachmentToMessage(userId, id, a.name, a.bytes, a.contentType);
   let internetMessageId: string | null = draft?.internetMessageId ?? null;
@@ -623,8 +624,8 @@ export async function sendMail(userId: string, to: string, subject: string, body
   const client = await graphClientForUser(userId);
   await client.api('/me/sendMail').post({
     message: {
-      subject,
-      body: { contentType: 'HTML', content: bodyHtml },
+      subject: noEmDash(subject, ': '),
+      body: { contentType: 'HTML', content: noEmDash(bodyHtml) },
       toRecipients: [{ emailAddress: { address: to } }],
       ...stamp('sent'),
     },

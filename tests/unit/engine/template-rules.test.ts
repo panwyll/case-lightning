@@ -51,12 +51,12 @@ test('every built-in template passes its own scan, and every Doc Packs example d
 
 test('the scan finds a raw date, a wrong-side word, a removed field and a wrong postcode, with the line that broke it', () => {
   const t = CLIENT_UPDATES.exchanged__sale;
-  const raw = scan('exchanged__sale', t.body.replace('Good news', 'On 2026-11-30, good news'));
+  const raw = scan('exchanged__sale', t.body.replace('have been exchanged', 'on 2026-11-30 have been exchanged'));
   assert.deepEqual(ids(raw), ['no_raw_dates']);
-  assert.match(raw.problems[0].line ?? '', /^On 2026-11-30, good news/);
+  assert.match(raw.problems[0].line ?? '', /on 2026-11-30 have been/);
   assert.ok(raw.problems[0].why.length > 10);
 
-  const side = scan('exchanged__sale', t.body.replace('Good news', 'Good news about your purchase'));
+  const side = scan('exchanged__sale', t.body.replace('have been exchanged', 'and your purchase have been exchanged'));
   assert.deepEqual(ids(side), ['right_side_wording']);
   assert.match(side.problems[0].line ?? '', /your purchase/);
   assert.equal(side.problems[0].locked, false);
@@ -65,7 +65,7 @@ test('the scan finds a raw date, a wrong-side word, a removed field and a wrong 
   assert.deepEqual(ids(removed), ['keeps_placeholders']);
   assert.equal(removed.problems[0].locked, true);
 
-  const pc = scan('exchanged__sale', t.body.replace('Good news', 'Good news for LS6 2QF'));
+  const pc = scan('exchanged__sale', t.body.replace('have been exchanged', 'for LS6 2QF have been exchanged'));
   assert.deepEqual(ids(pc), ['details_match']);
   assert.match(pc.problems[0].problem, /LS6 2QF/);
   assert.equal(pc.problems[0].locked, true, 'the details check cannot be turned off');
@@ -82,7 +82,7 @@ test('the scan finds a raw date, a wrong-side word, a removed field and a wrong 
 });
 
 test('save gate: refused without rulesOff, accepted with them and a reason, locked rules always block', () => {
-  const side = scan('exchanged__sale', CLIENT_UPDATES.exchanged__sale.body.replace('Good news', 'Good news about your purchase'));
+  const side = scan('exchanged__sale', CLIENT_UPDATES.exchanged__sale.body.replace('have been exchanged', 'and your purchase have been exchanged'));
   const refused = gateTemplateSave(side, undefined, []);
   assert.equal(refused.ok, false);
   assert.equal(!refused.ok && refused.status, 409);
@@ -96,7 +96,7 @@ test('save gate: refused without rulesOff, accepted with them and a reason, lock
   // Already off and still failing: no need to list it again.
   assert.ok(gateTemplateSave(side, [], ['right_side_wording']).ok);
 
-  const pc = scan('exchanged__sale', CLIENT_UPDATES.exchanged__sale.body.replace('Good news', 'Good news for LS6 2QF'));
+  const pc = scan('exchanged__sale', CLIENT_UPDATES.exchanged__sale.body.replace('have been exchanged', 'for LS6 2QF have been exchanged'));
   const locked = gateTemplateSave(pc, [{ ruleId: 'details_match', reason: 'We know this postcode is right' }], []);
   assert.equal(!locked.ok && locked.status, 400);
   assert.match(!locked.ok ? locked.error : '', /cannot be turned off/);
@@ -138,7 +138,7 @@ function deps(rulesOff: string[], body: string) {
 }
 
 test('send: a rule switched off for the template is skipped for its sends; a locked one never is', async () => {
-  const wrongSide = CLIENT_UPDATES.exchanged__sale.body.replace('Good news', 'Good news about your purchase');
+  const wrongSide = CLIENT_UPDATES.exchanged__sale.body.replace('have been exchanged', 'and your purchase have been exchanged');
   const off = deps(['right_side_wording'], wrongSide);
   await new ProductionClientComms(off.d).sendStatusUpdate({ tenantId: TENANT, matterId: MATTER, template: 'exchanged', context: {} });
   assert.equal(off.sent.length, 1, 'sent: the firm turned the rule off for this template');
@@ -147,7 +147,7 @@ test('send: a rule switched off for the template is skipped for its sends; a loc
   await assert.rejects(() => new ProductionClientComms(on.d).sendStatusUpdate({ tenantId: TENANT, matterId: MATTER, template: 'exchanged', context: {} }), /purchase words on a sale/);
   assert.equal(on.sent.length, 0);
 
-  const wrongPc = CLIENT_UPDATES.exchanged__sale.body.replace('Good news', 'Good news for LS6 2QF');
+  const wrongPc = CLIENT_UPDATES.exchanged__sale.body.replace('have been exchanged', 'for LS6 2QF have been exchanged');
   const locked = deps(['details_match'], wrongPc);
   await assert.rejects(() => new ProductionClientComms(locked.d).sendStatusUpdate({ tenantId: TENANT, matterId: MATTER, template: 'exchanged', context: {} }), /LS6 2QF/);
 

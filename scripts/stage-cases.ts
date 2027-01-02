@@ -132,7 +132,7 @@ async function main(cli: boolean) {
     try {
       await stage(m, plan);
       if (!plan.suggest) await settleProposals(tenant.id, m.id, m.handler);
-      if (plan.atRisk) await svc.run(tenant.id, m.id, { type: 'raise_issue', actor: m.handler, kind: 'transaction_at_risk', title: 'Sample — the agent says the buyer may be pulling out', detail: 'Sample issue, added to stage this case for review.' } as never);
+      if (plan.atRisk) await svc.run(tenant.id, m.id, { type: 'raise_issue', actor: m.handler, kind: 'transaction_at_risk', title: 'Sample: the agent says the buyer may be pulling out', detail: 'Sample issue, added to stage this case for review.' } as never);
       console.log(`  ${label} → ${describe(plan)}`);
     } catch (e) {
       console.log(`  ${label} → stopped: ${e instanceof Error ? e.message : e}`);
@@ -158,7 +158,7 @@ async function main(cli: boolean) {
       clock = new Date(Math.min(Date.now(), (st.lastEventAt ? new Date(st.lastEventAt).getTime() : Date.now()) + 3_600_000));
       for (const d of open) {
         await svc.openDecisionSource(T, matterId, d.eventId, actor).catch(() => null);
-        await svc.resolveDecision(T, matterId, d.eventId, actor, 'approve', 'Sample — approved to stage this case for review').catch(() => null);
+        await svc.resolveDecision(T, matterId, d.eventId, actor, 'approve', 'Sample: approved to stage this case for review').catch(() => null);
       }
     }
   }
@@ -200,7 +200,7 @@ async function main(cli: boolean) {
     const reload = async () => (s = await svc.getState(T, m.id));
 
     const sample = async (fileName: string, docType: string, facts: unknown) => {
-      const name = `SAMPLE — ${fileName}.pdf`;
+      const name = `SAMPLE - ${fileName}.pdf`;
       const bytes = textPdf([name, '', 'SAMPLE DOCUMENT', 'Added to stage this case for review in CONVEYi.', 'It is not a real report and nothing in it is true of this property or client.', '', `Date: ${clock.toISOString().slice(0, 10)}`], { title: name });
       const d = await runAsSystem(() =>
         queryOne<{ id: string }>(
@@ -219,7 +219,7 @@ async function main(cli: boolean) {
       // acknowledgements), the person approves each as it comes up, as a firm would: left for weeks they read as ours late.
       for (const d of Object.values(s.decisions).filter((x) => x.status === 'pending' && (kinds.includes(x.kind) || x.kind === 'auto_clear' || x.kind === 'proposal'))) {
         await svc.openDecisionSource(T, m.id, d.eventId, actor);
-        await svc.resolveDecision(T, m.id, d.eventId, actor, 'approve', 'Sample — accepted to stage this case for review');
+        await svc.resolveDecision(T, m.id, d.eventId, actor, 'approve', 'Sample: accepted to stage this case for review');
       }
       await reload();
     };
@@ -311,7 +311,7 @@ async function main(cli: boolean) {
       if (target === 'ready' && plan.todo) return; // with a task: source of funds waits for sign-off
       await approve(['proof_of_funds']);
       if (s.requireExchangeAuthority && !Object.values(s.clientDecisions ?? {}).some((d: { subject?: string; decision?: string }) => d.subject === 'exchange_authority' && d.decision === 'authorised')) {
-        await svc.run(T, m.id, { type: 'client_decision_recorded', actor, subject: 'exchange_authority', decision: 'authorised', note: 'Sample — staged for review' });
+        await svc.run(T, m.id, { type: 'client_decision_recorded', actor, subject: 'exchange_authority', decision: 'authorised', note: 'Sample: staged for review' });
       }
       await reload();
       if (!s.deposit.received) { step(); await svc.run(T, m.id, { type: 'deposit_received', actor }); }
@@ -343,7 +343,7 @@ async function main(cli: boolean) {
       await reload();
       for (const d of Object.values(s.decisions).filter((x) => x.kind === 'bank_details' && x.status === 'pending')) {
         await svc.openDecisionSource(T, m.id, d.eventId, actor);
-        await svc.resolveDecision(T, m.id, d.eventId, actor, 'verify', 'Sample — staged for review', { method, reference: 'SAMPLE' });
+        await svc.resolveDecision(T, m.id, d.eventId, actor, 'verify', 'Sample: staged for review', { method, reference: 'SAMPLE' });
       }
       await reload();
     };
@@ -355,7 +355,7 @@ async function main(cli: boolean) {
     if (firm && s.hasLender) {
       const done = async (cmd: Record<string, unknown>) => svc.run(T, m.id, { actor, ...cmd } as never).catch(() => null);
       await done({ type: 'mortgage_deed_executed', witnessed: true });
-      await done({ type: 'transfer_deed_executed', parties: s.partyNames?.length ? s.partyNames : ['Sample buyer'] });
+      if (s.signing.documents.includes('transfer')) await done({ type: 'transfer_deed_executed', parties: s.partyNames?.length ? s.partyNames : ['Sample buyer'] });
       await done({ type: 'bankruptcy_search_clear', subjects: s.partyNames?.length ? s.partyNames : ['Sample buyer'], documentId: await sample('Bankruptcy search (K16)', 'SEARCH_RESULT', { clear: true }) });
       await done({ type: 'priority_search_made', expiresAt: new Date(now + 30 * 86_400_000).toISOString().slice(0, 10), documentId: await sample('Priority search (OS1)', 'SEARCH_RESULT', { clear: true }) });
       await done({ type: 'buildings_insurance_confirmed', insurer: 'Sample insurer', fromDate: s.exchange.exchangedAt?.slice(0, 10) ?? clock.toISOString().slice(0, 10) });
@@ -364,7 +364,8 @@ async function main(cli: boolean) {
       await done({ type: 'certificate_of_title_sent', completionDate: s.exchange.completionDate ?? completionDay() });
     }
     if (firm) {
-      await svc.run(T, m.id, { type: 'funds_requested', actor, fromRole: s.hasLender ? 'lender' : 'client', bankDetailsId: firm.id });
+      // The certificate of title is what asks a lender for the advance.
+      if (!s.hasLender) await svc.run(T, m.id, { type: 'funds_requested', actor, fromRole: 'client', bankDetailsId: firm.id });
       await svc.run(T, m.id, { type: 'funds_received', actor, fromRole: s.hasLender ? 'lender' : 'client' });
     }
     await svc.recordBankDetails(T, m.id, { actor, payeeKind: 'seller_solicitor', payeeRef: "Seller's solicitor (sample)", details: { sortCode: '000000', accountNumber: '00000001', accountName: 'SAMPLE seller solicitor account', firmName: 'Sample' }, sourceChannel: 'letter' }).catch(() => null);
@@ -372,7 +373,7 @@ async function main(cli: boolean) {
     const seller = Object.values(s.bankDetails).find((b) => b.payeeKind === 'seller_solicitor' && b.status === 'verified');
     if (seller) {
       await svc.run(T, m.id, { type: 'payment_authorised', actor, payeeKind: 'seller_solicitor', bankDetailsId: seller.id, purpose: 'completion_monies' }).catch(() => null); // authorised on an earlier run
-      await svc.run(T, m.id, { type: 'completion_information_received', actor, undertakingToRedeem: true, documentId: await sample('Completion information (TA13)', 'TA13', { undertakingToRedeem: true }) } as never).catch(() => null);
+      await svc.run(T, m.id, { type: 'completion_information_received', actor, undertakingToRedeem: true, transferHeld: true, documentId: await sample('Completion information (TA13)', 'TA13', { undertakingToRedeem: true }) } as never).catch(() => null);
       await svc.run(T, m.id, { type: 'completion_payment_sent', actor, reference: 'SAMPLE-CHAPS' } as never).catch(() => null);
       await svc.run(T, m.id, { type: 'completion_confirmed', actor });
     }

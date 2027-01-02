@@ -82,10 +82,12 @@ export const EMAIL_TEMPLATE_CODES: Record<string, string> = {
   chase_exchange_authority__sale: 'CHS-08-SAL',
   chase_hmlr_registration: 'CHS-09',
   chase_id_documents: 'CHS-10',
+  chase_id_documents_party: 'CHS-10-PTY',
   chase_lender_consent: 'CHS-11',
   chase_management_pack: 'CHS-12',
   chase_management_pack__sale: 'CHS-12-SAL',
   chase_mortgage_offer: 'CHS-13',
+  chase_mortgage_offer_broker: 'CHS-13-PTY',
   chase_mortgage_offer__transfer: 'CHS-13-TOE',
   chase_mortgage_offer__remortgage: 'CHS-13-REM',
   chase_ownership_basis: 'CHS-14',
@@ -100,6 +102,7 @@ export const EMAIL_TEMPLATE_CODES: Record<string, string> = {
   chase_seller_discharge: 'CHS-20',
   chase_signed_documents: 'CHS-21',
   chase_signed_transfer: 'CHS-22',
+  chase_completion_information: 'CHS-26',
   chase_survey: 'CHS-23',
   ack_client: 'ACK-01',
   ack_counterparty: 'ACK-02',
@@ -119,6 +122,9 @@ export const EMAIL_TEMPLATE_CODES: Record<string, string> = {
   request_redemption_statement: 'NTC-10',
   request_redemption_statement__remortgage: 'NTC-10-REM',
   request_signed_transfer: 'NTC-11',
+  request_completion_information: 'NTC-13',
+  draft_transfer: 'NTC-14',
+  send_contract_pack: 'NTC-15',
 };
 
 export const DOC_TEMPLATE_CODES: Record<string, string> = {

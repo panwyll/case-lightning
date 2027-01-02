@@ -56,7 +56,7 @@ export const TRANSACTION_PROFILES: Record<TransactionType, TransactionProfile> =
     stages: PURCHASE_STAGES,
     stageLabels: { pre_contract: 'Searches & enquiries', contract_review: 'Title & report', pre_exchange: 'Pre-exchange' },
     stageGates: {
-      instruction: ['ID / AML check resolved'],
+      instruction: ['ID/AML check resolved'],
       pre_contract: ['every required search ordered and resolved', 'every enquiry replied and resolved', 'mortgage offer resolved (lender-funded)'],
       contract_review: ['title resolved', 'report on title sent (drafted → approved by a person → sent)', 'enquiries raised during review resolved'],
       pre_exchange: ['mortgage offer still current', 'no open issue holding exchange', 'proof of funds signed off (firm policy)', 'client satisfied with the physical condition where a survey is on file', "client's authority to exchange (firm policy)", 'exchange conditions met (deposit received)', 'contracts exchanged'],
@@ -83,7 +83,7 @@ export const TRANSACTION_PROFILES: Record<TransactionType, TransactionProfile> =
     stages: PURCHASE_STAGES,
     stageLabels: { pre_contract: 'Searches, pack & enquiries', contract_review: 'Lease, title & report', pre_exchange: 'Pre-exchange' },
     stageGates: {
-      instruction: ['ID / AML check resolved'],
+      instruction: ['ID/AML check resolved'],
       pre_contract: ['every required search ordered and resolved', 'every enquiry replied and resolved', 'mortgage offer resolved (lender-funded)', 'management pack reviewed'],
       contract_review: ['title resolved', 'report on title sent (drafted → approved by a person → sent)', 'enquiries raised during review resolved'],
       pre_exchange: ['mortgage offer still current', 'no open issue holding exchange', 'proof of funds signed off (firm policy)', 'client satisfied with the physical condition where a survey is on file', "client's authority to exchange (firm policy)", 'exchange conditions met (deposit received)', 'contracts exchanged'],
@@ -108,9 +108,9 @@ export const TRANSACTION_PROFILES: Record<TransactionType, TransactionProfile> =
     tenure: 'freehold',
     hasExchange: true,
     stages: PURCHASE_STAGES,
-    stageLabels: { pre_contract: 'Contract pack', contract_review: 'Enquiries & replies', pre_exchange: 'Pre-exchange', completed: 'Completed — redeem & account', post_completion: 'Discharge & close' },
+    stageLabels: { pre_contract: 'Contract pack', contract_review: 'Enquiries & replies', pre_exchange: 'Pre-exchange', completed: 'Completed: redeem & account', post_completion: 'Discharge & close' },
     stageGates: {
-      instruction: ['ID / AML check resolved'],
+      instruction: ['ID/AML check resolved'],
       pre_contract: ['property forms in from the client', 'title resolved (official copies)', 'contract pack sent'],
       contract_review: ["every enquiry from the buyer replied to (passes through while none are outstanding)"],
       pre_exchange: ['redemption statement received (charged property)', "buyer's enquiries all answered", 'no open issue holding exchange', "client's authority to exchange (firm policy)", 'exchange conditions met', 'contracts exchanged'],
@@ -135,9 +135,9 @@ export const TRANSACTION_PROFILES: Record<TransactionType, TransactionProfile> =
     tenure: 'leasehold',
     hasExchange: true,
     stages: PURCHASE_STAGES,
-    stageLabels: { pre_contract: 'Contract pack & management pack', contract_review: 'Enquiries & replies', pre_exchange: 'Pre-exchange', completed: 'Completed — redeem & account', post_completion: 'Discharge & close' },
+    stageLabels: { pre_contract: 'Contract pack & management pack', contract_review: 'Enquiries & replies', pre_exchange: 'Pre-exchange', completed: 'Completed: redeem & account', post_completion: 'Discharge & close' },
     stageGates: {
-      instruction: ['ID / AML check resolved'],
+      instruction: ['ID/AML check resolved'],
       pre_contract: ['property forms in from the client', 'title resolved (official copies)', 'management pack reviewed', 'contract pack sent'],
       contract_review: ["every enquiry from the buyer replied to (passes through while none are outstanding)"],
       pre_exchange: ['redemption statement received (charged property)', "buyer's enquiries all answered", 'no open issue holding exchange', "client's authority to exchange (firm policy)", 'exchange conditions met', 'contracts exchanged'],
@@ -164,7 +164,7 @@ export const TRANSACTION_PROFILES: Record<TransactionType, TransactionProfile> =
     stages: NO_EXCHANGE_STAGES,
     stageLabels: { pre_contract: 'Investigation', pre_completion: 'Ready to complete', completed: 'Completed', post_completion: 'Registration' },
     stageGates: {
-      instruction: ['ID / AML check resolved'],
+      instruction: ['ID/AML check resolved'],
       pre_contract: ['title resolved', "lender's searches resolved (if any)", 'mortgage offer resolved', 'redemption statement received (charged property)', 'no open issue holding'],
       pre_completion: ['mortgage deed executed (witnessed)', 'certificate of title sent', 'advance received from the new lender', 'redemption payment authorised against verified lender details (hard stop)', 'completion confirmed'],
       completed: ['AP1 submitted'],
@@ -188,7 +188,7 @@ export const TRANSACTION_PROFILES: Record<TransactionType, TransactionProfile> =
     stages: NO_EXCHANGE_STAGES,
     stageLabels: { pre_contract: 'Investigation & consent', pre_completion: 'Execution', completed: 'Completed', post_completion: 'Registration' },
     stageGates: {
-      instruction: ['ID / AML check resolved (every party)'],
+      instruction: ['ID/AML check resolved (every party)'],
       pre_contract: ['title resolved', "lender's consent received (charged property)", 'basis of co-ownership decided by the clients', 'no open issue holding'],
       pre_completion: ['transfer deed executed by every party', 'declaration of trust executed (tenants in common)', 'consideration received from the incoming owner (where any)', 'completion confirmed'],
       completed: ['SDLT return filed, or recorded as not required (chargeable consideration)', 'AP1 submitted'],
@@ -212,7 +212,7 @@ export const TRANSACTION_PROFILES: Record<TransactionType, TransactionProfile> =
     stages: NO_EXCHANGE_STAGES,
     stageLabels: { pre_contract: 'Title & document', pre_completion: 'Signing', completed: 'Completed', post_completion: 'Registration' },
     stageGates: {
-      instruction: ['ID / AML check resolved (every party)'],
+      instruction: ['ID/AML check resolved (every party)'],
       pre_contract: ['title resolved', "lender's consent received (charged property, where the job needs it)", 'the document agreed (the job\'s own steps)', 'no open issue holding'],
       pre_completion: ['the deed signed by every party (where there is one)', "the client's money received and paid across (where any is due)", 'completion confirmed'],
       completed: ['tax return filed, or recorded as not required (£40,000 or more paid for land)', 'application lodged at HM Land Registry'],

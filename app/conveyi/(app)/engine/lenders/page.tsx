@@ -24,7 +24,7 @@ const CSS = `
 .ld-form input,.ld-form select,.ld-form textarea{font:inherit;font-size:13px;border:1px solid #e2e8f0;border-radius:8px;padding:7px 9px;background:#fff}
 .ld-form .wide{grid-column:1 / -1}
 `;
-const yn = (v: boolean | null) => (v == null ? '—' : v ? 'Yes' : 'No');
+const yn = (v: boolean | null) => (v == null ? '-' : v ? 'Yes' : 'No');
 
 export default function LendersPage() {
   const [lenders, setLenders] = useState<Lender[]>([]);
@@ -64,7 +64,7 @@ export default function LendersPage() {
             {lenders.length === 0 && <tr><td colSpan={8} style={{ color: '#94a3b8' }}>No lenders yet.</td></tr>}
             {lenders.map((l) => (
               <tr key={l.id}>
-                <td><b>{l.lenderName}</b></td><td>{l.minUnexpiredYears ?? '—'}</td><td>{l.maxSearchAgeMonths ?? '—'}</td><td>{yn(l.acceptsNonFamilyGift)}</td><td>{yn(l.requiresEws1)}</td><td>{yn(l.acceptsDigitalDeed ?? null)}</td><td>{l.note ?? ''}</td><td>{fmtWhen(l.updatedAt)}</td>
+                <td><b>{l.lenderName}</b></td><td>{l.minUnexpiredYears ?? '-'}</td><td>{l.maxSearchAgeMonths ?? '-'}</td><td>{yn(l.acceptsNonFamilyGift)}</td><td>{yn(l.requiresEws1)}</td><td>{yn(l.acceptsDigitalDeed ?? null)}</td><td>{l.note ?? ''}</td><td>{fmtWhen(l.updatedAt)}</td>
                 <td style={{ whiteSpace: 'nowrap' }}><button className="eg-btn" disabled={busy} onClick={() => edit(l)}>Edit</button> <button className="eg-btn" disabled={busy} onClick={() => void remove(l)}>Remove</button></td>
               </tr>
             ))}

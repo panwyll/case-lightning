@@ -139,8 +139,8 @@ type Ctx =
 const day = (iso: string | null) => (iso ? new Date(iso.length === 10 ? `${iso}T12:00:00` : iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' }) : '');
 const STATE_LABEL: Record<string, string> = { done: 'Done', in_progress: 'In Progress', with_you: 'With You', not_started: 'Not Started' };
 const STATES = ['done', 'with_you', 'in_progress', 'not_started'] as const;
-/** "Your purchase of 27 Clarendon Road — proof of funds" reads "Proof of funds" here: the whole page is that property. */
-const topic = (subject: string) => { const t = subject.includes(' — ') ? subject.slice(subject.lastIndexOf(' — ') + 3).trim() : subject; return t ? t.charAt(0).toUpperCase() + t.slice(1) : subject; };
+/** "Your purchase of 27 Clarendon Road: proof of funds" reads "Proof of funds" here: the whole page is that property. */
+const topic = (subject: string) => { const t = subject.match(/^.*?(?: — |: )(.+)$/)?.[1]?.trim() ?? subject; return t ? t.charAt(0).toUpperCase() + t.slice(1) : subject; };
 /** "With your lender", "With you", "Done": who has a strand, as its row and its bar segment say. */
 const holder = (p: View['progress'][number]) => (p.state === 'done' ? 'Done' : p.state === 'not_started' ? 'Not Started' : p.withWho ? `With ${p.withWho === 'You' || p.withWho === 'Us' ? p.withWho : p.withWho.charAt(0).toLowerCase() + p.withWho.slice(1)}` : STATE_LABEL[p.state]);
 
@@ -294,7 +294,7 @@ export default function ClientPortal() {
   // The firm's logo, or its name when there is none (or it will not load).
   const masthead = (firmName: string) => (brand?.logoUrl && !logoFailed ? <img className="logo" src={brand.logoUrl} alt={firmName} referrerPolicy="no-referrer" onError={() => setLogoFailed(true)} /> : <p className="firm">{firmName}</p>);
   if (!ctx) return shell(<Loader size={20} className="spin" />);
-  if (ctx.status === 'error') return shell(<><h1>We could not open your case just now</h1><div className="card"><div className="line" style={{ margin: 0 }}>Please try again in a few minutes, or reply to our latest email.</div></div></>);
+  if (ctx.status === 'error') return shell(<><h1>Your case could not be opened</h1><div className="card"><div className="line" style={{ margin: 0 }}>Please try again later or reply to our latest email.</div></div></>);
   if (ctx.status === 'gone') return shell(<><h1>This link no longer works</h1><div className="card"><div className="line" style={{ margin: 0 }}>Reply to our latest email or call us and we will send you a new one.</div></div></>);
 
   if (ctx.status === 'locked') return shell(
@@ -311,7 +311,7 @@ export default function ClientPortal() {
         )}
         {phase === 'code' && (
           <>
-            <div className="line">We have emailed you a six-digit code. Type it here.</div>
+            <div className="line">Enter the six-digit code we have emailed to you.</div>
             {devCode && <div className="line">This is a demo, so no email is sent. Your code: <b>{devCode}</b></div>}
             <input ref={codeInput} className="code" inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={code} aria-label="Code" onChange={(e) => setCode(e.target.value.replace(/\D/g, '').slice(0, 6))} onKeyDown={(e) => { if (e.key === 'Enter' && code.length === 6) void check(); }} />
             <button className="btn primary wide" disabled={!!busy || code.length !== 6} onClick={() => void check()}>{busy ? <><Loader size={18} className="spin" />Checking…</> : 'Open'}</button>
@@ -394,7 +394,7 @@ export default function ClientPortal() {
         <div className="card">
           {rated ? (
             <>
-              <div className="none"><CheckCircle size={18} />Thank you. It helps us do better.</div>
+              <div className="none"><CheckCircle size={18} />Thank you for your feedback.</div>
               {rated.reviewUrl && <div style={{ marginTop: 12 }}><a className="btn primary" href={rated.reviewUrl} target="_blank" rel="noreferrer">Leave Us A Review</a></div>}
             </>
           ) : (
@@ -420,7 +420,7 @@ export default function ClientPortal() {
       {cur === 'you' && v && !v.closed && (
         <div className="card">
           {tasks.length === 0 ? (
-            <div className="none"><CheckCircle size={18} />Nothing for you to do right now.</div>
+            <div className="none"><CheckCircle size={18} />No action required.</div>
           ) : tasks.map((t) => (
             <div key={t.id} className="task">
               <p className="t">{t.title}</p>
@@ -532,7 +532,7 @@ export default function ClientPortal() {
               <Search size={18} style={{ position: 'absolute', left: 14, top: 14, color: '#94a3b8' }} />
             </div>
             {term ? (
-              hits.length ? hits.map(qa) : <div className="line">No answer for that here. Ask us below.</div>
+              hits.length ? hits.map(qa) : <div className="line">No matching answer. Send us your question below.</div>
             ) : (
               <>
                 {section(first)}
@@ -576,7 +576,7 @@ export default function ClientPortal() {
             {w.on ? (
               <>
                 <div className="ok"><Check size={18} />On. We send updates about your case to your mobile ending {w.phoneEnd}{w.firmNumber ? `, from ${w.firmNumber}` : ''}.</div>
-                <p className="line">You can reply to us there too.</p>
+                <p className="line">You can also reply there.</p>
                 <button className="btn small" disabled={!!busy} onClick={() => void setWhatsApp(false)}>{busy === 'wa' ? <><Loader size={16} className="spin" />Turning Off…</> : 'Turn Off'}</button>
               </>
             ) : (

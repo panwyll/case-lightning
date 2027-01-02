@@ -105,7 +105,7 @@ export function HelpChat() {
     try {
       const r = await fetch('/api/v1/help/chat', { method: 'POST', credentials: 'include', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ turns: next, page: pathname ?? null }) });
       if (!r.ok || !r.body) {
-        const why = ((await r.json().catch(() => null)) as { error?: string } | null)?.error ?? 'The helper could not answer just now.';
+        const why = ((await r.json().catch(() => null)) as { error?: string } | null)?.error ?? 'The helper could not answer. Please try again.';
         setTurns([...next, { role: 'assistant', content: why }]);
         return;
       }

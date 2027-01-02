@@ -1,6 +1,7 @@
 'use client';
 import { Fragment, useEffect, useLayoutEffect, useRef, useState , type ReactNode } from 'react';
 import { Spin } from './BusyButton';
+import { scrollWithin } from '@/app/shared/scroll-within';
 import { api } from './api';
 import { ArrowLeft, Paperclip } from '@/app/shared/icons';
 
@@ -117,7 +118,7 @@ function Attachments({ items }: { items: ThreadMsg['attachments'] }) {
  * A filed email as the conversation it belongs to: bubbles, ours on the right, theirs on the
  * left, oldest at the top; opens on the email that raised the task. A bubble opens the full email.
  */
-export function EmailThread({ matterId, documentId, onRead, extra }: { matterId: string; documentId: string; onRead?: () => void; /** Shown at the right of the subject line (the open link, the read gate). */ extra?: ReactNode }) {
+export function EmailThread({ matterId, documentId, extra }: { matterId: string; documentId: string; /** Shown at the right of the subject line (the open link, the read gate). */ extra?: ReactNode }) {
   const [thread, setThread] = useState<ThreadView | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [open, setOpen] = useState<string | null>(null);
@@ -151,7 +152,7 @@ export function EmailThread({ matterId, documentId, onRead, extra }: { matterId:
     const list = mode === 'party' && thread.withParty ? thread.withParty.messages : thread.messages;
     const last = list[list.length - 1];
     if (!at || last?.id === documentId) el.scrollTop = el.scrollHeight;
-    else at.scrollIntoView({ block: 'center' });
+    else scrollWithin(at, el);
   }, [thread, open, documentId, mode]);
   useEffect(() => { if (open) backBtn.current?.focus(); }, [open]);
 
@@ -171,7 +172,7 @@ export function EmailThread({ matterId, documentId, onRead, extra }: { matterId:
         <div className="et-full">
           <dl className="et-head">
             <dt>From</dt><dd>{full(shown.from)}</dd>
-            <dt>To</dt><dd>{shown.to.length ? shown.to.map(full).join(', ') : '—'}</dd>
+            <dt>To</dt><dd>{shown.to.length ? shown.to.map(full).join(', ') : '-'}</dd>
             {shown.cc.length > 0 && <><dt>Cc</dt><dd>{shown.cc.map(full).join(', ')}</dd></>}
             <dt>Date</dt><dd>{longDate(shown.date)}</dd>
             <dt>Subject</dt><dd className="s">{shown.subject || '(No Subject)'}</dd>
@@ -185,7 +186,6 @@ export function EmailThread({ matterId, documentId, onRead, extra }: { matterId:
 
   const openMsg = (id: string) => {
     saved.current = { top: scroller.current?.scrollTop ?? 0, id };
-    onRead?.();
     setOpen(id);
   };
   return (
@@ -198,7 +198,7 @@ export function EmailThread({ matterId, documentId, onRead, extra }: { matterId:
           <button type="button" role="tab" aria-selected={mode === 'thread'} className={`et-tab${mode === 'thread' ? ' on' : ''}`} onClick={() => { saved.current = null; setMode('thread'); }}>This Conversation<span className="n">{thread.messages.length}</span></button>
         </div>
       )}
-      <div className="et-scroll" ref={scroller} role="log" aria-label={mode === 'party' && party ? `Every email with ${who(party.who)}` : 'Conversation'} onWheel={onRead} onTouchMove={onRead}>
+      <div className="et-scroll" ref={scroller} role="log" aria-label={mode === 'party' && party ? `Every email with ${who(party.who)}` : 'Conversation'}>
         {list.map((m, i) => (
           <Fragment key={m.id}>
             {(i === 0 || dayKey(m.date) !== dayKey(list[i - 1].date)) && <div className="et-day">{dayLabel(m.date)}</div>}

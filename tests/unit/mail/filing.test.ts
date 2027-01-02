@@ -58,7 +58,7 @@ test('sender: forged, look-alike, borrowed name and diverted replies each make i
   assert.match(diverted.warnings[0], /Replies would go to accounts@gmail\.com/);
 });
 
-test('sender: Reply-To is not over-read — same organisation, or a sender we never dealt with, is fine', () => {
+test('sender: Reply-To is not over-read: same organisation, or a sender we never dealt with, is fine', () => {
   const known = { contacts: [{ email: 'sarah@bartlett-law.co.uk', name: 'Sarah Bartlett' }], domains: ['bartlett-law.co.uk'] };
   const pass = [{ name: 'Authentication-Results', value: 'dmarc=pass' }];
   // Microsoft's newsletter: sent from mails.microsoft.com, replies to microsoft.com.
@@ -98,7 +98,7 @@ test('match reasons read as sentences about the case, not codes', () => {
   assert.deepEqual(lines, ['Mentions 9 Arthur Road', "From Sarah Bartlett, the other side's solicitor on this case", 'Mentions Priya Shah']);
 });
 
-test('trust: what an email says can never make a match green — only who sent it can', () => {
+test('trust: what an email says can never make a match green: only who sent it can', () => {
   const sig = (kind: MatchSignal['kind'], weight: number, value?: string): MatchSignal => ({ kind, detail: '', weight, value });
   // Everything public or guessable at once: street, postcode, client's name, our own reference.
   const contentOnly = [sig('STREET', 0.45), sig('ADDRESS', 0.35), sig('NAME', 0.2), sig('CASE_REF_TOKEN', 0.9)];

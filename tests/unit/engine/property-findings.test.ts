@@ -64,7 +64,7 @@ test('the management pack for a buyer: arrears, major works, consents, EWS1', ()
   const s0 = purchase({ transactionType: 'leasehold_purchase', lenderRequirements: { minUnexpiredYears: null, maxSearchAgeMonths: null, acceptsNonFamilyGift: null, requiresEws1: true, note: null, recordedAt: '' } });
   const s = fold(s0, { type: 'management_pack_received', documentId: 'p1', facts: { arrearsPennies: 120_000, majorWorks: 'Roof 2027', consentsRequired: 'Deed of covenant', buildingSafety: { relevantBuilding: false }, flags: [], confidence: 0.9 } });
   const titles = open(s).map((i) => i.title);
-  for (const t of ['Arrears on the account', 'Major works', "Landlord's requirements on assignment", 'EWS1']) assert.ok(titles.some((x) => x.startsWith(t)), t);
+  for (const t of ['Service charge or ground rent arrears', 'Major works', "Landlord's requirements on assignment", 'EWS1']) assert.ok(titles.some((x) => x.startsWith(t)), t);
 });
 
 test('the land itself: a boundary differing from the plan, deeds lost, searches declined', () => {
@@ -78,7 +78,7 @@ test('a second title is read beside the first, not over it', () => {
   const s = fold(s0, { type: 'title_extracted', documentId: 't2', extractor: 'x', facts: title({ titleNumber: 'AB2', propertyEntries: [{ code: 'A1', text: 'Subject to a rentcharge' }] }) });
   assert.equal((s.title.facts as TitleFacts).titleNumber, 'AB1');
   assert.deepEqual(s.additionalTitles?.map((t) => t.titleNumber), ['AB2']);
-  assert.ok(open(s).some((i) => i.title.startsWith('AB2: A rentcharge')));
+  assert.ok(open(s).some((i) => i.title.startsWith('AB2: Rentcharge')));
 });
 
 test('a survey valuation below the price raises the valuation issue', () => {

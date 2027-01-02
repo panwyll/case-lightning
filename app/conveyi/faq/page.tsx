@@ -4,7 +4,7 @@ import { TrustBadges } from '../../_components/TrustBadges';
 import { ICO_REG, LEGAL_ENTITY } from '@/lib/company';
 
 export const metadata: Metadata = {
-  title: 'FAQ — CONVEYi',
+  title: 'FAQ | CONVEYi',
   description:
     'Common questions about CONVEYi: GDPR, where your data lives, onboarding, pricing and our guarantee: pay nothing until your team handles double the cases.',
 };
@@ -18,23 +18,23 @@ const faqs = [
   },
   {
     q: 'Do we have to move our files or learn a new system?',
-    a: 'No. That’s the whole point. CONVEYi works inside Outlook, files into your existing OneDrive, and keeps every case on a live board. There’s no migration, no new login, and no “portal” to learn — if your team can use Outlook, they can use CONVEYi today.',
+    a: 'No. That’s the whole point. CONVEYi works inside Outlook, files into your existing OneDrive, and keeps every case on a live board. There’s no migration, no new login, and no “portal” to learn. If your team can use Outlook, they can use CONVEYi today.',
   },
   {
     q: 'How long does setup take?',
-    a: 'Minutes. There’s effectively zero onboarding overhead — you add the CONVEYi add-in to Outlook and you’re working. No training day, no data import, no IT project.',
+    a: 'Minutes. There’s effectively zero onboarding overhead: you add the CONVEYi add-in to Outlook and you’re working. No training day, no data import, no IT project.',
   },
   {
     q: 'Where do the case files actually live?',
-    a: 'Each case gets its own folder in your OneDrive for its documents, and a live case record in CONVEYi for parties, key dates and outstanding tasks. You can open and edit the files like any other — CONVEYi just keeps the record current for you.',
+    a: 'Each case gets its own folder in your OneDrive for its documents, and a live case record in CONVEYi for parties, key dates and outstanding tasks. You can open and edit the files like any other. CONVEYi just keeps the record current for you.',
   },
   {
     q: 'Will it send emails to clients on its own?',
-    a: 'Only if you explicitly switch that on. By default everything is draft-only — replies land in your Drafts for a human to check and send. Automatic sending is opt-in per rule, limited to routine updates, and you can turn it off at any time.',
+    a: 'Only if you explicitly switch that on. By default everything is draft-only: replies land in your Drafts for a human to check and send. Automatic sending is opt-in per rule, limited to routine updates, and you can turn it off at any time.',
   },
   {
     q: 'How does £80 per case work?',
-    a: 'There is one plan and one price. Everyone in the firm gets the whole product — the Outlook add-in, case-aware drafting, auto-triage, auto-rules, AI document packs, the OneDrive knowledge base, the case board and the team layer (workload dashboard, assignment, admin oversight). A case is charged once, the first time CONVEYi drafts a reply, reviews or generates a document, or reconciles that matter: £80 + VAT goes on that month’s invoice and that case is never charged again. Triage, matching and summaries run free on every email, so a case you never draft on costs nothing, and cases it works on before your caseload has doubled are never charged. There are no seats, no monthly fee and no tiers.',
+    a: 'There is one plan and one price. Everyone in the firm gets the whole product: the Outlook add-in, case-aware drafting, auto-triage, auto-rules, AI document packs, the OneDrive knowledge base, the case board and the team layer (workload dashboard, assignment, admin oversight). A case is charged once, the first time CONVEYi drafts a reply, reviews or generates a document, or reconciles that matter: £80 + VAT goes on that month’s invoice and that case is never charged again. Triage, matching and summaries run free on every email, so a case you never draft on costs nothing, and cases it works on before your caseload has doubled are never charged. There are no seats, no monthly fee and no tiers.',
   },
   {
     q: 'What if we don’t double our capacity?',
@@ -42,7 +42,7 @@ const faqs = [
   },
   {
     q: 'Does it work with Gmail?',
-    a: 'Not yet — CONVEYi is built for Outlook and Microsoft 365, which is where most UK conveyancing firms already work. Other platforms are on the roadmap.',
+    a: 'Not yet. CONVEYi is built for Outlook and Microsoft 365, which is where most UK conveyancing firms already work. Other platforms are on the roadmap.',
   },
 ];
 
@@ -80,7 +80,7 @@ export default function FaqPage() {
       <section className="bg-ink px-6 py-20 text-paper md:py-24">
         <div className="mx-auto max-w-3xl text-center">
           <h2 className="font-serif text-4xl font-semibold tracking-tight md:text-5xl">Still have questions?</h2>
-          <p className="mx-auto mt-4 max-w-xl text-lg text-paper/70">Get started and we’ll be in touch — or take a look at the plans.</p>
+          <p className="mx-auto mt-4 max-w-xl text-lg text-paper/70">Get started and we’ll be in touch, or take a look at the plans.</p>
           <div className="mt-8 flex flex-col items-center justify-center gap-3 sm:flex-row">
             <Cta label="Get started" href={ctaHref(ROUTES.signup, PAGE_SOURCE, 'cta_signup')} dataCta="cta_signup" size="lg" />
             <Cta label="See pricing" href={ctaHref(ROUTES.pricing, PAGE_SOURCE, 'cta_pricing')} dataCta="cta_pricing" variant="secondary" size="lg" className="border-paper/30 text-paper hover:bg-paper hover:text-ink" />

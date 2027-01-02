@@ -145,10 +145,11 @@ export interface CaseHealth {
 }
 
 const WAIT_LABEL: Record<string, string> = {
-  transfer_deed: "The seller's signed TR1",
+  transfer_deed: 'The dated transfer (TR1)',
+  completion_information: 'Replies to the completion questions',
   search: 'Search result',
   enquiry: 'Reply to enquiry',
-  id_check: 'ID / AML result',
+  id_check: 'ID/AML result',
   funds: 'Completion funds',
   registration: 'HMLR registration',
   proof_of_funds: 'Proof of funds form',
@@ -174,14 +175,14 @@ const WAIT_WORKSTREAM: Record<string, Workstream> = {
 };
 /** How a party is chased when the timer fires — the suggested action escalates with the chase count. */
 const chaseAdvice = (party: string, chases: number): string =>
-  chases === 0 ? `Chase ${party}` : chases < 3 ? `Chase ${party} again (${chases} sent)` : `Call ${party} — ${chases} written chases have gone unanswered`;
+  chases === 0 ? `Chase ${party}` : chases < 3 ? `Chase ${party} again (${chases} sent)` : `Call ${party}: ${chases} written chases have gone unanswered`;
 
 const dayAge = (iso: string, now: Date, cal: WorkingCalendar) => workingDaysBetween(new Date(iso), now, cal);
 /** Timer-raised issues carry a "[key:value]" marker so the timer can find them again. Never show it. */
 const clean = (title: string) => title.replace(/\s*\[[a-z-]+:[^\]]*\]/g, '').trim();
 /** Decision kinds, as a person would say them. */
 const DECISION_LABEL: Record<string, string> = {
-  id_check: 'ID / AML', search: 'Search result', enquiry: 'Enquiry reply', mortgage: 'Mortgage offer', title: 'Title',
+  id_check: 'ID/AML', search: 'Search result', enquiry: 'Enquiry reply', mortgage: 'Mortgage offer', title: 'Title',
   report_on_title: 'Report on title', escalation: 'Escalation', bank_details: 'Bank details', requisition: 'HMLR requisition',
   proof_of_funds: 'Source of funds', management_pack: 'Management pack', auto_clear: 'Auto-clear review',
 };
@@ -213,11 +214,11 @@ export function caseHealth(s: MatterState, now: Date = new Date(), sla: SlaConfi
 
   // ── terminal / paused states: say so plainly and stop ──
   if (s.abandoned) {
-    return { band: 'blocked', pace, counts, reasons: [{ code: 'abandoned', band: 'blocked', headline: `Abortive — ${s.abandoned.reason.replace(/_/g, ' ')}`, why: [s.abandoned.detail ?? 'The matter was abandoned; only corrections may follow.'], suggested: 'Close the file off and account to the client', workstream: null, ref: { type: 'matter', id: 'abandoned' } }] };
+    return { band: 'blocked', pace, counts, reasons: [{ code: 'abandoned', band: 'blocked', headline: `Abortive: ${s.abandoned.reason.replace(/_/g, ' ')}`, why: [s.abandoned.detail ?? 'The matter was abandoned; only corrections may follow.'], suggested: 'Close the file off and account to the client', workstream: null, ref: { type: 'matter', id: 'abandoned' } }] };
   }
   if (s.closedAt) return { band: 'normal', pace, counts, reasons: [] };
   if (s.manualHandling.required) {
-    reasons.push({ code: 'manual_handling', band: 'attention', headline: 'Running manually — automation is paused', why: [s.manualHandling.reason ?? 'A person took the matter over.'], suggested: 'Work the file by hand, or clear the reason to hand it back to the engine', workstream: null, ref: { type: 'matter', id: 'manual' } });
+    reasons.push({ code: 'manual_handling', band: 'attention', headline: 'Running manually. Automation is paused', why: [s.manualHandling.reason ?? 'A person took the matter over.'], suggested: 'Work the file by hand, or clear the reason to hand it back to the engine', workstream: null, ref: { type: 'matter', id: 'manual' } });
   }
 
   // ── waits: someone owes us something ──
@@ -230,20 +231,20 @@ export function caseHealth(s: MatterState, now: Date = new Date(), sla: SlaConfi
     const escalated = w.escalations.some((e) => !e.resolvedAt);
     const chases = w.chasesSentAt.length;
     const why = [
-      `Requested ${dayDate(w.openedAt)} — ${plural(age, 'working day')} ago.`,
+      `Requested ${dayDate(w.openedAt)}: ${plural(age, 'working day')} ago.`,
       `Their normal turnaround is ${plural(rule.chaseAfter, 'working day')}; we escalate at ${rule.escalateAfter}.`,
       chases ? `${plural(chases, 'chase')} sent, most recently ${dayDate(w.chasesSentAt[chases - 1])}.` : 'No chase has gone out yet.',
     ];
     // Time decides the band, not how often we pressed Chase. Someone recorded as away is not late while away: a nudge at most.
     const away = rule.recipientRole === 'client' && !!awayNow(s, 'client', now);
     if (away) {
-      if (age >= rule.chaseAfter) reasons.push({ code: 'chase_due', band: 'attention', headline: `${what} — ${party} is away`, why, suggested: 'Pick it up when they are back', workstream: WAIT_WORKSTREAM[w.key] ?? null, ref: { type: 'wait', id: `${w.key}:${w.subject}` }, ageWorkingDays: age });
+      if (age >= rule.chaseAfter) reasons.push({ code: 'chase_due', band: 'attention', headline: `${what}: ${party} is away`, why, suggested: 'Pick it up when they are back', workstream: WAIT_WORKSTREAM[w.key] ?? null, ref: { type: 'wait', id: `${w.key}:${w.subject}` }, ageWorkingDays: age });
     } else if (escalated) {
-      reasons.push({ code: 'wait_escalated', band: 'delayed', headline: `${what} — ${party} is ${plural(age - rule.escalateAfter, 'working day')} past escalation`, why, suggested: chaseAdvice(party, chases), workstream: WAIT_WORKSTREAM[w.key] ?? null, ref: { type: 'wait', id: `${w.key}:${w.subject}` }, ageWorkingDays: age });
+      reasons.push({ code: 'wait_escalated', band: 'delayed', headline: `${what}: ${party} is ${plural(age - rule.escalateAfter, 'working day')} past escalation`, why, suggested: chaseAdvice(party, chases), workstream: WAIT_WORKSTREAM[w.key] ?? null, ref: { type: 'wait', id: `${w.key}:${w.subject}` }, ageWorkingDays: age });
     } else if (age >= rule.escalateAfter) {
-      reasons.push({ code: 'wait_overdue', band: 'delayed', headline: `${what} — ${party} is ${plural(age - rule.chaseAfter, 'working day')} overdue`, why, suggested: chaseAdvice(party, chases), workstream: WAIT_WORKSTREAM[w.key] ?? null, ref: { type: 'wait', id: `${w.key}:${w.subject}` }, ageWorkingDays: age });
+      reasons.push({ code: 'wait_overdue', band: 'delayed', headline: `${what}: ${party} is ${plural(age - rule.chaseAfter, 'working day')} overdue`, why, suggested: chaseAdvice(party, chases), workstream: WAIT_WORKSTREAM[w.key] ?? null, ref: { type: 'wait', id: `${w.key}:${w.subject}` }, ageWorkingDays: age });
     } else if (age >= rule.chaseAfter) {
-      reasons.push({ code: 'chase_due', band: 'attention', headline: `${what} — ${party} is ${plural(Math.max(1, age - rule.chaseAfter + 1), 'working day')} overdue`, why, suggested: chaseAdvice(party, chases), workstream: WAIT_WORKSTREAM[w.key] ?? null, ref: { type: 'wait', id: `${w.key}:${w.subject}` }, ageWorkingDays: age });
+      reasons.push({ code: 'chase_due', band: 'attention', headline: `${what}: ${party} is ${plural(Math.max(1, age - rule.chaseAfter + 1), 'working day')} overdue`, why, suggested: chaseAdvice(party, chases), workstream: WAIT_WORKSTREAM[w.key] ?? null, ref: { type: 'wait', id: `${w.key}:${w.subject}` }, ageWorkingDays: age });
     }
   }
 
@@ -261,7 +262,7 @@ export function caseHealth(s: MatterState, now: Date = new Date(), sla: SlaConfi
     // "Mortgage offer expiring — Mortgage offer expires in 4 days" says it twice; when the
     // title already opens with the kind, the title alone is the better headline.
     const title = clean(i.title);
-    const named = title.toLowerCase().startsWith(spec.label.split(' ')[0].toLowerCase()) ? title : `${spec.label} — ${title}`;
+    const named = title.toLowerCase().startsWith(spec.label.split(' ')[0].toLowerCase()) ? title : `${spec.label}: ${title}`;
     const ours = spec.responsible === 'conveyancer' || spec.responsible === 'mlro';
     const oursTooLong = ours && spec.escalateAfterWorkingDays != null && age >= spec.escalateAfterWorkingDays * 2;
     const raisedAge = dayAge(i.raisedAt, now, cal);
@@ -270,19 +271,19 @@ export function caseHealth(s: MatterState, now: Date = new Date(), sla: SlaConfi
       if (i.severity === 'critical') reasons.push({ code: 'issue_critical', band: 'critical', headline: named, why, suggested, workstream: spec.workstreams[0] ?? null, ref: { type: 'issue', id: i.id }, ageWorkingDays: age });
       else reasons.push({ code: 'expiry_warning', band: 'attention', headline: named, why, suggested, workstream: spec.workstreams[0] ?? null, ref: { type: 'issue', id: i.id }, ageWorkingDays: age });
     } else if (JEOPARDY.has(i.kind) || oursTooLong) {
-      reasons.push({ code: 'issue_critical', band: 'critical', headline: oursTooLong && !JEOPARDY.has(i.kind) ? `${named} — ours, untouched for ${plural(age, 'working day')}` : named, why, suggested, workstream: spec.workstreams[0] ?? null, ref: { type: 'issue', id: i.id }, ageWorkingDays: age });
+      reasons.push({ code: 'issue_critical', band: 'critical', headline: oursTooLong && !JEOPARDY.has(i.kind) ? `${named}: ours, untouched for ${plural(age, 'working day')}` : named, why, suggested, workstream: spec.workstreams[0] ?? null, ref: { type: 'issue', id: i.id }, ageWorkingDays: age });
     } else if (holds && raisedAge < FRESH_ISSUE_DAYS) {
       // Just in (a survey read, a search back): the job is to read it and act, not an alarm.
-      reasons.push({ code: 'issue_blocking', band: 'attention', headline: `${spec.label} to review — ${clean(i.title)}`, why, suggested, workstream: spec.workstreams[0] ?? null, ref: { type: 'issue', id: i.id }, ageWorkingDays: age });
+      reasons.push({ code: 'issue_blocking', band: 'attention', headline: `${spec.label} to review: ${clean(i.title)}`, why, suggested, workstream: spec.workstreams[0] ?? null, ref: { type: 'issue', id: i.id }, ageWorkingDays: age });
     } else if (holds) {
-      reasons.push({ code: 'issue_blocking', band: 'blocked', headline: `${holds === 'exchange' ? 'Exchange' : 'Completion'} blocked — ${clean(i.title)}`, why, suggested, workstream: spec.workstreams[0] ?? null, ref: { type: 'issue', id: i.id }, ageWorkingDays: age });
+      reasons.push({ code: 'issue_blocking', band: 'blocked', headline: `${holds === 'exchange' ? 'Exchange' : 'Completion'} blocked: ${clean(i.title)}`, why, suggested, workstream: spec.workstreams[0] ?? null, ref: { type: 'issue', id: i.id }, ageWorkingDays: age });
     } else if (age >= DEADLINE_LEAD.stale_issue) {
       reasons.push({ code: 'issue_stale', band: 'attention', headline: `${spec.label} untouched for ${plural(age, 'working day')}`, why, suggested, workstream: spec.workstreams[0] ?? null, ref: { type: 'issue', id: i.id }, ageWorkingDays: age });
     }
     // Past the date it was to be sorted by: late, on us or on whoever owns the next step.
     const today = now.toISOString().slice(0, 10);
     if (i.resolveBy && i.resolveBy < today && !JEOPARDY.has(i.kind) && !EXPIRY.has(i.kind) && !isContextKind(i.kind)) {
-      reasons.push({ code: 'issue_overdue', band: ours ? 'blocked' : 'delayed', headline: `${named} — due ${i.resolveBy}`, why: [...why, `It was to be sorted by ${i.resolveBy}.`], suggested, workstream: spec.workstreams[0] ?? null, ref: { type: 'issue', id: i.id }, ageWorkingDays: age });
+      reasons.push({ code: 'issue_overdue', band: ours ? 'blocked' : 'delayed', headline: `${named}: due ${i.resolveBy}`, why: [...why, `It was to be sorted by ${i.resolveBy}.`], suggested, workstream: spec.workstreams[0] ?? null, ref: { type: 'issue', id: i.id }, ageWorkingDays: age });
     }
   }
 
@@ -290,7 +291,7 @@ export function caseHealth(s: MatterState, now: Date = new Date(), sla: SlaConfi
   for (const d of decisions) {
     const age = dayAge(d.createdAt, now, cal);
     const hardStop = d.kind === 'bank_details';
-    const headline = hardStop ? 'Bank details unverified — payments are stopped' : `${DECISION_LABEL[d.kind] ?? d.kind.replace(/_/g, ' ')} — waiting on your decision${d.subject ? ` (${d.subject})` : ''}`;
+    const headline = hardStop ? 'Bank details unverified: payments are stopped' : `${DECISION_LABEL[d.kind] ?? d.kind.replace(/_/g, ' ')}: waiting on your decision${d.subject ? ` (${d.subject})` : ''}`;
     const why = [
       hardStop
         ? 'Bank details were recorded or changed and have not been verified out-of-band. No payment to this payee can be authorised until they are.'
@@ -301,7 +302,7 @@ export function caseHealth(s: MatterState, now: Date = new Date(), sla: SlaConfi
       reasons.push({ code: 'hard_stop', band: 'critical', headline, why, suggested: 'Verify the details by a call back to a number you already hold, then resolve the decision', workstream: 'completion', ref: { type: 'decision', id: d.eventId }, ageWorkingDays: age });
     } else if (age >= 2) {
       const band: HealthBand = age >= OUR_DELAY.severe ? 'critical' : age >= OUR_DELAY.late ? 'delayed' : 'attention';
-      reasons.push({ code: 'decision_pending', band, headline: band === 'attention' ? headline : `${headline} — ours, ${plural(age, 'working day')}`, why, suggested: 'Open the source and decide', workstream: null, ref: { type: 'decision', id: d.eventId }, ageWorkingDays: age });
+      reasons.push({ code: 'decision_pending', band, headline: band === 'attention' ? headline : `${headline}: ours, ${plural(age, 'working day')}`, why, suggested: 'Open the source and decide', workstream: null, ref: { type: 'decision', id: d.eventId }, ageWorkingDays: age });
     }
   }
 
@@ -335,7 +336,7 @@ export function caseHealth(s: MatterState, now: Date = new Date(), sla: SlaConfi
     reasons.push({
       code: 'stage_overrun',
       band: pace.overrun >= half ? 'delayed' : 'attention',
-      headline: `${plural(inStage, 'working day')} in ${stage.replace(/_/g, ' ')} — ${plural(expected, 'working day')} is typical`,
+      headline: `${plural(inStage, 'working day')} in ${stage.replace(/_/g, ' ')}: ${plural(expected, 'working day')} is typical`,
       why: [
         `A ${profile.label.toLowerCase()} usually clears this phase in about ${plural(expected, 'working day')}.`,
         waits.length ? `Waiting on ${waits.length}: ${waits.map((w) => WAIT_LABEL[w.key] ?? w.key).join(', ')}.` : 'Nothing is outstanding with a third party, so the next step is ours.',
@@ -350,7 +351,7 @@ export function caseHealth(s: MatterState, now: Date = new Date(), sla: SlaConfi
   const today = now.toISOString().slice(0, 10);
   for (const d of dueSteps(s, now)) {
     const late = !!d.dueDate && d.dueDate < today;
-    reasons.push({ code: 'step_due', band: late ? 'blocked' : 'attention', headline: late ? `${d.title} — overdue since ${d.dueDate}` : d.title, why: [d.detail ?? 'The next step on the case is ours.'], suggested: d.title, workstream: null, ref: { type: 'step', id: d.key } });
+    reasons.push({ code: 'step_due', band: late ? 'blocked' : 'attention', headline: late ? `${d.title}: overdue since ${d.dueDate}` : d.title, why: [d.detail ?? 'The next step on the case is ours.'], suggested: d.title, workstream: null, ref: { type: 'step', id: d.key } });
   }
 
   reasons.sort((a, b) => HEALTH_RANK[b.band] - HEALTH_RANK[a.band] || (b.ageWorkingDays ?? 0) - (a.ageWorkingDays ?? 0));

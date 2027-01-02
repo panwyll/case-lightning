@@ -34,7 +34,7 @@ test('acting for the seller, a property problem is put to our client, not the ot
   assert.deepEqual(buyer, ['client']);
   assert.equal(issueSteps('building_regs_missing', 'buyer')[0].id, 'enquiry');
   assert.deepEqual(seller, ['client', 'seller_solicitor']);
-  assert.equal(issueSteps('building_regs_missing', 'seller')[0].label, 'Ask The Client For The Certificate');
+  assert.equal(issueSteps('building_regs_missing', 'seller')[0].label, 'Request Completion Certificate');
   assert.ok(!issueSteps('building_regs_missing', 'seller').some((x) => x.id === 'enquiry'), 'the seller does not raise enquiries');
   assert.ok(issueSteps('building_regs_missing', 'seller').some((x) => x.kind === 'outcome' && x.resolution === 'indemnity_policy'));
 });
@@ -48,7 +48,7 @@ test('a step is drafted from the case, sent as edited, and logged on the issue',
   const draft = await h.svc.draftIssueMessage(TENANT, MATTER, issue.id, ask.id);
   assert.equal(draft.to, 'seller_solicitor');
   assert.match(draft.body, /^Dear Colleagues,/);
-  assert.match(draft.body, /still proceeding/);
+  assert.match(draft.body, /whether they are proceeding/);
   assert.doesNotMatch(draft.body, /\(The agent says/, 'the issue text is not pasted in');
 
   await h.svc.sendIssueMessage(TENANT, MATTER, issue.id, { actor: USER, to: 'seller_solicitor', subject: draft.subject, body: 'Dear Colleagues,\n\nPlease confirm today.' });
@@ -104,7 +104,7 @@ test('every action step succeeds on a case with that issue open, and the issue s
         const id = Object.keys(s.issues).find((k) => s.issues[k].kind === kind)!;
         const fill = (v: unknown): unknown => (v === '$issue' ? id : v === '$party' ? 'Asha Patel' : v === '$partyCheck' ? null : v === '$status' ? 'open' : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, w]) => [k, fill(w)])) : v);
         const body: Record<string, unknown> = { type: x.command, ...(fill(x.args ?? {}) as Record<string, unknown>) };
-        for (const f of x.fields ?? []) body[f.key] = f.type === 'money' ? 150_000 : f.type === 'names' ? ['Asha Patel'] : SAMPLE[f.type];
+        for (const f of x.fields ?? []) body[f.key] = f.key === 'email' ? 'asha@example.com' : f.type === 'money' ? 150_000 : f.type === 'names' ? ['Asha Patel'] : SAMPLE[f.type];
         const parsed = userCommandSchema.safeParse(body);
         if (!parsed.success) { tried.push(`refused by the schema: ${parsed.error.issues[0]?.message}`); break; }
         try { s = fold(s, parsed.data as Record<string, unknown>); } catch (e) { tried.push((e as Error).message); continue; }

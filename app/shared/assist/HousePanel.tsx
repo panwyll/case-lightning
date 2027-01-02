@@ -129,9 +129,9 @@ export function HousePanel({
       {rows.map((h: any) => (
         <div key={h.id} style={{ fontSize: 11, color: '#4A4358', background: '#FBFAFF', border: '1px solid #ECE7F8', borderRadius: 8, padding: '5px 8px' }}>
           <div>
-            <span style={{ color: '#94a3b8', textDecoration: h.old_value ? 'line-through' : 'none' }}>{h.old_value || '—'}</span>
+            <span style={{ color: '#94a3b8', textDecoration: h.old_value ? 'line-through' : 'none' }}>{h.old_value || '-'}</span>
             {' → '}
-            <span style={{ color: '#5A27E0', fontWeight: 700 }}>{h.new_value || '—'}</span>
+            <span style={{ color: '#5A27E0', fontWeight: 700 }}>{h.new_value || '-'}</span>
           </div>
           <div style={{ color: '#7A7388', marginTop: 1 }}>
             {h.actor || 'CONVEYi'} · {new Date(h.created_at).toLocaleDateString()} ·{' '}
@@ -330,11 +330,13 @@ const CONTACT_ROLES: [string, string][] = [
   ['OTHER_SIDE', 'Other side'],
   ['AGENT', 'Estate agent'],
   ['LENDER', 'Lender'],
+  ['BROKER', 'Mortgage broker'],
+  ['EXISTING_LENDER', 'Lender being paid off'],
   ['MANAGING_AGENT', 'Managing agent or landlord'],
   ['FAMILY', 'Family'],
   ['OUR_FIRM', 'Our firm'],
   ['OTHER', 'Other'],
-  ['UNKNOWN', '—'],
+  ['UNKNOWN', '-'],
 ];
 
 // The matter's address book: every party we've seen on its email traffic, each
@@ -372,7 +374,7 @@ export function ContactsPanel({ matterId, initial, api }: { matterId: string; in
     <section style={S.card}>
       <Label>People</Label>
       {contacts.length === 0 && (
-        <p style={{ ...S.muted, margin: '4px 0 8px' }}>No contacts yet — they’ll appear as emails are matched to this case.</p>
+        <p style={{ ...S.muted, margin: '4px 0 8px' }}>No contacts yet. They’ll appear as emails are matched to this case.</p>
       )}
       {contacts.map((c) => (
         <div key={c.id} style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 6 }}>

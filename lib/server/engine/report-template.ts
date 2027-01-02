@@ -74,7 +74,7 @@ export function templateReport(input: { state: MatterState; record?: ReportRecor
   const out: string[] = [];
   const add = (...lines: string[]) => out.push(...lines);
 
-  add('REPORT ON TITLE (DRAFT — requires conveyancer approval before sending)', '');
+  add('REPORT ON TITLE (DRAFT: requires conveyancer approval before sending)', '');
   add(names.length ? `Dear ${listOf(names)},` : r ? `Dear ${GAP},` : 'Dear Client,', '');
   const address = r ? r.propertyAddress || GAP : null;
   add(`This is our ${interim ? 'interim ' : s.reportOnTitle.interimSentAt ? 'supplementary ' : ''}report on the title to ${address ?? 'the property you are buying'}${names.length ? `, for ${listOf(names)}` : ''}. It explains what we have found in the title, the searches, the enquiries${s.hasLender ? ' and your mortgage offer' : ''}, and what it means for you. Please read it carefully and tell us if anything in it is not what you expect.`, '');
@@ -172,6 +172,13 @@ export function templateReport(input: { state: MatterState; record?: ReportRecor
       const said = q.status === 'raised' ? 'We are still waiting for the reply (outstanding).' : `The seller's solicitor has replied. ${ENQUIRY_OUTCOME[q.resolution ?? ''] ?? 'We have reviewed the reply.'}`;
       add(`- ${sentence(q.subject)} ${said}`);
     }
+    add('');
+  }
+
+  // What the reviews said the client must be told.
+  if (s.clientAdvice?.length) {
+    add('POINTS FOR YOU TO CONSIDER');
+    for (const a of s.clientAdvice) add(`- ${sentence(a.text)}`);
     add('');
   }
 

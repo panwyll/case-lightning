@@ -102,6 +102,8 @@ export async function devRun(body: Record<string, unknown>) {
     : body.type === 'request_proof_of_funds' ? await svc.requestProofOfFunds(DEV_TENANT, DEV_MATTER, DEV_USER)
     : body.type === 'request_tax_answers' ? await svc.requestTaxAnswers(DEV_TENANT, DEV_MATTER, DEV_USER)
     : body.type === 'request_deposit' ? await svc.requestDeposit(DEV_TENANT, DEV_MATTER, DEV_USER)
+    : body.type === 'send_contract_pack' ? await svc.sendContractPack(DEV_TENANT, DEV_MATTER, DEV_USER)
+    : body.type === 'send_draft_transfer' ? await svc.sendDraftTransfer(DEV_TENANT, DEV_MATTER, DEV_USER)
     : body.type === 'request_terms' ? await svc.requestTerms(DEV_TENANT, DEV_MATTER, DEV_USER)
     : body.type === 'draft_report_on_title' ? await svc.draftReportOnTitle(DEV_TENANT, DEV_MATTER)
     : body.type === 'chase_now' ? await svc.chaseNow(DEV_TENANT, DEV_MATTER, body.waitKey as never, (body.subject as string) ?? null, DEV_USER, 'Dev User')
@@ -245,7 +247,7 @@ export async function devSendPreview(target: { decision: string } | { step: stri
     it.kind === 'form' ? { kind: 'form' as const, label: it.label, url: it.form === 'tax_questions' ? `${APP_BASE}/form-preview/tax?k=${d.side === 'cgt' ? 'cgt' : 'sdlt'}` : `${APP_BASE}/form-preview/pof?dev=1` }
     : it.kind === 'external' ? { kind: 'unavailable' as const, label: it.label, reason: `The client does this on ${it.provider}'s site, through the link in the message.` }
     : it.kind === 'client_copy' ? (it.text ? { kind: 'text' as const, label: it.label, text: it.text } : { kind: 'unavailable' as const, label: it.label, reason: 'The draft has no words yet.' })
-    : it.kind === 'deed' ? { kind: 'unavailable' as const, label: it.label, reason: 'Not on the case yet. Add it under Documents.' }
+    : it.kind === 'deed' || it.kind === 'contract_pack' ? { kind: 'unavailable' as const, label: it.label, reason: 'Not on the case yet. Add it under Documents.' }
     : { kind: 'document' as const, label: it.label, fileName: it.fileName ?? null, url: `/api/v1/documents/${it.documentId}/raw` });
   return { message, items, problem: null };
 }

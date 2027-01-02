@@ -63,6 +63,6 @@ export async function autoFileToCase(user: SessionUser, message: any, matterId: 
   await indexEmailBodyToMatter(user, matterId, message).catch((e) => console.error('[auto-file] index email body failed', (e as Error).message));
   // New information can overtake a reply sitting in Drafts: flag those (this conversation's own draft is reconsidered anyway).
   const fromWho = message.from?.emailAddress?.name || message.from?.emailAddress?.address || 'someone';
-  await markMatterDraftsStale(user.tenantId, matterId, `New email from ${fromWho}${message.subject ? ` — “${String(message.subject).slice(0, 60)}”` : ''}`, `thread:${message.conversationId ?? ''}`).catch(() => 0);
+  await markMatterDraftsStale(user.tenantId, matterId, `New email from ${fromWho}${message.subject ? `: “${String(message.subject).slice(0, 60)}”` : ''}`, `thread:${message.conversationId ?? ''}`).catch(() => 0);
   await finishFiling(user.tenantId, messageId);
 }

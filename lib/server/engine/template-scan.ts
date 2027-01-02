@@ -59,6 +59,7 @@ export const SAMPLE = {
 function txOf(key: string): Tx {
   const v = key.split('__')[1];
   if (v === 'sale' || v === 'remortgage' || v === 'transfer') return v;
+  if (key === 'send_contract_pack') return 'sale';
   const all: Record<string, Template> = { ...CLIENT_UPDATES, ...CHASES, ...PARTY_NOTICES, ...ACKS };
   const subj = all[key]?.subject ?? '';
   return /^Your sale of/.test(subj) ? 'sale' : /^Your remortgage/.test(subj) ? 'remortgage' : /^Your transfer of equity/.test(subj) ? 'transfer' : 'purchase';
@@ -124,13 +125,16 @@ function sampleContext(key: string, tx: Tx, s: MatterState): Record<string, unkn
     doneLine: 'We have reviewed the title to the property and approved it.',
     nextStep: 'Next, we wait for the searches to come back.',
     electronicBlock: '',
-    wetBlock: `To sign in ink (the transfer (TR1), attached):\n• Print it single-sided and sign where marked.\n• Sign the deeds in front of an independent adult witness: not a relative, not your partner, and not anyone with an interest in the property. The witness signs and adds their name and address.\n• Post the signed originals to:\n${SAMPLE.firmName}\n1 Park Row\nLeeds\n\n`,
-    signingIntro: 'Here is the document you need to sign: the transfer (TR1).',
+    wetBlock: `To sign in ink (the transfer (TR1), attached):\n• Print it single-sided and sign where marked.\n• Sign each deed in the presence of an independent adult witness, who must then sign and add their name and address. A relative, partner or anyone with an interest in the property cannot act as witness.\n• Post the signed originals to:\n${SAMPLE.firmName}\n1 Park Row\nLeeds\n\n`,
+    signingIntro: 'Please sign the transfer (TR1) as set out below.',
     enquiries: "1. Please confirm who owns and maintains the boundary fence on the left-hand side.\n2. Please confirm whether any work has been done to the property needing building regulations approval.",
-    enquiryLine: tx === 'remortgage' || tx === 'transfer' ? 'We have raised a question about who owns the boundary fence on the left-hand side. We will tell you the answer.' : `We have asked ${other} to confirm who owns the boundary fence on the left-hand side. We will tell you what they say.`,
+    enquiryLine: tx === 'remortgage' || tx === 'transfer' ? 'We have raised an enquiry about ownership of the left-hand boundary fence and will update you on the reply.' : `We have asked ${other} to confirm ownership of the left-hand boundary fence and will update you on the reply.`,
     fileList: 'the contract',
     fileName: 'Contract.pdf',
     inside: 'the contract for your review',
+    clientNames: SAMPLE.clients.join(' and '),
+    packList: '• Draft contract\n• Official copies\n• Property information form (TA6)\n• Fittings and contents form (TA10)',
+    toFollow: '\n\nTo follow: title plan.',
     password: 'Oak-4821-Leeds',
     formUrl: SAMPLE.formUrl,
     idLinkLine: `Here is your link to the check:\n${SAMPLE.idLink}`,

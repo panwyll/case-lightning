@@ -42,7 +42,7 @@ test('a possible PEP is a point on the ID review; the PEP issue comes from the r
 test('the firm acting for the other side raises the SRA conflict issue at enrol', async () => {
   const h = harness();
   const r = await h.svc.run(TENANT, MATTER, { type: 'enrol', actor: USER, requireProofOfFunds: false, requireExchangeAuthority: false, hasLender: false, requiredSearches: ['CON29'], counterpartyType: 'internal' });
-  const i = Object.values(r.state.issues).find((x) => x.title === 'The firm acts for the other side too')!;
+  const i = Object.values(r.state.issues).find((x) => x.title === 'Conflict of interest: firm acts for both sides')!;
   assert.equal(i.gate, 'exchange');
   assert.equal(i.severity, 'critical');
 });
@@ -58,21 +58,21 @@ test('overseas entity and client abroad shapes raise their checklist issues', as
 test("a company paying an individual buyer's money is an AML issue holding completion", () => {
   const base = { ...purchase({ stage: 'pre_completion', hasLender: false, partyNames: ['Priya Shah'] }), waits: [{ key: 'funds' as const, subject: 'client', openedAt: '2026-09-20T10:00:00Z', closedAt: null, openedByEventId: 'e3', closedByEventId: null, chases: [], escalatedAt: null } as never] };
   const s = fold(base, { type: 'funds_received', fromRole: 'client', remitter: 'SHAH HOLDINGS LTD' });
-  const i = open(s).find((x) => x.title.startsWith('A company paid'))!;
+  const i = open(s).find((x) => x.title.startsWith('Client money paid by company'))!;
   assert.ok(i);
   assert.equal(i.gate, 'completion');
   const company = fold({ ...base, shapes: ['company_buyer'] }, { type: 'funds_received', fromRole: 'client', remitter: 'SHAH HOLDINGS LTD' });
-  assert.ok(!open(company).some((x) => x.title.startsWith('A company paid')), 'a company buyer paying its own money is not a third party');
+  assert.ok(!open(company).some((x) => x.title.startsWith('Client money paid by company')), 'a company buyer paying its own money is not a third party');
 });
 
 test("a new price over £500,000 loses first-time buyers' relief; over £450,000 the Lifetime ISA cannot be used", () => {
   const ftb = purchase({ purchasePricePennies: 48_000_000, sdltBasis: { firstTimeBuyer: true, additionalProperty: false, nonUkResident: false } as never });
   const s = fold(ftb, { type: 'record_price_change', toPennies: 51_000_000, reason: 'Agreed extras' });
-  assert.ok(open(s).some((i) => i.title.startsWith("Over £500,000: first-time buyers' relief is lost")));
+  assert.ok(open(s).some((i) => i.title.startsWith("First-time buyers' relief unavailable")));
   const lisa = fold(purchase({ purchasePricePennies: 44_000_000, shapes: ['lifetime_isa'] }), { type: 'record_price_change', toPennies: 46_000_000, reason: 'Agreed extras' });
-  assert.ok(open(lisa).some((i) => i.title.startsWith('Over £450,000: the Lifetime ISA')));
+  assert.ok(open(lisa).some((i) => i.title.startsWith('Lifetime ISA unavailable')));
   const under = fold(ftb, { type: 'record_price_change', toPennies: 49_000_000, reason: 'Agreed extras' });
-  assert.ok(!open(under).some((i) => i.title.startsWith('Over £500,000')));
+  assert.ok(!open(under).some((i) => i.title.startsWith("First-time buyers' relief unavailable")));
 });
 
 test('a seller who bought under six months ago is flagged for the lender on a purchase', () => {

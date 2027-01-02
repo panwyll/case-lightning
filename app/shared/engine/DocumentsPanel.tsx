@@ -157,7 +157,7 @@ export function DocumentsPanel({ matterId, api, view, events, busy, setBusy, onC
     setMsg(null);
     try {
       const r = await uploadCaseFile<{ action: { kind: string; reason?: string }; classification: { role: string; confidence: number } | null }>(api, matterId, file, { role, party: role === 'id_check' ? idParty || undefined : undefined, searchType: role === 'search' ? search : undefined, enquiryId: role === 'enquiry_reply' ? enquiryId.trim() : undefined });
-      setMsg(r.action.kind === 'skip' ? `Filed, not routed: ${r.action.reason ?? ''}` : `Filed as ${r.action.kind.replace('_', ' ')}${r.classification ? ` (classifier ${Math.round(r.classification.confidence * 100)}% sure)` : ''} — the engine has extracted and rule-checked it.`);
+      setMsg(r.action.kind === 'skip' ? `Filed, not routed: ${r.action.reason ?? ''}` : `Filed as ${r.action.kind.replace('_', ' ')}${r.classification ? ` (classifier ${Math.round(r.classification.confidence * 100)}% sure)` : ''}: the engine has extracted and rule-checked it.`);
       setFile(null);
       onChanged?.();
     } catch (e: unknown) {
@@ -191,7 +191,7 @@ export function DocumentsPanel({ matterId, api, view, events, busy, setBusy, onC
       <Section id="files" title="Files" count={filed.length} defaultOpen>
       <div className="ep-block" style={{ background: '#fff', borderColor: '#e6e8ee' }}>
         {filed.length > 0 && <ListToolbar tools={docTools} filters={DOC_FILTERS} placeholder="Search documents" />}
-        <Grouped tools={docTools} empty={`Nothing has been filed yet${s.enrolled ? '' : ' — enrol the case first'}.`} render={({ doc: dd, events: evs }, g) => {
+        <Grouped tools={docTools} empty={`Nothing has been filed yet${s.enrolled ? '' : ': enrol the case first'}.`} render={({ doc: dd, events: evs }, g) => {
           const e = evs[0] ?? null;
           const id = dd.id;
           return (
@@ -249,7 +249,7 @@ export function DocumentsPanel({ matterId, api, view, events, busy, setBusy, onC
           <select className="ep-input" value={role} onChange={(e) => setRole(e.target.value as Role)}>
             <option value="auto">Detect Type</option>
             <option value="title">Official copy of the register</option>
-            <option value="id_check">ID / AML report</option>
+            <option value="id_check">ID/AML report</option>
             {(buyer || p?.type === 'remortgage') && <option value="search">Search result</option>}
             {buyer && <option value="enquiry_reply">Reply to our enquiries</option>}
             {(buyer || p?.type === 'remortgage') && <option value="mortgage_offer">Mortgage offer</option>}

@@ -39,7 +39,7 @@ test('§1/§4: first-time details and every change are recorded as new versions 
   assert.match(d1.summary, /NEW BANK DETAILS/);
   assert.match(d1.summary, /reply on the channel the details arrived on is not verification/i);
   // a change: new row, old one superseded, previous shown masked
-  const second = await h.svc.recordBankDetails(TENANT, MATTER, { actor: 'external', payeeKind: 'seller_solicitor', details: details('22222222'), sourceChannel: 'email', sourceDocumentId: h.doc({ content: 'email 2 — "please use our NEW account"' }) });
+  const second = await h.svc.recordBankDetails(TENANT, MATTER, { actor: 'external', payeeKind: 'seller_solicitor', details: details('22222222'), sourceChannel: 'email', sourceDocumentId: h.doc({ content: 'email 2: "please use our NEW account"' }) });
   const ids = Object.keys(second.state.bankDetails);
   assert.equal(ids.length, 2, 'never overwritten');
   const [a, b] = Object.values(second.state.bankDetails).sort((x, y) => x.recordedAt.localeCompare(y.recordedAt) || (x.id < y.id ? -1 : 1));

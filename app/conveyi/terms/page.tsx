@@ -3,7 +3,7 @@ import { NavHeader, SiteFooter, ctaHref, ROUTES } from '../../_components/shared
 import { CONTACT_EMAIL, COMPANY_NO, LEGAL_ENTITY as COMPANY, REGISTERED_OFFICE } from '@/lib/company';
 
 export const metadata: Metadata = {
-  title: 'Terms of Use — CaseLightning',
+  title: 'Terms of Use | CaseLightning',
   description: 'The terms governing use of the CaseLightning (CONVEYi) Outlook add-in and service.',
 };
 

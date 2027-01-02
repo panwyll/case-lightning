@@ -3,7 +3,7 @@ import { NavHeader, SiteFooter, ctaHref, ROUTES, APPSOURCE_URL } from '../../_co
 import { CONTACT_EMAIL } from '@/lib/company';
 
 export const metadata: Metadata = {
-  title: 'Support — CONVEYi',
+  title: 'Support | CONVEYi',
   description:
     'How to get help with CONVEYi: who to contact, what to send, response targets, how to connect or disconnect LEAP and Microsoft 365, and how to report a security issue.',
 };
@@ -61,14 +61,14 @@ export default function SupportPage() {
         <h1 className="text-3xl font-bold md:text-4xl">Support</h1>
         <P>
           A real person reads every message. Tell us the case reference and what you expected to
-          happen, and we can usually see the rest for ourselves — every conclusion CONVEYi reaches is
+          happen, and we can usually see the rest for ourselves: every conclusion CONVEYi reaches is
           recorded with the document it came from, so we can replay what it did rather than guess.
         </P>
 
         <div className="mt-6 rounded-xl border border-ink/10 bg-ink/[0.02] p-5">
           <div className="text-sm text-ink-soft">Email us</div>
           <div className="mt-1 text-xl font-semibold"><Mail address={SUPPORT_EMAIL} /></div>
-          <div className="mt-2 text-sm text-ink/70">{HOURS}. Security reports are read every day — see below.</div>
+          <div className="mt-2 text-sm text-ink/70">{HOURS}. Security reports are read every day. See below.</div>
         </div>
 
         <H2>Installing The Outlook Add-in</H2>
@@ -86,7 +86,7 @@ export default function SupportPage() {
         <ul className="mt-3 space-y-2 text-ink/75">
           <li>• <strong>The case reference</strong> (and the LEAP case number, if you use LEAP).</li>
           <li>• <strong>What you expected, and what happened instead.</strong> “It read the CON29 as clear but there is an enforcement notice on page 4” tells us more than “the search is wrong”.</li>
-          <li>• <strong>When</strong>, roughly — the day and the hour is enough to find it in the log.</li>
+          <li>• <strong>When</strong>, roughly: the day and the hour is enough to find it in the log.</li>
           <li>• <strong>A screenshot</strong>, if something looked wrong on screen.</li>
         </ul>
         <P>
@@ -137,15 +137,15 @@ export default function SupportPage() {
         <P>
           Tell us the case and the document. Every extracted fact carries the page and the words it
           came from, so we can see exactly what it read and why. Nothing a reader gets wrong can enter
-          the case on its own — a person approves it first — but a reader that is wrong often is a bug
+          the case on its own. A person approves it first, but a reader that is wrong often is a bug
           and we want it.
         </P>
 
         <H3>A payment is blocked</H3>
         <P>
           That is by design and we cannot lift it for you. A change of bank details has to be verified
-          on a channel the sender does not control — a call back to a number already on file, Lawyer
-          Checker, in person — and the verification recorded against it. This is the one part of the
+          on a channel the sender does not control (a call back to a number already on file, Lawyer
+          Checker, in person) and the verification recorded against it. This is the one part of the
           system that is deliberately inconvenient.
         </P>
 
@@ -153,7 +153,7 @@ export default function SupportPage() {
         <P>
           A document CONVEYi cannot place yet is held and retried rather than dropped. If it has been
           in LEAP or OneDrive for more than an hour and still is not on the case, send us the
-          reference — that usually means the classifier is unsure and a person needs to file it.
+          reference. That usually means the classifier is unsure and a person needs to file it.
         </P>
 
         <H2>Connecting and disconnecting</H2>
@@ -169,7 +169,7 @@ export default function SupportPage() {
         <P>
           New cases start in <strong>shadow mode</strong>: CONVEYi forms its conclusions and logs
           them, and writes nothing into LEAP until you promote the case. To disconnect entirely,
-          revoke the connection in LEAP or ask us — either stops all reading and all write-back
+          revoke the connection in LEAP or ask us. Either stops all reading and all write-back
           immediately. What is already in your LEAP file stays in your LEAP file.
         </P>
 
@@ -192,7 +192,7 @@ export default function SupportPage() {
         <H2>Data requests, DPAs and account changes</H2>
         <P>
           Your firm is the controller of its own case data and we are its processor, so a client’s
-          access or erasure request comes to you — we will help you answer it. For a data processing
+          access or erasure request comes to you. We will help you answer it. For a data processing
           agreement, a sub-processor list, or a question about how we hold data, write to{' '}
           <Mail address={PRIVACY_EMAIL} />. Billing, seats and cancellation: <Mail address={SUPPORT_EMAIL} />.
         </P>

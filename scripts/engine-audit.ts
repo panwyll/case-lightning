@@ -32,8 +32,8 @@ async function main() {
   const report = await auditMatter(store, m.tenant_id, matterId, await store.cachedState(m.tenant_id, matterId));
   console.log(`Matter ${m.matter_ref} (${matterId})`);
   console.log(`  events: ${report.summary.events}  stage: ${report.state.stage}  head: ${report.headHash ?? '-'}`);
-  console.log(`  chain:  ${report.chain.ok ? 'OK' : `BROKEN at seq ${report.chain.brokenAtSeq} — ${report.chain.reason}`}`);
-  console.log(`  replay: ${report.replay.ok ? 'OK' : 'MISMATCH'} — ${report.replay.detail}`);
+  console.log(`  chain:  ${report.chain.ok ? 'OK' : `BROKEN at seq ${report.chain.brokenAtSeq}: ${report.chain.reason}`}`);
+  console.log(`  replay: ${report.replay.ok ? 'OK' : 'MISMATCH'}: ${report.replay.detail}`);
   console.log(`  actors: ${JSON.stringify(report.summary.byActorKind)}`);
   console.log(`  decisions: ${report.summary.decisions}  resolved-without-opening-source: ${report.summary.decisionsResolvedWithoutOpeningSource}  ai-sent-without-approval: ${report.summary.aiSentWithoutApproval}`);
   const csvIdx = rest.indexOf('--csv');

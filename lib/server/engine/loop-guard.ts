@@ -8,7 +8,7 @@ import type { EngineAction, MatterState, NoteState, SenderRelation } from './typ
 
 const RELATION_OF: Record<string, SenderRelation> = {
   client: 'client', seller_solicitor: 'other_side', buyer_solicitor: 'other_side', other_side: 'other_side',
-  estate_agent: 'agent', agent: 'agent', lender: 'lender', broker: 'lender',
+  estate_agent: 'agent', agent: 'agent', lender: 'lender', broker: 'broker',
 };
 
 /** Who an automatic message goes to, as a party role, where it says. */

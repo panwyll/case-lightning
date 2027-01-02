@@ -18,7 +18,7 @@ const submission = (over: Partial<ProofOfFundsSubmission> = {}): ProofOfFundsSub
   mortgageAdvancePennies: 24_000_000,
   sources: [
     { kind: 'savings', amountPennies: 4_500_000, description: 'Saved from salary, Nationwide', bankName: 'Nationwide', accountHolder: 'P Shah', evidenceDocumentIds: ['d-nw-1', 'd-nw-2'] },
-    { kind: 'gift', amountPennies: 4_000_000, description: 'Gift from my parents', evidenceDocumentIds: [], gift: { donorName: 'Anita Shah', donorRelationship: 'mother', donorAddress: 'Barcelona', repayable: false, donorAbroad: true, donorEvidenceDocumentIds: ['d-gift-letter'] } },
+    { kind: 'gift', amountPennies: 4_000_000, description: 'Gift from my parents', evidenceDocumentIds: [], gift: { donorName: 'Anita Shah', donorEmail: 'anita@shah.example', donorRelationship: 'mother', donorAddress: 'Barcelona', repayable: false, donorAbroad: true, donorEvidenceDocumentIds: ['d-gift-letter'] } },
   ],
   declarations: { accurate: true, noThirdPartyInterest: true, noUndisclosedBorrowing: true },
   clientNote: null,
@@ -92,7 +92,7 @@ test('briefing validator: the model must explain every flag and source, invent n
 test('flow: fire the form → the client wait opens and is chased → submission raises a sign-off decision → exchange is held until approval → approval closes the source-of-funds issue and tells the lender about the gift', async () => {
   const h = harness();
   await h.svc.run(TENANT, MATTER, { type: 'enrol', actor: USER, hasLender: true, requiredSearches: ['CON29'] });
-  await h.svc.run(TENANT, MATTER, { type: 'raise_issue', actor: USER, kind: 'source_of_funds', title: 'Gifted deposit — donor evidence outstanding' });
+  await h.svc.run(TENANT, MATTER, { type: 'raise_issue', actor: USER, kind: 'source_of_funds', title: 'Gifted deposit: donor evidence outstanding' });
   const r = await h.svc.requestProofOfFunds(TENANT, MATTER, USER, { noteToClient: 'Please include your parents\' statements.' });
   assert.equal(r.events[0].type, 'proof_of_funds_requested');
   const requestId = (r.events[0].payload as { requestId: string }).requestId;
@@ -122,7 +122,7 @@ test('flow: fire the form → the client wait opens and is chased → submission
   await readyContract(h);
   const dep = await h.svc.run(TENANT, MATTER, { type: 'deposit_received', actor: USER });
   const depIssue = openIssues(dep.state).find((i) => i.kind === 'aml_kyc_problem');
-  assert.ok(depIssue && /Deposit received before proof of funds/.test(depIssue.title), 'money accepted before sign-off is recorded as an issue holding exchange');
+  assert.ok(depIssue && /Deposit received before source-of-funds sign-off/.test(depIssue.title), 'money accepted before sign-off is recorded as an issue holding exchange');
   await h.svc.run(TENANT, MATTER, { type: 'resolve_issue', actor: USER, issueId: depIssue!.id, resolution: 'accepted_as_is', details: { advised: true }, note: 'MLRO: deposit held in client account pending sign-off; not applied' });
   s = await h.svc.getState(TENANT, MATTER);
   assert.equal(s.stage, 'pre_exchange');
@@ -512,7 +512,7 @@ test('after sign-off: a price rise beyond the verified funds re-opens the questi
   assert.deepEqual(up.events.filter((e) => !String((e.payload as { title?: string }).title ?? '').startsWith('SDLT basis changed')).map((e) => e.type), ['price_changed', 'issue_raised']);
   const i = openIssues(up.state).find((x) => x.kind === 'source_of_funds')!;
   assert.equal(i.kind, 'source_of_funds');
-  assert.match(i.title, /exceeds the verified funds by £10,000/);
+  assert.match(i.title, /exceeds verified funds: £10,000/);
   assert.equal(i.gate, 'exchange');
 });
 
@@ -521,7 +521,7 @@ test('joint accounts: a gift from a joint account makes both holders donors (bot
   const f = factsFromSubmission('r9', submission({
     sources: [
       { kind: 'savings', amountPennies: 4_500_000, description: 'Joint savings with my partner', bankName: 'Nationwide', accountHolder: 'P Shah & D Patel', jointHolderName: 'Dev Patel', evidenceDocumentIds: ['nw'] },
-      { kind: 'gift', amountPennies: 4_000_000, description: 'From my parents', evidenceDocumentIds: [], gift: { donorName: 'Anita Shah', donorRelationship: 'mother', repayable: false, donorAbroad: false, jointDonorName: 'Vikram Shah', donorEvidenceDocumentIds: ['parents'] } },
+      { kind: 'gift', amountPennies: 4_000_000, description: 'From my parents', evidenceDocumentIds: [], gift: { donorName: 'Anita Shah', donorEmail: 'anita@shah.example', donorRelationship: 'mother', repayable: false, donorAbroad: false, jointDonorName: 'Vikram Shah', donorEvidenceDocumentIds: ['parents'] } },
     ],
   }), null);
   const v = evaluateProofOfFunds(f);
@@ -546,7 +546,7 @@ test('joint accounts: a gift from a joint account makes both holders donors (bot
   await h.svc.proofOfFundsSubmitted(TENANT, MATTER, requestId, submission({
     sources: [
       { kind: 'savings', amountPennies: 4_500_000, description: 'Joint savings with my partner', evidenceDocumentIds: ['d-nw-1'], jointHolderName: 'Dev Patel' },
-      { kind: 'gift', amountPennies: 4_000_000, description: 'From my parents', evidenceDocumentIds: [], gift: { donorName: 'Anita Shah', donorRelationship: 'mother', repayable: false, donorAbroad: false, jointDonorName: 'Vikram Shah', donorEvidenceDocumentIds: [] } },
+      { kind: 'gift', amountPennies: 4_000_000, description: 'From my parents', evidenceDocumentIds: [], gift: { donorName: 'Anita Shah', donorEmail: 'anita@shah.example', donorRelationship: 'mother', repayable: false, donorAbroad: false, jointDonorName: 'Vikram Shah', donorEvidenceDocumentIds: [] } },
     ],
   }), { 'd-nw-1': 'nationwide.pdf' });
   s = await h.svc.getState(TENANT, MATTER);
@@ -562,7 +562,7 @@ test('joint accounts: a gift from a joint account makes both holders donors (bot
   assert.match(lender.title, /from Anita Shah, Vikram Shah \(joint account\)/);
 });
 
-test('payslips: income evidence, not the money — a plain request for the statements, and a payslip in another name is a query', () => {
+test('payslips: income evidence, not the money: a plain request for the statements, and a payslip in another name is a query', () => {
   const sub = submission({ mortgageAdvancePennies: null, sources: [{ kind: 'savings', amountPennies: 32_500_000, description: 'Savings from salary', evidenceDocumentIds: ['p1', 'p2'] }] });
   const facts = factsFromSubmission('pof-9', sub, 40_000_000);
   const slip = (id: string, employeeName: string): EvidenceDocument => ({ id, fileName: `${id}.pdf`, sourceIndex: 1, donorFor: null, kind: 'payslip', payslip: { employeeName, employer: 'Acme Ltd', payDate: '2026-08-28', netPayPennies: 312_000, grossPayPennies: 410_000, confidence: 0.9 }, statement: null, unreadable: null });
@@ -572,7 +572,7 @@ test('payslips: income evidence, not the money — a plain request for the state
   assert.ok(!r.flags.some((f) => f.code.startsWith('NO_STATEMENT')), 'no blunt "not bank statements" on top');
   assert.ok(!r.flags.some((f) => f.code === 'STATEMENT_UNREADABLE'), 'a payslip is not an unreadable statement');
   const q = r.queries.find((x) => x.flagCode === 'PAYSLIPS_NOT_STATEMENTS')!;
-  assert.match(q.question, /Thank you for the payslips.*from Acme Ltd.*statements for the account your salary is paid into/);
+  assert.match(q.question, /Your payslips show.*from Acme Ltd.*statements for the account your salary is paid into/);
   const other = reviewTransactions(facts, [slip('p3', 'Someone Else')], '2026-09-01T09:00:00Z');
   assert.ok(other.flags.some((f) => f.code === 'PAYSLIP_NAME_MISMATCH'));
 });

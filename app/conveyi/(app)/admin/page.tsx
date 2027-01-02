@@ -10,7 +10,6 @@ import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, use
 import { fallbackMatterRef } from '@/lib/ref-name';
 import EmailTemplates from './EmailTemplates';
 import NewMatter from './NewMatter';
-import Quotes, { QuotesDue } from './Quotes';
 import { ADMIN_TABS_IN_NAV, type AdminTab } from '@/app/shared/AppNav';
 import { Suspense } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
@@ -101,37 +100,38 @@ function describeEngine(type: string, p: Record<string, any>): string {
   const subj = p.subject ? ` · ${String(p.subject).split(':').pop()}` : '';
   switch (type) {
     case 'command': return `Recorded ${nice(p.command)}${Array.isArray(p.events) && p.events.length ? ` (${p.events.map((e: any) => nice(e.type)).join(', ')})` : ''}`;
-    case 'decision_resolved': return `Decided ${nice(p.kind)}: ${nice(p.option)}${p.verificationMethod ? ` by ${nice(p.verificationMethod)}` : ''}${p.hasNote ? ' — with a reason' : ''}`;
+    case 'decision_resolved': return `Decided ${nice(p.kind)}: ${nice(p.option)}${p.verificationMethod ? ` by ${nice(p.verificationMethod)}` : ''}${p.hasNote ? ': with a reason' : ''}`;
+    case 'action_undone': return `Undid: ${p.title ?? 'the last action'}`;
     case 'decision_source_opened': return 'Opened the source document for a decision';
     case 'trust_level': return `Set ${nice(p.action)} to ${nice(p.level)}`;
     case 'sla': return `Set the ${nice(p.waitKey)} timer: chase after ${p.chaseAfter}, every ${p.chaseEvery ?? 'once'}, escalate after ${p.escalateAfter}, re-escalate after ${p.reEscalateAfter} working days`;
-    case 'upload': return `Filed ${p.fileName ?? 'a document'} as ${nice(p.role)}${p.action?.kind ? ` — ${nice(p.action.kind)}` : ''}`;
+    case 'upload': return `Filed ${p.fileName ?? 'a document'} as ${nice(p.role)}${p.action?.kind ? `: ${nice(p.action.kind)}` : ''}`;
     case 'ingest': return `Filed a document as ${nice(p.role)}`;
     case 'audit_export': return 'Exported the audit log';
-    case 'action_proposed': return `Engine proposed ${nice(p.action)}${subj} — ${firstLine(p.summary)}`;
+    case 'action_proposed': return `Engine proposed ${nice(p.action)}${subj}: ${firstLine(p.summary)}`;
     case 'action_approved': return `Approved the proposed ${nice(p.action)}${subj}`;
-    case 'action_rejected': return `Declined the proposed ${nice(p.action)}${subj}${p.reason ? ` — ${p.reason}` : ''}`;
-    case 'action_failed': return `Approved ${nice(p.action)}${subj}, but it did not go through — ${p.reason ?? 'unknown error'}`;
+    case 'action_rejected': return `Declined the proposed ${nice(p.action)}${subj}${p.reason ? `: ${p.reason}` : ''}`;
+    case 'action_failed': return `Approved ${nice(p.action)}${subj}, but it did not go through: ${p.reason ?? 'unknown error'}`;
     case 'action_suppressed': return `Engine held back ${nice(p.action)}${subj} (${nice(p.reason ?? 'not performed')})`;
     case 'auto_clear_proposed': return `Checks found nothing wrong with the ${nice(p.subFlow ?? p.subject)}${subj}; put to a person to confirm`;
     case 'auto_clear_confirmed': return `Confirmed the ${nice(p.subFlow ?? p.subject)}${subj} is clear`;
     case 'auto_clear_review_raised': return `Checks cleared the ${nice(p.subFlow ?? p.subject)}${subj}; put to a person to confirm`;
-    case 'stage_advanced': return `Case moved from ${nice(p.from)} to ${nice(p.to)}${p.reason ? ` — ${p.reason}` : ''}`;
-    case 'manual_handling_required': return `Case put into manual handling — ${nice(p.reason)}${p.detail ? `: ${p.detail}` : ''}`;
+    case 'stage_advanced': return `Case moved from ${nice(p.from)} to ${nice(p.to)}${p.reason ? `: ${p.reason}` : ''}`;
+    case 'manual_handling_required': return `Case put into manual handling: ${nice(p.reason)}${p.detail ? `: ${p.detail}` : ''}`;
     case 'search_ordered': return `Ordered the ${nice(String(p.searchType ?? '')).replace(/^(?!LLC1|CON29)\w+/, (w) => w.toLowerCase())} search from ${p.provider ?? 'the provider'}`;
     case 'chase_sent': return `Chased ${nice(p.chase?.recipientRole ?? p.recipientRole)} for ${nice(p.chase?.waitKey ?? p.waitKey)}${p.chase?.subject ? ` ${p.chase.subject}` : ''}`;
     case 'acknowledgement_sent': return `Acknowledged ${p.ack?.what ?? 'a delivery'} to ${nice(p.ack?.recipientRole)}`;
     case 'request_sent': return `Asked ${nice(p.recipientRole)} for ${String(p.template ?? '').replace(/^request_/, '').replace(/_/g, ' ')}`;
     case 'client_update_sent': return `Sent the client an update: ${nice(p.update?.template ?? p.template)}`;
-    case 'escalation_raised': return `Escalated ${nice(p.waitKey ?? p.kind)}${p.subject ? ` ${p.subject}` : ''} — ${firstLine(p.reason ?? p.summary)}`;
-    case 'escalation_resolved': return `Escalation resolved${p.note ? ` — ${p.note}` : ''}`;
-    case 'bank_details_recorded': return `Bank details recorded for ${nice(p.payeeKind)} via ${p.sourceChannel}${p.isChange ? ' — a CHANGE from details already held' : ''}`;
+    case 'escalation_raised': return `Escalated ${nice(p.waitKey ?? p.kind)}${p.subject ? ` ${p.subject}` : ''}: ${firstLine(p.reason ?? p.summary)}`;
+    case 'escalation_resolved': return `Escalation resolved${p.note ? `: ${p.note}` : ''}`;
+    case 'bank_details_recorded': return `Bank details recorded for ${nice(p.payeeKind)} via ${p.sourceChannel}${p.isChange ? ': a CHANGE from details already held' : ''}`;
     case 'bank_details_change_flagged': return `Hard stop raised on ${nice(p.payeeKind)} bank details`;
     case 'bank_details_verified': return `Bank details verified by ${nice(p.verificationMethod)}${p.verificationRef ? ` (${p.verificationRef})` : ''}`;
-    case 'bank_details_verification_failed': return `Bank details verification failed${p.reason ? ` — ${p.reason}` : ''}`;
+    case 'bank_details_verification_failed': return `Bank details verification failed${p.reason ? `: ${p.reason}` : ''}`;
     case 'payment_authorised': return `Authorised ${nice(p.purpose)} to ${nice(p.payeeKind)}${p.amountPennies ? ` £${(p.amountPennies / 100).toLocaleString('en-GB')}` : ''}`;
     default:
-      if (p.decisionEventId) return `Decided ${nice(type.replace(/_(reviewed|approved|rejected|verified|applied)$/, ''))}${subj}: ${nice(p.option ?? p.resolution ?? type.split('_').pop())}${p.note ? ` — ${p.note}` : ''}`;
+      if (p.decisionEventId) return `Decided ${nice(type.replace(/_(reviewed|approved|rejected|verified|applied)$/, ''))}${subj}: ${nice(p.option ?? p.resolution ?? type.split('_').pop())}${p.note ? `: ${p.note}` : ''}`;
       return nice(type).replace(/^./, (c) => c.toUpperCase());
   }
 }
@@ -145,12 +145,12 @@ function describeAudit(row: any): string {
       return `Sent an email${p.subject ? ` ${q(p.subject)}` : ''}${p.source === 'SCHEDULED' ? ' (on the send delay)' : p.source === 'WORKLIST_WEB' ? ' from My work' : ''}`;
     case 'AUTO_REPLY_SENT':
       return row.action_status === 'SUCCESS'
-        ? `${p.scheduled ? 'Scheduled an auto-reply' : 'Auto-sent a reply'}${p.recipients ? ` to ${p.recipients}` : ''}${p.scheduled ? ' (on the send delay — cancellable)' : ''}`
-        : `Auto-reply held back — ${p.reason || 'safety check failed'}`;
+        ? `${p.scheduled ? 'Scheduled an auto-reply' : 'Auto-sent a reply'}${p.recipients ? ` to ${p.recipients}` : ''}${p.scheduled ? ' (on the send delay, cancellable)' : ''}`
+        : `Auto-reply held back: ${p.reason || 'safety check failed'}`;
     case 'DRAFT_GENERATED':
       return `Drafted a reply${p.tone ? ` (${p.tone} tone)` : ''}`;
     case 'OUTLOOK_DRAFT_CREATED':
-      return p.kind === 'FORWARD' ? `Prepared a forward${p.toEmail ? ` to ${p.toEmail}` : ''}` : row.action_status !== 'SUCCESS' ? `Draft blocked — ${p.reason || 'not allowed'}` : 'Created an Outlook draft';
+      return p.kind === 'FORWARD' ? `Prepared a forward${p.toEmail ? ` to ${p.toEmail}` : ''}` : row.action_status !== 'SUCCESS' ? `Draft blocked: ${p.reason || 'not allowed'}` : 'Created an Outlook draft';
     case 'EMAIL_TRIAGED':
       return `Triaged an incoming email${p.band ? ` (${String(p.band).toLowerCase()} confidence match)` : ''}`;
     case 'EMAIL_SAVED_TO_MATTER':
@@ -158,7 +158,7 @@ function describeAudit(row: any): string {
     case 'EMAIL_FILED':
       return `Filed an email to the case${p.moved ? ' and moved it out of the inbox' : ''}`;
     case 'FILE_PROCESSED':
-      return `Processed ${q(p.fileName) || 'a file'}${p.substantive === false ? ' (not substantive — skipped)' : p.drafted ? ' and drafted an acknowledgement' : ''}`;
+      return `Processed ${q(p.fileName) || 'a file'}${p.substantive === false ? ' (not substantive, skipped)' : p.drafted ? ' and drafted an acknowledgement' : ''}`;
     case 'DOCUMENT_UPLOADED':
       return `Uploaded a document${p.fileName ? ` ${q(p.fileName)}` : ''}`;
     case 'DOCUMENT_REVIEWED':
@@ -188,7 +188,7 @@ function describeAudit(row: any): string {
     case 'AUTO_RULE_CREATED':
       return `Created an auto-rule${p.enabled === false ? ' (disabled)' : ''}`;
     case 'AUTO_RULE_UPDATED':
-      return `Updated an auto-rule${p.enabled === false ? ' — turned off' : p.enabled ? ' — turned on' : ''}`;
+      return `Updated an auto-rule${p.enabled === false ? ': turned off' : p.enabled ? ': turned on' : ''}`;
     case 'USER_ROLE_CHANGED':
       return `Changed a team member’s role to ${p.role || 'a new role'}`;
     case 'AI_KEY_SET':
@@ -202,7 +202,7 @@ function describeAudit(row: any): string {
     case 'ONBOARDING_CONFIRMED':
       return 'Confirmed the cases to import';
     case 'ONBOARDING_CASE_PROVISIONED':
-      return `Provisioned a case during import${p.summary ? ` — ${String(p.summary).slice(0, 80)}` : ''}`;
+      return `Provisioned a case during import${p.summary ? `: ${String(p.summary).slice(0, 80)}` : ''}`;
     case 'ONBOARDING_CANCELLED':
       return 'Cancelled the case import';
     case 'RULE_SIGNOFF': return `${p.signed ? 'Signed off' : 'Withdrew sign-off of'} the rule ${nice(p.ruleId)}`;
@@ -222,7 +222,6 @@ type TabKey = AdminTab;
 
 // One entry per tab — just the label; the section content speaks for itself.
 const TAB_META: Record<TabKey, { label: string; subtitle: string }> = {
-  quotes: { label: 'Quotes', subtitle: '' },
   mywork: { label: 'Tasks', subtitle: '' },
   billing: { label: 'Billing', subtitle: '' },
   workload: { label: 'Workload', subtitle: '' },
@@ -921,12 +920,12 @@ function AdminPageInner() {
             {brand}
             <h2 style={{ fontSize: 21, margin: '0 0 8px', color: '#0f172a', letterSpacing: -0.2 }}>Connect your inbox</h2>
             <p style={{ fontSize: 13.5, color: '#475569', lineHeight: 1.55, margin: '0 0 14px' }}>
-              Sign in with the Microsoft 365 account you do conveyancing from. Nothing to install — CONVEYi starts working on your mail straight away:
+              Sign in with the Microsoft 365 account you do conveyancing from. Nothing to install. CONVEYi starts working on your mail straight away:
             </p>
             <ul style={{ margin: '0 0 18px', paddingLeft: 0, listStyle: 'none' }}>
               {([
                 [Inbox, 'Incoming email matched to the right case and tagged'],
-                [PenLine, 'Replies drafted into your Outlook Drafts — nothing sends itself'],
+                [PenLine, 'Replies drafted into your Outlook Drafts. Nothing sends itself'],
                 [FolderKanban, 'Every case on the caseload, chases never forgotten'],
               ] as Array<[typeof Inbox, string]>).map(([Ic, txt]) => (
                 <li key={txt} style={{ display: 'flex', gap: 10, alignItems: 'flex-start', fontSize: 13, color: '#334155', marginBottom: 8 }}>
@@ -941,7 +940,7 @@ function AdminPageInner() {
               Trouble connecting? Reconnect with fresh permissions
             </a>
             <p style={{ fontSize: 12, color: '#94a3b8', margin: '14px 0 0', lineHeight: 1.5 }}>
-              Also using the Outlook add-in? Same account, same firm — sign in wherever suits and everything stays in step.
+              Also using the Outlook add-in? Same account, same firm. Sign in wherever suits and everything stays in step.
             </p>
           </div>
         )}
@@ -973,7 +972,7 @@ function AdminPageInner() {
           {tab === 'team' && (<>
             <span style={{ fontSize: 13, color: '#64748b', fontVariantNumeric: 'tabular-nums' }}>{users.filter((u) => !u.is_developer).length} of 100</span>
             <button style={{ ...btnGhost, marginLeft: 'auto', height: 34, padding: '0 14px', fontSize: 13, display: 'inline-flex', alignItems: 'center', gap: 6 }} title="The page your IT admin opens to approve CONVEYi for everyone at the firm" onClick={() => { void navigator.clipboard.writeText(`${window.location.origin}/conveyi/it-admin`).then(() => { setItCopied(true); setTimeout(() => setItCopied(false), 2000); }); }}>{itCopied ? <><Check size={16} />Link Copied</> : 'Copy IT Approval Link'}</button>
-            <button style={{ ...btnPrimary, height: 34, padding: '0 14px', fontSize: 13, display: 'inline-flex', alignItems: 'center' }} onClick={openNew} title="Create the account now — name, role and access — and email them a sign-in link.">New</button>
+            <button style={{ ...btnPrimary, height: 34, padding: '0 14px', fontSize: 13, display: 'inline-flex', alignItems: 'center' }} onClick={openNew} title="Create the account now: name, role and access. And email them a sign-in link.">New</button>
           </>)}
           {tab === 'mywork' && (
             <>
@@ -1064,7 +1063,7 @@ function AdminPageInner() {
                   <p style={{ color: '#475569', fontSize: 13, margin: '14px 0 0', lineHeight: 1.5 }}>
                     Across the case emails you actually replied to. For this volume of replies, CONVEYi’s drafting
                     saves an estimated <strong>~{importStats.estimatedHoursSaved.toLocaleString()} hours</strong> of
-                    writing — and helps you reply faster.
+                    writing, and helps you reply faster.
                   </p>
                 </div>
               )}
@@ -1120,7 +1119,7 @@ function AdminPageInner() {
                   <div style={{ marginTop: 12 }}>
                     {referrals.referrals.list.map((r: any, i: number) => (
                       <div key={i} style={{ display: 'flex', justifyContent: 'space-between', borderTop: '1px solid #f1f5f9', padding: '6px 0', fontSize: 13 }}>
-                        <span>{r.plan ?? '—'} · joined {new Date(r.created_at).toLocaleDateString()}</span>
+                        <span>{r.plan ?? '-'} · joined {new Date(r.created_at).toLocaleDateString()}</span>
                         <span style={{ color: r.status === 'active' ? '#16a34a' : '#94a3b8' }}>{r.status}</span>
                       </div>
                     ))}
@@ -1138,11 +1137,11 @@ function AdminPageInner() {
               <div style={overline}>Frequently asked</div>
               <div style={{ marginTop: 6 }}>
                 {[
-                  ['Does CONVEYi ever send email on my behalf?', 'Yes, for the routine admin: acknowledgements that something arrived, chases when a response is overdue, and the status note to the client and agent that says we chased. Anything with a professional judgement in it — a report on title, a reply on a legal point — is a decision for you first.'],
+                  ['Does CONVEYi ever send email on my behalf?', 'Yes, for the routine admin: acknowledgements that something arrived, chases when a response is overdue, and the status note to the client and agent that says we chased. Anything with a professional judgement in it, a report on title, a reply on a legal point, is a decision for you first.'],
                   ['What does auto-triage do?', 'On each incoming email it matches the message to a case, tags it in Outlook, and pre-analyses it (thread summary + a drafted reply) so the email opens ready. It’s always on and never sends.'],
-                  ['How are emails matched to a case?', 'By hard signals first — a thread already linked to a case, or your case-ref token in the subject — then corroborating ones like the property postcode, party names and known participants. A match needs more than one signal to be confident.'],
+                  ['How are emails matched to a case?', 'By hard signals first: a thread already linked to a case, or your case-ref token in the subject, then corroborating ones like the property postcode, party names and known participants. A match needs more than one signal to be confident.'],
                   ['How do document templates work?', 'Upload (or AI-generate) Word .docx templates in Automation → Doc packs using {{placeholders}} for case data and, on premium plans, [[AI sections]]. On any case, a conveyancer clicks Generate and the file is filled and saved to the case folder.'],
-                  ['How is billing handled?', 'You pay per case — £80 + VAT the first time CONVEYi does work on a case, invoiced monthly. The card, invoices and cancellation are handled securely by Stripe via “Manage subscription”.'],
+                  ['How is billing handled?', 'You pay per case: £80 + VAT the first time CONVEYi does work on a case, invoiced monthly. The card, invoices and cancellation are handled securely by Stripe via “Manage subscription”.'],
                   ['Where is our data stored?', 'Case data lives in your firm’s own Microsoft 365 (OneDrive) plus CONVEYi’s database for matching and analysis. AI drafting uses Claude; nothing is sent to third parties beyond what’s needed to draft and never auto-sent.'],
                 ].map(([q, a]) => (
                   <details key={q} style={{ borderTop: '1px solid #f1f5f9', padding: '10px 0' }}>
@@ -1156,10 +1155,10 @@ function AdminPageInner() {
             <div style={card}>
               <div style={overline}>Support</div>
               <p style={{ color: '#475569', fontSize: 14, margin: '8px 0 12px' }}>
-                Stuck or have a question we haven’t covered? We’re happy to help — typically within one business day.
+                Stuck or have a question we haven’t covered? We’re happy to help, typically within one business day.
               </p>
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
-                <a href={`mailto:support@conveyi.app?subject=${encodeURIComponent('CONVEYi support' + (me?.email ? ` — ${me.email}` : ''))}`} style={{ ...btnPrimary, textDecoration: 'none', display: 'inline-block' }}>
+                <a href={`mailto:support@conveyi.app?subject=${encodeURIComponent('CONVEYi support' + (me?.email ? `: ${me.email}` : ''))}`} style={{ ...btnPrimary, textDecoration: 'none', display: 'inline-block' }}>
                   Email support
                 </a>
                 <a href="mailto:hello@conveyi.app?subject=Sales%20enquiry" style={{ ...btnGhost, textDecoration: 'none', display: 'inline-block' }}>
@@ -1167,7 +1166,7 @@ function AdminPageInner() {
                 </a>
               </div>
               <p style={{ color: '#94a3b8', fontSize: 12, marginTop: 12, marginBottom: 0 }}>
-                When emailing, include your firm and a short description — it helps us resolve things faster.
+                When emailing, include your firm and a short description. It helps us resolve things faster.
               </p>
             </div>
           </>
@@ -1175,7 +1174,6 @@ function AdminPageInner() {
 
         {tab === 'mywork' && (
           <>
-            <QuotesDue />
             <TaskList who={assignee} sort={taskSort} q={taskQ} />
           </>
         )}
@@ -1239,7 +1237,6 @@ function AdminPageInner() {
         )}
 
 
-        {tab === 'quotes' && <Quotes />}
         {tab === 'templates' && <EmailTemplates />}
 
         {tab === 'docpacks' && <DocPacks />}
@@ -1467,7 +1464,7 @@ function AdminPageInner() {
           onClose={() => setShowNewMatter(false)}
           onCreated={async (id) => {
             setShowNewMatter(false);
-            setStatus('Case created — OneDrive folder provisioned.');
+            setStatus('Case created. OneDrive folder provisioned.');
             router.push(paths.matter(id));
           }}
         />

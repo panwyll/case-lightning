@@ -44,7 +44,7 @@ test('each point for the legal adviser becomes an enquiry to the seller\'s solic
 
 test('the client letter covers what is urgent, what to investigate, what we are raising, the value gap and insurance', () => {
   const b = surveyAdvice(REPORT, { purchasePricePennies: 43_500_000, freehold: true, hasLender: true });
-  assert.match(b.urgentBlock, /condition rating 3[\s\S]*Slipped and missing roof tiles[\s\S]*written quotations[\s\S]*before you are legally committed/);
+  assert.match(b.urgentBlock, /condition rating 3[\s\S]*Slipped and missing roof tiles[\s\S]*written quotations[\s\S]*before exchange, when you become legally committed/);
   assert.doesNotMatch(b.urgentBlock, /sealed units/, 'a rating 2 item is not urgent');
   assert.match(b.investigateBlock, /Damp and timber specialist: Damp to the rear wall/);
   assert.match(b.legalBlock, /3 points with the seller[\s\S]*raising them with the seller's solicitor/);
@@ -121,7 +121,7 @@ test('a failed reading never becomes a letter to the client', async () => {
 
 test('the guard holds a message that looks wrong, whatever produced it', async () => {
   const { messageProblem } = await import('../../../lib/server/comms/templates');
-  const ok = { subject: 'Your purchase of 9 Arthur Road — your survey', body: 'Hello Peter,\n\nWe have read your survey and raised three points with the seller\'s solicitor.\n\nPeter Anwyll' };
+  const ok = { subject: 'Your purchase of 9 Arthur Road: your survey', body: 'Hello Peter,\n\nWe have read your survey and raised three points with the seller\'s solicitor.\n\nPeter Anwyll' };
   assert.equal(messageProblem(ok), null);
   assert.match(messageProblem({ ...ok, body: ok.body + '\n• The report could not be read automatically; a person must read it' })!, /could not read/);
   assert.match(messageProblem({ ...ok, body: 'Hello {{firstName}}, your offer is attached and all is well with the purchase.' })!, /placeholder/);
@@ -171,8 +171,8 @@ test('a survey on file proposes one set of enquiries and, when the client wants 
 
 test('advice first: the letter offers evidence, access or neither; nothing goes to the seller until the client says', async () => {
   const b = surveyAdvice(REPORT, { purchasePricePennies: 43_500_000, freehold: true, hasLender: true });
-  assert.match(b.investigateBlock, /three ways to go:\n1\. We ask the seller's solicitor for anything that already answers it, for example any damp-proofing[\s\S]*If you have had a specialist look already, send us their report\.\n2\. We ask for access[\s\S]*3\. You go ahead without it/);
-  assert.match(b.investigateBlock, /we will not contact the seller's side about these until you do/);
+  assert.match(b.investigateBlock, /you can:\n1\. Ask us to request existing evidence from the seller's solicitor, for example any damp-proofing[\s\S]*If you already have a specialist's report, please send it to us\.\n2\. Ask us to arrange access[\s\S]*3\. Proceed without it/);
+  assert.match(b.investigateBlock, /We will not contact the seller's solicitor about them until you do/);
   const h = await enrolled();
   await h.svc.surveyReceived(TENANT, MATTER, h.doc(REPORT, 'SURVEY'));
   let s = await h.svc.getState(TENANT, MATTER);
@@ -286,6 +286,6 @@ test('the client hears what was asked for them, in plain words, not "pre-contrac
   await h.svc.resolveDecision(TENANT, MATTER, d.eventId, USER, 'approve');
   const sent = h.ports.clientComms.sent.find((m) => m.template === 'enquiries_raised');
   assert.ok(sent);
-  assert.match(String(sent!.context.enquiryLine), /asked the seller's solicitor about the damp guarantee and the FENSA certificate, as you asked/);
+  assert.match(String(sent!.context.enquiryLine), /^As you instructed, we have asked the seller's solicitor about the damp guarantee and the FENSA certificate/);
   assert.doesNotMatch(String(sent!.context.enquiryLine), /pre-contract/);
 });

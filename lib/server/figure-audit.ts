@@ -98,12 +98,12 @@ export async function recordFigureChanges(input: {
     : input.source === 'AI_EMAIL' ? 'read from an email'
     : input.source === 'AI_DOC' ? 'read from a document'
     : 'from import';
-  const lines = real.map((c) => `${c.label}: ${c.oldValue || '—'} → ${c.newValue || '—'}`).join('\n');
+  const lines = real.map((c) => `${c.label}: ${c.oldValue || '-'} → ${c.newValue || '-'}`).join('\n');
   await emitMatterEvent({
     tenantId: input.tenantId,
     matterId: input.matterId,
     eventType: 'FIGURES_UPDATED',
     title: real.length === 1 ? `${real[0].label} updated` : `${real.length} figures updated`,
-    details: `${lines}\n(${how}${input.reason ? ` — ${input.reason}` : ''})`,
+    details: `${lines}\n(${how}${input.reason ? `: ${input.reason}` : ''})`,
   }).catch(() => {});
 }

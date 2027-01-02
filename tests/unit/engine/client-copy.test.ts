@@ -15,13 +15,13 @@ const markers = (text: string) => runOutboundRules('report_on_title', { text, st
 
 test('client copy of the template drafter shape: no DRAFT heading, no [n], no source lists; struck claims unwrapped', () => {
   const draft = [
-    'REPORT ON TITLE (DRAFT — requires conveyancer approval before sending)',
+    'REPORT ON TITLE (DRAFT: requires conveyancer approval before sending)',
     '',
     'Title: ON123456 (freehold).',
     '  Covenant: Not to use the property other than as a private dwelling.',
     '',
     'Searches:',
-    '  CON29: resolved — no issues',
+    '  CON29: resolved: no issues',
     '',
     'The price is £385,000 and the ground rent is £250 a year.',
   ].join('\n');

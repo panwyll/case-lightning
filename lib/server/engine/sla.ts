@@ -33,7 +33,7 @@ export interface SlaRule {
   escalateAfter: number;
   /** After an escalation is resolved, re-escalate if still waiting after this many more working days. */
   reEscalateAfter: number;
-  recipientRole: 'seller_solicitor' | 'search_provider' | 'lender' | 'client' | 'id_provider' | 'hmlr' | 'managing_agent';
+  recipientRole: 'seller_solicitor' | 'search_provider' | 'lender' | 'broker' | 'client' | 'id_provider' | 'hmlr' | 'managing_agent';
   template: string;
 }
 
@@ -60,6 +60,8 @@ export const DEFAULT_SLA: SlaConfig = {
   // The client's own arrangements, checked on so they never drift: the mortgage offer every two weeks from a fortnight in, the survey from a week in.
   mortgage_offer: { waitKey: 'mortgage_offer', chaseAfter: 10, chaseEvery: 10, escalateAfter: 25, reEscalateAfter: 10, recipientRole: 'client', template: 'chase_mortgage_offer' },
   survey: { waitKey: 'survey', chaseAfter: 5, chaseEvery: 7, escalateAfter: 20, reEscalateAfter: 10, recipientRole: 'client', template: 'chase_survey' },
+  // Asked on exchange: completion cannot go ahead without the replies.
+  completion_information: { waitKey: 'completion_information', chaseAfter: 3, chaseEvery: 2, escalateAfter: 6, reEscalateAfter: 2, recipientRole: 'seller_solicitor', template: 'chase_completion_information' },
   transfer_deed: { waitKey: 'transfer_deed', chaseAfter: 3, chaseEvery: 2, escalateAfter: 8, reEscalateAfter: 3, recipientRole: 'seller_solicitor', template: 'chase_signed_transfer' },
   contract_pack: { waitKey: 'contract_pack', chaseAfter: 5, chaseEvery: 3, escalateAfter: 15, reEscalateAfter: 5, recipientRole: 'seller_solicitor', template: 'chase_contract_pack' },
   lender_consent: { waitKey: 'lender_consent', chaseAfter: 5, chaseEvery: 5, escalateAfter: 15, reEscalateAfter: 5, recipientRole: 'lender', template: 'chase_lender_consent' },
@@ -185,7 +187,7 @@ export function deadlineActions(state: MatterState, now: Date, cal: WorkingCalen
   };
   const expiry = state.mortgage.facts?.expiryDate;
   if (state.hasLender && expiry && !state.exchange.exchangedAt && (state.mortgage.status === 'cleared' || state.mortgage.status === 'reviewed')) {
-    push('mortgage_offer_expiry', expiry, `The mortgage offer expires on ${dayDate(expiry)} and contracts are not exchanged. Exchange before then, or ask the lender for an extension / re-issue now — a lapsed offer reopens the mortgage and holds exchange.`);
+    push('mortgage_offer_expiry', expiry, `The mortgage offer expires on ${dayDate(expiry)} and contracts are not exchanged. Exchange before then, or request an extension or re-issue now. A lapsed offer reopens the mortgage and holds exchange.`);
   }
   // The certificate of title: our certificate to the lender, through its portal, so the advance arrives for completion.
   // (A remortgage has no exchange: its completion date is the one agreed with the lender and the client.)
@@ -195,7 +197,7 @@ export function deadlineActions(state: MatterState, now: Date, cal: WorkingCalen
     const cd = new Date(`${cotCompletion.slice(0, 10)}T12:00:00Z`);
     const beforeBreak = !isWorkingDay(new Date(cd.getTime() + 86_400_000), cal);
     const due = subtractWorkingDays(new Date(cotCompletion), CERTIFICATE_OF_TITLE_NOTICE + (beforeBreak ? 1 : 0), cal).toISOString().slice(0, 10);
-    push('certificate_of_title', due, `${beforeBreak ? `Completion is on ${cd.getUTCDay() === 5 ? 'a Friday' : 'the day before a bank holiday'}: if the money slips it waits days, so this goes a day early. ` : ''}Send the certificate of title to the lender (through its portal) by ${due}: ${CERTIFICATE_OF_TITLE_NOTICE} working days before completion on ${cotCompletion}, so the mortgage advance arrives in time. Record it under the lender's completion requirements once it has gone.`);
+    push('certificate_of_title', due, `${beforeBreak ? `Completion is on ${cd.getUTCDay() === 5 ? 'a Friday' : 'the day before a bank holiday'}, so this is due a day early: late money would wait until the next working day. ` : ''}Send the certificate of title to the lender (through its portal) by ${due}, ${CERTIFICATE_OF_TITLE_NOTICE} working days before completion on ${cotCompletion}. Then record it under the lender's completion requirements.`);
   }
   if (state.completion.confirmedAt && !notLand(state) && !state.postCompletion.sdltSubmittedAt && !state.sdltNotRequiredAt) {
     const wales = !!state.sdltBasis?.wales;
@@ -203,67 +205,67 @@ export function deadlineActions(state: MatterState, now: Date, cal: WorkingCalen
     const price = chargeableConsideration(state);
     const basis = { ...(state.sdltBasis ?? { firstTimeBuyer: false, additionalProperty: false, nonUkResident: false }), company: state.shapes?.includes('company_buyer') ?? false };
     const est = price ? computeSdlt(price, basis) : null;
-    if (wales) push('sdlt_filing', due, `The Land Transaction Tax return and payment are due to the Welsh Revenue Authority within 30 days of completion (${dayDate(state.completion.confirmedAt)}) — by ${dayDate(due)}.${est ? ` Estimate: £${(est.totalPennies / 100).toLocaleString('en-GB')} (${est.scheme}).` : ''}`);
-    else push('sdlt_filing', due, `The SDLT return and payment are due within 14 days of completion (${dayDate(state.completion.confirmedAt)}) — by ${dayDate(due)}. Late filing carries an automatic penalty and interest.${est ? ` Estimate on the ${sdltLabel(basis)} basis: £${(est.totalPennies / 100).toLocaleString('en-GB')} (${est.scheme}); check against HMRC's calculator.` : ''}`);
+    if (wales) push('sdlt_filing', due, `The Land Transaction Tax return and payment are due to the Welsh Revenue Authority within 30 days of completion (${dayDate(state.completion.confirmedAt)}), by ${dayDate(due)}.${est ? ` Estimate: £${(est.totalPennies / 100).toLocaleString('en-GB')} (${est.scheme}).` : ''}`);
+    else push('sdlt_filing', due, `The SDLT return and payment are due within 14 days of completion (${dayDate(state.completion.confirmedAt)}), by ${dayDate(due)}. Late filing incurs an automatic penalty and interest.${est ? ` Estimate on the ${sdltLabel(basis)} basis: £${(est.totalPennies / 100).toLocaleString('en-GB')} (${est.scheme}); check against HMRC's calculator.` : ''}`);
   }
   // The advance must be in the day before completion (completion.md 2.7): not in by then, the lender is chased today.
   if (state.hasLender && state.exchange.completionDate && !state.completion.confirmedAt && !(state.completion.receivedFrom ?? []).includes('lender') && state.deeds.certificateOfTitleAt) {
     const dayBefore = subtractWorkingDays(new Date(state.exchange.completionDate), 1, cal).toISOString().slice(0, 10);
-    push('advance_due', dayBefore, `The mortgage advance is not in, and completion is on ${dayDate(state.exchange.completionDate)}. Ring the lender's completions team today (the certificate reference), warn the seller's solicitor and the chain, and agree a later time or date if it will not arrive.`);
+    push('advance_due', dayBefore, `The mortgage advance has not been received and completion is on ${dayDate(state.exchange.completionDate)}. Telephone the lender's completions team today (quote the certificate reference), warn the seller's solicitor and the chain, and agree a later time or date if it will not arrive.`);
   }
   // The redemption goes the same day as completion: daily interest runs and our undertaking is at risk (completion.md 4.7).
   if (state.completion.confirmedAt && state.hasExistingMortgage && (state.transactionType === 'freehold_sale' || state.transactionType === 'leasehold_sale' || newLending(state)) && state.redemption.status !== 'redeemed' && state.redemption.status !== 'discharged') {
-    push('redemption_payment', state.completion.confirmedAt.slice(0, 10), `Completion was on ${state.completion.confirmedAt.slice(0, 10)} and the lender has not been paid off. Send the redemption today: every day adds interest, and our undertaking to the buyer's solicitor depends on it.`);
+    push('redemption_payment', state.completion.confirmedAt.slice(0, 10), `Completion was on ${state.completion.confirmedAt.slice(0, 10)} and the mortgage has not been redeemed. Send the redemption money today: interest accrues daily and our undertaking to the buyer's solicitor depends on it.`);
   }
   // Past the filing date: a penalty is running (completion.md 6.2).
   if (state.completion.confirmedAt && !notLand(state) && !state.postCompletion.sdltSubmittedAt && !state.sdltNotRequiredAt && (state.transactionType === 'freehold_purchase' || state.transactionType === 'leasehold_purchase' || ownerTax(state))) {
     const days = state.sdltBasis?.wales ? 30 : 14;
     const late = new Date(new Date(state.completion.confirmedAt).getTime() + (days + 1) * 86_400_000).toISOString().slice(0, 10);
-    push('sdlt_overdue', late, `The ${state.sdltBasis?.wales ? 'LTT' : 'SDLT'} return is late. File it now: a £100 penalty applies at once, £200 after three months, plus interest on the tax. Tell the client; if the delay is ours, tell the firm's insurer.`);
+    push('sdlt_overdue', late, `The ${state.sdltBasis?.wales ? 'LTT' : 'SDLT'} return is overdue. File it now: a £100 penalty applies at once, £200 after three months, plus interest on the tax. Tell the client. If the delay is ours, notify the firm's insurer.`);
   }
   // A new build with a lender: the valuer's final inspection, asked for in time for the advance (completion.md 1.15).
   if (state.hasLender && state.shapes?.includes('new_build') && state.exchange.completionDate && !state.deeds.certificateOfTitleAt) {
     const ask = subtractWorkingDays(new Date(state.exchange.completionDate), 10, cal).toISOString().slice(0, 10);
-    push('final_inspection', ask, `Ask the lender for the final inspection now: its valuer must see the finished new build before the advance is released for completion on ${dayDate(state.exchange.completionDate)}.`);
+    push('final_inspection', ask, `Request the lender's final inspection now: its valuer must inspect the finished new build before the advance is released for completion on ${dayDate(state.exchange.completionDate)}.`);
   }
   if (state.preCompletion?.prioritySearchExpiresAt && !state.postCompletion.ap1SubmittedAt) {
     const exp = state.preCompletion.prioritySearchExpiresAt.slice(0, 10);
     // Before completion it protects the completion; after it, the AP1 must be lodged inside it.
     push('priority_period_expiry', exp, state.completion.confirmedAt
-      ? `The ${priorityForm(state)} priority period ends on ${exp} and the AP1 has not been lodged. Lodge it before then: an application lodged after the priority period can lose priority, and the lender's charge with it.`
-      : `The ${priorityForm(state)} priority period ends on ${exp} and completion has not been confirmed. Complete inside it, or make a fresh priority search now: after it lapses another application could take priority and the lender's charge would not be protected.`);
+      ? `The ${priorityForm(state)} priority period ends on ${exp} and the AP1 has not been lodged. Lodge it before then: a later application can lose priority, and the lender's charge with it.`
+      : `The ${priorityForm(state)} priority period ends on ${exp} and completion has not been confirmed. Complete before then, or make a fresh priority search now. Once it lapses another application could take priority and the lender's charge would not be protected.`);
   }
   if (state.noticeToComplete && !state.completion.confirmedAt) {
     const n = state.noticeToComplete;
-    push('notice_to_complete', n.expiresAt.slice(0, 10), `A notice to complete served by the ${n.servedBy} on ${n.servedAt.slice(0, 10)} expires on ${n.expiresAt.slice(0, 10)}. Completion must happen by then or the ${n.servedBy === 'seller' ? 'seller may rescind and forfeit the deposit' : 'buyer may rescind and recover the deposit'}.`);
+    push('notice_to_complete', n.expiresAt.slice(0, 10), `The notice to complete served by the ${n.servedBy} on ${n.servedAt.slice(0, 10)} expires on ${n.expiresAt.slice(0, 10)}. Complete by then or the ${n.servedBy === 'seller' ? 'seller may rescind and forfeit the deposit' : 'buyer may rescind and recover the deposit'}.`);
   }
   for (const r of state.postCompletion.requisitions) {
     if (r.respondedAt || !r.deadline) continue;
-    push('requisition_reply', r.deadline.slice(0, 10), `HM Land Registry's requisition of ${r.receivedAt.slice(0, 10)} must be answered by ${r.deadline.slice(0, 10)} or the application is cancelled and priority is lost.`);
+    push('requisition_reply', r.deadline.slice(0, 10), `Answer HM Land Registry's requisition of ${r.receivedAt.slice(0, 10)} by ${r.deadline.slice(0, 10)}, or the application is cancelled and priority is lost.`);
   }
   // The higher rates paid while the old main home was unsold: refundable if it sells within three years of this purchase.
   if (state.sdltFacts?.refundDiary && state.completion.confirmedAt) {
     const c = new Date(state.completion.confirmedAt);
     const end = new Date(Date.UTC(c.getUTCFullYear() + 3, c.getUTCMonth(), c.getUTCDate())).toISOString().slice(0, 10);
-    push('sdlt_refund', end, `The higher rates were paid on ${dayDate(state.completion.confirmedAt)} because the client's old main home had not sold. If it sells by ${dayDate(end)}, ${state.sdltBasis?.wales ? 'the difference between the higher and the main Land Transaction Tax rates can be claimed back from the Welsh Revenue Authority: ask the client whether it has sold, and check the claim window before telling them.' : 'the extra 5% is refundable: ask the client whether it has sold, and claim within 12 months of that sale (or amend the return within 12 months of filing).'}`);
+    push('sdlt_refund', end, `The higher rates were paid on ${dayDate(state.completion.confirmedAt)} because the client's old main home had not sold. If it sells by ${dayDate(end)}, ${state.sdltBasis?.wales ? 'the difference between the higher and the main Land Transaction Tax rates can be reclaimed from the Welsh Revenue Authority: ask the client whether it has sold, and check the claim window before advising.' : 'the extra 5% is refundable: ask the client whether it has sold, and claim within 12 months of that sale (or amend the return within 12 months of filing).'}`);
   }
   // The date everyone was aiming to exchange by (exchange.md 4.11): coming up or past, a person looks at what is holding it.
-  if (state.targetExchangeDate && !state.exchange.exchangedAt && profileOf(state.transactionType ?? 'freehold_purchase').hasExchange) push('target_exchange', state.targetExchangeDate.slice(0, 10), `The target exchange date is ${state.targetExchangeDate.slice(0, 10)} and contracts are not exchanged. Check what is holding it, agree a new date with the client and the other side, and update the target.`);
+  if (state.targetExchangeDate && !state.exchange.exchangedAt && profileOf(state.transactionType ?? 'freehold_purchase').hasExchange) push('target_exchange', state.targetExchangeDate.slice(0, 10), `The target exchange date is ${state.targetExchangeDate.slice(0, 10)} and contracts are not exchanged. Identify what is outstanding, agree a new date with the client and the other side, and update the target.`);
   // The clocks the law or a scheme sets (dates.ts).
   const fr = firstRegistrationDue(state);
-  if (fr && !state.postCompletion.ap1SubmittedAt) push('first_registration', fr, `The land was unregistered: apply for first registration (FR1) by ${fr}, two months from completion. Miss it and the legal estate reverts to the seller, holding it on trust (LRA 2002 ss.6-7); the lender's charge is unprotected.`);
+  if (fr && !state.postCompletion.ap1SubmittedAt) push('first_registration', fr, `The land was unregistered: apply for first registration (FR1) by ${fr}, two months from completion. Otherwise the legal estate reverts to the seller, who holds it on trust (LRA 2002 ss.6-7), and the lender's charge is unprotected.`);
   const lisa = lisaWindowEnds(state, isaReceivedAt(state));
-  if (lisa) push('lisa_window', lisa, `The Lifetime ISA bonus must be used to complete by ${lisa}, 90 days after we received it. If completion will not happen by then, ask the ISA manager for an extension before that date; without one the money goes back to the ISA manager (not the client), with no charge to them.`);
+  if (lisa) push('lisa_window', lisa, `The Lifetime ISA bonus must be used to complete by ${lisa}, 90 days after receipt. If completion will be later, request an extension from the ISA manager before that date. Without one the money is returned to the ISA manager (not the client), with no charge to the client.`);
   const auction = auctionCompletionDue(state, cal);
-  if (auction) push('auction_completion', auction, `The auction contract completes by ${dayDate(auction)}. Late completion costs contractual interest and, after a notice to complete, the 10% deposit.`);
+  if (auction) push('auction_completion', auction, `Completion under the auction contract is due by ${dayDate(auction)}. Late completion incurs contractual interest and, after a notice to complete, loss of the 10% deposit.`);
   if (state.longStopDate && !state.completion.confirmedAt) push('longstop_date', state.longStopDate, state.shapes?.includes('new_build')
-    ? `The new-build long-stop date is ${state.longStopDate}. If the developer has not served notice of completion by then, either side may rescind; advise the client and tell the lender (the offer must still be valid).`
-    : `The conditional contract's long-stop date is ${state.longStopDate}. If its condition is not met by then the contract ends (or either side may rescind, as it says): check where the condition stands and advise the client.`);
+    ? `The new-build long-stop date is ${state.longStopDate}. If the developer has not served notice of completion by then, either side may rescind. Advise the client and tell the lender (the offer must still be valid).`
+    : `The conditional contract's long-stop date is ${state.longStopDate}. If the condition is not met by then the contract ends (or either side may rescind, as it provides). Check progress on the condition and advise the client.`);
   // The non-resident surcharge is refundable if a buyer is UK resident for 183 days in any 365 within the year after completion (claim within two years).
   if (state.sdltBasis?.nonUkResident && !state.sdltBasis.wales && state.completion.confirmedAt) {
     const c = new Date(state.completion.confirmedAt);
     const end = new Date(Date.UTC(c.getUTCFullYear() + 2, c.getUTCMonth(), c.getUTCDate())).toISOString().slice(0, 10);
-    push('nrs_refund', end, `The 2% non-resident surcharge was paid on completion (${dayDate(state.completion.confirmedAt)}). If a buyer has spent 183 days in the UK in any 365-day period in the year after it, it can be reclaimed by amending the return, by ${dayDate(end)}: ask the client.`);
+    push('nrs_refund', end, `The 2% non-resident surcharge was paid on completion (${dayDate(state.completion.confirmedAt)}). If a buyer has spent 183 days in the UK in any 365-day period in the year after it, it can be reclaimed by amending the return by ${dayDate(end)}. Ask the client.`);
   }
   // Stale issues: the forum pattern is an issue that sits for weeks because both sides are waiting
   // for the other. Raised once per period of silence (subject carries the last-touched date).
@@ -275,7 +277,7 @@ export function deadlineActions(state: MatterState, now: Date, cal: WorkingCalen
     const subject = `issue:${i.id}:stale:${i.updatedAt.slice(0, 10)}`;
     if (raised.has(subject)) continue;
     const label = ISSUE_KIND_SPEC[i.kind]?.label ?? i.kind;
-    out.push({ kind: 'stale_issue', dueDate: i.updatedAt.slice(0, 10), workingDaysLeft: -age, summary: `"${i.title.replace(/\s*\[[a-z-]+:[^\]]*\]/g, '')}" has not moved for ${count(age, 'working day')}. ${label}, holding ${i.gate === 'none' ? 'nothing' : i.gate}; last moved ${new Date(i.updatedAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'Europe/London' })}. Chase whoever owes the next step, record progress on the issue, or decide whether it is fatal.`, subject });
+    out.push({ kind: 'stale_issue', dueDate: i.updatedAt.slice(0, 10), workingDaysLeft: -age, summary: `"${i.title.replace(/\s*\[[a-z-]+:[^\]]*\]/g, '')}": no progress for ${count(age, 'working day')}. ${label}, holding ${i.gate === 'none' ? 'nothing' : i.gate}; last updated ${new Date(i.updatedAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'Europe/London' })}. Chase the next step, record progress, or decide whether it ends the transaction.`, subject });
   }
   return out;
 }
@@ -318,7 +320,7 @@ export function timedIssueActions(state: MatterState, now: Date, cal: WorkingCal
   const identifiedAt = state.idCheck.resolvedAt ?? null;
   if (identifiedAt && !state.completion.confirmedAt && Date.parse(today) - Date.parse(identifiedAt) > 365 * 86_400_000) {
     const key = `cdd-refresh:${identifiedAt.slice(0, 10)}`;
-    if (!has(key)) out.push({ kind: 'raise', issueKind: 'cdd_refresh', key, title: `Client due diligence is over a year old (identified ${dayDate(identifiedAt)}) [${key}]`, detail: 'Ongoing monitoring (MLR reg. 28(11), LSAG 6.21): refresh the electronic verification, confirm the address, re-run PEP and sanctions screening and record the review. Anything over a year is a significant gap on a higher-risk client.', severity: 'info' });
+    if (!has(key)) out.push({ kind: 'raise', issueKind: 'cdd_refresh', key, title: `Client due diligence over a year old: identified ${dayDate(identifiedAt)} [${key}]`, detail: "Ongoing monitoring (MLR reg. 28(11), LSAG 6.21): refresh the electronic verification, confirm the address, re-run PEP and sanctions screening and record the review. Over a year is a significant gap on a higher-risk client.", severity: 'info' });
   }
   // Mortgage offer expiry: warning → critical → expired.
   const expiry = state.mortgage.facts?.expiryDate;
@@ -328,11 +330,11 @@ export function timedIssueActions(state: MatterState, now: Date, cal: WorkingCal
     if (daysLeft < 0) {
       out.push({ kind: 'offer_expired', expiryDate: expiry });
       const expiring = open.find((i) => i.title.includes(`[${key}]`));
-      if (expiring) out.push({ kind: 'resolve', issueId: expiring.id, resolution: 'other', note: `The offer expired on ${dayDate(expiry)}; the expired-offer issue replaces this one` });
-      if (!has(`offer-expired:${expiry}`)) out.push({ kind: 'raise', issueKind: 'mortgage_offer_expired', key: `offer-expired:${expiry}`, title: `Mortgage offer expired on ${dayDate(expiry)} [offer-expired:${expiry}]`, detail: 'The offer lapsed before exchange. A fresh application, valuation and offer are needed; the chain must be told the timetable has moved.', severity: 'critical' });
+      if (expiring) out.push({ kind: 'resolve', issueId: expiring.id, resolution: 'other', note: `The offer expired on ${dayDate(expiry)}; superseded by the expired-offer issue` });
+      if (!has(`offer-expired:${expiry}`)) out.push({ kind: 'raise', issueKind: 'mortgage_offer_expired', key: `offer-expired:${expiry}`, title: `Mortgage offer expired on ${dayDate(expiry)} [offer-expired:${expiry}]`, detail: "The offer lapsed before exchange. A fresh application, valuation and offer are needed. Notify the chain of the revised timetable.", severity: 'critical' });
     } else if (daysLeft <= MORTGAGE_EXPIRY_WARNING_DAYS) {
       const existing = open.find((i) => i.title.includes(`[${key}]`));
-      if (!existing && !has(key)) out.push({ kind: 'raise', issueKind: 'mortgage_offer_expiring', key, title: `Mortgage offer expires in ${count(daysLeft, 'day')} (${dayDate(expiry)}) [${key}]`, detail: 'Contact the broker / lender: what does an extension need and how long does it take? Plan exchange and completion inside the offer, or start a re-issue now.', severity: daysLeft <= MORTGAGE_EXPIRY_CRITICAL_DAYS ? 'critical' : 'warning' });
+      if (!existing && !has(key)) out.push({ kind: 'raise', issueKind: 'mortgage_offer_expiring', key, title: `Mortgage offer expires in ${count(daysLeft, 'day')} (${dayDate(expiry)}) [${key}]`, detail: "Ask the broker or lender what an extension requires and how long it takes. Exchange and complete within the offer, or start a re-issue now.", severity: daysLeft <= MORTGAGE_EXPIRY_CRITICAL_DAYS ? 'critical' : 'warning' });
       else if (existing && daysLeft <= MORTGAGE_EXPIRY_CRITICAL_DAYS && existing.severity !== 'critical') out.push({ kind: 'escalate', issueId: existing.id, severity: 'critical', reason: `${count(daysLeft, 'day')} to the offer expiry on ${dayDate(expiry)}` });
     }
   }
@@ -341,30 +343,30 @@ export function timedIssueActions(state: MatterState, now: Date, cal: WorkingCal
   // An offer read without its expiry date: none of the warnings can run until someone records it.
   if (offerLive && !expiry && !state.completion.confirmedAt && state.mortgage.documentId) {
     const key = `offer-expiry-unknown:${state.mortgage.documentId}`;
-    if (!has(key)) out.push({ kind: 'raise', issueKind: 'mortgage_offer_expiry_unknown', key, title: `Mortgage offer expiry date not known [${key}]`, detail: 'The offer was read without an expiry date, so the expiry warnings cannot run. Read the date from the offer (or the lender\'s portal) and record it here.', severity: 'warning' });
+    if (!has(key)) out.push({ kind: 'raise', issueKind: 'mortgage_offer_expiry_unknown', key, title: `Mortgage offer expiry date not recorded [${key}]`, detail: "The offer was read without an expiry date, so the expiry warnings cannot run. Take the date from the offer (or the lender's portal) and record it here.", severity: 'warning' });
   }
   // Before exchange, well ahead: the target completion falls after the offer runs out (the 30-day warning comes later on its own).
   const target = state.targetCompletionDate?.slice(0, 10) ?? null;
   if (offerLive && expiry && offerDaysLeft != null && offerDaysLeft > MORTGAGE_EXPIRY_WARNING_DAYS && !state.exchange.exchangedAt && target && target > expiry) {
     const key = `offer-before-target:${expiry}:${target}`;
-    if (!has(key)) out.push({ kind: 'raise', issueKind: 'mortgage_offer_expiring', key, title: `Mortgage offer expires on ${dayDate(expiry)}, before the target completion on ${dayDate(target)} [${key}]`, detail: 'Either bring completion inside the offer, or ask the broker / lender now what an extension needs and how long it takes. An offer that lapses after exchange leaves the client bound to complete without the advance.', severity: 'warning', resolveBy: expiry });
+    if (!has(key)) out.push({ kind: 'raise', issueKind: 'mortgage_offer_expiring', key, title: `Mortgage offer expires before target completion: ${dayDate(expiry)}, target ${dayDate(target)} [${key}]`, detail: "Bring completion within the offer, or ask the broker or lender now what an extension requires and how long it takes. If the offer lapses after exchange the client is bound to complete without the advance.", severity: 'warning', resolveBy: expiry });
   }
   // After exchange: the client is bound to complete, so an offer that runs out first is an emergency.
   if (offerLive && expiry && offerDaysLeft != null && state.exchange.exchangedAt && !state.completion.confirmedAt) {
     const completionDay = state.exchange.completionDate?.slice(0, 10) ?? null;
     if (offerDaysLeft < 0) {
       const key = `offer-lapsed-after-exchange:${expiry}`;
-      if (!has(key)) out.push({ kind: 'raise', issueKind: 'mortgage_offer_expired', key, title: `Mortgage offer expired on ${dayDate(expiry)}, after exchange [${key}]`, detail: 'Contracts are exchanged and the offer has lapsed: the client is bound to complete without the advance. Ask the lender for an extension today, tell the client in writing, and warn the seller\'s solicitor that completion is at risk.', severity: 'critical' });
+      if (!has(key)) out.push({ kind: 'raise', issueKind: 'mortgage_offer_expired', key, title: `Mortgage offer expired on ${dayDate(expiry)}, after exchange [${key}]`, detail: "Contracts are exchanged, so the client is bound to complete without the advance. Request an extension from the lender today, advise the client in writing, and warn the seller's solicitor that completion is at risk.", severity: 'critical' });
     } else if (completionDay && completionDay > expiry) {
       const key = `offer-before-completion:${expiry}:${completionDay}`;
-      if (!has(key)) out.push({ kind: 'raise', issueKind: 'mortgage_offer_expiring', key, title: `Mortgage offer expires on ${dayDate(expiry)}, before completion on ${dayDate(completionDay)} [${key}]`, detail: 'Contracts are exchanged with completion after the offer runs out. Ask the lender for an extension to cover completion now; without it the advance will not be released.', severity: 'critical', resolveBy: expiry });
+      if (!has(key)) out.push({ kind: 'raise', issueKind: 'mortgage_offer_expiring', key, title: `Mortgage offer expires before completion: ${dayDate(expiry)}, completion ${dayDate(completionDay)} [${key}]`, detail: "Contracts are exchanged with completion after the offer expires. Request an extension from the lender now; without it the advance will not be released.", severity: 'critical', resolveBy: expiry });
     }
   }
   // Completion day passed without completion recorded: a completion failure until someone says otherwise.
   const due = state.exchange.completionDate?.slice(0, 10);
   if (state.exchange.exchangedAt && due && due < today && !state.completion.confirmedAt) {
     const key = `completion-missed:${due}`;
-    if (!has(key)) out.push({ kind: 'raise', issueKind: 'completion_failure', key, title: `Completion was due on ${due} and is not recorded [${key}]`, detail: 'If it completed, record completion. If not, the defaulting side pays contractual interest from the completion date, and a notice to complete may follow: find out why, agree a new date, and tell the client and the chain.', severity: 'critical' });
+    if (!has(key)) out.push({ kind: 'raise', issueKind: 'completion_failure', key, title: `Completion not recorded: due ${due} [${key}]`, detail: "If it completed, record completion. If not, the defaulting side pays contractual interest from the completion date and a notice to complete may follow. Establish the cause, agree a new date, and notify the client and the chain.", severity: 'critical' });
   }
   // Redemption statement: good only until a date; completing on a stale figure leaves the charge undischarged.
   const red = state.redemption;
@@ -374,7 +376,7 @@ export function timedIssueActions(state: MatterState, now: Date, cal: WorkingCal
     const lapsed = until < today;
     if (lapsed || (redBy && redBy > until)) {
       const key = `redemption-validity:${until}`;
-      if (!has(key)) out.push({ kind: 'raise', issueKind: 'redemption_statement_expired', key, title: lapsed ? `Redemption statement out of date (valid until ${until}) [${key}]` : `Redemption statement valid only until ${until}, before completion on ${redBy} [${key}]`, detail: `Ask ${red.lender ?? 'the lender'} for a redemption statement dated for completion${redBy ? ` (${redBy})` : ''}, with the daily interest figure.`, severity: lapsed ? 'critical' : 'warning', resolveBy: redBy && redBy > until ? until : undefined });
+      if (!has(key)) out.push({ kind: 'raise', issueKind: 'redemption_statement_expired', key, title: lapsed ? `Redemption statement out of date (valid until ${until}) [${key}]` : `Redemption statement expires before completion: valid until ${until}, completion ${redBy} [${key}]`, detail: `Request a redemption statement from ${red.lender ?? 'the lender'} dated for completion${redBy ? ` (${redBy})` : ''}, with the daily interest figure.`, severity: lapsed ? 'critical' : 'warning', resolveBy: redBy && redBy > until ? until : undefined });
     }
   }
   // Searches: most lenders will not lend on results more than six months old at exchange (their own rule when recorded).
@@ -390,11 +392,11 @@ export function timedIssueActions(state: MatterState, now: Date, cal: WorkingCal
       const staleKey = `search-stale:${sr.searchType}:${sr.returnedAt.slice(0, 10)}`;
       const lenderRule = state.lenderRequirements?.maxSearchAgeMonths ? `the lender allows ${months} months` : `lenders usually allow ${months} months`;
       if (daysToStale >= 0) {
-        if (!has(key)) out.push({ kind: 'raise', issueKind: 'search_out_of_date', key, gate: 'none', title: `${searchName(sr.searchType).replace(/^the ./, (c) => c.slice(4).toUpperCase())} goes out of date on ${dayDate(staleOn)} [${key}]`, detail: `Returned ${dayDate(sr.returnedAt)}; ${lenderRule} at exchange. Exchange before then, or re-order or update it now.`, severity: state.hasLender ? 'warning' : 'info', resolveBy: staleOn });
+        if (!has(key)) out.push({ kind: 'raise', issueKind: 'search_out_of_date', key, gate: 'none', title: `${searchName(sr.searchType).replace(/^the ./, (c) => c.slice(4).toUpperCase())} expiring on ${dayDate(staleOn)} [${key}]`, detail: `Returned ${dayDate(sr.returnedAt)}; ${lenderRule} at exchange. Exchange before then, or update or re-order it now.`, severity: state.hasLender ? 'warning' : 'info', resolveBy: staleOn });
       } else if (!has(staleKey)) {
         const warning = open.find((i) => i.title.includes(`[${key}]`));
         if (warning) out.push({ kind: 'resolve', issueId: warning.id, resolution: 'other', note: `Now out of date (since ${staleOn}); superseded (timer)` });
-        out.push({ kind: 'raise', issueKind: 'search_out_of_date', key: staleKey, gate: state.hasLender ? 'exchange' : 'none', title: `${searchName(sr.searchType).replace(/^the ./, (c) => c.slice(4).toUpperCase())} out of date since ${dayDate(staleOn)} [${staleKey}]`, detail: `Returned ${dayDate(sr.returnedAt)}; ${lenderRule} at exchange. Re-order or update it, or get the lender's agreement or a no-search indemnity.`, severity: state.hasLender ? 'critical' : 'info' });
+        out.push({ kind: 'raise', issueKind: 'search_out_of_date', key: staleKey, gate: state.hasLender ? 'exchange' : 'none', title: `${searchName(sr.searchType).replace(/^the ./, (c) => c.slice(4).toUpperCase())} out of date since ${dayDate(staleOn)} [${staleKey}]`, detail: `Returned ${dayDate(sr.returnedAt)}; ${lenderRule} at exchange. Update or re-order it, or obtain the lender's agreement or a no-search indemnity.`, severity: state.hasLender ? 'critical' : 'info' });
       }
     }
   }
@@ -428,10 +430,10 @@ export function timedIssueActions(state: MatterState, now: Date, cal: WorkingCal
     if (age < rule.escalateAfter) continue;
     if (w.key === 'search') {
       const key = `search-delayed:${w.subject}:${w.openedAt.slice(0, 10)}`;
-      if (!has(key)) out.push({ kind: 'raise', issueKind: 'search_delayed', key, title: `${searchName(w.subject).replace(/^the ./, (c) => c.slice(4).toUpperCase())} outstanding for ${count(age, 'working day')} [${key}]`, detail: `Ordered ${dayDate(w.openedAt)}; chased ${w.chasesSentAt.length === 1 ? 'once' : `${w.chasesSentAt.length} times`}. Consider search indemnity if the lender allows, and re-plan the target dates.`, severity: 'info' });
+      if (!has(key)) out.push({ kind: 'raise', issueKind: 'search_delayed', key, title: `${searchName(w.subject).replace(/^the ./, (c) => c.slice(4).toUpperCase())} outstanding for ${count(age, 'working day')} [${key}]`, detail: `Ordered ${dayDate(w.openedAt)}; chased ${w.chasesSentAt.length === 1 ? 'once' : `${w.chasesSentAt.length} times`}. Consider search indemnity if the lender allows it, and revise the target dates.`, severity: 'info' });
     } else if (w.key === 'enquiry') {
       const key = `enquiry-unanswered:${w.subject}:${w.openedAt.slice(0, 10)}`;
-      if (!has(key)) out.push({ kind: 'raise', issueKind: 'enquiry_unanswered', key, title: `No reply to ${enquiryName(w.subject, state)} for ${count(age, 'working day')} [${key}]`, detail: `Raised ${dayDate(w.openedAt)}; chased ${w.chasesSentAt.length === 1 ? 'once' : `${w.chasesSentAt.length} times`}. Escalate via the agent; re-plan the target dates.`, severity: 'info' });
+      if (!has(key)) out.push({ kind: 'raise', issueKind: 'enquiry_unanswered', key, title: `Enquiry unanswered for ${count(age, 'working day')}: ${enquiryName(w.subject, state)} [${key}]`, detail: `Raised ${dayDate(w.openedAt)}; chased ${w.chasesSentAt.length === 1 ? 'once' : `${w.chasesSentAt.length} times`}. Escalate through the agent and revise the target dates.`, severity: 'info' });
     }
   }
   // Issues that sit: severity goes up one step after the kind's escalation period without movement (once per step).

@@ -27,7 +27,7 @@ export function CheckedDraft({ check }: { check: DraftCheckView }) {
     const f = check.cited.find((c) => c.id === id);
     const n = num.get(id);
     if (!f || !n) return null;
-    return <button key={id} className="cd-cite" style={active === id ? { background: '#5A27E0', color: '#fff' } : undefined} title={`${f.documentLabel}${f.page ? ` p.${f.page}` : ''} — ${f.key}: ${f.value}${f.quote ? `\n“${f.quote}”` : ''}`} onClick={() => open(id)}>{n}</button>;
+    return <button key={id} className="cd-cite" style={active === id ? { background: '#5A27E0', color: '#fff' } : undefined} title={`${f.documentLabel}${f.page ? ` p.${f.page}` : ''}: ${f.key}: ${f.value}${f.quote ? `\n“${f.quote}”` : ''}`} onClick={() => open(id)}>{n}</button>;
   };
   return (
     <div className="cd">
@@ -64,7 +64,7 @@ export function CheckedDraft({ check }: { check: DraftCheckView }) {
           {check.cited.map((f, i) => (
             <div key={f.id} className="cd-srcrow" onClick={() => open(f.id)} style={active === f.id ? { background: '#f3efff' } : undefined}>
               <span className="cd-n">{i + 1}</span>
-              <span><b>{f.documentLabel}</b>{f.page ? ` p.${f.page}` : ''} · {f.key.replace(/^[a-z_]+\./, '').replace(/[._]/g, ' ')}: {f.value}{f.quote ? <i> — “{f.quote.slice(0, 160)}{f.quote.length > 160 ? '…' : ''}”</i> : null}</span>
+              <span><b>{f.documentLabel}</b>{f.page ? ` p.${f.page}` : ''} · {f.key.replace(/^[a-z_]+\./, '').replace(/[._]/g, ' ')}: {f.value}{f.quote ? <i>: “{f.quote.slice(0, 160)}{f.quote.length > 160 ? '…' : ''}”</i> : null}</span>
             </div>
           ))}
         </div>

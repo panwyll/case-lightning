@@ -47,7 +47,7 @@ export async function POST(req: NextRequest) {
     );
     if (!msg) return NextResponse.json({ ok: true, unknown: true });
     const outcome = type === 'email.delivered' ? 'DELIVERED'
-      : type === 'email.bounced' ? `FAILED: bounced${event.data?.bounce?.message ? ` — ${event.data.bounce.message}` : ''}`
+      : type === 'email.bounced' ? `FAILED: bounced${event.data?.bounce?.message ? `: ${event.data.bounce.message}` : ''}`
       : type === 'email.complained' ? 'FAILED: reported as spam'
       : type === 'email.delivery_delayed' ? 'DELAYED'
       : type === 'email.opened' ? 'OPENED'

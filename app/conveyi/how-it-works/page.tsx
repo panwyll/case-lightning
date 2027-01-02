@@ -2,9 +2,9 @@ import type { Metadata } from 'next';
 import { ctaHref, ROUTES, Cta, NavHeader, SiteFooter } from '../../_components/shared';
 
 export const metadata: Metadata = {
-  title: 'How it works — CONVEYi',
+  title: 'How it works | CONVEYi',
   description:
-    'CONVEYi works inside Outlook. Point it at a case thread and it summarises, drafts the reply, files to OneDrive and keeps the case board current — no new portal, no onboarding.',
+    'CONVEYi works inside Outlook. Point it at a case thread and it summarises, drafts the reply, files to OneDrive and keeps the case board current, no new portal, no onboarding.',
 };
 
 const PAGE_SOURCE = 'how_it_works';
@@ -13,22 +13,22 @@ const steps = [
   {
     n: '01',
     title: 'Open the email you’re already in',
-    body: 'The CONVEYi sidebar opens beside any message in Outlook. No new tab, no separate login — it’s right there in the inbox your team lives in.',
+    body: 'The CONVEYi sidebar opens beside any message in Outlook. No new tab, no separate login. It’s right there in the inbox your team lives in.',
   },
   {
     n: '02',
     title: 'It finds the case',
-    body: 'CONVEYi matches the email to the right case using the thread, the people on it and the property — robustly, so a counterparty firm or repeat investor is never confused for the wrong file.',
+    body: 'CONVEYi matches the email to the right case using the thread, the people on it and the property, robustly, so a counterparty firm or repeat investor is never confused for the wrong file.',
   },
   {
     n: '03',
     title: 'Summary, next action, draft reply',
-    body: 'In seconds you get what happened, what’s outstanding, and a case-aware draft reply written in your firm’s style — ready in your Drafts to check and send.',
+    body: 'In seconds you get what happened, what’s outstanding, and a case-aware draft reply written in your firm’s style, ready in your Drafts to check and send.',
   },
   {
     n: '04',
     title: 'Everything filed, automatically',
-    body: 'The email and its attachments are saved to the case’s OneDrive folder, and the case board is updated — so nothing gets lost and nobody re-keys anything.',
+    body: 'The email and its attachments are saved to the case’s OneDrive folder, and the case board is updated, so nothing gets lost and nobody re-keys anything.',
   },
 ];
 
@@ -71,8 +71,8 @@ export default function HowItWorksPage() {
             The routine handles itself.
           </h2>
           <p className="mt-4 max-w-2xl text-lg text-ink-soft">
-            New mail is matched to its case the moment it arrives, tagged in Outlook, filed, and — for
-            the status updates that don’t need you — answered automatically by rules you control. You
+            New mail is matched to its case the moment it arrives, tagged in Outlook, filed, and, for
+            the status updates that don’t need you, answered automatically by rules you control. You
             stay in charge: auto-send is opt-in per rule, and you can turn it off any time.
           </p>
         </div>
@@ -81,7 +81,7 @@ export default function HowItWorksPage() {
       <section className="bg-ink px-6 py-20 text-paper md:py-24">
         <div className="mx-auto max-w-3xl text-center">
           <h2 className="font-serif text-4xl font-semibold tracking-tight md:text-5xl">See it on your own inbox.</h2>
-          <p className="mx-auto mt-4 max-w-xl text-lg text-paper/70">Set up takes minutes — because there’s nothing to set up.</p>
+          <p className="mx-auto mt-4 max-w-xl text-lg text-paper/70">Set up takes minutes, because there’s nothing to set up.</p>
           <div className="mt-8 flex flex-col items-center justify-center gap-3 sm:flex-row">
             <Cta label="Get started" href={ctaHref(ROUTES.signup, PAGE_SOURCE, 'cta_signup')} dataCta="cta_signup" size="lg" />
             <Cta label="See pricing" href={ctaHref(ROUTES.pricing, PAGE_SOURCE, 'cta_pricing')} dataCta="cta_pricing" variant="secondary" size="lg" className="border-paper/30 text-paper hover:bg-paper hover:text-ink" />

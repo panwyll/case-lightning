@@ -117,3 +117,31 @@ export function stripQuotedReply(text: string): string {
   const head = t.slice(0, cut).trim();
   return head.length ? head : t.trim();
 }
+
+/**
+ * No em dash in anything a person reads from us: an email, a WhatsApp, a document, an AI draft. Our own words are written
+ * without one (tests/unit/app/no-em-dash.test.ts); this catches what we did not write (a firm's template, a model's draft).
+ * A spaced en dash doing the same job goes too; a range (10–12) stays.
+ */
+export function noEmDash(text: string, as: ', ' | ': ' = ', '): string {
+  if (!/[—–]|&[mn]dash;|&#821[12];|&#x201[34];/i.test(text)) return text;
+  return text
+    .replace(/&mdash;|&#8212;|&#x2014;/gi, '—').replace(/&ndash;|&#8211;|&#x2013;/gi, '–')
+    .replace(/(\d)[ \t]*—[ \t]*(?=\d)/g, '$1-')
+    .replace(/(^|\n|>)([ \t]*)—[ \t]+/g, '$1$2- ')
+    .replace(/([,;:.!?])(?:[ \t]*—| –)[ \t]*(?=\S)/g, '$1 ')
+    .replace(/[ \t]*—[ \t]*(?=\n|$|<)/g, ',')
+    .replace(/[ \t]*—[ \t]*|[ \t]+–[ \t]+(?!\d)/g, as)
+    .replace(/—/g, as);
+}
+/** The same for a model's structured answer: the fields it wrote, never one that quotes a document word for word. */
+const WRITTEN = /^(body|explanation|explanations|summary|headline|title|message|reply|subject|draft|paragraph|paragraphs|advice|letter|guide|text_to_send|answer|question|reason|rationale|note|description|lines|sentences|points|next_steps|actions|intro|closing)$/i;
+export function plainWords<T>(value: T, key = ''): T {
+  if (typeof value === 'string') return (WRITTEN.test(key) ? noEmDash(value) : value) as T;
+  if (Array.isArray(value)) return value.map((v) => plainWords(v, key)) as T;
+  if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, plainWords(v, k)])) as T;
+  return value;
+}
+
+/** How every AI draft is written (docs/spec/wording.md). */
+export const REGISTER = 'REGISTER: write as a UK conveyancing solicitor writes: plain, professional, brief. State the fact, then what is needed, then by when, in complete sentences. No pleasantries or reassurance ("good news", "just", "quick", "happy to help", "talk it through", "let us know if you have any questions"), no explanation of why you are asking beyond the rule that requires it, no restating what the reader knows, no three-part lists of clipped phrases, no rhetorical contrasts ("not X, but Y"). Advice from elsewhere is "independent legal advice", never "your own advice".';

@@ -1,4 +1,6 @@
 'use client';
+import { noEmDash } from '@/lib/server/text';
+import { undoneIds } from '@/lib/server/engine/undone';
 import { useMemo, useState } from 'react';
 import { Grouped, ListToolbar, useListTools, whenIn, type Filter } from './ListTools';
 import { DECISION_EVENT_TYPES, KIND_LABEL, actorKind, pretty, type EngineEvent, type EngineState } from './types';
@@ -15,6 +17,7 @@ const firstLine = (s: string) => (s.split('\n').find((l) => l.trim()) ?? '').tri
 function issueLabel(e: EngineEvent, state: EngineState): string | null {
   const p = e.payload as Record<string, unknown>;
   if (e.type === 'price_changed') return `£${(Number(p.toPennies) / 100).toLocaleString('en-GB')}${p.fromPennies != null ? ` (was £${(Number(p.fromPennies) / 100).toLocaleString('en-GB')})` : ''} · ${String(p.reason ?? '')}`;
+  if (e.type === 'action_undone') return String(p.title ?? '');
   if (!e.type.startsWith('issue_')) return null;
   const id = String(p.issueId ?? '');
   const i = state.issues?.[id];
@@ -41,7 +44,7 @@ function noteLabel(e: EngineEvent, state: EngineState): string | null {
     const applied = Array.isArray(p.applied) ? p.applied.length : 0;
     return applied ? `${applied} line${applied === 1 ? '' : 's'} recorded` : 'nothing recorded';
   }
-  if (e.type === 'note_action_refused') return `${String(p.actionId ?? '')} — ${String(p.reason ?? '')}`;
+  if (e.type === 'note_action_refused') return `${String(p.actionId ?? '')}: ${String(p.reason ?? '')}`;
   return n ? n.id : null;
 }
 
@@ -95,6 +98,7 @@ export function Timeline({ events, state, people = {}, focus = null, onClearFocu
     const logged: EngineEvent[] = focus ? [] : log.map((l) => ({ id: `log:${l.id}`, seq: 0, type: `log:${l.type}`, actor: 'system', createdAt: l.at, sourceDocumentId: null, confidenceScore: null, payload: { title: l.title, details: l.details } }) as unknown as EngineEvent);
     return [...events.filter((e) => !focus || touches(e, focus)), ...logged].sort((a, b) => (a.createdAt === b.createdAt ? b.seq - a.seq : a.createdAt < b.createdAt ? 1 : -1));
   }, [events, focus, log]);
+  const undone = useMemo(() => undoneIds(events), [events]);
   // Searchable, filterable, grouped by when: Today, Yesterday, This Week open; older folded.
   const filters = useMemo(() => TIMELINE_FILTERS(state), [state]);
   const tools = useListTools(ordered, { date: (e) => e.createdAt, text: (e) => searchText(e, state), filters });
@@ -125,7 +129,7 @@ export function Timeline({ events, state, people = {}, focus = null, onClearFocu
                       <span className={`eg-chip ${d.status === 'pending' ? 'pending' : d.status === 'actioned' ? 'ok' : 'info'}`}>{d.status}</span>
                     </span>
                   </div>
-                  <div className="tl-first">{firstLine(d.summary)}</div>
+                  <div className="tl-first">{noEmDash(firstLine(d.summary), ': ')}</div>
                   <div className="tl-meta">{whenIn(e.createdAt, g)} · raised by {who(e.actor)}{d.resolvedBy ? ` · ${d.status} by ${who(d.resolvedBy)}` : ''}{e.confidenceScore != null ? ` · confidence ${Math.round(e.confidenceScore * 100)}%` : ''}</div>
                 </a>
               );
@@ -134,14 +138,14 @@ export function Timeline({ events, state, people = {}, focus = null, onClearFocu
             const issueLine = issueLabel(e, state) ?? (e.type.startsWith('note_') ? noteLabel(e, state) : null);
             return (
               <div key={e.id}>
-                <div className={`tl-ev${sup ? ' sup' : ''}`} onClick={() => setOpen((o) => ({ ...o, [e.id]: !o[e.id] }))} >
+                <div className={`tl-ev${sup || undone.has(e.id) ? ' sup' : ''}`} onClick={() => setOpen((o) => ({ ...o, [e.id]: !o[e.id] }))} >
                   <span className="t">{whenIn(e.createdAt, g)}</span>
-                  <span className="ty">{chipOf(e, state) && <Chip label={chipOf(e, state)!} />}{e.type.startsWith('log:') ? String((e.payload as { title?: string }).title ?? '') : pretty(e.type)}{sup ? ` — ${pretty(String((e.payload as { action?: string }).action ?? ''))} (not performed)` : ''}{issueLine ? ` — ${issueLine}` : ''}</span>
-                  <span className="ac">{who(e.actor)} · {actorKind(e.actor)}</span>
+                  <span className="ty">{chipOf(e, state) && <Chip label={chipOf(e, state)!} />}{e.type.startsWith('log:') ? String((e.payload as { title?: string }).title ?? '') : pretty(e.type)}{sup ? `: ${pretty(String((e.payload as { action?: string }).action ?? ''))} (not performed)` : ''}{issueLine ? `: ${issueLine}` : ''}</span>
+                  {undone.has(e.id) && <span className="eg-chip">Undone</span>}<span className="ac">{who(e.actor)} · {actorKind(e.actor)}</span>
                   <span style={{ marginLeft: 'auto', fontSize: 11 }}>{e.type.startsWith('log:') ? '' : `#${e.seq}`}</span>
                 </div>
                 {open[e.id] && (readable(e)
-                  ? <div className="tl-read">{readable(e)}{e.sourceDocumentId && <a href={`/api/v1/documents/${e.sourceDocumentId}/raw`} target="_blank" rel="noopener noreferrer" style={{ display: 'block', marginTop: 6 }}>Open The Source</a>}</div>
+                  ? <div className="tl-read">{readable(e)}{e.sourceDocumentId && <a href={`/api/v1/documents/${e.sourceDocumentId}/raw`} target="_blank" rel="noopener noreferrer" style={{ display: 'block', marginTop: 6 }}>Open Source</a>}</div>
                   : <pre className="tl-raw">{JSON.stringify({ id: e.id, seq: e.seq, type: e.type, actor: e.actor, createdAt: e.createdAt, sourceDocumentId: e.sourceDocumentId, confidenceScore: e.confidenceScore, payload: e.payload }, null, 2)}</pre>)}
               </div>
             );

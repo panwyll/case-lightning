@@ -78,7 +78,7 @@ export default function LeapPage() {
           <div className="eg-card" style={{ padding: '12px 14px', marginBottom: 12, display: 'flex', gap: 14, alignItems: 'center', flexWrap: 'wrap' }}>
             <span className={`eg-chip ${connected ? 'ok' : c?.status === 'ERROR' ? 'bad' : 'muted'}`}>{c?.status ?? 'NOT CONNECTED'}</span>
             <span>{c?.firmName ? <b>{c.firmName}</b> : 'No firm connected'}{c?.region ? ` · ${c.region.toUpperCase()}` : ''}{c?.connectedAt ? ` · connected ${fmtWhen(c.connectedAt)}` : ''}</span>
-            <span className="eg-sub">{c?.webhookSubId ? `webhook ${c.webhookSubId}` : 'no webhook subscription — polling only'}{c?.lastSyncAt ? ` · last sync ${ago(c.lastSyncAt)} ago` : ''}</span>
+            <span className="eg-sub">{c?.webhookSubId ? `webhook ${c.webhookSubId}` : 'no webhook subscription, polling only'}{c?.lastSyncAt ? ` · last sync ${ago(c.lastSyncAt)} ago` : ''}</span>
             {c?.statusDetail && <span className="eg-chip bad">{c.statusDetail}</span>}
           </div>
           {s.counts && (

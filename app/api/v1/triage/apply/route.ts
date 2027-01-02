@@ -37,7 +37,7 @@ export async function POST(req: NextRequest) {
     await assertMatterAccess(user, body.matterId);
 
     if (body.band && body.band !== 'AUTO' && !body.riskAccepted) {
-      return fail(new Error('This is below the high-confidence bar — accept the subpar-match risk to confirm.'));
+      return fail(new Error('This is below the high-confidence bar: accept the subpar-match risk to confirm.'));
     }
 
     const message = await getMessage(user.userId, body.messageId);

@@ -153,7 +153,7 @@ export default function MatterImport({ onImported }: { onImported?: (n: number) 
 
       {preview && !preview.usable && (
         <div style={{ marginTop: 10, fontSize: 13, color: '#92400e', background: '#fffbeb', border: '1px solid #fde68a', borderRadius: 8, padding: 10 }}>
-          None of the columns looked like case data. Check it's the right export — we look for a
+          None of the columns looked like case data. Check it's the right export. We look for a
           reference and a property address, plus buyer, seller, other side and key dates if present.
           {preview.unmapped.length > 0 && <div style={{ marginTop: 4, color: '#a16207' }}>Found: {preview.unmapped.join(', ')}</div>}
         </div>
@@ -185,8 +185,8 @@ export default function MatterImport({ onImported }: { onImported?: (n: number) 
               <tbody>
                 {preview.rows.slice(0, 60).map((r) => (
                   <tr key={r.line} style={{ borderBottom: '1px solid #f1f5f9', opacity: r.skip ? 0.55 : 1 }}>
-                    <td style={{ padding: '6px 8px', fontWeight: 700, whiteSpace: 'nowrap' }}>{r.firmRef || '—'}</td>
-                    <td style={{ padding: '6px 8px', color: '#475569' }}>{r.propertyAddress || '—'}</td>
+                    <td style={{ padding: '6px 8px', fontWeight: 700, whiteSpace: 'nowrap' }}>{r.firmRef || '-'}</td>
+                    <td style={{ padding: '6px 8px', color: '#475569' }}>{r.propertyAddress || '-'}</td>
                     <td style={{ padding: '6px 8px', color: '#64748b' }}>
                       {[r.buyerNames.join(', '), r.sellerNames.join(', ')].filter(Boolean).join(' → ')}
                     </td>

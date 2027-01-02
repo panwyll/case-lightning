@@ -168,7 +168,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ mat
         user.tenantId,
         matterId,
         `Reviewed: ${review.documentType}`,
-        `${review.summary}${mismatches ? ` — ${mismatches} mismatch(es) flagged` : ''}`.slice(0, 1000),
+        `${review.summary}${mismatches ? `: ${mismatches} mismatch(es) flagged` : ''}`.slice(0, 1000),
         JSON.stringify({ reviewId: inserted!.id, fileName }),
       ]
     );

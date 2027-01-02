@@ -8,7 +8,7 @@ import type { ProofOfFundsSubmission, StatementFacts } from '../proof-of-funds';
 
 export type SearchTypeLike = SearchType;
 
-export const SANDBOX_MARK = 'SANDBOX SCENARIO — not a client document';
+export const SANDBOX_MARK = 'SANDBOX SCENARIO: not a client document';
 
 /** A plain-text body for a fixture document, so the source pane has something to show. The runner marks it (sandboxed()). */
 export const body = (title: string, lines: string[]): string => [title.toUpperCase(), '', ...lines].join('\n');
@@ -29,8 +29,8 @@ export const idRefer = (provider = 'sandbox-id'): IdCheckFacts => ({ provider, o
 export const searchClear = (searchType: SearchType): SearchFacts => ({ searchType, flags: [{ code: 'ROAD_ADOPTED', severity: 'info', description: 'Road adopted and maintained at public expense', locator: { page: 3 } }], confidence: 0.96 });
 export const searchFlagged = (searchType: SearchType): SearchFacts => ({ searchType, flags: [{ code: 'PLANNING_ENFORCEMENT', severity: 'high', description: 'Enforcement notice registered 2024 re: rear extension', locator: { page: 4, section: '3.7' } }], confidence: 0.93 });
 
-export const replyClear = (enquiryId: string): EnquiryReplyFacts => ({ enquiryId, status: 'answered', issues: [], confidence: 0.95 });
-export const replyPartial = (enquiryId: string): EnquiryReplyFacts => ({ enquiryId, status: 'partial', issues: [{ code: 'UNANSWERED', severity: 'medium', description: 'The seller does not know who maintains the fence', locator: { page: 1 } }], confidence: 0.95 });
+export const replyClear = (enquiryId: string): EnquiryReplyFacts => ({ enquiryId, status: 'answered', issues: [], replyText: 'Answered in full; documents enclosed.', confidence: 0.95 });
+export const replyPartial = (enquiryId: string): EnquiryReplyFacts => ({ enquiryId, status: 'partial', issues: [{ code: 'UNANSWERED', severity: 'medium', description: 'The seller does not know who maintains the fence', locator: { page: 1 } }], replyText: 'The seller does not know who maintains the fence.', confidence: 0.95 });
 
 export const offerClear = (lender = 'Mock Building Society'): MortgageOfferFacts => ({ lender, amountPennies: 25_000_000, expiryDate: iso(new Date(Date.now() + 26 * 7 * 86_400_000)), conditions: [{ code: 'STD1', text: 'Buildings insurance in place on completion', standard: true }], confidence: 0.97 });
 export const offerSpecial = (lender?: string): MortgageOfferFacts => ({ ...offerClear(lender), conditions: [...offerClear(lender).conditions, { code: 'SC4', text: 'Retention of £5,000 pending roof repairs', standard: false, locator: { page: 6, section: 'Special conditions' } }] });
@@ -72,6 +72,8 @@ export const propertyForms = (flagged: boolean, leasehold = false, knotweed = fl
 });
 
 /** The client's proof-of-funds declaration: savings that cover the balance; the flagged run adds a gift from a donor abroad. */
+/** A donor's own address, at the same stand-in domain as the buyer's. */
+const mailOf = (name: string, like: string) => `${name.toLowerCase().replace(/[^a-z]+/g, '.')}@${like.split('@')[1]}`;
 export const pofSubmission = (pricePennies: number, advancePennies: number | null, flagged: boolean, statementDocId: string, donorStatementDocId: string | null, giftLetterDocId: string | null, cast: { buyer: string; buyerEmail: string; donors: [string, string]; bank: string } = { buyer: 'Sandbox Buyer', buyerEmail: 'sandbox.buyer@example.invalid', donors: ['Sandbox Donor', 'Sandbox Donor Two'], bank: 'Sandbox Savings Bank' }, gift: { abroad?: boolean; joint?: boolean; extraPennies?: number } = {}): ProofOfFundsSubmission => {
   const balance = pricePennies - (advancePennies ?? 0);
   const giftPennies = flagged ? 4_000_000 : 0;
@@ -81,7 +83,7 @@ export const pofSubmission = (pricePennies: number, advancePennies: number | nul
     mortgageAdvancePennies: advancePennies,
     sources: [
       { kind: 'savings', amountPennies: balance - giftPennies + (gift.extraPennies ?? 0), description: `Saved from salary, ${cast.bank}`, bankName: cast.bank, accountHolder: cast.buyer, evidenceDocumentIds: [statementDocId] },
-      ...(flagged ? [{ kind: 'gift' as const, amountPennies: giftPennies, description: 'Gift from my mother', evidenceDocumentIds: giftLetterDocId ? [giftLetterDocId] : [], gift: { donorName: cast.donors[0], donorRelationship: 'mother', donorAddress: gift.abroad === false ? 'Leeds' : 'Barcelona', repayable: false, donorAbroad: gift.abroad !== false, jointDonorName: gift.joint === false ? null : cast.donors[1], donorEvidenceDocumentIds: donorStatementDocId ? [donorStatementDocId] : [] } }] : []),
+      ...(flagged ? [{ kind: 'gift' as const, amountPennies: giftPennies, description: 'Gift from my mother', evidenceDocumentIds: giftLetterDocId ? [giftLetterDocId] : [], gift: { donorName: cast.donors[0], donorRelationship: 'mother', donorAddress: gift.abroad === false ? 'Leeds' : 'Barcelona', repayable: false, donorAbroad: gift.abroad !== false, donorEmail: mailOf(cast.donors[0], cast.buyerEmail), jointDonorName: gift.joint === false ? null : cast.donors[1], jointDonorEmail: gift.joint === false ? null : mailOf(cast.donors[1], cast.buyerEmail), donorEvidenceDocumentIds: donorStatementDocId ? [donorStatementDocId] : [] } }] : []),
     ],
     declarations: { accurate: true, noThirdPartyInterest: true, noUndisclosedBorrowing: true },
     clientNote: null,
@@ -104,7 +106,7 @@ export const statementBody = (f: StatementFacts): string => body('Bank statement
 export interface StatementIncome { description: string; payer: string; amountPennies: number; day: number }
 
 /** A bank statement the fixture extractor reads: three months of salary in, a balance that covers what it is meant to prove. */
-export const statement = (holder: string, closingPennies: number, who: { employer: string; bank: string; council: string } = { employer: 'Sandbox Employer Ltd', bank: 'Sandbox Savings Bank', council: 'Sampletown Council' }, income?: StatementIncome[]): StatementFacts => {
+export const statement = (holder: string, closingPennies: number, who: { employer: string; bank: string; council: string } = { employer: 'Sandbox Employer Ltd', bank: 'Sandbox Savings Bank', council: 'Sampletown Council' }, income?: StatementIncome[], credit?: { description: string; from: string; amountPennies: number } | null): StatementFacts => {
   const { employer } = who;
   if (income?.length) return incomeStatement(holder, closingPennies, who, income);
   // A holder line naming two people reads as a joint account, as a real statement prints it.
@@ -116,10 +118,12 @@ export const statement = (holder: string, closingPennies: number, who: { employe
     { date: days(d + 9), description: 'COUNCIL TAX', amountPennies: -18_000, counterparty: who.council },
     { date: days(d + 14), description: 'SUPERMARKET', amountPennies: -12_500, counterparty: null },
     { date: days(d + 20), description: 'TRANSFER TO SAVINGS', amountPennies: -150_000, counterparty: holder },
+    // One payment in from someone else, for a person to ask about.
+    ...(credit && d === 30 ? [{ date: days(d + 24), description: credit.description, amountPennies: credit.amountPennies, counterparty: credit.from }] : []),
   ]);
   return {
     accountHolder: holder, bankName: who.bank, accountLast4: '1234', periodFrom: days(92), periodTo: days(0),
-    openingBalancePennies: closingPennies - 3 * (salary - 18_000 - 12_500 - 150_000), closingBalancePennies: closingPennies,
+    openingBalancePennies: closingPennies - 3 * (salary - 18_000 - 12_500 - 150_000) - (credit?.amountPennies ?? 0), closingBalancePennies: closingPennies,
     transactions, salaryCredits: [0, 30, 60].map((d) => ({ date: days(d + 2), amountPennies: salary, payer: employer })), confidence: 0.95,
   };
 };

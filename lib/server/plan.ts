@@ -27,7 +27,7 @@ export const USAGE_PLAN: Plan = 'usage';
 /** 402 — caller is signed in but has no active entitlement (trial ended / unpaid). */
 export class EntitlementError extends Error {
   status = 402;
-  constructor(msg = 'Your trial has ended — subscribe to keep using CONVEYi.') {
+  constructor(msg = 'Your trial has ended. Subscribe to keep using CONVEYi.') {
     super(msg);
   }
 }

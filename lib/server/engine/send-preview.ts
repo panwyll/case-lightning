@@ -15,6 +15,8 @@ export type SendItem =
   | { kind: 'document'; label: string; documentId: string; fileName?: string | null }
   /** The client's copy of a document the engine drafted (the report on title, the completion statement): the words that go. */
   | { kind: 'client_copy'; label: string; documentId: string | null; text: string | null }
+  /** The contract pack: each of its documents, picked from the case when the preview is built (contract-pack.ts). */
+  | { kind: 'contract_pack'; label: string }
   /** A deed in the signing pack: whichever file on the case is that deed. */
   | { kind: 'deed'; label: string; deed: SignedDocument }
   /** Something that lives on someone else's site (the ID provider's check): named, not shown. */
@@ -71,6 +73,8 @@ export function sendPlan(s: MatterState, target: SendTarget): SendPlan | null {
   }
   if (key === 'tax_questions') return planOf(s, 'client_update', { kind: 'tax_questions', side: profileOf(s.transactionType ?? 'freehold_purchase').side === 'seller' ? 'cgt' : 'sdlt' });
   if (key === 'client_terms') return { action: 'client_update', detail: { kind: 'terms', template: 'terms_request' }, items: [{ kind: 'client_copy', label: 'Client Care Letter', documentId: null, text: null }] };
+  if (key === 'contract_pack') return { action: 'chase', detail: { kind: 'request', recipientRole: 'seller_solicitor', template: 'send_contract_pack', context: { transaction: 'sale' } }, items: [{ kind: 'contract_pack', label: 'Contract Pack' }] };
+  if (key === 'draft_transfer') return { action: 'chase', detail: { kind: 'request', recipientRole: 'seller_solicitor', template: 'draft_transfer', context: { transaction: 'purchase' } }, items: [{ kind: 'client_copy', label: 'Draft Transfer (TR1)', documentId: null, text: null }] };
   if (key === 'proof_of_funds_request') return planOf(s, 'client_update', { kind: 'proof_of_funds_request' });
   if (key === 'proof_of_funds_followup') return planOf(s, 'client_update', { kind: 'proof_of_funds_request', followUpOf: s.proofOfFunds.requestId ?? 'previous' });
   if (key === 'report_on_title_send') {
@@ -104,8 +108,8 @@ export type SendPreviewItem =
   /** The words of a document the engine wrote, as the client gets them. */
   | { kind: 'text'; label: string; text: string }
   /** Something that cannot be shown here, and why. */
-  | { kind: 'unavailable'; label: string; reason: string; /** A standard document that can be added to the firm's templates from here. */ addTemplate?: string };
-export interface SendPreviewView { message: SendPreviewMessage | null; items: SendPreviewItem[]; /** What would stop the send (a deed not on file). */ problem: string | null; /** A proposal whose words can be changed before it goes. */ editable?: boolean; /** Worth knowing before Send (the check costs the firm a fee). */ note?: string | null }
+  | { kind: 'unavailable'; label: string; reason: string; /** A standard document that can be added to the firm's templates from here. */ addTemplate?: string; /** It can be uploaded from here; `required`: nothing goes without it. */ upload?: { required: boolean } };
+export interface SendPreviewView { /** An address the message cannot go without, asked for on the preview. */ needsEmail?: string | null; message: SendPreviewMessage | null; items: SendPreviewItem[]; /** What would stop the send (a deed not on file). */ problem: string | null; /** A proposal whose words can be changed before it goes. */ editable?: boolean; /** Worth knowing before Send (the check costs the firm a fee). */ note?: string | null }
 
 /** A secure-link block with the link still to be made: the words the client gets, less the address. */
 export const LINK_PLACEHOLDER = '[secure link, made when this is sent]';

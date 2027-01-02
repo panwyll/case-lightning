@@ -46,7 +46,7 @@ export async function POST(req: NextRequest) {
 
     const buffer = Buffer.from(await file.arrayBuffer());
     const transcript = await transcribeAudio({ buffer, mimeType: file.type, fileName: file.name || 'call.webm' });
-    if (!transcript) return fail(Object.assign(new Error('Nothing was transcribed — the recording may have been silent.'), { status: 422 }));
+    if (!transcript) return fail(Object.assign(new Error('Nothing was transcribed. The recording may have been silent.'), { status: 422 }));
 
     // Summary is best-effort: a transcript with no summary still saves.
     let title = 'Call note';

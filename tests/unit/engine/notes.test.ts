@@ -175,7 +175,7 @@ test('rejecting the reading applies nothing and leaves the note on the file', as
   assert.equal(Object.values(state.notes)[0].text, NOTE, 'the note itself is still there');
 });
 
-test('approving with nothing selected is refused — reject it with a reason instead', async () => {
+test('approving with nothing selected is refused: reject it with a reason instead', async () => {
   const h = await withSurvey();
   h.ports.noteExtractor = reader([
     { kind: 'client_decision', summary: 'The client is satisfied with the condition', quote: 'She is happy with the damp report', command: { type: 'client_decision_recorded', subject: 'physical_condition', decision: 'satisfied', note: '' } },
@@ -260,7 +260,7 @@ test('the same note cannot be read twice, and a note needs something in it', asy
   await assert.rejects(() => h.svc.recordNote(TENANT, MATTER, { text: 'ok', kind: 'typed', actor: USER }), /needs something in it/);
 });
 
-test('a note is filed under the person who took it — automation cannot record one', async () => {
+test('a note is filed under the person who took it: automation cannot record one', async () => {
   const h = await enrolled();
   await assert.rejects(
     () => h.svc.run(TENANT, MATTER, { type: 'record_note', actor: 'system', kind: 'typed', text: NOTE } as never),

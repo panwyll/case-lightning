@@ -46,7 +46,7 @@ test('a rule whose words change gets a new hash (so an approval lapses)', () => 
 test('the export sets out each proposed change against current behaviour, with the code', () => {
   const r = PLAYBOOK.find((x) => x.id === 'timer.offer_expired')!;
   const md = proposalsMarkdown('Smith & Co', [{ ...r, stage: 'Mortgage', hash: 'h', status: 'change_proposed', proposal: 'Tell the client and the agent the same day.', reviewedBy: 'Jo', reviewedAt: '2026-09-28T10:00:00Z' }]);
-  assert.match(md, /# Proposed playbook changes — Smith & Co/);
+  assert.match(md, /# Proposed playbook changes: Smith & Co/);
   assert.match(md, /## Mortgage offer expired `timer.offer_expired`/);
   assert.match(md, /> Tell the client and the agent the same day\./);
   assert.match(md, /\*\*Code:\*\* `sla.ts timedIssueActions`/);

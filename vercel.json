@@ -46,6 +46,10 @@
       "schedule": "* * * * *"
     },
     {
+      "path": "/api/v1/cron/held-sends",
+      "schedule": "* * * * *"
+    },
+    {
       "path": "/api/v1/cron/whatsapp-summaries",
       "schedule": "0 7,8 * * 1-5"
     }

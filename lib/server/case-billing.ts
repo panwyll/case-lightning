@@ -31,7 +31,7 @@ import type { UsageFeature } from './usage';
 
 /**
  * Features whose first successful run on a matter opens (charges) the case. The engine
- * also opens a case the moment its ID / AML check comes back (lib/server/engine/billing-reaction.ts),
+ * also opens a case the moment its ID/AML check comes back (lib/server/engine/billing-reaction.ts),
  * which on an engine-run case is usually first.
  */
 export const CHARGEABLE_FEATURES: ReadonlySet<UsageFeature> = new Set<UsageFeature>([

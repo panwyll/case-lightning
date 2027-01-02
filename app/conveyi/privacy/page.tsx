@@ -3,7 +3,7 @@ import { NavHeader, SiteFooter, ctaHref, ROUTES } from '../../_components/shared
 import { CONTACT_EMAIL, ICO_REG, REGISTERED_OFFICE } from '@/lib/company';
 
 export const metadata: Metadata = {
-  title: 'Privacy Policy — CaseLightning',
+  title: 'Privacy Policy | CaseLightning',
   description:
     'How CaseLightning (CONVEYi) collects, uses, stores and shares personal data, the sub-processors involved, and your rights under UK GDPR.',
 };
@@ -50,7 +50,7 @@ export default function PrivacyPage() {
         <P>
           This policy explains how {LEGAL_ENTITY} (“we”, “us”) processes personal data through
           CaseLightning / CONVEYi (the “Service”), which helps UK conveyancing firms triage email,
-          draft replies and run their cases — inside Outlook, and alongside the firm’s practice
+          draft replies and run their cases, inside Outlook, and alongside the firm’s practice
           management system where it uses one. It is written to meet UK GDPR and the Data Protection
           Act 2018.
         </P>
@@ -68,11 +68,11 @@ export default function PrivacyPage() {
         <ul className="mt-3 space-y-2 text-ink/75">
           <li>• <strong>Mailbox content</strong> you act on: email subject, body, participants and attachments of the messages you open or that auto-triage processes.</li>
           <li>• <strong>Case data</strong>: property addresses, party names, dates, counterparties, documents and the records you create.</li>
-          <li>• <strong>Practice management data</strong>, where your firm connects LEAP: the conveyancing cases, the cards (parties) on them, and the documents filed to them — read from your firm’s own LEAP account.</li>
+          <li>• <strong>Practice management data</strong>, where your firm connects LEAP: the conveyancing cases, the cards (parties) on them, and the documents filed to them, read from your firm’s own LEAP account.</li>
           <li>• <strong>Notes and call transcripts</strong> you file on a case, and what a reader takes from them for a conveyancer to approve.</li>
           <li>• <strong>Account data</strong>: your name, work email, Microsoft tenant/user identifiers, role.</li>
           <li>• <strong>Billing data</strong>: firm billing contact and subscription status (card details are handled by Stripe, not us).</li>
-          <li>• <strong>Operational data</strong>: audit logs, and per-request AI usage metering (token counts and cost — <em>not</em> message content).</li>
+          <li>• <strong>Operational data</strong>: audit logs, and per-request AI usage metering (token counts and cost: <em>not</em> message content).</li>
         </ul>
 
         <H2>How we use it &amp; legal bases</H2>
@@ -103,13 +103,13 @@ export default function PrivacyPage() {
         </P>
         <P>We request only the access the product needs, and each scope maps to one thing:</P>
         <ul className="mt-3 space-y-2 text-ink/75">
-          <li>• <strong>matters:read</strong> — the conveyancing cases we track, their type, key dates and responsible staff.</li>
-          <li>• <strong>cards:read</strong> — the parties on a case, so documents and decisions are attributed to the right side.</li>
-          <li>• <strong>documents:read</strong> — documents filed on the case, and their contents on demand, so the conveyancer sees the source beside the decision.</li>
-          <li>• <strong>documents:write</strong> — uploading our own clearly-labelled DRAFT documents into a CONVEYi folder on the case. Documents your firm created are never modified or deleted.</li>
-          <li>• <strong>tasks:write</strong> — raising a task for each decision that needs a conveyancer, and completing it when it is resolved.</li>
-          <li>• <strong>notes:write</strong> — recording each resolution and each material step as a file note, so the audit trail is in your own file.</li>
-          <li>• <strong>offline_access</strong> — keeping the case in step while nobody is signed in; documents arrive when they arrive.</li>
+          <li>• <strong>matters:read</strong>: the conveyancing cases we track, their type, key dates and responsible staff.</li>
+          <li>• <strong>cards:read</strong>: the parties on a case, so documents and decisions are attributed to the right side.</li>
+          <li>• <strong>documents:read</strong>: documents filed on the case, and their contents on demand, so the conveyancer sees the source beside the decision.</li>
+          <li>• <strong>documents:write</strong>: uploading our own clearly-labelled DRAFT documents into a CONVEYi folder on the case. Documents your firm created are never modified or deleted.</li>
+          <li>• <strong>tasks:write</strong>: raising a task for each decision that needs a conveyancer, and completing it when it is resolved.</li>
+          <li>• <strong>notes:write</strong>: recording each resolution and each material step as a file note, so the audit trail is in your own file.</li>
+          <li>• <strong>offline_access</strong>: keeping the case in step while nobody is signed in; documents arrive when they arrive.</li>
         </ul>
         <P>
           We hold a <strong>mirror, not a copy</strong>: cases, parties and a register of documents,
@@ -162,8 +162,8 @@ export default function PrivacyPage() {
           or return it per your data processing agreement. Deleting a case removes its records
           (identifiers, documents register, embeddings, triage) from our database; files in your own
           OneDrive or LEAP account remain under your control. Disconnecting LEAP stops all further
-          reading and write-back at once; anything already written into your LEAP file — tasks, file
-          notes, draft documents — stays in your file, because it is your record. Audit logs are kept
+          reading and write-back at once; anything already written into your LEAP file (tasks, file
+          notes, draft documents) stays in your file, because it is your record. Audit logs are kept
           for six years.
         </P>
 

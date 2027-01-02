@@ -3,6 +3,7 @@
  * and the brief at the top of an opened proposal (what it does, to whom, with the facts that matter). The message
  * itself is shown beneath the brief, so the brief never repeats it; it says what the message is for and where things stand.
  */
+import { personName, thirdPartyOf } from './id-request';
 import type { EngineEvent, MatterState } from './types';
 import { profileOf } from './transactions';
 import { signedLabel } from './types';
@@ -53,11 +54,35 @@ export function enquiryName(id: string, s?: Pick<MatterState, 'enquiries'> | nul
   return `enquiry ${ref}`;
 }
 
+/** An enquiry by its subject alone, for a title: "rear boundary fence", "boiler service history", "rear single-storey extension". */
+export function enquiryTopic(subject: string | null | undefined): string | null {
+  let t = enquiryAbout(subject);
+  if (!t) return null;
+  if (/^(who|whether|what|when|how|that|if|why|which|where)\b/i.test(t)) {
+    const m = /\b(?:the|any|a|an|your client's|their)\s+(.+)$/i.exec(t);
+    t = m ? m[1] : t.replace(/^\w+\s+/, '');
+  } else t = t.replace(/^(?:the|any|a|an|your client's|copies of(?: the)?|a copy of(?: the)?|details of(?: the| any)?)\s+/i, '');
+  t = t.split(/,|;|\s+(?:carried out|installed|erected|was|were|is|are|has|have|had|will|can|and whether|and, if)\b/i)[0].trim();
+  if (t.length > 48) t = `${t.slice(0, 48).replace(/\s+\S*$/, '')}…`;
+  return t || null;
+}
+/** What an enquiry is titled by: its subject, or what it is on ("title", "CON29 search"), or its number. */
+export function enquiryTitle(id: string, s?: Pick<MatterState, 'enquiries'> | null): string {
+  const q = s?.enquiries?.[id];
+  const topic = q ? enquiryTopic(q.origin?.about ?? q.subject) : null;
+  const ref = enquiryRef(id);
+  const f = /^(.+)-F(\d+)$/.exec(ref);
+  const on = f ? (ENQUIRY_ON[f[1]] ?? (SEARCH_NAME[f[1]] ? `${SEARCH_NAME[f[1]]} search` : null))?.replace(/^the /, '') : null;
+  return topic ?? on ?? ref;
+}
+/** A party without its article, for a title: "seller's solicitor", "Susan Bennett". */
+export const bare = (who: string): string => who.replace(/^(?:the|our) /, '');
+
 /** Who a role is, as a sentence says it. The engine's 'seller_solicitor' is the other side's solicitor: acting for the seller, the buyer's. */
 export function whoIs(role: unknown, s: MatterState): string {
   const side = profileOf(s.transactionType).side;
   const r = side === 'seller' && role === 'seller_solicitor' ? 'buyer_solicitor' : String(role ?? 'client');
-  return ({ client: 'the client', seller_solicitor: "the seller's solicitor", buyer_solicitor: "the buyer's solicitor", lender: 'the lender', estate_agent: 'the estate agent', search_provider: 'the search provider', hmlr: 'HM Land Registry', family: "the client's family", managing_agent: 'the managing agent', landlord: 'the landlord' } as Record<string, string>)[r] ?? 'the other side';
+  return ({ client: 'the client', seller_solicitor: "the seller's solicitor", buyer_solicitor: "the buyer's solicitor", lender: 'the lender', broker: 'the mortgage broker', estate_agent: 'the estate agent', search_provider: 'the search provider', hmlr: 'HM Land Registry', family: "the client's family", managing_agent: 'the managing agent', landlord: 'the landlord' } as Record<string, string>)[r] ?? 'the other side';
 }
 
 /** A party key ("donor:sandbox-donor-two") as the person it names, when the case knows them. */
@@ -85,7 +110,8 @@ export function chaseFor(key: string, subject: string | null | undefined, s: Mat
     case 'seller_discharge': return "the discharge of the seller's mortgage (DS1)";
     case 'retention_release': return 'release of the retention';
     case 'contract_pack': return 'the draft contract pack';
-    case 'transfer_deed': return 'the signed transfer (TR1)';
+    case 'transfer_deed': return 'the dated transfer (TR1)';
+    case 'completion_information': return 'replies to the completion questions (TA13)';
     case 'signed_documents': return 'the signed documents';
     case 'mortgage_offer': return 'news of the mortgage offer';
     case 'survey': return 'whether they are having a survey';
@@ -96,7 +122,14 @@ export function chaseFor(key: string, subject: string | null | undefined, s: Mat
   }
 }
 
-/** "Chase the client for their ID (asked 1 Sept, chased once)", "Ask the client whether they are having a survey (asked 3 Sept)". */
+/** What a chase is for, as its title names it. */
+const CHASE_THING: Record<string, (sub: string | null, s: MatterState) => string> = {
+  id_check: () => 'ID/AML check', enquiry: (sub, s) => (sub ? `reply to enquiry (${enquiryTitle(sub, s)})` : 'replies to enquiries'), registration: () => 'registration', proof_of_funds: () => 'proof-of-funds form',
+  lender_consent: () => 'consent', discharge: () => 'mortgage discharge', seller_discharge: () => "seller's mortgage discharge (DS1)", retention_release: () => 'retention release', completion_information: () => 'completion information (TA13)',
+  mortgage_offer: () => 'mortgage offer', survey: () => 'survey arrangements', terms: () => 'terms of engagement', tax_answers: () => 'tax questions',
+  client_decision: (sub) => (sub === 'exchange_authority' ? 'authority to exchange' : sub ? sub.replace(/_/g, ' ') : 'instructions'),
+};
+/** "Chase client: ID/AML check (asked 1 Sept, chased once)", "Chase seller's solicitor: draft contract pack". */
 export function chaseTitle(key: string, recipientRole: unknown, subject: string | null | undefined, s: MatterState): string {
   const person = key === 'id_check' ? partyName(s, subject) : null;
   const who = person ?? whoIs(recipientRole ?? 'client', s);
@@ -104,9 +137,7 @@ export function chaseTitle(key: string, recipientRole: unknown, subject: string 
   const k = w?.chasesSentAt.length ?? 0;
   const short = (iso: string) => new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
   const tail = w ? ` (asked ${short(w.openedAt)}${k ? `, chased ${k === 1 ? 'once' : k === 2 ? 'twice' : `${k} times`}` : ''})` : '';
-  if (key === 'survey' || key === 'mortgage_offer') return `Ask ${who} ${key === 'survey' ? 'whether they are having a survey' : 'how the mortgage offer is going'}${tail}`;
-  if (key === 'registration') return `Chase ${who} on the registration${tail}`;
-  return `Chase ${who} for ${chaseFor(key, subject, s)}${tail}`;
+  return `Chase ${bare(who)}: ${CHASE_THING[key]?.(subject && !/^[0-9a-f-]{20,}$/i.test(subject) ? subject : null, s) ?? bare(chaseFor(key, subject, s)).replace(/^their /, '')}${tail}`;
 }
 
 const REQUEST_SAYS: Record<string, (c: Record<string, unknown>, s: MatterState) => string> = {
@@ -115,7 +146,9 @@ const REQUEST_SAYS: Record<string, (c: Record<string, unknown>, s: MatterState) 
   request_redemption_statement: (c) => `a redemption statement${str(c.completionDate) ? ` to completion on ${day(c.completionDate)}` : ''}, so the completion statement can show what pays off the mortgage`,
   request_lender_consent: (_c, s) => `their consent${s.transactionType === 'transfer_of_equity' ? ' to the transfer of equity, and confirmation of who stays on the mortgage' : ''}`,
   request_discharge: (c) => `confirmation that the mortgage${gbp((c.payload as Record<string, unknown> | undefined)?.amountPennies) ? ` of ${gbp((c.payload as Record<string, unknown>).amountPennies)}` : ''} is discharged (DS1 or e-DS1), so the register can be cleared`,
-  request_signed_transfer: (c) => `the transfer (TR1) signed by the seller, to be held to our order${str(c.completionDate) ? ` for completion on ${day(c.completionDate)}` : ' until completion'}`,
+  request_signed_transfer: () => 'the dated transfer (TR1), so the application to HM Land Registry can go in',
+  request_completion_information: () => 'replies to the completion questions (TA13): the undertaking to pay off their charges, the signed transfer, their account and the keys',
+  draft_transfer: () => 'approval of our draft transfer (TR1)',
 };
 
 const CLIENT_SAYS: Record<string, (c: Record<string, unknown>, s: MatterState) => string> = {
@@ -131,8 +164,8 @@ const CLIENT_SAYS: Record<string, (c: Record<string, unknown>, s: MatterState) =
   completed: () => 'Tells the client completion has happened.',
   registration_complete: (c) => `Tells the client the registration at HM Land Registry is complete${(c.payload as Record<string, unknown> | undefined)?.lenderTold ? ' and the lender has been told' : ''}.`,
   completion_statement: (c) => `Sends the client the completion statement${gbp((c.payload as Record<string, unknown> | undefined)?.balancePennies) ? `, showing ${gbp((c.payload as Record<string, unknown>).balancePennies)} to pay` : ''}, as a secure link.`,
-  deposit_request: (c) => `Asks the client for the deposit${typeof c.depositAmount === 'string' ? c.depositAmount : ''}, with our bank details. Exchange cannot happen until it is in as cleared funds.`,
-  balance_request: (c) => { const a = gbp((c.payload as Record<string, unknown> | undefined)?.amountPennies); return `Asks the client for the balance of the completion money${a ? ` (${a})` : ''}${str(c.completionDate) ? ` before completion on ${day(c.completionDate)}` : ''}, with our verified bank details.`; },
+  deposit_request: (c) => `Asks the client for the deposit${typeof c.depositAmount === 'string' ? c.depositAmount : ''}, and says we will give our bank details by phone. Exchange cannot happen until it is in as cleared funds.`,
+  balance_request: (c) => { const a = gbp((c.payload as Record<string, unknown> | undefined)?.amountPennies); return `Asks the client for the balance of the completion money${a ? ` (${a})` : ''}${str(c.completionDate) ? ` before completion on ${day(c.completionDate)}` : ''}, and says we will give our bank details by phone.`; },
   exchange_authority_request: (c) => `Asks the client to authorise exchange${typeof c.completionLine === 'string' ? c.completionLine.replace(/(\d{4}-\d{2}-\d{2})/, (d) => day(d) ?? d).replace(/ with you\b/, ' with them') : ''}. We cannot exchange without it.`,
   buildings_insurance_request: (_c, s) => (profileOf(s.transactionType).hasExchange ? `Asks the client for their buildings insurance schedule: the property is theirs to insure from exchange${s.hasLender ? ', and the lender needs to see it' : ''}.` : 'Asks the client for their buildings insurance schedule: the new lender needs to see the property is insured before the remortgage completes.'),
   property_forms_request: (c) => { const f = (c.payload as Record<string, unknown> | undefined)?.forms; return `Sends the client the property forms to fill in${Array.isArray(f) && f.length ? ` (${list(f as string[])})` : ''}.`; },
@@ -148,7 +181,7 @@ const PROMPTED_BY: Record<string, string> = {
   search_ordered: 'the searches were ordered', search_reviewed: 'the last search was reviewed', search_cleared: 'a search came back clear', contracts_exchanged: 'contracts were exchanged',
   completion_confirmed: 'completion was confirmed', register_checked: 'the register was checked', report_on_title_sent: 'the report on title was sent', mortgage_offer_cleared: 'the mortgage offer was checked',
   completion_statement_generated: 'the completion statement was drawn up', funds_requested: 'the funds request was approved', contract_approved: 'the contract was approved',
-  enquiry_raised: 'enquiries were raised', property_forms_requested: 'the property forms were asked for', mortgage_redeemed: 'the mortgage was redeemed', signed_transfer_requested: 'the transfer was asked for',
+  enquiry_raised: 'enquiries were raised', property_forms_requested: 'the property forms were asked for', mortgage_redeemed: 'the mortgage was redeemed', signed_transfer_requested: 'the purchase completed', completion_information_requested: 'contracts were exchanged',
   redemption_statement_requested: 'the redemption statement was asked for', lender_consent_requested: "the lender's consent was asked for", party_event_recorded: 'an event was recorded on the case',
   enquiry_reply_received: 'replies arrived', decision_resolved: 'a review was signed off',
 };
@@ -226,7 +259,8 @@ export function proposalBrief(input: { s: MatterState; action: string; detail: R
       const kind = String(det.kind ?? '');
       if (kind === 'id_check_request') {
         const label = str(det.label);
-        return { headline: `Sends ${label && !/^the client$/i.test(label) ? label : 'the client'} a link to verify their identity online${str(det.provider) === 'infotrack' ? ' (InfoTrack)' : ''}: their photo ID and a selfie. The result comes back to the case.`, rows: [['To', label ?? toRow[1]]] };
+        const person = thirdPartyOf(s, str(det.party));
+        return { headline: `Sends ${label && !/^the client$/i.test(label) ? label : 'the client'} a link to verify their identity online${str(det.provider) === 'infotrack' ? ' (InfoTrack)' : ''}: their photo ID and a selfie. The result comes back to the case.`, rows: [['To', person ? `${personName(person.label)}${person.email ? ` · ${person.email}` : ' · no email address yet'}` : label ?? toRow[1]]] };
       }
       if (kind === 'proof_of_funds_request') {
         return det.followUpOf
@@ -243,7 +277,7 @@ export function proposalBrief(input: { s: MatterState; action: string; detail: R
       return { headline: says, rows: [toRow, because] };
     }
     default:
-      return { headline: input.summary.split('\n').find((l) => l.trim() && !/^[A-Z' —-]+$/.test(l.trim())) ?? action.replace(/_/g, ' '), rows: [toRow] };
+      return { headline: input.summary.split('\n').find((l) => l.trim() && !/^[A-Z' —:-]+$/.test(l.trim())) ?? action.replace(/_/g, ' '), rows: [toRow] };
   }
 }
 
@@ -257,7 +291,7 @@ export function clearedThing(subject: string | null | undefined, s?: Pick<Matter
   if (mo) return `the mortgage offer${mo[1] ? ` from ${mo[1]}` : ''}`;
   const t = /^Title (\S+)$/.exec(x);
   if (t) return `the official copies of ${t[1]}`;
-  const id = /^ID\/AML check(?: — (.*?))?(?: \([^)]*\))?$/.exec(x);
-  if (id) return `the ID / AML check${id[1] ? ` for ${id[1]}` : ''}`;
+  const id = /^ID\/AML check(?:(?: —|:) (.*?))?(?: \([^)]*\))?$/.exec(x);
+  if (id) return `the ID/AML check${id[1] ? ` for ${id[1]}` : ''}`;
   return /^[A-Z]{2}/.test(x) ? x : `the ${x.charAt(0).toLowerCase()}${x.slice(1)}`;
 }

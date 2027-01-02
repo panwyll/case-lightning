@@ -1,7 +1,8 @@
 import { assertEntitled } from '@/lib/server/plan';
 import { engineView } from '@/lib/server/engine/open-case';
 import { NextRequest, after } from 'next/server';
-import { withDeferredEffects } from '@/lib/server/engine/defer';
+import { personAction } from '@/lib/server/engine/person-action';
+import { commandTitle } from '@/lib/server/engine/action-title';
 import { z } from 'zod';
 import { assertFeature } from '@/lib/server/config';
 import { requireUser } from '@/lib/server/session';
@@ -64,9 +65,11 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ mat
     if (input.type === 'enrol' && input.counterpartyType == null) input.counterpartyType = await counterpartyTypeOf(user.tenantId, matterId);
     const svc = engine();
     // Answer once the command is recorded; what it sets off (drafting, sending, acknowledging) runs after the response.
-    const result = await withDeferredEffects((work) => after(work), async () => {
-      if (input.type === 'request_id_check') return await svc.requestIdCheck(user.tenantId, matterId, user.userId, input.party ?? null);
+    const result = await personAction({ tenantId: user.tenantId, matterId, userId: user.userId, title: commandTitle(input) }, (work) => after(work), async () => {
+      if (input.type === 'request_id_check') return await svc.requestIdCheck(user.tenantId, matterId, user.userId, input.party ?? null, input.email ?? null);
       else if (input.type === 'request_deposit') return await svc.requestDeposit(user.tenantId, matterId, user.userId);
+      else if (input.type === 'send_contract_pack') return await svc.sendContractPack(user.tenantId, matterId, user.userId);
+      else if (input.type === 'send_draft_transfer') return await svc.sendDraftTransfer(user.tenantId, matterId, user.userId);
       else if (input.type === 'request_terms') return await svc.requestTerms(user.tenantId, matterId, user.userId);
       else if (input.type === 'request_tax_answers') return await svc.requestTaxAnswers(user.tenantId, matterId, user.userId);
       else if (input.type === 'request_proof_of_funds') return await svc.requestProofOfFunds(user.tenantId, matterId, user.userId, { noteToClient: input.noteToClient ?? null });

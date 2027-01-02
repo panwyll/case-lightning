@@ -54,7 +54,7 @@ export function chunks(text: string): string[] {
 const ROLE_LABEL: Record<string, string> = {
   title: 'register of title', title_plan: 'title plan', contract: 'draft contract', lease: 'lease', mortgage: 'mortgage offer', search: 'search result', enquiry: 'replies to enquiries',
   survey: 'survey report', statement: 'bank statement', management_pack: 'management pack (LPE1)', property_forms: 'property information forms (TA6 / TA7 / TA10)',
-  supporting_document: 'supporting document', id_check: 'ID / AML check',
+  supporting_document: 'supporting document', id_check: 'ID/AML check',
 };
 /** What a document is, in words, from what the engine read it as (or the file type it was given). */
 export function documentLabel(doc: Pick<DocumentRef, 'docType' | 'extractedFacts'>): string | null {

@@ -124,9 +124,9 @@ export class LeapHttpClient implements LeapApi {
 
   private async accessToken(force = false): Promise<string> {
     const current = await this.tokens.load(this.tenantId);
-    if (!current) throw new LeapError('LEAP is not connected for this firm — connect it from /integrations/leap.', 503, false);
+    if (!current) throw new LeapError('LEAP is not connected for this firm. Connect it from /integrations/leap.', 503, false);
     if (!force && current.expiresAt - 60_000 > this.now()) return current.accessToken;
-    if (!current.refreshToken) throw new LeapError('LEAP token expired and no refresh token is held — reconnect.', 401, false);
+    if (!current.refreshToken) throw new LeapError('LEAP token expired and no refresh token is held. Reconnect.', 401, false);
     if (!this.inflightRefresh) {
       this.inflightRefresh = this.tokenRequest({ grant_type: 'refresh_token', refresh_token: current.refreshToken })
         .then(async (t) => {

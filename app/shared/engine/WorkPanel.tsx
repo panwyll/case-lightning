@@ -1,4 +1,5 @@
 'use client';
+import { completionBalance, completionWorking } from '@/lib/server/engine/completion-balance';
 import { DEED_JOBS, DEED_JOB_IDS, asHeading, deedJob, type DeedJobId } from '@/lib/server/engine/deed-jobs';
 import { Spin } from './BusyButton';
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
@@ -24,10 +25,11 @@ import { UploadButton, BusyButton } from './BusyButton';
 import { STEP_UPLOADS, WAIT_ACTIONS, directStep, uploadFor, uploadForStep, type UploadOutcome } from './stepUploads';
 import { PreviewSend } from './SendPreview';
 import { sendPlan } from '@/lib/server/engine/send-preview';
-import { HOW_CONTRACT_ENDED, TRANSACTION_LABEL, TRANSACTION_TYPES, fmtDay, fmtWhen, pretty, stageLabel, type Api, type CaseDocument, type CompletionContract, type EngineState, type EngineView, type ProfileView, type TaskContextView, type TransactionType } from './types';
+import { HOW_CONTRACT_ENDED, TRANSACTION_LABEL, TRANSACTION_TYPES, fmtDay, fmtWhen, pretty, stageLabel, type Api, type CaseDocument, type CompletionContract, type EngineState, type EngineView, type ProfileView, type TransactionType } from './types';
 import { ContributionsForm } from './ContributionsForm';
 import { PlacementForm } from './PlacementForm';
 import { CompletionSheet } from './CompletionSheet';
+import { PaymentInstruction } from './PaymentInstruction';
 import { ClientDecisionSheet } from './ClientDecisionSheet';
 import { AlertTriangle, Check, CheckCircle, Circle, Clock, FileText, Lock, Mail, User, X, Zap } from '@/app/shared/icons';
 import { CASE_SHAPES, SHAPE_SPEC } from '@/lib/server/engine/shapes';
@@ -46,7 +48,7 @@ export const WORK_CSS = `
 .ep-inplace > *{max-width:100% !important;box-shadow:none !important;border:1px solid #e6e8ee}
 .ep-upmsg{font-size:12.5px;font-weight:600;color:#92400e;margin-top:6px;line-height:1.4}
 .ep-upmsg.ok{color:#15803d}
-.ep{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;color:#0f172a;font-size:13px}
+.ep{color:#0f172a;font-size:13px}
 .ep-steps{display:flex;gap:4px;flex-wrap:wrap;margin:8px 0 12px}
 .ep-shapes{display:flex;flex-wrap:wrap;gap:6px 14px;grid-column:1 / -1}
 .ep-shape{display:inline-flex;align-items:center;gap:6px;font-size:12.5px;font-weight:600;color:#0f172a;cursor:pointer}
@@ -246,7 +248,7 @@ export interface Tile { label: string; status: string; detail?: string; /** a co
 /** When each sub-block starts, when it is done, and what it talks to. Written for the conveyancer, not the client. */
 interface About { starts: string; done: string; note?: string; via?: string; /** the document this step produces, from the firm's Doc Packs */ creates?: string }
 const ABOUT: Record<string, About> = {
-  'ID / AML check': { creates: 'Client care letter (.docx)', starts: 'On enrolment, for every client.', done: 'Provider result clear. A referred result goes to a conveyancer with the report; a fail halts the case.', via: 'InfoTrack ID (or the mock until InfoTrack is connected). At Propose you approve the request first.' },
+  'ID/AML check': { creates: 'Client care letter (.docx)', starts: 'On enrolment, for every client.', done: 'Provider result clear. A referred result goes to a conveyancer with the report; a fail halts the case.', via: 'InfoTrack ID (or the mock until InfoTrack is connected). At Propose you approve the request first.' },
   'Proof of funds': { starts: 'On enrolment on a purchase, when firm policy requires it. The form link goes to the client.', done: 'A conveyancer signs off the declaration and statements. Exchange is held until then.', note: 'The rules read the statements, draft queries on large or unexplained credits and rate the risk; sign-off is never automated.', via: 'Client comms (email / WhatsApp). At Propose you approve the send first.' },
   'Queries to the client': { starts: 'Drafted by the rules from the submission, or added by you.', done: 'Each query answered through the form or withdrawn with a reason. Sign-off is refused while any is open.' },
   'Official copies': { starts: 'When the register and plan are filed under Documents, however they arrive.', done: 'Read by the rules: a clean title clears; restrictions, charges, covenants and a short lease go to a conveyancer.', via: 'Extraction of the official copy. HMLR ordering through InfoTrack is planned, not live.' },
@@ -278,7 +280,7 @@ const ABOUT: Record<string, About> = {
   'How they hold': { starts: 'Asked of the clients where there is more than one.', done: 'Joint tenants or tenants in common, recorded from their instruction.' },
   'Lease': { starts: 'The lease is filed under Documents on a leasehold case, before or after the official copy.', done: 'Read into the review table: term, ground rent and its review, service charge proportion, repairs, assignment, alterations, use, insurance, notices and fees, forfeiture, every clause quoted with its page.', note: 'A short term, an escalating rent or an absolute bar on assignment raises the title decision; the lease and the official copy are one review.', via: 'Claude reads the lease; the rules test the term and the rent.', creates: 'A title decision when anything needs a person; otherwise the lease facts on the case.' },
   'Document review': { starts: 'The moment a document is filed into a sub-block: Claude reads every page and returns a fact for each thing it relies on, with the page and a quote.', done: 'Every page attested (read, nothing on it, or unreadable), every quote found on its page, cross-checks run against the other documents and the case record.', note: 'A page that could not be read, or a quote that is not on the page, shows here as partly read; the review table under Documents says which.', via: 'Claude reads; the engine verifies against the page text (OCR for scans).', creates: 'The review table under Documents.' },
-  donor_id: { starts: 'The moment a gift is declared on the proof-of-funds form: the donor is a source of funds, so their identity and AML are checked as the client\'s are.', done: 'Cleared by the rules, or reviewed by a person. Sign-off on the proof of funds waits for it.', via: 'The same ID provider as the client\'s check. At Propose you approve the request first.', creates: 'A decision when the check refers or fails.' },
+  donor_id: { starts: 'The moment a gift is declared on the proof-of-funds form: the donor is a source of funds, so their identity and AML are checked as the client\'s are.', done: 'Cleared by the rules, or reviewed by a person. Sign-off on the proof of funds waits for it.', via: 'Sent to the donor themselves, at the email the client gave on the form, by the same ID provider as the client\'s check. At Propose you approve the request first.', creates: 'A decision when the check refers or fails.' },
   'Management pack (LPE1)': { starts: 'Requested from the freeholder or agent on a leasehold; chased on the SLA.', done: 'Read by the rules: service charge, ground rent, arrears, major works and insurance; anything off goes to a conveyancer.' },
   'Notice of assignment': { starts: 'After completion on a leasehold.', done: 'Served on the landlord with the fee; notice of charge where there is a lender.' },
   SDLT: { starts: 'On completion.', done: 'Return filed and paid within 14 days; UTRN on file.', note: 'The deadline is tracked and escalated.' },
@@ -525,7 +527,7 @@ export function Flow({ tiers, current, toggle, noticeFor, transactionType = null
 }
 
 /** Who a wait is chased with, as a conveyancer would say it. */
-const WAIT_PARTY: Record<string, string> = { client: 'the client', seller_solicitor: "the seller's solicitor", buyer_solicitor: "the buyer's solicitor", other_side: 'the other side', lender: 'the lender', search_provider: 'the search provider', estate_agent: 'the estate agent', freeholder: 'the freeholder / managing agent', hmlr: 'HM Land Registry' };
+const WAIT_PARTY: Record<string, string> = { client: 'the client', seller_solicitor: "the seller's solicitor", buyer_solicitor: "the buyer's solicitor", other_side: 'the other side', lender: 'the lender', broker: 'the mortgage broker', search_provider: 'the search provider', estate_agent: 'the estate agent', freeholder: 'the freeholder / managing agent', hmlr: 'HM Land Registry' };
 
 /** Instruction first, the investigation strands in parallel, then contract, completion and registration. */
 /** `unfed` lanes sit in the tier's row but nothing is drawn into them: they start when something arrives from someone else (the contract pack asked for at enrolment, the offer, the survey), not when the tier before is done. */
@@ -586,8 +588,8 @@ function EnrolForm({ busy, cmd, err }: { busy: boolean; cmd: Cmd; err: string | 
           <select value={type} onChange={(e) => setType(e.target.value as TransactionType)}>{TRANSACTION_TYPES.map((t) => <option key={t} value={t}>{TRANSACTION_LABEL[t]}</option>)}</select>
         </label>
         {deed && <label>What it is<select value={job} onChange={(e) => setJob(e.target.value as DeedJobId)}>{DEED_JOB_IDS.map((j) => <option key={j} value={j}>{DEED_JOBS[j].label}</option>)}</select></label>}
-        {(buyer || remo) && <label>{remo ? 'New lender' : 'Buyer has a mortgage lender'}<select value={hasLender ? 'yes' : 'no'} onChange={(e) => setHasLender(e.target.value === 'yes')}><option value="yes">Yes — lender-funded</option><option value="no">No — cash</option></select></label>}
-        {(seller || remo || toe || (deed && DEED_JOBS[job].consent)) && <label>Existing mortgage on the property<select value={hasExistingMortgage ? 'yes' : 'no'} onChange={(e) => setHasExistingMortgage(e.target.value === 'yes')}><option value="yes">Yes — charge to redeem / consent needed</option><option value="no">No — unencumbered</option></select></label>}
+        {(buyer || remo) && <label>{remo ? 'New lender' : 'Buyer has a mortgage lender'}<select value={hasLender ? 'yes' : 'no'} onChange={(e) => setHasLender(e.target.value === 'yes')}><option value="yes">Yes, lender-funded</option><option value="no">No, cash</option></select></label>}
+        {(seller || remo || toe || (deed && DEED_JOBS[job].consent)) && <label>Existing mortgage on the property<select value={hasExistingMortgage ? 'yes' : 'no'} onChange={(e) => setHasExistingMortgage(e.target.value === 'yes')}><option value="yes">Yes, charge to redeem / consent needed</option><option value="no">No, unencumbered</option></select></label>}
         {(buyer || toe || deed) && <label>{deed ? 'Clients' : 'Clients (co-owners after completion)'}<input type="number" min={1} max={4} value={parties} onChange={(e) => setParties(Math.max(1, Number(e.target.value) || 1))} /></label>}
         {parties > 1 && <label>Client names (comma-separated; each is identified in their own right)<input value={names} onChange={(e) => setNames(e.target.value)} placeholder="Tomasz Nowak, Ewa Nowak" /></label>}
         {(toe || (deed && DEED_JOBS[job].pays)) && <label>{deed ? 'Amount the client pays (£, 0 for none)' : 'Consideration (£, 0 for none)'}<input type="number" min={0} value={consideration} onChange={(e) => setConsideration(e.target.value)} placeholder="0" /></label>}
@@ -650,7 +652,7 @@ type WorkPanelProps = { matterId: string; api: Api; view: EngineView; busy: bool
 function InlineBankDetails({ kind, label, details, busy, cmd }: { kind: string; label: string; details: EngineState['bankDetails']; busy: boolean; cmd: (body: Record<string, unknown>) => Promise<boolean | void> }) {
   const [f, setF] = useState({ accountName: '', sortCode: '', accountNumber: '', firmName: '' });
   const waiting = Object.values(details ?? {}).filter((b) => b.payeeKind === kind && b.status === 'unverified');
-  if (waiting.length) return <span className="ep-note">{label}: recorded, waiting for the call-back check (it is on the Tasks list) before money can move.</span>;
+  if (waiting.length) return <span className="ep-note">{label}: Not Yet Verified By Phone</span>;
   const ready = f.accountName.trim() && /^\d{6}$/.test(f.sortCode) && /^\d{8}$/.test(f.accountNumber);
   return (
     <span style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
@@ -702,6 +704,7 @@ function WorkPanelBody({ matterId, api, view, busy, err, cmd, onChanged, notice,
   const payees = (theirSolicitor ? [['seller_solicitor', theirSolicitor]] : []).concat([['firm_client_account', 'Our Client Account'], ['client', 'Client'], ['lender', 'Lender'], ['estate_agent', 'Estate Agent'], ['hmrc', 'HMRC (Stamp Duty)'], ['other', 'Other']]) as Array<[string, string]>;
   const [bd, setBd] = useState({ payeeKind: ourSide === 'seller' ? (view.state.hasExistingMortgage ? 'lender' : 'client') : ourSide === 'owner' ? 'lender' : 'seller_solicitor', payeeRef: '', accountName: '', sortCode: '', accountNumber: '', firmName: '', sourceChannel: 'email' });
   const [payFrom, setPayFrom] = useState<Record<string, string>>({});
+  const [payAmount, setPayAmount] = useState<Record<string, string>>({});
   const [openLane, setOpenLane] = useState<string | null | undefined>(undefined);
   // The lane whose button was last pressed: the outcome of that press is shown there, not
   // at the foot of the page. Any click inside a lane (capture phase) sets it.
@@ -730,15 +733,30 @@ function WorkPanelBody({ matterId, api, view, busy, err, cmd, onChanged, notice,
   const tic = (s.clientDecisions?.ownership_basis?.decision ?? '').startsWith('tenants_in_common');
   const verified = (kind: string) => Object.values(s.bankDetails).filter((b) => b.payeeKind === kind && b.status === 'verified');
   const paidTo = (kind: string, purpose?: string) => s.payments.some((x) => x.payeeKind === kind && (!purpose || x.purpose === purpose));
-  const pickAccount = (kind: string, list: ReturnType<typeof verified>) => (
-    <select className="ep-input" value={payFrom[kind] ?? list[0]?.id ?? ''} onChange={(e) => setPayFrom({ ...payFrom, [kind]: e.target.value })}>
-      {list.map((b) => <option key={b.id} value={b.id}>{b.details.accountName} ····{b.details.accountNumber.slice(-4)}</option>)}
-    </select>
-  );
-  const authorise = (kind: string, purpose: 'completion_monies' | 'other', label: string, amountPennies?: number | null) => {
+  const authorise = (kind: string, purpose: 'completion_monies' | 'deposit' | 'other', label: string, amountPennies?: number | null) => {
     const list = verified(kind);
-    if (!list.length) return <InlineBankDetails kind={kind} label={kind === 'lender' ? "The lender's bank details" : kind === 'seller_solicitor' ? "The seller's solicitor's bank details" : `${pretty(kind)} bank details`} details={s.bankDetails} busy={busy} cmd={cmd} />;
-    return <span>{pickAccount(kind, list)}<BusyButton disabled={busy} busyLabel="Authorising…" doneLabel="Authorised" onClick={() => cmd({ type: 'payment_authorised', payeeKind: kind, bankDetailsId: payFrom[kind] ?? list[0].id, purpose, amountPennies: amountPennies ?? undefined })}>{label}</BusyButton></span>;
+    if (!list.length) return <InlineBankDetails kind={kind} label={kind === 'lender' ? "Lender's Bank Details" : kind === 'seller_solicitor' ? "Seller's Solicitor's Bank Details" : `${pretty(kind)} Bank Details`} details={s.bankDetails} busy={busy} cmd={cmd} />;
+    const known = amountPennies ?? (buyer && purpose === 'deposit' ? s.deposit?.contractPennies : buyer && purpose === 'completion_monies' ? completionBalance(s) : null) ?? null;
+    const typed = payAmount[`${kind}:${purpose}`] ?? (known != null ? (known / 100).toFixed(2) : '');
+    const due = kind === 'hmrc' ? (s.completion.confirmedAt ? fmtDay(new Date(Date.parse(s.completion.confirmedAt) + 14 * 86_400_000).toISOString()) : null)
+      : purpose === 'deposit' ? (s.exchange.exchangedAt ? `${fmtDay(s.exchange.exchangedAt)}, On Exchange` : null)
+      : purpose === 'completion_monies' || (kind === 'lender' && !s.completion.confirmedAt) ? (s.exchange.completionDate ? `${fmtDay(s.exchange.completionDate)}, By 2pm` : null) : null;
+    return (
+      <PaymentInstruction
+        title={label}
+        accounts={list}
+        accountId={payFrom[kind] ?? list[0].id}
+        onAccount={(id) => setPayFrom({ ...payFrom, [kind]: id })}
+        amount={typed}
+        onAmount={(v) => setPayAmount({ ...payAmount, [`${kind}:${purpose}`]: v })}
+        working={purpose === 'completion_monies' && known != null ? completionWorking(s) : null}
+        reference={view.matter?.matterRef ?? null}
+        by={due}
+        note={purpose === 'completion_monies' ? 'Authorises accounts to send it. The CHAPS reference is recorded next.' : 'Authorises accounts to send it from the bank.'}
+        busy={busy}
+        onAuthorise={(pennies) => cmd({ type: 'payment_authorised', payeeKind: kind, bankDetailsId: payFrom[kind] ?? list[0].id, purpose, amountPennies: pennies })}
+      />
+    );
   };
   // A contracted milestone opens its completion sheet in the lane; the sheet gathers the
   // evidence the contract asks for and records the command with it.
@@ -808,23 +826,12 @@ function WorkPanelBody({ matterId, api, view, busy, err, cmd, onChanged, notice,
     catch (e: unknown) { setPackNote(e instanceof Error ? e.message : 'Could not send the pack.'); }
     finally { setPackBusy(false); }
   };
-  const [sheetContext, setSheetContext] = useState<TaskContextView | null>(null);
   useEffect(() => {
     if (!sheet) return;
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape' && !busy) setSheet(null); };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [sheet, busy]);
-  useEffect(() => {
-    setSheetContext(null);
-    if (!sheet) return;
-    let live = true;
-    const subject = typeof sheet.extra?.subject === 'string' ? sheet.extra.subject : typeof sheet.extra?.searchType === 'string' ? sheet.extra.searchType : null;
-    api<{ context: TaskContextView }>(`/matters/${matterId}/engine/context?command=${encodeURIComponent(sheet.type)}${subject ? `&subject=${encodeURIComponent(subject)}` : ''}`)
-      .then((r) => { if (live) setSheetContext(r.context); })
-      .catch(() => {});
-    return () => { live = false; };
-  }, [sheet, api, matterId]);
   const lastSurvey = (s.survey?.reports ?? []).filter((r) => !r.forIssueId).slice(-1)[0];
   const readDialog = readChoice ? (
     <div className="ep-veil" onMouseDown={(e) => { if (e.target === e.currentTarget) setReadChoice(null); }}>
@@ -856,14 +863,13 @@ function WorkPanelBody({ matterId, api, view, busy, err, cmd, onChanged, notice,
     : act('exchange', 'client_decision_recorded', 'Client Authorised', { subject: 'exchange_authority', decision: 'authorised' }));
   // The declaration's shares, from what each co-owner put in (co-owners.ts), filled in for the person to check.
   const deedShares = s.coOwnership?.shares?.length ? s.coOwnership.shares.map((x) => `${x.party} ${(x.shareBp / 100).toFixed(x.shareBp % 100 ? 2 : 0)}%`).join(', ') : undefined;
-  const firmAccounts = () => Object.values(s.bankDetails).filter((b) => b.payeeKind === 'firm_client_account' && b.status === 'verified');
   const dueAction = (key: string): ReactNode => {
     // A send that carries a form or a document (the proof-of-funds form, the report on title, a held-back pack): previewed before it goes.
     const ds = directStep(key);
-    if (ds && sendPlan(s as never, { step: key })) return <>{key === 'client_terms' && act('id_aml', 'terms_agreed', 'Already Agreed')}<PreviewSend api={api} matterId={matterId} target={{ step: key }} sendLabel={ds.label} disabled={busy} onSend={async () => { await api(`/matters/${matterId}/engine`, { method: 'POST', body: JSON.stringify(ds.body) }); onChanged?.(); return true; }} /></>;
+    if (ds && sendPlan(s as never, { step: key })) return <>{key === 'client_terms' && act('id_aml', 'terms_agreed', 'Already Agreed')}{key === 'draft_transfer' && act('exchange', 'draft_transfer_sent', 'Already Sent')}{key === 'contract_pack' && act('exchange', 'contract_pack_sent', 'Already Sent')}<PreviewSend api={api} matterId={matterId} target={{ step: key }} sendLabel={ds.label} disabled={busy} onSend={async () => { await api(`/matters/${matterId}/engine`, { method: 'POST', body: JSON.stringify(ds.body) }); onChanged?.(); return true; }} /></>;
     const unreplied = Object.values(s.inboundEnquiries ?? {}).filter((q) => !q.repliedAt).map((q) => q.id);
     if (key.startsWith('funds_cleared:')) return <BusyButton className="ep-btn primary" busyLabel="Recording…" doneLabel="Cleared" disabled={busy} onClick={() => cmd({ type: 'funds_cleared', receiptId: key.slice('funds_cleared:'.length) })}>Record Cleared</BusyButton>;
-    if (key.startsWith('shortfall_request:')) { const acc = firmAccounts(); return acc.length ? act('completion', 'funds_requested', 'Ask The Client', { fromRole: 'client', bankDetailsId: payFrom.firm_client_account ?? acc[0].id, amountPennies: Number(key.slice('shortfall_request:'.length)) }, { primary: true }) : <InlineBankDetails kind="firm_client_account" label="Our client account" details={s.bankDetails} busy={busy} cmd={cmd} />; }
+    if (key.startsWith('shortfall_request:')) return act('completion', 'funds_requested', 'Ask The Client', { fromRole: 'client', amountPennies: Number(key.slice('shortfall_request:'.length)) }, { primary: true });
     if (key.startsWith('charge_statement:')) return act('redemption', 'charge_statement_received', 'Record Figure', { chargeId: key.slice('charge_statement:'.length) }, { primary: true });
     if (key.startsWith('charge_redeemed:')) return act('redemption', 'charge_redeemed', 'Record Paid Off', { chargeId: key.slice('charge_redeemed:'.length), amountPennies: (s.otherCharges ?? []).find((c) => c.id === key.slice('charge_redeemed:'.length))?.redemptionPennies ?? undefined }, { primary: true });
     if (key === 'deposit_again' && ds) return <>{act('exchange', 'deposit_received', 'Record Received')}<BusyButton className="ep-btn primary" busyLabel={ds.busy} doneLabel={ds.done} disabled={busy} onClick={() => cmd(ds.body)}>{ds.label}</BusyButton></>;
@@ -884,7 +890,9 @@ function WorkPanelBody({ matterId, api, view, busy, err, cmd, onChanged, notice,
     if (key === 'completion_notice') return act('completion', 'change_completion_date', 'Record Date', { reason: "The developer's notice of completion" }, { primary: true });
     if (key === 'undertaking') return act('redemption', 'undertaking_given', 'Give Undertaking', { to: "The buyer's solicitor", terms: 'To redeem every charge on the title from the completion money and send the discharges (DS1 / e-DS1) on receipt.' }, { primary: true });
     if (key === 'completion_information_reply') return act('completion', 'completion_information_replied', 'Record Replies Sent', {}, { primary: true });
-    if (key === 'completion_information') return act('completion', 'completion_information_received', 'Record Replies', {}, { primary: true });
+    if (key === 'transfer_approve') return act('exchange', 'draft_transfer_approved', 'Approve The Draft', {}, { primary: true });
+    if (key === 'deposit_payment') return authorise('seller_solicitor', 'deposit', 'Deposit Payment', s.deposit.amountPennies ?? s.deposit.contractPennies);
+    if (key === 'block_insurance') return act('pre_completion_checks', 'buildings_insurance_confirmed', 'Record Checked', {}, { primary: true });
     // A deed back signed: its own record form (every signatory, witnessed, the original held; the scan attached).
     if (key.startsWith('signed_deed:')) {
       const deed = key.slice('signed_deed:'.length);
@@ -916,26 +924,19 @@ function WorkPanelBody({ matterId, api, view, busy, err, cmd, onChanged, notice,
       case 'bankruptcy_search': return <>{act('pre_completion_checks', 'bankruptcy_search_clear', 'Record Clear', { subjects: s.partyNames?.length ? s.partyNames : undefined }, { primary: true })}{act('pre_completion_checks', 'bankruptcy_search_entry', 'Record An Entry')}</>;
       case 'priority_search': return act('pre_completion_checks', 'priority_search_made', 'Record Made', {}, { primary: true });
       case 'funds_request': {
-        const acc = firmAccounts();
-        if (!acc.length) return <InlineBankDetails kind="firm_client_account" label="Our client account" details={s.bankDetails} busy={busy} cmd={cmd} />;
-        // The client's money (and an ISA bonus): the lender's advance is its own step, after the certificate of title.
+        // The client's money (and an ISA bonus): the lender's advance is asked for by the certificate of title.
         const asked = (f: string) => (s.waits ?? []).some((w: { key: string; subject: string }) => w.key === 'funds' && w.subject === f);
-        return <>{[...p.fundsFrom, ...(s.shapes ?? []).map((sh: string) => (sh === 'lifetime_isa' || sh === 'help_to_buy_isa' ? 'isa_provider' : null)).filter(Boolean)].filter((f, i, all) => (f === 'client' || f === 'isa_provider') && all.indexOf(f) === i && !asked(f as string)).map((f) => <span key={f as string}>{act('completion', 'funds_requested', f === 'client' ? 'Request From The Client' : 'Request The ISA Bonus', { fromRole: f, bankDetailsId: payFrom.firm_client_account ?? acc[0].id, amountPennies: askFor(f as string) }, { primary: true })}</span>)}</>;
-      }
-      case 'advance_request': {
-        const acc = firmAccounts();
-        if (!acc.length) return <InlineBankDetails kind="firm_client_account" label="Our client account" details={s.bankDetails} busy={busy} cmd={cmd} />;
-        return act('completion', 'funds_requested', 'Request The Advance', { fromRole: 'lender', bankDetailsId: payFrom.firm_client_account ?? acc[0].id, amountPennies: askFor('lender') }, { primary: true });
+        return <>{[...p.fundsFrom, ...(s.shapes ?? []).map((sh: string) => (sh === 'lifetime_isa' || sh === 'help_to_buy_isa' ? 'isa_provider' : null)).filter(Boolean)].filter((f, i, all) => (f === 'client' || f === 'isa_provider') && all.indexOf(f) === i && !asked(f as string)).map((f) => <span key={f as string}>{act('completion', 'funds_requested', f === 'client' ? 'Request From The Client' : 'Request The ISA Bonus', { fromRole: f, amountPennies: askFor(f as string) }, { primary: true })}</span>)}</>;
       }
       case 'completion_monies': return act('completion', 'funds_received', 'Record Received', { fromRole: 'buyer_solicitor' }, { primary: true });
       case 'consideration': return act('completion', 'funds_received', 'Record Received', { fromRole: 'incoming_owner' }, { primary: true });
-      case 'completion_payment': return authorise('seller_solicitor', 'completion_monies', 'Authorise');
-      case 'redemption_payment': return authorise('lender', 'other', 'Authorise', s.redemption?.redemptionPennies);
+      case 'completion_payment': return authorise('seller_solicitor', 'completion_monies', 'Completion Payment');
+      case 'redemption_payment': return authorise('lender', 'other', 'Mortgage Redemption Payment', s.redemption?.redemptionPennies);
       case 'completion': return act('completion', 'completion_confirmed', 'Confirm Completion', {}, { primary: true });
-      case 'balance_to_client': return authorise('client', 'other', 'Authorise');
+      case 'balance_to_client': return authorise('client', 'other', 'Balance To Client');
       case 'death_close': return <BusyButton busyLabel="Closing…" doneLabel="Closed" disabled={busy} onClick={() => cmd({ type: 'abandon_matter', reason: 'client_died', detail: 'Our client has died' })}>Close The Case</BusyButton>;
-      case 'agent_commission': return authorise('estate_agent', 'other', 'Authorise');
-      case 'sdlt_payment': return authorise('hmrc', 'other', 'Authorise');
+      case 'agent_commission': return authorise('estate_agent', 'other', 'Estate Agent Commission');
+      case 'sdlt_payment': return authorise('hmrc', 'other', 'SDLT Payment', (s as { sdltFiledPennies?: number | null }).sdltFiledPennies ?? view.sdlt?.estimatePennies);
       case 'mortgage_redeemed': return act('redemption', 'mortgage_redeemed', 'Record Redeemed', {}, { primary: true });
       case 'sdlt': { const why = noReturnReason(s as never); return <>{act('registration', 'sdlt_submitted', 'Record Filed', {}, { primary: !why })}{act('registration', 'sdlt_not_required', 'No Return Due', why ? { reason: why } : {}, { primary: !!why })}</>; }
       case 'ap1': return act('registration', 'ap1_submitted', 'Record Lodged', {}, { primary: true });
@@ -961,7 +962,8 @@ function WorkPanelBody({ matterId, api, view, busy, err, cmd, onChanged, notice,
       case 'deposit': return act('exchange', 'deposit_received', 'Record Received');
       case 'insurance': return act('pre_completion_checks', 'buildings_insurance_confirmed', 'Record Insurance');
       case 'terms': return act('id_aml', 'terms_agreed', 'Record Agreed');
-      case 'transfer_deed': return act('signing', 'transfer_deed_executed', 'Record Signed TR1', { parties: ['The seller'] }, { primary: true });
+      case 'transfer_deed': return act('registration', 'completed_transfer_received', 'Record Dated TR1', {}, { primary: true });
+      case 'completion_information': return act('completion', 'completion_information_received', 'Record Replies', {}, { primary: true });
       // Each deed the client was sent, recorded as it comes back signed (the form takes the scan).
       case 'signed_documents': {
         const SIGN_CMD = { contract: 'signed_contract_held', transfer: 'transfer_deed_executed', mortgage_deed: 'mortgage_deed_executed', deed_of_trust: 'deed_of_trust_executed' } as const;
@@ -1014,6 +1016,9 @@ function WorkPanelBody({ matterId, api, view, busy, err, cmd, onChanged, notice,
   ) : sheet && contracts[sheet.type] ? (
     <div className={inPlace ? 'ep-inplace' : 'ep-veil'} onMouseDown={(e) => { if (!inPlace && e.target === e.currentTarget && !busy) setSheet(null); }}>
       <CompletionSheet
+        api={api}
+        matterId={matterId}
+        command={sheet.type}
         upload={async (file) => {
           // Filed as the document this step asks for: the step refuses any other kind.
           const roles = contracts[sheet.type].documentRoles ?? [];
@@ -1024,7 +1029,6 @@ function WorkPanelBody({ matterId, api, view, busy, err, cmd, onChanged, notice,
         contract={(() => { const c = contracts[sheet.type]; const fits = (x: { shape?: string; lender?: boolean }) => (!x.shape || (s.shapes ?? []).includes(x.shape)) && (!x.lender || s.hasLender); const checklist = c.checklist?.filter((x) => fits(x as { shape?: string })); return { ...c, fields: c.fields?.filter((x) => fits(x as { shape?: string })), checklist: checklist?.length ? checklist : undefined }; })()}
         initial={sheet.extra}
         docs={docs}
-        context={sheetContext}
         busy={busy}
         onCancel={() => setSheet(null)}
         onSubmit={async (body) => {
@@ -1060,7 +1064,7 @@ function WorkPanelBody({ matterId, api, view, busy, err, cmd, onChanged, notice,
     if (t.key?.startsWith('search:')) return t.key;
     if (t.key?.startsWith('enq:')) return `enquiry:${t.key.slice(4)}`;
     const l = t.label;
-    if (l.startsWith('ID / AML check')) return 'id_check';
+    if (l.startsWith('ID/AML check')) return 'id_check';
     if (l.startsWith('Proof of funds')) return 'proof_of_funds';
     if (l.startsWith('Official copies')) return 'title';
     if (l === 'Report on title') return 'report_on_title';
@@ -1101,14 +1105,14 @@ function WorkPanelBody({ matterId, api, view, busy, err, cmd, onChanged, notice,
   const clientChecks = Object.values(s.partyChecks ?? {}).filter((pc) => pc.role !== 'donor');
   const donorChecks = Object.values(s.partyChecks ?? {}).filter((pc) => pc.role === 'donor');
   const idStatuses = [s.idCheck.status, ...clientChecks.map((pc) => pc.status)];
-  lane({ id: 'id_aml', title: 'ID / AML', state: idStatuses.every((x) => resolved(x)) ? 'done' : idStatuses.some((x) => x === 'flagged') ? 'blocked' : idStatuses.some((x) => x === 'requested') ? 'open' : 'idle', note: parties > 1 ? `${parties} clients — every party is identified` : undefined,
+  lane({ id: 'id_aml', title: 'ID/AML', state: idStatuses.every((x) => resolved(x)) ? 'done' : idStatuses.some((x) => x === 'flagged') ? 'blocked' : idStatuses.some((x) => x === 'requested') ? 'open' : 'idle', note: parties > 1 ? `${parties} clients: every party is identified` : undefined,
     tiles: [
-      { label: s.shapes?.includes('company_buyer') ? 'ID / AML check (company, directors and PSCs)' : clientChecks.length ? 'ID / AML check · first client' : 'ID / AML check', status: s.idCheck.status, documentId: s.idCheck.documentId, focus: 'id_check' },
-      ...clientChecks.map((pc) => ({ label: `ID / AML check · ${pc.label}`, status: pc.status, documentId: pc.documentId, focus: 'id_check' })),
+      { label: s.shapes?.includes('company_buyer') ? 'ID/AML check (company, directors and PSCs)' : clientChecks.length ? 'ID/AML check · first client' : 'ID/AML check', status: s.idCheck.status, documentId: s.idCheck.documentId, focus: 'id_check' },
+      ...clientChecks.map((pc) => ({ label: `ID/AML check · ${pc.label}`, status: pc.status, documentId: pc.documentId, focus: 'id_check' })),
     ],
     actions: <>
-      {s.stage === 'instruction' && s.idCheck.status === 'not_started' && <button className="ep-btn primary" disabled={busy} onClick={() => cmd({ type: 'request_id_check' })}>Request ID / AML Check</button>}
-      {!completed && <button className="ep-btn" disabled={busy} onClick={() => form({ title: 'Add A Party To Identify', submitLabel: 'Add Party', fields: [{ key: 'name', label: 'Full name', required: true }, { key: 'role', label: 'Who they are', kind: 'select', required: true, initial: buyer ? 'buyer' : seller ? 'seller' : 'owner', options: opt([['buyer', 'Buyer'], ['seller', 'Seller'], ['owner', 'Owner'], ['donor', 'Giving Money (Donor)'], ['attorney', 'Attorney For A Client'], ['director', 'Director Or PSC Of A Company Client'], ['executor', 'Executor Or Trustee']]) }], run: (v) => cmd({ type: 'add_party', name: v.name, role: v.role }) })}>Add Party</button>}
+      {s.stage === 'instruction' && s.idCheck.status === 'not_started' && <button className="ep-btn primary" disabled={busy} onClick={() => cmd({ type: 'request_id_check' })}>Request ID/AML Check</button>}
+      {!completed && <button className="ep-btn" disabled={busy} onClick={() => form({ title: 'Add A Party To Identify', submitLabel: 'Add Party', fields: [{ key: 'name', label: 'Full name', required: true }, { key: 'role', label: 'Who they are', kind: 'select', required: true, initial: buyer ? 'buyer' : seller ? 'seller' : 'owner', options: opt([['buyer', 'Buyer'], ['seller', 'Seller'], ['owner', 'Owner'], ['donor', 'Giving Money (Donor)'], ['attorney', 'Attorney For A Client'], ['director', 'Director Or PSC Of A Company Client'], ['executor', 'Executor Or Trustee']]) }, { key: 'email', label: 'Their email' }], run: (v) => cmd({ type: 'add_party', name: v.name, role: v.role, email: v.email || null }) })}>Add Party</button>}
       {!completed && <button className="ep-btn" disabled={busy} onClick={() => form({ title: 'Name Change Evidenced', submitLabel: 'Record', fields: [{ key: 'from', label: 'Name on the older document', required: true }, { key: 'to', label: 'Name now', required: true }, { key: 'reason', label: 'Evidence seen', kind: 'select', required: true, options: opt([['Marriage certificate', 'Marriage Certificate'], ['Civil partnership certificate', 'Civil Partnership Certificate'], ['Deed poll', 'Deed Poll'], ['Decree absolute or final order', 'Decree Absolute Or Final Order'], ['Other evidence', 'Other Evidence']]) }], run: (v) => cmd({ type: 'name_change_evidenced', from: v.from, to: v.to, reason: v.reason }) })}>Name Change Evidenced</button>}
       {!exchanged && buyer && <button className="ep-btn" disabled={busy} onClick={() => form({ title: s.hasLender ? 'Now A Cash Purchase' : 'Now With A Mortgage', submitLabel: 'Record', fields: [{ key: 'reason', label: s.hasLender ? 'Why, and where the money now comes from' : 'Lender or broker, and why', kind: 'textarea', required: true }], run: (v) => cmd({ type: 'set_funding', hasLender: !s.hasLender, reason: v.reason }) })}>{s.hasLender ? 'Now A Cash Purchase' : 'Now With A Mortgage'}</button>}
     </> });
@@ -1122,14 +1126,14 @@ function WorkPanelBody({ matterId, api, view, busy, err, cmd, onChanged, notice,
     lane({ id: 'source_of_funds', title: 'Source of funds', holds: s.requireProofOfFunds ? 'Holds Exchange' : undefined, state: st, note: pof?.risk ? `${cap(pof.risk)} risk${pof.approvedAt ? ` · signed off ${fmtDay(pof.approvedAt)}` : ''}` : undefined,
       tiles: [
         { label: `Proof of funds${pof?.rounds ? ` · round ${pof.rounds}` : ''}`, documentId: pof?.documentId, focus: 'proof_of_funds', status: pof?.status === 'reviewed' ? (pof.resolution === 'approve' ? 'reviewed' : pof.resolution === 'reject' ? 'rejected' : 'reviewed') : pof?.status === 'submitted' ? 'awaiting_sign_off' : pof?.status === 'requested' ? 'requested' : 'not_started', detail: pof?.facts ? `declared ${gbp(pof.facts.totalDeclaredPennies)}${pof.facts.requiredPennies != null ? ` of ${gbp(pof.facts.requiredPennies)} needed` : ''}${pof.facts.giftedPennies ? ' · includes a gift' : ''}` : pof?.status === 'requested' ? `form with the client since ${fmtDay(pof.requestedAt)}` : undefined },
-        ...donorChecks.map((pc) => ({ label: `ID / AML check · ${pc.label}`, status: pc.status, documentId: pc.documentId, focus: 'id_check', key: 'donor_id' })),
+        ...donorChecks.map((pc) => ({ label: `ID/AML check · ${pc.label}`, status: pc.status, documentId: pc.documentId, focus: 'id_check', key: 'donor_id' })),
         ...(qs.length ? [{ label: 'Queries to the client', depth: 1 as const, focus: 'proof_of_funds_query', status: open.length ? 'raised' : 'replied', detail: `${qs.length} raised · ${open.length} open` }] : []),
       ],
       extra: pof && pof.status !== 'not_started' ? (
         <div style={{ marginTop: 8 }}>
           {pof.channel === 'unsent' && pof.formUrl && (
             <div className="ep-warn" style={{ marginTop: 0, marginBottom: 8 }}>
-              Not sent{pof.sendError ? ` — ${pof.sendError}` : '.'} Send the client this link: <a href={pof.formUrl} target="_blank" rel="noreferrer">{pof.formUrl}</a>
+              Not sent{pof.sendError ? `: ${pof.sendError}` : '.'} Send the client this link: <a href={pof.formUrl} target="_blank" rel="noreferrer">{pof.formUrl}</a>
             </div>
           )}
           {pof.status === 'requested' && pof.formUrl && !exchanged && (
@@ -1154,7 +1158,7 @@ function WorkPanelBody({ matterId, api, view, busy, err, cmd, onChanged, notice,
             <div style={{ display: 'flex', gap: 6, marginTop: 8, alignItems: 'center', flexWrap: 'wrap' }}>
               <input className="ep-input" placeholder="Add a query for the client…" value={pofQuestion} onChange={(e) => setPofQuestion(e.target.value)} style={{ width: 420, maxWidth: '100%' }} />
               <button className="ep-btn" style={{ margin: 0 }} disabled={busy || pofQuestion.trim().length < 5} onClick={() => { void cmd({ type: 'raise_proof_of_funds_query', question: pofQuestion.trim() }); setPofQuestion(''); }}>Add Query</button>
-              {open.length > 0 && <span className="ep-note">{open.length} open — sign-off is unavailable until each is sent (query from the decision) or withdrawn with a reason.</span>}
+              {open.length > 0 && <span className="ep-note">{open.length} open, sign-off is unavailable until each is sent (query from the decision) or withdrawn with a reason.</span>}
             </div>
           )}
         </div>
@@ -1219,7 +1223,7 @@ function WorkPanelBody({ matterId, api, view, busy, err, cmd, onChanged, notice,
       ) : null });
   }
 
-  if (has('enquiries') && seller) lane({ id: 'enquiries', title: "Buyer's Enquiries", state: inboundAll.length === 0 ? (s.contractPack?.sentAt ? 'open' : 'idle') : inboundOpen.length ? 'blocked' : 'done', note: inboundAll.length ? `${inboundAll.length} received · ${inboundOpen.length} awaiting our reply` : s.contractPack?.sentAt ? "pack out — awaiting the buyer's enquiries" : 'arrive once the pack is out',
+  if (has('enquiries') && seller) lane({ id: 'enquiries', title: "Buyer's Enquiries", state: inboundAll.length === 0 ? (s.contractPack?.sentAt ? 'open' : 'idle') : inboundOpen.length ? 'blocked' : 'done', note: inboundAll.length ? `${inboundAll.length} received · ${inboundOpen.length} awaiting our reply` : s.contractPack?.sentAt ? "pack out, awaiting the buyer's enquiries" : 'arrive once the pack is out',
     tiles: inboundAll.map((q) => ({ label: q.id, status: q.repliedAt ? 'replied' : 'raised', detail: `round ${q.round} · ${fmtDay(q.receivedAt)}${q.repliedAt ? ` · replied ${fmtDay(q.repliedAt)}` : ''}` })),
     extra: inboundAll.length ? <div style={{ marginTop: 8 }}>{inboundAll.map((q) => (
       <div key={q.id} className="ep-row">
@@ -1256,7 +1260,7 @@ function WorkPanelBody({ matterId, api, view, busy, err, cmd, onChanged, notice,
     actions: <>
       {red.status === 'not_started' && <button className="ep-btn primary" disabled={busy} onClick={() => form({ title: 'Request Redemption Statement', submitLabel: 'Request', fields: [{ key: 'lender', label: 'Lender', initial: red.lender ?? '' }], run: (v) => cmd({ type: 'request_redemption_statement', lender: v.lender ?? undefined }) })}>Request Redemption Statement</button>}
       {(red.status === 'not_started' || red.status === 'requested') && act('redemption', 'redemption_statement_received', 'Statement Received')}
-      {red.status === 'received' && atLeast('pre_completion') && !paidTo('lender') && authorise('lender', 'other', 'Authorise redemption payment', red.redemptionPennies)}
+      {red.status === 'received' && atLeast('pre_completion') && !paidTo('lender') && authorise('lender', 'other', 'Mortgage Redemption Payment', red.redemptionPennies)}
       {red.status === 'received' && completed && paidTo('lender') && act('redemption', 'mortgage_redeemed', 'Mortgage Redeemed', {}, { primary: true })}
     </> });
 
@@ -1374,7 +1378,7 @@ function WorkPanelBody({ matterId, api, view, busy, err, cmd, onChanged, notice,
     const sg = s.signing ?? { packSentAt: null, documents: [], methods: {}, envelopes: {} };
     const toSign: Array<'contract' | 'transfer' | 'mortgage_deed' | 'deed_of_trust'> = [];
     if (p.hasExchange && (buyer || seller) && (s.readiness.contractApprovedAt || s.readiness.signedContractHeldAt)) toSign.push('contract');
-    if (seller || toe || job?.deed || (buyer && parties >= 2)) toSign.push('transfer');
+    if (seller || toe || job?.deed || (buyer && (parties >= 2 || (s.title?.facts as { covenants?: unknown[] } | null)?.covenants?.length))) toSign.push('transfer');
     if (s.hasLender && (buyer || remo)) toSign.push('mortgage_deed');
     if (tic) toSign.push('deed_of_trust');
     const LABEL = { contract: 'Contract', transfer: job?.deed ? asHeading(job.deed) : 'Transfer (TR1)', mortgage_deed: 'Mortgage deed', deed_of_trust: 'Declaration of trust' } as const;
@@ -1424,7 +1428,6 @@ function WorkPanelBody({ matterId, api, view, busy, err, cmd, onChanged, notice,
   }
 
   {
-    const firm = verified('firm_client_account');
     const needsRequest = p.fundsFrom.includes('lender') || p.fundsFrom.includes('client');
     lane({ id: 'completion', order: 'sequence', title: 'Completion & money', state: completed ? (seller && !paidTo('client') ? 'open' : 'done') : s.stage === 'pre_completion' ? 'open' : 'idle', note: completed ? `completed ${fmtDay(s.completion.confirmedAt)}` : p.fundsFrom.length ? `money from: ${p.fundsFrom.map((f) => pretty(f)).join(', ')}` : undefined,
       tiles: [
@@ -1437,18 +1440,15 @@ function WorkPanelBody({ matterId, api, view, busy, err, cmd, onChanged, notice,
         ...(seller && completed ? [{ label: 'Balance to the client', status: paidTo('client') ? 'approved' : 'not_started' }] : []),
       ],
       actions: s.stage === 'pre_completion' && !completed ? <>
-        {needsRequest && firm.length === 0 && !s.completion.fundsReceivedAt && <span className="ep-block" style={{ display: 'inline-block', marginRight: 6 }}>Firm client-account details not verified.</span>}
-        {needsRequest && firm.length > 0 && !s.completion.fundsReceivedAt && pickAccount('firm_client_account', firm)}
-        {p.fundsFrom.includes('lender') && firm.length > 0 && s.hasLender && !openWaits.some((w) => w.key === 'funds' && w.subject === 'lender') && !s.completion.fundsReceivedAt && act('completion', 'funds_requested', remo ? 'Request The Advance' : 'Request Lender Funds', { fromRole: 'lender', bankDetailsId: payFrom.firm_client_account ?? firm[0].id, amountPennies: askFor('lender') })}
-        {p.fundsFrom.includes('client') && firm.length > 0 && !openWaits.some((w) => w.key === 'funds' && w.subject === 'client') && !s.completion.fundsReceivedAt && act('completion', 'funds_requested', 'Request Client Funds', { fromRole: 'client', bankDetailsId: payFrom.firm_client_account ?? firm[0].id, amountPennies: askFor('client') })}
-        {p.fundsFrom.includes('isa_provider') && firm.length > 0 && !openWaits.some((w) => w.key === 'funds' && w.subject === 'isa_provider') && !s.completion.fundsReceivedAt && act('completion', 'funds_requested', 'Request The ISA Bonus', { fromRole: 'isa_provider', bankDetailsId: payFrom.firm_client_account ?? firm[0].id })}
+        {p.fundsFrom.includes('client') && !openWaits.some((w) => w.key === 'funds' && w.subject === 'client') && !s.completion.fundsReceivedAt && act('completion', 'funds_requested', 'Request Client Funds', { fromRole: 'client', amountPennies: askFor('client') })}
+        {p.fundsFrom.includes('isa_provider') && !openWaits.some((w) => w.key === 'funds' && w.subject === 'isa_provider') && !s.completion.fundsReceivedAt && act('completion', 'funds_requested', 'Request The ISA Bonus', { fromRole: 'isa_provider' })}
         {openWaits.filter((w) => w.key === 'funds').map((w) => <span key={w.subject}>{act('completion', 'funds_received', `${pretty(w.subject)} Funds Received`, { fromRole: w.subject })}</span>)}
         {p.fundsFrom.includes('buyer_solicitor') && !s.completion.fundsReceivedAt && act('completion', 'funds_received', "Completion Monies Received from the Buyer's Solicitor", { fromRole: 'buyer_solicitor' }, { primary: true })}
         {p.fundsFrom.includes('incoming_owner') && (s.considerationPennies ?? 0) > 0 && !s.completion.fundsReceivedAt && act('completion', 'funds_received', 'Consideration Received', { fromRole: 'incoming_owner' }, { primary: true })}
-        {buyer && !paidTo('seller_solicitor', 'completion_monies') && authorise('seller_solicitor', 'completion_monies', 'Authorise completion payment')}
+        {buyer && !paidTo('seller_solicitor', 'completion_monies') && authorise('seller_solicitor', 'completion_monies', 'Completion Payment')}
         {act('completion', 'completion_confirmed', 'Completion Confirmed', {}, { primary: true })}
         {s.exchange.completionDate && s.exchange.completionDate < new Date().toISOString().slice(0, 10) && !s.noticeToComplete && <BusyButton className="ep-btn" busyLabel="Drafting…" doneLabel="Drafted" disabled={busy} onClick={() => cmd({ type: 'draft_notice_to_complete' })}>Draft Notice To Complete</BusyButton>}
-      </> : seller && completed && !paidTo('client') ? authorise('client', 'other', 'Authorise balance to the client') : null });
+      </> : seller && completed && !paidTo('client') ? authorise('client', 'other', 'Balance To Client') : null });
   }
 
   lane({ id: 'registration', order: 'sequence', title: p.registration === 'ap1' ? 'Registration' : 'Discharge & close', state: closed ? 'done' : atLeast('completed') ? 'open' : 'idle', note: p.registration === 'ap1' ? 'SDLT within 14 days; AP1 within the priority period' : "the buyer's solicitor registers; we see the charge discharged and close",
@@ -1470,7 +1470,7 @@ function WorkPanelBody({ matterId, api, view, busy, err, cmd, onChanged, notice,
   // A sub-block with a decision waiting on it links straight to that decision.
   const linkFor = (x: Tile): string | undefined => {
     const subj = x.key?.startsWith('search:') ? x.key.slice(7) : /^Enquiry (\S+)/.exec(x.label)?.[1] ?? null;
-    const kind = x.key?.startsWith('search:') ? 'search' : x.label.startsWith('Enquiry ') ? 'enquiry' : x.label.startsWith('ID / AML') ? 'id_check' : x.label.startsWith('Offer') ? 'mortgage' : x.label.startsWith('Official copies') ? 'title' : x.label.startsWith('Report on title') ? 'report_on_title' : x.label.startsWith('Proof of funds') ? 'proof_of_funds' : x.label.startsWith('Management pack') ? 'management_pack' : null;
+    const kind = x.key?.startsWith('search:') ? 'search' : x.label.startsWith('Enquiry ') ? 'enquiry' : x.label.startsWith('ID/AML') ? 'id_check' : x.label.startsWith('Offer') ? 'mortgage' : x.label.startsWith('Official copies') ? 'title' : x.label.startsWith('Report on title') ? 'report_on_title' : x.label.startsWith('Proof of funds') ? 'proof_of_funds' : x.label.startsWith('Management pack') ? 'management_pack' : null;
     const d = kind ? view.pendingDecisions.find((dd) => dd.kind === kind && (!subj || (dd.subject ?? '').split(':').pop() === subj)) : null;
     return d ? `/conveyi/decisions/${d.eventId}` : undefined;
   };

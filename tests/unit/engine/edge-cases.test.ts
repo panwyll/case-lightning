@@ -18,7 +18,7 @@ test('cash to mortgage and back: each switch raises an issue whose steps reach t
   const toMortgage = Object.values(r.state.issues).find((i) => i.event === 'funding_to_mortgage')!;
   assert.ok(toMortgage, 'an issue for the switch');
   assert.equal(r.state.mortgage.status, 'awaiting');
-  assert.ok(issueSteps(toMortgage.kind, 'buyer', toMortgage.event).some((x) => x.label === 'Ask For The Lender And Broker'));
+  assert.ok(issueSteps(toMortgage.kind, 'buyer', toMortgage.event).some((x) => x.label === 'Request Lender And Broker Details'));
   r = await h.svc.run(TENANT, MATTER, { type: 'set_funding', actor: USER, hasLender: false, reason: 'Mortgage declined; parents paying' });
   const toCash = Object.values(r.state.issues).find((i) => i.event === 'funding_to_cash')!;
   assert.ok(issueSteps(toCash.kind, 'buyer', toCash.event).some((x) => x.kind === 'message' && x.to === 'lender'));
@@ -46,11 +46,11 @@ test('recorded deal and property events raise issues with their own steps, side 
   const h = harness();
   await h.svc.run(TENANT, MATTER, { type: 'enrol', actor: USER, hasLender: true, requiredSearches: [] });
   const cases: Array<[Record<string, unknown>, string, RegExp]> = [
-    [{ type: 'record_deal_event', event: 'sitting_tenant', detail: 'An AST runs to March' }, 'sitting_tenant', /Checked Empty/],
-    [{ type: 'record_deal_event', event: 'contract_race', detail: 'Seller sent contracts to two buyers' }, 'contract_race', /Wasted Costs/],
-    [{ type: 'record_deal_event', event: 'separate_lender_solicitor', detail: 'Not on the Barclays panel' }, 'separate_lender_solicitor', /Who Acts For You/],
+    [{ type: 'record_deal_event', event: 'sitting_tenant', detail: 'An AST runs to March' }, 'sitting_tenant', /Confirmed Property Vacant/],
+    [{ type: 'record_deal_event', event: 'contract_race', detail: 'Seller sent contracts to two buyers' }, 'contract_race', /Race Terms/],
+    [{ type: 'record_deal_event', event: 'separate_lender_solicitor', detail: 'Not on the Barclays panel' }, 'separate_lender_solicitor', /Lender's Solicitor/],
     [{ type: 'record_property_event', event: 'spray_foam', detail: 'Survey found foam in the loft' }, 'spray_foam', /Installation Details/],
-    [{ type: 'record_property_event', event: 'non_standard_construction', detail: 'PRC house' }, 'non_standard_construction', /How It Is Built/],
+    [{ type: 'record_property_event', event: 'non_standard_construction', detail: 'PRC house' }, 'non_standard_construction', /Query Construction/],
     [{ type: 'record_property_event', event: 'adverse_possession', detail: 'Garden strip' }, 'adverse_possession', /Statutory Declaration/],
     [{ type: 'record_property_event', event: 'searches_declined', detail: 'Client wants speed' }, 'searches_declined', /No-Search Indemnity/],
   ];

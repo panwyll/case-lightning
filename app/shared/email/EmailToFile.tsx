@@ -308,7 +308,7 @@ function FraudWarning({ item, busy, onEscalate, onIgnore, onProceed }: { item: I
           </button>
         </div>
         <button className="ef-fraud-more" onClick={() => setDetails((d) => !d)}>{details ? 'Hide Details' : 'Details'}</button>
-        {details && <div className="ef-fraud-details"><button className="ef-fraud-proceed" onClick={onProceed}>Show The Email And File It Anyway</button></div>}
+        {details && <div className="ef-fraud-details"><button className="ef-fraud-proceed" onClick={onProceed}>Show Email And File It Anyway</button></div>}
       </div>
     </div>
   );

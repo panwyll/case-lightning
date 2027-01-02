@@ -10,9 +10,9 @@ import {
 const PAGE_SOURCE = 'caselightning';
 
 export const metadata: Metadata = {
-  title: 'Case Lightning — Case management native to your OS and inbox',
+  title: 'Case Lightning: Case management native to your OS and inbox',
   description:
-    'Case management for finance, legal and every document-heavy practice — native to the operating system and email you already use. No new portal. CONVEYi for conveyancing, plus custom builds for your niche.',
+    'Case management for finance, legal and every document-heavy practice, native to the operating system and email you already use. No new portal. CONVEYi for conveyancing, plus custom builds for your niche.',
 };
 
 const NAV_LINKS = [
@@ -25,11 +25,11 @@ const NAV_LINKS = [
 const principles = [
   {
     title: 'Native to your OS',
-    body: 'Files live in the storage you already own — OneDrive, your file system, your drives. No data lake to migrate to, no portal to log into.',
+    body: 'Files live in the storage you already own: OneDrive, your file system, your drives. No data lake to migrate to, no portal to log into.',
   },
   {
     title: 'Native to your inbox',
-    body: 'The work is email. Case Lightning reads the thread, drafts the reply and files everything, right inside Outlook — your team never leaves the inbox.',
+    body: 'The work is email. Case Lightning reads the thread, drafts the reply and files everything, right inside Outlook. Your team never leaves the inbox.',
   },
   {
     title: 'Yours, end to end',
@@ -56,7 +56,7 @@ const products = [
     // CONVEYi sign-in, which is a conveyancing product they didn't ask for.
     live: false,
     href: ROUTES.contact,
-    body: 'Case management for document-heavy finance work — applications, packaging and client chasing handled in the inbox your team already runs on.',
+    body: 'Case management for document-heavy finance work: applications, packaging and client chasing handled in the inbox your team already runs on.',
   },
   {
     name: 'Legal',
@@ -64,7 +64,7 @@ const products = [
     status: 'In build',
     live: false,
     href: ROUTES.contact,
-    body: 'Matter management for fee earners who live in email — correspondence, filing and next-action tracking without a new system to learn.',
+    body: 'Matter management for fee earners who live in email: correspondence, filing and next-action tracking without a new system to learn.',
   },
 ];
 
@@ -89,8 +89,8 @@ export default function Page() {
             <span className="block italic text-violet">So does your case management.</span>
           </h1>
           <p className="mt-7 max-w-2xl text-lg leading-relaxed text-ink-soft md:text-xl">
-            Case Lightning builds case management for document-heavy practices — finance, legal,
-            conveyancing and beyond — that lives inside the operating system and email you already use.
+            Case Lightning builds case management for document-heavy practices (finance, legal,
+            conveyancing and beyond) that lives inside the operating system and email you already use.
             No new portal. No migration. Nothing to install.
           </p>
           <div className="mt-9 flex flex-col items-start gap-3 sm:flex-row sm:items-center">
@@ -111,7 +111,7 @@ export default function Page() {
           </h2>
           <p className="mt-5 max-w-2xl text-lg text-paper/70">
             Every other tool asks your team to move their work somewhere new. Case Lightning does the
-            opposite — it lives where the work already is.
+            opposite: it lives where the work already is.
           </p>
           <div className="mt-12 grid gap-px overflow-hidden rounded-2xl border border-white/10 bg-white/10 md:grid-cols-3">
             {principles.map((p, i) => (
@@ -132,7 +132,7 @@ export default function Page() {
             One engine. A product for every niche.
           </h2>
           <p className="mt-4 max-w-2xl text-lg text-ink-soft">
-            Each Case Lightning product is the same foundation tuned to a profession — its terminology,
+            Each Case Lightning product is the same foundation tuned to a profession: its terminology,
             its files, its workflow. Conveyancing shipped first.
           </p>
           <div className="mt-12 grid gap-6 md:grid-cols-3">
@@ -173,11 +173,11 @@ export default function Page() {
           <div>
             <p className="text-sm font-semibold uppercase tracking-[0.18em] text-violet">Custom builds</p>
             <h2 className="mt-4 font-serif text-4xl font-semibold leading-tight tracking-tight md:text-5xl">
-              Your niche, built to order — on forms, not spreadsheets.
+              Your niche, built to order, on forms, not spreadsheets.
             </h2>
             <p className="mt-5 max-w-xl text-lg text-ink-soft">
-              Don’t see your profession yet? We build it. You describe the matter — the parties, the
-              fields, the key dates, the documents — and we turn it into a structured case workflow that
+              Don’t see your profession yet? We build it. You describe the matter (the parties, the
+              fields, the key dates, the documents) and we turn it into a structured case workflow that
               lives in your inbox and your drives. Forms drive the build; the AI does the admin.
             </p>
             <div className="mt-8">

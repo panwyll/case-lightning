@@ -123,7 +123,7 @@ export async function POST(req: NextRequest) {
         to: email,
         subject: "You're on the CONVEYi waitlist",
         html: `<p>Hi ${escapeHtml(first_name)},</p>
-<p>Thanks for joining the CONVEYi waitlist — AI for conveyancers, inside Outlook. We'll be in touch the moment intake opens.</p>
+<p>Thanks for joining the CONVEYi waitlist: AI for conveyancers, inside Outlook. We'll be in touch the moment intake opens.</p>
 <p>Talk soon,<br/>The CONVEYi team</p>`,
       });
     } catch (emailError) {

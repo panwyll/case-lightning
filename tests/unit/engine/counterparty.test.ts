@@ -32,7 +32,7 @@ test('requirements 3 + 4: an enquiry to an internal counterparty produces the SA
   const raised = r.events.find((e) => e.type === 'enquiry_raised')!;
   assert.equal((raised.payload as { counterpartyType: string }).counterpartyType, 'internal');
   assert.deepEqual(delivered, [{ fromMatterId: MATTER, enquiryId: 'E1' }]);
-  assert.deepEqual(h.store.dump(TENANT, OTHER), before, "the other matter's log is untouched — no shortcut");
+  assert.deepEqual(h.store.dump(TENANT, OTHER), before, "the other matter's log is untouched: no shortcut");
   // The reply comes back the normal way: as a document filed on the buyer's matter.
   const reply = await h.svc.enquiryReplyReceived(TENANT, MATTER, 'E1', h.doc(replyClear('E1')));
   const received = reply.events.find((e) => e.type === 'enquiry_reply_received')!;

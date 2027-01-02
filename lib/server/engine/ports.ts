@@ -141,7 +141,7 @@ export interface IdCheckProvider {
   /** True when the provider emails the person their own link (so a chase can say where to look). */
   readonly sendsClientLink?: boolean;
   /** `link`: the person's own link to the check, when the provider gives one back — kept so a chase can send it again. */
-  requestCheck(input: { tenantId: string; matterId: string; /** a named party beyond the first client (co-buyer, donor); absent = the first client */ party?: string | null; label?: string | null }): Promise<{ reference: string; link?: string | null; provider?: string }>;
+  requestCheck(input: { tenantId: string; matterId: string; /** a named party beyond the first client (co-buyer, donor); absent = the first client */ party?: string | null; label?: string | null; /** a named person's own email and mobile, for the provider's link to reach them */ email?: string | null; phone?: string | null }): Promise<{ reference: string; link?: string | null; provider?: string }>;
   /** A provider routed per firm: how it reaches that firm's clients (null until the firm's account has been looked up). */
   forFirm?(tenantId: string): { sendsClientLink: boolean; label: string } | null;
 }
@@ -163,14 +163,14 @@ export interface ThirdPartyChaser {
   readonly name: string;
   /** Our enquiries to the seller's solicitor, as raised (approved, or raised by a person): numbered, with our reference. */
   /** A first request to another party (the contract pack, a redemption statement, the lender's consent, the agent told of exchange): news or a request, not a chase. */
-  sendRequest?(input: { tenantId: string; matterId: string; recipientRole: 'seller_solicitor' | 'lender' | 'estate_agent' | 'managing_agent'; template: string; context: Record<string, unknown> }): Promise<{ channel: 'email' | 'mock'; messageId: string | null }>;
+  sendRequest?(input: { tenantId: string; matterId: string; recipientRole: 'seller_solicitor' | 'lender' | 'estate_agent' | 'managing_agent'; template: string; context: Record<string, unknown>; /** Files that go with it (the contract pack). */ attachments?: Array<{ name: string; bytes: Buffer; contentType: string }> }): Promise<{ channel: 'email' | 'mock'; messageId: string | null }>;
   sendEnquiries?(input: { tenantId: string; matterId: string; enquiryId: string; text: string }): Promise<{ channel: 'email' | 'mock'; messageId: string | null } | null>;
   /** A message a person approved, as written, to a party on the case (from an email's task). */
-  sendMessage?(input: { tenantId: string; matterId: string; recipientRole: 'seller_solicitor' | 'estate_agent' | 'lender' | 'managing_agent' | 'family'; subject: string; body: string; /** A report to the lender: it may say where the money comes from. */ lenderReport?: boolean }): Promise<{ channel: 'email' | 'mock'; messageId: string | null }>;
+  sendMessage?(input: { tenantId: string; matterId: string; recipientRole: 'seller_solicitor' | 'estate_agent' | 'lender' | 'broker' | 'managing_agent' | 'family'; subject: string; body: string; /** A report to the lender: it may say where the money comes from. */ lenderReport?: boolean }): Promise<{ channel: 'email' | 'mock'; messageId: string | null }>;
   sendChase(input: {
     tenantId: string;
     matterId: string;
-    recipientRole: 'seller_solicitor' | 'search_provider' | 'lender' | 'client' | 'id_provider' | 'hmlr' | 'managing_agent';
+    recipientRole: 'seller_solicitor' | 'search_provider' | 'lender' | 'broker' | 'client' | 'id_provider' | 'hmlr' | 'managing_agent';
     template: string;
     context: Record<string, unknown>;
     override?: MessageOverride | null;
@@ -182,7 +182,7 @@ export interface ThirdPartyChaser {
   sendPartyNotice(input: {
     tenantId: string;
     matterId: string;
-    recipientRole: 'estate_agent' | 'lender';
+    recipientRole: 'estate_agent' | 'lender' | 'broker';
     template: string;
     context: Record<string, unknown>;
   }): Promise<{ channel: 'email' | 'mock'; messageId: string | null } | null>;
@@ -256,7 +256,7 @@ export interface EnginePorts {
   asApprover?: <T>(fn: () => Promise<T>) => Promise<T>;
   /** A sale has a new buyer: the old buyer's solicitor is no longer the other side on the case, and the record names the new buyer. */
   otherSideReplaced?: (i: { tenantId: string; matterId: string; name: string }) => Promise<void>;
-  /** Enrolment fires the ID / AML check and the proof-of-funds form unasked (subject to trust levels). Default on; flow fixtures turn it off to drive each step by hand. */
+  /** Enrolment fires the ID/AML check and the proof-of-funds form unasked (subject to trust levels). Default on; flow fixtures turn it off to drive each step by hand. */
   autoStartOnEnrol?: boolean;
   /** Optional; only used when a matter's counterparty is internal. */
   linked?: LinkedMatterNotifier | null;
@@ -270,6 +270,13 @@ export interface EnginePorts {
   fileShares?: { create(input: { tenantId: string; matterId: string; files: Array<{ id: string; fileName: string }> }): Promise<{ url: string }>; /** The files of the last link sent on the case (what "the link won't open" is about). */ latest(tenantId: string, matterId: string): Promise<Array<{ id: string; fileName: string }>> } | null;
   /** Optional: the firm's own client care letter, filled for this case and filed on it (the terms the client agrees). */
   termsLetter?(tenantId: string, matterId: string, userId: string): Promise<{ id: string; fileName: string } | null>;
+  /** Optional: the draft transfer (TR1), made into a Word document and filed on the case. */
+  draftTransfer?(tenantId: string, matterId: string, userId: string, lines: string[]): Promise<{ id: string; fileName: string }>;
+  firmName?(tenantId: string): Promise<string | null>;
+  /** Optional: the case's documents, newest first, for the contract pack to pick from (contract-pack.ts). */
+  packDocuments?(tenantId: string, matterId: string): Promise<import('./contract-pack').PackDocument[]>;
+  /** Optional: the client's mortgage broker, when the case has one: the offer is chased with them, not the client. */
+  broker?(tenantId: string, matterId: string): Promise<{ name: string | null; email: string } | null>;
   files?: { find(tenantId: string, matterId: string, what: string): Promise<Array<{ id: string; fileName: string }>>; bytes(tenantId: string, id: string): Promise<{ name: string; bytes: Buffer; contentType: string } | null> };
   extractor: DocumentExtractor;
   /** Optional: without a classifier, documents must be ingested with an explicit role (the /ingest route). */

@@ -195,7 +195,7 @@ function Dependencies({ m }: { m: CaseModel }) {
               <g key={n.id}>
                 <rect x={p.x} y={p.y} width={p.w} height={24} rx={7} fill={fill(n)} stroke="#cbd5e1" />
                 <text x={p.x + 8} y={p.y + 16} fontSize="11.5" fill="#0f172a">{short(n.label.replace(/^ISS-\d+ /, (m0) => m0), Math.floor(p.w / 6.4))}</text>
-                {n.authority && <title>{`${n.label} — authority: ${n.authority}`}</title>}
+                {n.authority && <title>{`${n.label}: authority: ${n.authority}`}</title>}
               </g>
             );
           })}

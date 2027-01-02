@@ -11,9 +11,11 @@ import { profileOf } from '../engine/transactions';
 import { getPolicy } from '../policy';
 import { localOnly } from '../local-demo';
 import { clientBase } from '../portal-domain';
+import { packContext, packMissing, packProblem } from '../engine/contract-pack';
+import { draftTransferGaps, draftTransferProblem } from '../engine/draft-transfer';
 import { LINK_PLACEHOLDER, sendPlan, type SendPreviewItem, type SendPreviewMessage, type SendPreviewView, type SendTarget } from '../engine/send-preview';
 import { signedLabel, type MatterState, type SignedDocument } from '../engine/types';
-import { idRequestMessage } from '../engine/id-request';
+import { idRequestMessage, personName, thirdPartyOf } from '../engine/id-request';
 import { commsDeps } from './adapters';
 import { PORTAL_LINE, ProductionClientComms, SURVEY_LINE, fileLinkBlock, withPortal } from './client-comms';
 import { previewProposal } from './preview';
@@ -58,6 +60,7 @@ export async function sendPreview(tenantId: string, matterId: string, target: Se
   const items: SendPreviewItem[] = [];
   let message: SendPreviewMessage | null = null;
   let problem: string | null = null;
+  let needsEmail: string | null = null;
   const detail = plan.detail;
 
   // The documents and forms first: the message names them.
@@ -68,17 +71,30 @@ export async function sendPreview(tenantId: string, matterId: string, target: Se
       const { idProviderLabel, idProviderSendsLink } = svc.idProviderOpts(tenantId);
       // A demo server's stand-in check is our own page: show it, as the client will see it.
       if (!idProviderSendsLink && localOnly()) { items.push({ kind: 'form', label: it.label, url: '/id-check/preview' }); continue; }
-      items.push({ kind: 'unavailable', label: it.label, reason: `The client does this on ${idProviderLabel || it.provider}'s site, through the link in the message.` });
+      items.push({ kind: 'unavailable', label: it.label, reason: `Done on ${idProviderLabel || it.provider}'s site, through the link in the message.` });
     } else if (it.kind === 'document') {
       const doc = await svc.getDocument(tenantId, matterId, it.documentId).catch(() => null);
       const name = it.fileName ?? doc?.fileName ?? null;
       fileNames.push(name ?? 'Document');
       items.push(doc ? { kind: 'document', label: name ?? it.label, fileName: name, url: raw(doc.id) } : { kind: 'unavailable', label: name ?? it.label, reason: 'No longer on the case.' });
+    } else if (it.kind === 'contract_pack') {
+      const pack = await svc.contractPack(tenantId, matterId, s);
+      detail.context = { transaction: 'sale', ...packContext(pack) };
+      // What is missing first: it is what stops the send.
+      for (const p of [...pack].sort((a, b) => Number(a.files.length > 0 || !a.required) - Number(b.files.length > 0 || !b.required))) {
+        if (!p.files.length) items.push({ kind: 'unavailable', label: p.label, reason: p.required ? 'Not on the case.' : 'Not on the case. The letter says it is to follow.', upload: { required: p.required } });
+        for (const f of p.files) items.push({ kind: 'document', label: p.key === 'supporting' ? f.fileName.replace(/\.[a-z0-9]{2,5}$/i, '') : p.label, fileName: f.fileName, url: raw(f.id) });
+      }
+      const missing = packMissing(pack);
+      if (missing.length) problem = packProblem(missing);
     } else if (it.kind === 'client_copy') {
       const doc = it.documentId ? await svc.getDocument(tenantId, matterId, it.documentId).catch(() => null) : null;
       const terms = detail.template === 'terms_request' ? await (await import('../doc-generate')).termsLetterText(tenantId, matterId, '') : undefined;
       if (terms === null) { problem = 'There is no client care letter to send yet.'; items.push({ kind: 'unavailable', label: it.label, reason: 'Your firm has no client care letter yet. Add your own under Doc Packs, or use the standard one.', addTemplate: 'Client care letter' }); continue; }
-      const text = terms !== undefined ? terms : it.text?.trim() || clientCopy(contentOf(doc));
+      const transfer = detail.template === 'draft_transfer' ? await svc.draftTransferLines(tenantId, matterId, s) : null;
+      const gaps = transfer ? draftTransferGaps(transfer) : [];
+      if (gaps.length) problem = draftTransferProblem(gaps);
+      const text = transfer ? transfer.join('\n') : terms !== undefined ? terms : it.text?.trim() || clientCopy(contentOf(doc));
       fileNames.push(plan.action === 'report_on_title' ? 'Report on title.docx' : `${it.label}`);
       items.push(text.trim() ? { kind: 'text', label: it.label, text } : { kind: 'unavailable', label: it.label, reason: 'The draft has no words yet.' });
     }
@@ -109,11 +125,13 @@ export async function sendPreview(tenantId: string, matterId: string, target: Se
     const { idProviderSendsLink, idProviderLabel } = svc.idProviderOpts(tenantId);
     const link = idProviderSendsLink ? null : localOnly() ? `${(await clientBase(tenantId)).replace(/\/$/, '')}/id-check/preview` : LINK_PLACEHOLDER.replace('secure link', 'the check link');
     const { template, context } = idRequestMessage(s, party, { link, providerSendsLink: !!idProviderSendsLink, providerLabel: idProviderLabel ?? '' });
-    message = { kind: 'message', ...(await comms.previewStatusUpdate({ tenantId, matterId, template, context })) };
+    const who = thirdPartyOf(s, party);
+    if (who && !who.email) needsEmail = personName(who.label);
+    message = { kind: 'message', ...(await comms.previewStatusUpdate({ tenantId, matterId, template, context: needsEmail ? { ...context, person: { name: needsEmail, email: 'no email address yet' } } : context })), ...(needsEmail ? { address: null } : {}) };
   } else {
     const reminderHours = await getPolicy(tenantId, 'clientReminderHours').catch(() => undefined);
     const pv = await previewProposal(tenantId, matterId, plan.action, detail, { overview: clientOverview(s, new Date(), { ...svc.idProviderOpts(tenantId), reminderHours }).text }).catch((e: unknown) => { problem = e instanceof Error ? e.message : 'The message could not be built.'; return null; });
-    message = pv && pv.kind !== 'action' && fileNames.length && byLink ? { ...pv, body: withLinkBlock(pv.body, fileNames) } : pv;
+    message = pv && pv.kind !== 'action' && fileNames.length && byLink && plan.action !== 'chase' ? { ...pv, body: withLinkBlock(pv.body, fileNames) } : pv;
   }
   // A demo server: a link made only when the message goes is shown as a working one, to the page the client would open.
   if (localOnly() && message && message.kind !== 'action') {
@@ -122,7 +140,7 @@ export async function sendPreview(tenantId: string, matterId: string, target: Se
     message = { ...message, body: message.body.replace(/\[the form link, (?:made|created) when this is sent\]/g, formPage) };
   }
   const editable = 'decision' in target && message?.kind === 'message' && !['proof_of_funds_request', 'tax_questions', 'id_check_request', 'signing_pack'].includes(String(detail.kind ?? ''));
-  return { message, items, problem, editable, note: detail.kind === 'id_check_request' ? 'The check costs the firm a fee.' : null };
+  return { needsEmail, message, items, problem, editable, note: detail.kind === 'id_check_request' ? 'The check costs the firm a fee.' : null };
 }
 
 /** What the proof-of-funds form shows the client, for its preview: the same fields the form's own GET returns, from the case. */

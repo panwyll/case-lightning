@@ -42,7 +42,7 @@ test('health is expected progress, not age: a 100-day-old case whose outstanding
   assert.equal(health.band, 'normal', `expected normal, got ${health.band}: ${health.reasons.map((r) => r.headline).join(' | ')}`);
   assert.equal(health.reasons.length, 0);
   assert.ok(health.pace.inStage <= 2, 'the phase is what is measured, not the case');
-  assert.equal(health.counts.waiting, 4, 'four searches are outstanding — and that is fine, they were asked for yesterday');
+  assert.equal(health.counts.waiting, 4, 'four searches are outstanding: and that is fine, they were asked for yesterday');
 });
 
 test('health: a case sitting in one phase with nothing outstanding becomes delayed, and says what the phase should take', async () => {
@@ -134,11 +134,11 @@ test('health: an issue of ours holding exchange is with us (blue) while it is on
   // Just raised: a job to pick up, not an alarm.
   const fresh = caseHealth(s, h.ports.now());
   assert.equal(fresh.band, 'attention');
-  assert.match(fresh.reasons[0].headline, /^Title defect \/ discrepancy to review — Restriction/);
+  assert.match(fresh.reasons[0].headline, /^Title defect \/ discrepancy to review: Restriction/);
   const health = caseHealth(s, h.advanceDays(5));
   assert.equal(health.band, 'attention', 'ours to resolve and not yet late');
   const r = health.reasons[0];
-  assert.match(r.headline, /^Exchange blocked — Restriction in the register/);
+  assert.match(r.headline, /^Exchange blocked: Restriction in the register/);
   assert.ok(r.why.length >= 2 && r.suggested, 'the chain and the action are there');
   assert.equal(health.counts.blockingIssues, 1);
 
@@ -158,7 +158,7 @@ test('health: a mortgage offer about to expire is critical and outranks everythi
   await h.svc.mortgageOfferReceived(TENANT, MATTER, h.doc({ ...offerClear(), expiryDate: expiry }));
   // An offer this close to expiry is flagged by the rules; a person looks at it and accepts it.
   let s = await h.svc.getState(TENANT, MATTER);
-  await resolve(h, firstDecision(s, 'mortgage').eventId, 'approve', USER, 'expiry noted — pushing for exchange');
+  await resolve(h, firstDecision(s, 'mortgage').eventId, 'approve', USER, 'expiry noted: pushing for exchange');
   s = await h.svc.getState(TENANT, MATTER);
   const health = caseHealth(s, h.ports.now());
   assert.equal(health.band, 'critical');
@@ -178,7 +178,7 @@ test('health: a matter that is abandoned or closed says so instead of showing re
   const health = caseHealth(s, h.advanceDays(60));
   assert.equal(health.band, 'blocked', health.reasons.map((r) => `${r.band}:${r.code}:${r.headline}`).join(' | '));
   assert.equal(health.reasons.length, 1);
-  assert.match(health.reasons[0].headline, /Abortive — chain collapsed/);
+  assert.match(health.reasons[0].headline, /Abortive: chain collapsed/);
 });
 
 test('rollup: the oversight strip counts what a team lead actually asks for', () => {
@@ -249,14 +249,14 @@ test('work: a decision is a DO for a person, a hard stop is critical, and a prop
   const decide = items.find((i) => i.bucket === 'do' && i.ref.type === 'decision' && /official copies|title/i.test(i.what))!;
   assert.ok(decide, 'the flagged title is something a person must do');
   assert.equal(decide.actionOwner, 'conveyancer');
-  assert.match(decide.what, /^Review the official copies/);
+  assert.match(decide.what, /^Review official copies/);
 
   // A bank-details change is the hard stop: top of the DO list, and it says why.
   const rec = await h.svc.recordBankDetails(TENANT, MATTER, { actor: USER, payeeKind: 'seller_solicitor', payeeRef: 'Smith & Co', details: { sortCode: '401234', accountNumber: '11112222', accountName: 'Smith & Co Client Account', firmName: 'Smith & Co' }, sourceChannel: 'email', sourceDocumentId: h.doc({ content: 'email' }) });
   assert.ok(rec.events.length);
   s = await h.svc.getState(TENANT, MATTER);
   items = matterWork(s, h.ports.now(), { assignedTo: USER, levels: cfg }).items;
-  const stop = items.find((i) => i.what.startsWith("Confirm the seller's solicitor's bank details by phone"))!;
+  const stop = items.find((i) => i.what.startsWith("Verify bank details by phone: seller's solicitor"))!;
   assert.ok(stop, 'the hard stop is on the list');
   assert.equal(stop.urgency, 'critical');
   assert.match(stop.unblocks ?? '', /payment/i);
@@ -330,7 +330,7 @@ test('work: the client\'s authority to exchange is not waited on until the case 
   assert.equal(ready!.actionOwner, 'client');
 });
 
-test('health: critical means jeopardy or our own delay — a survey needing review is not critical; a party pulling out is; a decision we sit on for two weeks is', async () => {
+test('health: critical means jeopardy or our own delay: a survey needing review is not critical; a party pulling out is; a decision we sit on for two weeks is', async () => {
   const h = harness();
   await h.svc.run(TENANT, MATTER, { type: 'enrol', actor: USER, hasLender: true, requiredSearches: [], requireProofOfFunds: false, requireExchangeAuthority: false });
   await h.svc.run(TENANT, MATTER, { type: 'record_sdlt_facts', actor: USER, mainResidence: true, anyEverOwned: true });

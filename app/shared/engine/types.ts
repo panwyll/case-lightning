@@ -1,6 +1,9 @@
+import type { Pill } from '@/lib/pills';
 /** Client-side shapes of the engine API (mirrors lib/server/engine/types.ts without importing server code). */
 export type Api = <T = unknown>(path: string, options?: RequestInit) => Promise<T>;
 
+/** How the source was read, as older events recorded it. */
+export interface Engagement { scrolledSource: boolean; dwellMs: number }
 export interface Citation { documentId: string; label: string; locator?: { page?: number; section?: string; quote?: string } }
 
 export interface DecisionRow {
@@ -36,7 +39,6 @@ export interface DecisionRow {
 }
 
 /** Addendum 3 §3: how the handler engaged with the source section (recorded on the resolving event). */
-export interface Engagement { scrolledSource: boolean; dwellMs: number }
 
 /** Addendum 3 §3: one queue row per matter. */
 export interface QueueRow {
@@ -92,7 +94,7 @@ export interface DecisionDetail {
   /** Proof of funds: queries to the client still open. Signing off with any needs a reason, which withdraws them. */
   openQueries?: number;
   /** What a person needs to take this decision from cold (lib/server/engine/context.ts). */
-  context: TaskContextView | null;
+  context: (TaskContextView & { /** A document review: its points and the plain table of what it says (lib/server/engine/review-sheet.ts). */ sheet?: (import('@/lib/server/engine/review-sheet').ReviewSheet & { settles: boolean }) | null }) | null;
   decision: DecisionRow;
   matter: MatterMeta | null;
   raised: { seq: number; type: string; actor: string; createdAt: string; confidenceScore: number | null } | null;
@@ -141,7 +143,7 @@ export const TRUST_LEVELS = ['propose', 'assist', 'auto'] as const;
 export type TrustLevel = (typeof TRUST_LEVELS)[number];
 export const ENGINE_ACTION_LABEL: Record<string, string> = { acknowledgement: 'Acknowledge what arrives', chase: 'Chase the other side', client_update: 'Update the client', search_order: 'Order searches', auto_clear: 'Clear a document the rules pass', enquiry_draft: "Draft enquiries from the seller's forms", email_no_reply: 'Let acknowledgements go without a reply', counterparty_update: 'Update the other side at milestones' };
 export const SUB_FLOWS = ['id_check', 'search', 'enquiry', 'mortgage', 'title', 'report_on_title', 'chase'] as const;
-export const SUBFLOW_LABEL: Record<string, string> = { id_check: 'ID / AML', search: 'Searches', enquiry: 'Enquiries', mortgage: 'Mortgage offer', title: 'Title', report_on_title: 'Report on title', chase: 'Chasing & escalation' };
+export const SUBFLOW_LABEL: Record<string, string> = { id_check: 'ID/AML', search: 'Searches', enquiry: 'Enquiries', mortgage: 'Mortgage offer', title: 'Title', report_on_title: 'Report on title', chase: 'Chasing & escalation' };
 
 /** Event types that carry a DecisionSpec (mirrors the server's DECISION_EVENT_TYPES). */
 export const DECISION_EVENT_TYPES = new Set(['id_check_flagged', 'search_flagged', 'enquiry_reply_flagged', 'mortgage_condition_flagged', 'title_flagged', 'report_on_title_drafted', 'escalation_raised', 'bank_details_change_flagged', 'auto_clear_review_raised', 'note_extracted']);
@@ -301,7 +303,7 @@ export interface EngineState {
   mortgage: { status: string; facts: { lender?: string } | null; documentId?: string | null };
   title: { status: string; facts: { titleNumber?: string; tenure?: string } | null; documentId?: string | null; lease?: { unexpiredYears?: number | null; groundRentPenniesPa?: number | null; demise?: string | null } | null; leaseDocumentId?: string | null };
   reportOnTitle: { status: string; draftId: string | null; approvedBy: string | null; sentAt: string | null; interim?: boolean; interimSentAt?: string | null };
-  deposit: { received: boolean; at: string | null };
+  deposit: { received: boolean; at: string | null; amountPennies?: number | null; contractPennies?: number | null };
   exchange: { release?: { until: string; givenTo: string; at: string } | null; conditionsMet: boolean; exchangedAt: string | null; completionDate: string | null };
   sellerForms?: { receivedAt: string | null; forms: string[]; documentId: string | null; facts: unknown };
   relatedMatter?: { matterId: string; relation: 'sale' | 'purchase'; linkedAt: string } | null;
@@ -353,8 +355,8 @@ export interface NoteRow {
   refusedActions: Array<{ id: string; reason: string }>;
 }
 
-export interface CompletionField { key: string; label: string; kind: 'money' | 'date' | 'datetime' | 'text' | 'names' | 'flag' | 'number' | 'choice'; required?: boolean; hint?: string; pattern?: string; patternSays?: string; options?: Array<{ value: string; label: string }> }
-export interface CompletionContract { label: string; documentRoles?: string[]; documentLabel?: string; documentRequired?: boolean; fields?: CompletionField[]; checklist?: Array<{ key: string; label: string }>; party?: { label: string }; effect: string }
+export interface CompletionField { key: string; label: string; kind: 'money' | 'date' | 'datetime' | 'text' | 'names' | 'flag' | 'number' | 'choice'; required?: boolean; hint?: string; pattern?: string; patternSays?: string; more?: boolean; options?: Array<{ value: string; label: string }> }
+export interface CompletionContract { label: string; submit?: string; signatories?: 'clients' | 'sellers'; witness?: boolean; wrong?: { key: string; note: string; label: string; submit: string }; documentRoles?: string[]; documentLabel?: string; documentRequired?: boolean; fields?: CompletionField[]; checklist?: Array<{ key: string; label: string; from?: string }>; party?: { label: string }; effect: string }
 export interface DocumentReviewSummary { pages: number; read: number; withFacts: number; unreadable: number; unattested: number; complete: boolean; facts: number; verified: number }
 export interface CaseDocument {
   review?: DocumentReviewSummary | null; id: string; fileName: string | null; docType: string | null; webUrl: string | null; createdAt: string; emailFrom?: string | null; emailFromAddress?: string | null; emailSubject?: string | null }
@@ -370,14 +372,15 @@ export interface EngineEvent { id: string; seq: number; type: string; actor: str
 export const STAGES = ['instruction', 'pre_contract', 'contract_review', 'pre_exchange', 'exchanged', 'pre_completion', 'completed', 'post_completion'];
 
 /** The short chip on a task row when the API did not send one. */
-/** A chip in Title Case: the kind's label, or its key in words ("note_actions" → "Note Actions"), never a raw key. */
-export const chipLabel = (kind: string): string => (kind === 'auto_clear' ? 'Checked Clear' : (KIND_LABEL[kind] ?? pretty(kind.split(':')[0]).replace(/\b\w/g, (c) => c.toUpperCase())).split(' — ')[0]);
+export const chipLabel = (kind: string): Pill => (kind === 'issue' ? 'Resolve Issue' : kind.startsWith('escalation') ? 'Escalation' : kind === 'bank_details' ? 'Verify Details' : kind === 'requisition' ? 'Answer Requisition' : kind.startsWith('note_actions') ? 'Apply Note' : kind.startsWith('proposal') ? 'Client Update' : kind === 'step' ? 'Record Outcome' : 'Document Sign-Off');
 /**
  * Approvable from the row: anything the system sends or does from a standard template or a fixed action
  * (acknowledgements, updates, requests, chases, forms, the ID check, the signing pack, a search order).
  * Not what needs reading first: a document that arrived, or words a model wrote (enquiries, survey advice).
  */
 const NEEDS_READING = new Set(['proposal:enquiry_draft', 'proposal:survey_advice']);
+/** A proposal that is an email: its row reads Preview and Send. */
+export const sendsMessage = (kind: string | null | undefined): boolean => ['proposal:chase', 'proposal:client_update', 'proposal:counterparty_update', 'proposal:acknowledgement'].includes(kind ?? '');
 export const quickApprovable = (kind: string | null | undefined): boolean => !!kind && ((kind.startsWith('proposal:') && !NEEDS_READING.has(kind)) || kind === 'note_actions:ack');
 
 export const KIND_LABEL: Record<string, string> = {
@@ -387,7 +390,7 @@ export const KIND_LABEL: Record<string, string> = {
   enquiry: 'Enquiry Reply',
   mortgage: 'Mortgage Offer',
   title: 'Title Register',
-  id_check: 'ID / AML',
+  id_check: 'ID/AML',
   report_on_title: 'Report On Title: Approve Draft',
   contract: 'Contract: Approve For Signature',
   escalation: 'Escalation',
@@ -412,18 +415,18 @@ export interface PaymentRow { eventId: string; payeeKind: string; bankDetailsId:
 /** Kind-specific wording where the generic label would mislead. */
 export const OPTION_LABEL_BY_KIND: Record<string, Record<string, string>> = {
   proposal: { approve: 'Approve', reject: 'Decline' },
-  proof_of_funds: { approve: 'Sign Off — Source Of Funds Verified', request_further: 'Query The Client (Re-Opens The Form With The Queries)' },
-  management_pack: { request_further: 'Ask The Managing Agent For More' },
-  contract: { approve: 'Approve The Contract', request_further: 'Send Points To The Other Side' },
+  proof_of_funds: { approve: 'Sign Off: Source Of Funds Verified', request_further: 'Query The Client (Re-Opens The Form With The Queries)' },
+  management_pack: { request_further: 'Ask Managing Agent For More' },
+  contract: { approve: 'Approve Contract', request_further: 'Send Points To The Other Side' },
   // What "ask for more" means on each kind of review.
-  id_check: { request_further: 'Ask The Client For More Information' },
-  search: { request_further: 'Raise An Enquiry Or Further Search' },
-  mortgage: { request_further: 'Ask The Lender' },
-  title: { request_further: 'Raise An Enquiry On The Title' },
-  enquiry: { request_further: 'Raise A Further Enquiry' },
-  lease: { request_further: 'Raise An Enquiry On The Lease' },
+  id_check: { request_further: 'Ask Client For More Information' },
+  search: { request_further: 'Raise Enquiry Or Further Search' },
+  mortgage: { request_further: 'Ask Lender' },
+  title: { request_further: 'Raise Enquiry On The Title' },
+  enquiry: { request_further: 'Raise Further Enquiry' },
+  lease: { request_further: 'Raise Enquiry On The Lease' },
   // Nothing on a decision is "rejected": a draft goes back for redraft, a bank-details check fails, a note's reading is discarded.
-  report_on_title: { approve: 'Approve — Send To The Client', reject: 'Send Back For Redraft' },
+  report_on_title: { approve: 'Approve: Send To The Client', reject: 'Send Back For Redraft' },
   bank_details: { reject: 'Could Not Verify' },
   note_actions: { approve: 'Approve', reject: 'Decline' },
 };
@@ -438,10 +441,10 @@ export const OPTION_HELP: Record<string, string> = {
   indemnity: 'Records that the risk is covered by an indemnity policy rather than resolved.',
 };
 export const OPTION_LABEL: Record<string, string> = {
-  approve: 'Approve — Proceed As Standard',
+  approve: 'Approve: Proceed As Standard',
   refer_to_client: 'Refer To Client',
   request_further: 'Request Further Search / Enquiry',
-  escalate: 'Escalate To Senior',
+  escalate: 'Escalate',
   reject: 'Reject',
   verify: 'Verified Out-Of-Band',
   indemnity: 'Cover With An Indemnity Policy',
@@ -534,7 +537,7 @@ export const stageLabel = (stage: string, profile?: ProfileView | null): string 
 export const LIFECYCLE_LABEL: Record<string, string> = { instructed: 'Instructed', pre_exchange: 'Pre-Exchange', ready_to_exchange: 'Ready To Exchange', exchanged: 'Exchanged', pre_completion: 'Pre-Completion', investigating: 'Investigating', ready_to_complete: 'Ready To Complete', completed: 'Completed', post_completion: 'Post-Completion', closed: 'Closed', aborted: 'Aborted' };
 export const STAGE_LABEL: Record<string, string> = { instruction: 'Instruction', pre_contract: 'Pre-Contract', contract_review: 'Contract Review', pre_exchange: 'Pre-Exchange', exchanged: 'Exchanged', pre_completion: 'Pre-Completion', completed: 'Completed', post_completion: 'Post-Completion' };
 export const ago = (iso: string | null | undefined) => {
-  if (!iso) return '—';
+  if (!iso) return '-';
   const ms = Date.now() - new Date(iso).getTime();
   const m = Math.floor(ms / 60_000);
   if (m < 1) return 'just now';
@@ -544,8 +547,8 @@ export const ago = (iso: string | null | undefined) => {
   return `${Math.floor(h / 24)}d`;
 };
 export const actorKind = (a: string) => (a === 'system' || a === 'ai' || a === 'external' ? a : 'person');
-export const fmtWhen = (iso: string | null | undefined) => (iso ? new Date(iso).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '—');
-export const fmtDay = (iso: string | null | undefined) => (iso ? new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : '—');
+export const fmtWhen = (iso: string | null | undefined) => (iso ? new Date(iso).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '-');
+export const fmtDay = (iso: string | null | undefined) => (iso ? new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : '-');
 
 /** How a binding contract ended (the engine's END_GROUNDS): asked whenever a case is closed after exchange. */
 export const HOW_CONTRACT_ENDED: Array<[string, string]> = [

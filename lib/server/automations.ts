@@ -222,7 +222,7 @@ export async function executeSteps(
     try {
       if (step.type === 'CREATE_MATTER') {
         if (matterId) {
-          results.push({ type: step.type, ok: true, detail: 'A case is already linked — skipped.' });
+          results.push({ type: step.type, ok: true, detail: 'A case is already linked. Skipped.' });
           continue;
         }
         const prop = await proposeMatter({ userId: user.userId, tenantId: user.tenantId, threadDigest: threadText || ctx.subject || '' });
@@ -317,7 +317,7 @@ export async function executeSteps(
               actionType: 'AUTO_REPLY_SENT', actionStatus: 'SUCCESS',
               payload: { automationId: opts.automationId, draftId: d.id, scheduledSendId: sched.id, scheduledAt: sched.scheduledAt, scheduled: true, recipients: opts.recipients },
             }).catch(() => {});
-            results.push({ type: step.type, ok: true, detail: 'Auto-reply scheduled (on the send delay — cancellable)' });
+            results.push({ type: step.type, ok: true, detail: 'Auto-reply scheduled (on the send delay, cancellable)' });
           } else {
             await writeAudit({
               tenantId: user.tenantId, matterId: opts.matterIdForAudit, actorUserId: user.userId,
@@ -365,7 +365,7 @@ export async function executeSteps(
         results.push({ type: step.type, ok: true, detail: `Tagged in Outlook: ${label}` });
       } else if ((step.type as string) === 'APPEND_TRACKER') {
         // Retired: the Excel tracker was removed. Old recipes that still carry the step skip it.
-        results.push({ type: step.type, ok: true, detail: 'Skipped — the Excel tracker step has been retired' });
+        results.push({ type: step.type, ok: true, detail: 'Skipped: the Excel tracker step has been retired' });
       } else if (step.type === 'ASSIGN') {
         if (!matterId) throw new Error('no case to assign');
         const uid = step.config.assigneeUserId;

@@ -11,7 +11,7 @@ import { initialState } from '../../../lib/server/engine/types';
 
 test('templates render deterministically and report missing required vars', () => {
   const r = render(CLIENT_UPDATES.search_back_all_clear, { firstName: 'Ann', property: '1 Test St', searchName: 'local authority search (CON29)', firmName: 'Firm LLP', transaction: 'purchase' });
-  assert.equal(r.subject, 'Your purchase of 1 Test St — search received');
+  assert.equal(r.subject, 'Your purchase of 1 Test St: search received');
   assert.match(r.body, /^Hello Ann,/);
   assert.deepEqual(r.missing, []);
   const c = render(CHASES.chase_enquiry_reply, { address: '1 Test St' });
@@ -153,7 +153,7 @@ test('acknowledgements: the other side is emailed at once from the fee-earner ma
   const r = await chaser.sendAcknowledgement({ tenantId: 't1', matterId: 'm1', recipientRole: 'seller_solicitor', what: 'your replies to our enquiries', forEventType: 'enquiry_reply_received' });
   assert.equal(r?.messageId, 'gm-1', 'sent, never drafted, whatever the chase mode');
   assert.equal(f.sentEmail[0].to, 'other@side.law');
-  assert.match(f.sentEmail[0].subject, /received, thank you/);
+  assert.match(f.sentEmail[0].subject, /receipt acknowledged/);
   assert.equal(f.logs.at(-1)?.template, 'ack_counterparty');
   const c = await chaser.sendAcknowledgement({ tenantId: 't1', matterId: 'm1', recipientRole: 'client', what: 'the survey report', forEventType: 'survey_received' });
   assert.equal(c?.channel, 'whatsapp');
@@ -168,14 +168,14 @@ test('party notices: the estate agent is told we chased, from the fee-earner mai
   const r = await new ProductionChaser(f.deps).sendPartyNotice({ tenantId: 't1', matterId: 'm1', recipientRole: 'estate_agent', template: 'chase_update_agent', context: { waitingOn: "the seller's solicitor", waitingFor: 'replies to enquiries', nextChase: 'Friday 2 October' } });
   assert.equal(r?.messageId, 'gm-1');
   assert.equal(f.sentEmail[0].to, 'sam@agents.co.uk');
-  assert.match(f.sentEmail[0].subject, /chased today/);
+  assert.match(f.sentEmail[0].subject, /progress update/);
   assert.equal(f.logs.at(-1)?.template, 'chase_update_agent');
   assert.equal(await new ProductionChaser(fakeDeps().deps).sendPartyNotice({ tenantId: 't1', matterId: 'm1', recipientRole: 'estate_agent', template: 'chase_update_agent', context: {} }), null);
 });
 
 test('client Q&A: FAQ questions are answered (validated rephrase or verbatim); everything else is routed to a person with a holding reply', async () => {
   const f = fakeDeps();
-  const qa = new ClientQaService(f.deps, new FakeLlm(() => ({ reply: 'Exchange is the moment the purchase becomes legally binding for both sides — before it either party can still walk away, after it everyone is committed to the completion date.' })), { model: 'fake' });
+  const qa = new ClientQaService(f.deps, new FakeLlm(() => ({ reply: 'Exchange is the moment the purchase becomes legally binding for both sides: before it either party can still walk away, after it everyone is committed to the completion date.' })), { model: 'fake' });
   const a = await qa.handleInbound({ fromAddress: '447700900123', channel: 'whatsapp', text: 'What does exchange mean?' });
   assert.equal(a?.verdict, 'ANSWERED');
   assert.equal(a?.faqId, 'what_is_exchange');
@@ -188,7 +188,7 @@ test('client Q&A: FAQ questions are answered (validated rephrase or verbatim); e
 
   const c = await qa.handleInbound({ fromAddress: '447700900123', channel: 'whatsapp', text: 'Should I pull out because of the flood risk on my search?' });
   assert.equal(c?.verdict, 'ROUTED_TO_HUMAN');
-  assert.match(c!.reply, /Jo Bloggs will come back to you personally/);
+  assert.match(c!.reply, /Jo Bloggs, who will contact you directly/);
   assert.equal(f.routed.length, 1);
   assert.ok(f.logs.some((l) => l.direction === 'IN' && l.status === 'ROUTED_TO_HUMAN'));
 

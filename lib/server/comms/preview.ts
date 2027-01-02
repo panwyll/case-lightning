@@ -21,7 +21,7 @@ export async function previewProposal(tenantId: string, matterId: string, action
   const chaser = new ProductionChaser(deps);
   const str = (k: string): string | null => (typeof detail[k] === 'string' ? (detail[k] as string) : null);
   if (action === 'client_update' && detail.kind === 'id_check_request') {
-    return { kind: 'action', title: `Ask ${providerName(str('provider'))} to run the ID / AML check${str('label') ? ` for ${str('label')}` : ''}`, lines: ['The provider sends the client their link; the result comes back to the case.', 'The check costs the firm a fee.'] };
+    return { kind: 'action', title: `Ask ${providerName(str('provider'))} to run the ID/AML check${str('label') ? ` for ${str('label')}` : ''}`, lines: [`The provider sends ${str('label') || 'the client'} their link; the result comes back to the case.`, 'The check costs the firm a fee.'] };
   }
   if (action === 'client_update' && detail.kind === 'signing_pack') {
     const docs = Array.isArray(detail.documents) ? (detail.documents as string[]) : [];
@@ -38,7 +38,7 @@ export async function previewProposal(tenantId: string, matterId: string, action
   const ed = detail.edited as { subject?: string; body?: string } | undefined;
   if (action === 'client_update' && ed?.body) return { kind: 'message', to: 'The client', address: null, channel: 'email', subject: ed.subject ?? '', body: ed.body };
   if (action === 'chase' && detail.kind === 'party_message') {
-    const to: Record<string, string> = { seller_solicitor: "The other side's solicitor", estate_agent: 'The estate agent', lender: 'The lender', family: "The client's family" };
+    const to: Record<string, string> = { seller_solicitor: "The other side's solicitor", estate_agent: 'The estate agent', lender: 'The lender', broker: 'The mortgage broker', family: "The client's family" };
     return { kind: 'message', to: to[str('recipientRole') ?? ''] ?? 'The other party', address: null, channel: 'email', subject: str('subject') ?? '', body: str('body') ?? '' };
   }
   if (action === 'client_update' && str('template')) {
@@ -68,7 +68,7 @@ export async function previewProposal(tenantId: string, matterId: string, action
     return { kind: 'message', to: str('to') === 'estate_agent' ? 'The estate agent' : "The other side's solicitor", address: null, channel: 'email', subject: str('subject') ?? '', body: str('body') ?? '' };
   }
   if (action === 'enquiry_draft') {
-    return { kind: 'action', title: "Raise this enquiry with the seller's solicitor", lines: [str('subject') ?? ''].filter(Boolean) };
+    return { kind: 'action', title: "Enquiry to seller's solicitor", lines: [str('subject') ?? ''].filter(Boolean) };
   }
   void CLIENT_UPDATES;
   return null;

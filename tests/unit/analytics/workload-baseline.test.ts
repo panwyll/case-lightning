@@ -11,7 +11,7 @@ test('the written text stops at the sign-off, the signature, the disclaimer and 
   assert.equal(writtenText(body), 'Hi Sam,\n\nCould you send the TA6 please? We need it to issue the contract.\n\nKind regards,');
   assert.equal(writtenText('Thanks, received.\n\nOn Tue, 3 Sep 2026 at 10:01, Sam wrote:\n> the forms'), 'Thanks, received.');
   assert.equal(writtenText('Noted.\nFrom: Sam <s@x.com>\nSent: today'), 'Noted.');
-  assert.equal(wordCount('Could you send the TA6 — £250,000?'), 6);
+  assert.equal(wordCount('Could you send the TA6: £250,000?'), 6);
   assert.equal(wordCount(''), 0);
 });
 

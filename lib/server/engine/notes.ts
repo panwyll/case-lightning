@@ -16,6 +16,7 @@
  * The extractor itself is a port. Without a model key the deterministic reader below
  * still catches the unambiguous phrasings, so the feature degrades to "less", not "wrong".
  */
+import type { Pill } from '@/lib/pills';
 import { CLIENT_DECISION_OUTCOMES, CLIENT_DECISION_SUBJECTS, AVAILABILITY_PARTIES, WAIT_KEYS, FIRM_ACTS, FIRM_ACT_LABEL, type FirmAct, type WaitKey, type AvailabilityParty, type ClientDecisionSubject, type NoteAction, type NoteActionKind, type NoteCommand, type NoteKind, type NoteSender, type SenderRelation } from './types';
 import { ISSUE_RESOLUTIONS, RESOLUTION_LABEL } from './issues';
 import { ISSUE_KIND_SPEC, type IssueGate, type IssueKind } from './issues';
@@ -60,10 +61,14 @@ export const RELATION_LABEL: Record<SenderRelation, string> = {
   client: 'the client',
   agent: 'the estate agent',
   other_side: "the other side",
-  lender: 'the lender or broker',
+  lender: 'the lender',
+  broker: 'the mortgage broker',
   colleague: 'a colleague',
   unknown: 'someone the case does not know',
 };
+
+/** The client speaking of themselves ("we no longer want to go ahead"), not reporting what somebody else is doing. */
+const ownDoubts = (quote: string): boolean => /\b(i|we)\b/i.test(quote) && !/\b(vendors?|sellers?|buyers?|purchasers?|chain|they|gazump\w*)\b/i.test(quote);
 
 /**
  * What the sender is allowed to put in front of a person. Only the client can make a
@@ -98,13 +103,17 @@ export function senderPolicy(source: NoteSource | undefined, action: NoteAction)
   }
   // Who is away is who wrote in: the party comes from the sender, and a stranger's plans are not the case's.
   if (action.command?.type === 'record_availability') {
-    const party: AvailabilityParty | null = relation === 'client' ? 'client' : relation === 'other_side' ? 'seller_side' : relation === 'agent' ? 'agent' : relation === 'lender' ? 'lender' : null;
+    const party: AvailabilityParty | null = relation === 'client' ? 'client' : relation === 'other_side' ? 'seller_side' : relation === 'agent' ? 'agent' : relation === 'lender' ? 'lender' : relation === 'broker' ? 'broker' : null;
     if (!party) return [{ ...action, kind: 'information', command: null, summary: `${action.summary} (from ${RELATION_LABEL[relation]}; not recorded)` }];
     return [{ ...action, summary: action.summary.replace(/^The client/, party === 'client' ? 'The client' : AVAILABILITY_PARTY_LABEL[party].replace(/^the /, 'The ')), command: { ...action.command, party } }];
   }
   // The lender or broker reporting a problem with the offer: the confirmation goes back to them, and the client hears.
-  if (action.command?.type === 'raise_issue' && action.command.kind === 'mortgage_at_risk' && relation === 'lender') {
-    return [{ ...action, command: { ...action.command, detail: `Reported by the lender or broker. ${action.command.detail ?? ''}`.trim() } }];
+  if (action.command?.type === 'raise_issue' && action.command.kind === 'mortgage_at_risk' && (relation === 'lender' || relation === 'broker')) {
+    return [{ ...action, command: { ...action.command, detail: `Reported by the ${relation}. ${action.command.detail ?? ''}`.trim() } }];
+  }
+  // The client's own doubts are not the other side pulling out: they are ours to talk through, and told to nobody else.
+  if (action.command?.type === 'raise_issue' && action.command.kind === 'transaction_at_risk' && relation === 'client' && ownDoubts(action.quote)) {
+    return [{ ...action, summary: 'Our client may not go ahead', command: { ...action.command, event: 'sc:client_having_doubts', detail: 'Said in an email from our client. What they tell us is confidential: nothing goes to the other side or the agent about it.' } }];
   }
   // What the firm has done is the firm's to say: its own email (sent by the fee earner, or a colleague's) is the record; anyone else's word is context.
   if (action.command?.type === 'record_firm_act' && relation !== 'colleague') {
@@ -115,7 +124,7 @@ export function senderPolicy(source: NoteSource | undefined, action: NoteAction)
     return [{ ...action, kind: 'information', command: null, summary: `${action.summary} (said by ${RELATION_LABEL[relation]}; confirm with the other side's solicitor)` }];
   }
   // Only the client or the lender marks the offer gone; anyone else saying so is a problem to raise, not a fact to record.
-  if (action.command?.type === 'record_mortgage_withdrawn' && relation !== 'client' && relation !== 'lender' && relation !== 'colleague') {
+  if (action.command?.type === 'record_mortgage_withdrawn' && relation !== 'client' && relation !== 'lender' && relation !== 'broker' && relation !== 'colleague') {
     return [{ ...action, kind: 'information', command: null, summary: `${action.summary} (said by ${RELATION_LABEL[relation]}; confirm with the lender or broker first)` }];
   }
   // Only the client reports their own progress or asks for their own forms again; anyone else's word is context for the reply.
@@ -273,7 +282,7 @@ export function issueConsequence(kind: string): string | null {
 }
 
 export const pounds = (pennies: number): string => `£${(pennies / 100).toLocaleString('en-GB', { maximumFractionDigits: 0 })}`;
-export const AVAILABILITY_PARTY_LABEL: Record<AvailabilityParty, string> = { client: 'the client', seller_side: "the seller's side", agent: 'the estate agent', lender: 'the lender or broker' };
+export const AVAILABILITY_PARTY_LABEL: Record<AvailabilityParty, string> = { client: 'the client', seller_side: "the seller's side", agent: 'the estate agent', lender: 'the lender', broker: 'the mortgage broker' };
 
 const DECISION_SHORT: Record<string, string> = {
   'physical_condition:satisfied': 'satisfied with the property',
@@ -298,22 +307,22 @@ const dayShort = (iso: string) => new Date(`${iso}T00:00:00Z`).toLocaleDateStrin
 export function commandTitle(c: NoteCommand): string {
   switch (c.type) {
     case 'client_decision_recorded': return `Client decision: ${decisionShort(c.subject, c.decision)}`;
-    case 'confirm_with_client': return `Confirm with the client: ${decisionShort(c.subject, c.decision)}`;
+    case 'confirm_with_client': return `Confirm with client: ${decisionShort(c.subject, c.decision)}`;
     case 'set_target_dates': return `Target dates: ${[c.targetExchangeDate ? `exchange ${dayShort(c.targetExchangeDate)}` : null, c.targetCompletionDate ? `completion ${dayShort(c.targetCompletionDate)}` : null].filter(Boolean).join(', ')}`;
     case 'record_price_change': return c.toPennies ? `Price change: ${pounds(c.toPennies)}` : `Price reduction: ${pounds(c.reductionPennies ?? 0)}`;
     case 'resolve_issue': return `Close: ${ISSUE_KIND_SPEC[c.kind]?.label ?? c.kind.replace(/_/g, ' ')}`;
-    case 'request_from_seller': return `Ask the seller: ${c.about.trim().slice(0, 80) || 'as the client instructed'}`;
-    case 'send_file_copy': return `Send the client a copy: ${c.what.trim().slice(0, 80)}`;
-    case 'set_file_delivery': return c.mode === 'attachments' ? 'Client asks for files as attachments instead of a secure link' : 'Client is happy with secure links for files';
-    case 'record_chain_consent': return c.given ? 'Client says we may tell the other side about their own sale or purchase' : 'Client asks us not to share their own sale or purchase';
+    case 'request_from_seller': return `Request from seller: ${c.about.trim().slice(0, 80) || 'as the client instructed'}`;
+    case 'send_file_copy': return `Send copy to client: ${c.what.trim().slice(0, 80)}`;
+    case 'set_file_delivery': return c.mode === 'attachments' ? 'File delivery: attachments' : 'File delivery: secure links';
+    case 'record_chain_consent': return c.given ? 'Chain disclosure: agreed by client' : 'Chain disclosure: refused by client';
     case 'record_availability': return `${AVAILABILITY_PARTY_LABEL[c.party].replace(/^the /, '').replace(/^./, (x) => x.toUpperCase())} away ${dayShort(c.from)} to ${dayShort(c.until)}`;
-    case 'record_survey_plan': return c.plan === 'none' ? 'No survey: the client\'s choice' : `Survey booked${c.date ? ` for ${dayShort(c.date)}` : ''}`;
+    case 'record_survey_plan': return c.plan === 'none' ? 'Survey declined by client' : `Survey booked${c.date ? ` for ${dayShort(c.date)}` : ''}`;
     case 'raise_issue': return `Issue: ${ISSUE_KIND_SPEC[c.kind]?.label ?? c.kind.replace(/_/g, ' ')}`;
-    case 'record_client_progress': return `The client says ${WAIT_LABEL[c.waitKey].replace(/^your /, 'their ')} is done or on its way`;
-    case 'record_mortgage_withdrawn': return 'Mark the mortgage offer withdrawn';
+    case 'record_client_progress': return `Client update: ${WAIT_LABEL[c.waitKey].replace(/^(?:your|the) /, '')}`;
+    case 'record_mortgage_withdrawn': return 'Record mortgage offer withdrawn';
     case 'record_exchange': return `Record exchange${c.completionDate ? `, completion ${dayShort(c.completionDate)}` : ''}`;
     case 'record_completion': return 'Record completion';
-    case 'resend_to_client': return `Send the client ${WAIT_LABEL[c.waitKey].replace(/^your /, 'their ')} again`;
+    case 'resend_to_client': return `Resend to client: ${WAIT_LABEL[c.waitKey].replace(/^(?:your|the) /, '')}`;
     case 'record_firm_act': return `Record: ${FIRM_ACT_LABEL[c.act]}${c.detail && c.act === 'searches_ordered' ? ` (${c.detail})` : ''}`;
   }
 }
@@ -331,13 +340,12 @@ export function nothingToActSummary(text: string, from?: NoteSender | null): str
 export function acknowledgementSummary(text: string, from?: NoteSender | null): string {
   const who = from ? `${from.name || from.address} (${RELATION_LABEL[from.relation]})` : 'someone';
   const first = text.split(/\n/).map((l) => l.trim()).filter(Boolean).slice(0, 2).join(' ').slice(0, 200);
-  return [`An acknowledgement from ${who}: “${first}”. Read against the conversation, nothing in it needs a reply or changes the case.`, '', 'Approve to confirm no reply is needed. Reject if it does, and say what.'].join('\n');
+  return `${who} wrote “${first}” No reply needed.`;
 }
-/** Whose email it is, for the task: "the client's", "Jo Smith's". */
+/** Who an email is from, for the task's title: "client", "Jo Smith". */
 const whose = (from?: NoteSender | null): string => {
-  if (from?.relation && from.relation !== 'unknown' && from.relation !== 'colleague') return RELATION_LABEL[from.relation].replace(/^the lender or broker$/, 'the lender').replace(/$/, "'s");
-  const n = from?.name || from?.address || 'the sender';
-  return `${n}'s`;
+  if (from?.relation && from.relation !== 'unknown' && from.relation !== 'colleague') return RELATION_LABEL[from.relation].replace(/^the /, '');
+  return from?.name || from?.address || 'sender';
 };
 /** An email whose only job is an answer: the reply drafted from the case is the task. */
 export function replyOnlySummary(text: string, from?: NoteSender | null): string {
@@ -362,31 +370,31 @@ export function replyTitle(from?: NoteSender | null, actions: Array<{ kind: stri
   // A problem is named as the problem (the reply is one part of dealing with it, not the whole).
   if (issue) return `${issue.type === 'raise_issue' ? issue.title : 'Mortgage offer withdrawn'}${more(cmds.length)}`;
   const file = cmds.find((c) => c.type === 'send_file_copy');
-  if (file && file.type === 'send_file_copy') return `Reply to ${who} request for ${their(file.what)}${more(cmds.length)}`;
+  if (file && file.type === 'send_file_copy') return `Reply to ${who}: copy of ${file.what.trim().replace(/^(?:my|our|the|a copy of(?: the| my)?)\s+/i, '')}${more(cmds.length)}`;
   const resend = cmds.find((c) => c.type === 'resend_to_client');
-  if (resend && resend.type === 'resend_to_client') return `Reply to ${who} request for ${WAIT_LABEL[resend.waitKey].replace(/^your /, 'their ')} again${more(cmds.length)}`;
+  if (resend && resend.type === 'resend_to_client') return `Reply to ${who}: resend ${WAIT_LABEL[resend.waitKey].replace(/^(?:your|the) /, '')}${more(cmds.length)}`;
   const progress = cmds.find((c) => c.type === 'record_client_progress');
-  if (progress && progress.type === 'record_client_progress') return `Reply to ${who} update on ${WAIT_LABEL[progress.waitKey].replace(/^your /, 'their ')}${more(cmds.length)}`;
-  if (cmds.length) return `Reply to ${who} email: ${commandTitle(cmds[0]).replace(/^./, (x) => x.toLowerCase())}${more(cmds.length)}`;
-  if (actions.some((a) => STATUS_ASK.test(a.quote) || /\bstatus update|general update|progress update|where things stand\b/i.test(a.summary))) return `Reply to ${who} request for a status update`;
+  if (progress && progress.type === 'record_client_progress') return `Reply to ${who}: ${WAIT_LABEL[progress.waitKey].replace(/^(?:your|the) /, '')}${more(cmds.length)}`;
+  if (cmds.length) return `Reply to ${who}: ${commandTitle(cmds[0]).replace(/^[A-Z](?![A-Z])/, (x) => x.toLowerCase())}${more(cmds.length)}`;
+  if (actions.some((a) => STATUS_ASK.test(a.quote) || /\bstatus update|general update|progress update|where things stand\b/i.test(a.summary))) return `Reply to ${who}: status update`;
   const q = actions.find((a) => a.kind === 'question');
-  if (q) { const t = q.quote.replace(/\s+/g, ' ').trim(); return `Answer ${who} question: “${t.length > 70 ? `${t.slice(0, 68)}…` : t}”`; }
-  return `Reply to ${who} email`;
+  if (q) { const t = q.quote.replace(/\s+/g, ' ').trim(); return `Reply to ${who}: “${t.length > 70 ? `${t.slice(0, 68)}…` : t}”`; }
+  return `Reply to ${who}`;
 }
 /** An acknowledgement's task: confirm nobody needs to reply. */
 export function acknowledgementTitle(from?: NoteSender | null, text = ''): string {
   const words = text.split(/\n/).map((l) => l.trim()).filter(Boolean).join(' ').replace(/\s+/g, ' ').slice(0, 90);
-  return `Confirm no reply is needed to ${whose(from)} acknowledgement${words ? `: “${words}”` : ''}`;
+  return `Dismiss acknowledgement from ${whose(from)}${words ? `: “${words}”` : ''}`;
 }
 /** A read-and-reply task: what the person does with an email nothing was proposed from. */
 export function nothingToActTitle(from?: NoteSender | null): string {
-  return `Read and reply to ${whose(from)} email`;
+  return `Review email from ${whose(from)}`;
 }
 /** The chip on an email's task: whose email it is. */
-export function emailChip(from?: NoteSender | null): string {
+export function emailChip(from?: NoteSender | null): Pill {
   const r = from?.relation ?? 'unknown';
   if (from?.sent) return 'Sent Email';
-  return r === 'client' ? 'Client Email' : r === 'agent' ? 'Agent Email' : r === 'other_side' ? "Other Side's Email" : r === 'lender' ? 'Lender Email' : r === 'colleague' ? 'Colleague Email' : 'Unknown Sender Email';
+  return r === 'client' ? 'Client Email' : r === 'agent' ? 'Agent Email' : r === 'other_side' ? 'Solicitor Email' : r === 'lender' ? 'Lender Email' : r === 'broker' ? 'Broker Email' : r === 'colleague' ? 'Colleague Email' : 'Unknown Sender Email';
 }
 
 /** The title of a note's task: its first proposed line, and how many more. */
@@ -511,7 +519,7 @@ export function validateNoteActions(text: string, drafts: NoteActionDraft[], sou
 export const WAIT_LABEL: Record<WaitKey, string> = {
   tax_answers: 'your answers to the tax questions',
   terms: 'your agreement to our terms',
-  seller_discharge: "the seller's discharge", retention_release: "the lender's retention", id_check: 'your ID check', search: 'the searches', enquiry: 'replies to our enquiries', funds: 'the completion money', registration: 'the registration', proof_of_funds: 'your proof of funds', management_pack: 'the management pack', property_forms: 'your property forms', redemption: 'the redemption statement', lender_consent: "the lender's consent", discharge: 'the mortgage discharge', contract_pack: 'the contract pack', transfer_deed: 'the signed transfer', signed_documents: 'your signed documents', mortgage_offer: 'your mortgage offer', survey: 'your survey', deposit: 'your deposit', client_decision: 'your decision', insurance: 'your buildings insurance',
+  seller_discharge: "the seller's discharge", retention_release: "the lender's retention", id_check: 'your ID check', search: 'the searches', enquiry: 'replies to our enquiries', funds: 'the completion money', registration: 'the registration', proof_of_funds: 'your proof of funds', management_pack: 'the management pack', property_forms: 'your property forms', redemption: 'the redemption statement', lender_consent: "the lender's consent", discharge: 'the mortgage discharge', contract_pack: 'the contract pack', transfer_deed: 'the dated transfer', completion_information: 'the completion questions', signed_documents: 'your signed documents', mortgage_offer: 'your mortgage offer', survey: 'your survey', deposit: 'your deposit', client_decision: 'your decision', insurance: 'your buildings insurance',
 };
 /** What the client is sent and can ask for again: the request goes with its links and forms. */
 export const RESENDABLE: WaitKey[] = ['id_check', 'proof_of_funds', 'property_forms', 'signed_documents', 'funds', 'deposit', 'client_decision', 'insurance'];
@@ -615,10 +623,10 @@ export function summariseNoteActions(input: { kind: NoteKind; text: string; acti
   const L: string[] = [];
   const who = input.from ? `${input.from.name || input.from.address} (${RELATION_LABEL[input.from.relation]})` : 'someone';
   const source = input.kind === 'call' ? 'A call' : input.kind === 'dictated' ? 'A dictated note' : input.kind === 'meeting' ? 'A meeting note' : input.kind === 'email' ? (input.from?.sent ? `An email ${input.from.name || input.from.address} sent` : `An email from ${who}`) : 'A note';
-  L.push(`${source} on this matter appears to record ${input.actions.length} thing${input.actions.length === 1 ? '' : 's'} the case should know about. Nothing has been applied — approve to apply, or reject with a reason.`);
+  L.push(`${source} on this matter appears to record ${input.actions.length} thing${input.actions.length === 1 ? '' : 's'} the case should know about. Nothing has been applied. Approve to apply, or reject with a reason.`);
   L.push('');
   for (const a of input.actions) {
-    const effect = !a.command ? 'For information only — nothing to record.' : `${effectText(a.command)}.`;
+    const effect = !a.command ? 'For information only. Nothing to record.' : `${effectText(a.command)}.`;
     L.push(`${a.id}. ${a.summary}`);
     L.push(`    “${a.quote}”`);
     L.push(`    ${effect}`);
@@ -731,7 +739,7 @@ const RULES: Rule[] = [
   },
   {
     // "the vendor has pulled out", "the chain has collapsed" — critical, and confirmed with the solicitors, never acted on.
-    test: /\b(pull(ed|ing|s)? out|fallen through|fall(s|ing)? through|chain (has |is )?(collapsed|broken|gone)|gazump\w*|no longer (want\w*|wish\w*|able) to (proceed|buy|sell|go ahead)|not (going|proceeding) ahead|(vendor|seller|buyer|purchaser)s? (has |have |is |are )?(withdrawn|withdrawing))\b/i,
+    test: /\b(pull(ed|ing|s)? out|fallen through|fall(s|ing)? through|chain (has |is )?(collapsed|broken|gone)|gazump\w*|no longer (want\w*|wish\w*|able) to (proceed|buy|sell|go ahead)|not (going|proceeding) ahead|(vendor|seller|buyer|purchaser)s? (has |have |is |are )?(withdrawn|withdrawing)|second thoughts|back(ing)? out|not sure (about|if|whether) (i |we )?(want to |still want to |should )?(go|going|proceed|proceeding|buy|buying|sell|selling))\b/i,
     build: (sentence) => ({
       kind: 'issue',
       summary: 'The transaction may be falling through',
@@ -981,7 +989,7 @@ export class DeterministicNoteReader {
         // The offer gone: besides the issue, the case itself is marked (the mortgage step reopens and holds exchange).
         if (EXCHANGED.test(t) && !NOT_YET.test(t)) out.push({ kind: 'progress', summary: 'Contracts are exchanged', quote: t, confidence: 0.8, command: { type: 'record_exchange', completionDate: isoDateIn(t) } });
         if (COMPLETED.test(t) && !NOT_YET.test(t)) out.push({ kind: 'progress', summary: 'Completion has taken place', quote: t, confidence: 0.8, command: { type: 'record_completion' } });
-        if (OFFER_WITHDRAWN.test(t)) out.push({ kind: 'issue', summary: 'Mark the mortgage offer withdrawn', quote: t, confidence: 0.8, command: { type: 'record_mortgage_withdrawn', reason: t.slice(0, 300) } });
+        if (OFFER_WITHDRAWN.test(t)) out.push({ kind: 'issue', summary: 'Record mortgage offer withdrawn', quote: t, confidence: 0.8, command: { type: 'record_mortgage_withdrawn', reason: t.slice(0, 300) } });
         // The firm's own email saying it has done one of its own steps (in its case system, or by this email).
         if (input.from?.relation === 'colleague') for (const d of firmActsIn(t, input.sent)) if (!out.some((o) => o.command?.type === 'record_firm_act' && o.command.act === (d.command as { act: FirmAct }).act)) out.push(d);
         const wait = waitIn(t, input.waits ?? []);

@@ -3,8 +3,9 @@
  * the fee-earner's Graph mailbox, and routing to a person via a matter task +
  * notification. Everything is env-gated so the engine falls back to mocks cleanly.
  */
+import { htmlToText, noEmDash } from '../text';
 import { Resend } from 'resend';
-import { realEmail } from '../../contact-email';
+import { isStandInEmail, realEmail } from '../../contact-email';
 import { config, missingFor } from '../config';
 import { query, queryOne } from '../db';
 import { addAttachmentToMessage, createDraftMessage, sendMailTracked } from '../graph';
@@ -15,7 +16,8 @@ import { claudeLlm } from '../engine/llm';
 import { WhatsAppClient } from './whatsapp';
 import { holdForReply, sendUpdateNudge, whatsappFor, windowOpen } from './whatsapp-firm';
 import { resolveCounterparty } from '../engine/counterparty';
-import { ClientQaService, ProductionChaser, ProductionClientComms, type CommsDeps, type MatterContactInfo, type OutboundBase } from './client-comms';
+import { ClientQaService, ProductionChaser, ProductionClientComms, type CommsDeps, type MailAttachment, type MatterContactInfo, type OutboundBase } from './client-comms';
+import { holdOutgoing, placeHeld, statusOf, type HeldRow } from './outbound-hold';
 import { devMailboxOn } from '../dev-mailbox';
 import { sendHow, type SendHow } from './send-how';
 
@@ -54,6 +56,8 @@ export async function contactInfo(tenantId: string, matterId: string): Promise<M
   const other = cp?.email ? { email: cp.email, name: cp.name } : contacts.find((c) => c.role === 'OTHER_SIDE') ?? null;
   const agent = contacts.find((c) => c.role === 'AGENT') ?? null;
   const lender = contacts.find((c) => c.role === 'LENDER') ?? null;
+  const broker = contacts.find((c) => c.role === 'BROKER' && c.email) ?? null;
+  const existingLender = contacts.find((c) => c.role === 'EXISTING_LENDER') ?? null;
   const managing = contacts.find((c) => c.role === 'MANAGING_AGENT') ?? null;
   const family = contacts.find((c) => c.role === 'FAMILY') ?? null;
   // Joint clients are all written to, and all greeted: "Anna and Ben".
@@ -87,10 +91,13 @@ export async function contactInfo(tenantId: string, matterId: string): Promise<M
       ...(other ? { seller_solicitor: { email: other.email, name: other.name } } : {}),
       ...(agent ? { estate_agent: { email: agent.email, name: agent.name } } : {}),
       ...(lender ? { lender: { email: lender.email, name: lender.name } } : {}),
+      ...(broker ? { broker: { email: broker.email, name: broker.name } } : {}),
+      ...(existingLender ? { existing_lender: { email: existingLender.email, name: existingLender.name } } : {}),
       ...(managing ? { managing_agent: { email: managing.email, name: managing.name } } : {}),
       ...(family ? { family: { email: family.email, name: family.name } } : {}),
     },
     completionDate: m.completion_target_date,
+    clientNames: onFile.map((n) => n.trim()).filter(Boolean).join(' and ') || null,
   };
 }
 
@@ -123,9 +130,47 @@ async function outlookDraft(userId: string, to: string[], subject: string, bodyH
   return id;
 }
 
+/** Send from a person's own mailbox: in two minutes (outbound-hold.ts), or now when it cannot wait. */
+export async function sendFromMailbox(userId: string, to: string[], subject: string, bodyHtml: string, attachments: MailAttachment[] = []): Promise<{ messageId: string | null }> {
+  if (!to.length || to.some((a) => isStandInEmail(a))) throw new Error('No email address on file for this contact. Add it to the case contacts, then try again.');
+  const held = await holdOutgoing({ kind: 'mailbox', tenantId: null, fromUser: userId, to, subject, payload: { html: bodyHtml }, attachments });
+  return { messageId: held ?? (await sendMailTracked(userId, to, subject, bodyHtml, attachments)).internetMessageId };
+}
+
+const resendClient = () => (config.resendApiKey && config.resendFromEmail ? new Resend(config.resendApiKey) : null);
+async function viaResend(to: string[], subject: string, text: string, attachments?: MailAttachment[]): Promise<{ messageId: string | null }> {
+  const r = await resendClient()!.emails.send({ from: config.resendFromEmail!, to, subject: noEmDash(subject, ': '), text: noEmDash(text), ...(attachments?.length ? { attachments: attachments.map((a) => ({ filename: a.name, content: a.bytes })) } : {}) });
+  if (r.error) throw new Error(r.error.message);
+  return { messageId: r.data?.id ?? null };
+}
+
+/** A message whose two minutes are up, by the way it was to go. */
+export async function deliverHeld(row: HeldRow): Promise<{ messageId: string | null }> {
+  const files = row.attachment_names.map((a, i) => ({ name: a.name, contentType: a.contentType, bytes: row.attachment_bytes[i] }));
+  const p = row.payload as { html?: string; text?: string; body?: string; template?: string; params?: [string, string] };
+  const to = row.recipients;
+  switch (row.kind) {
+    case 'mailbox':
+      try { return { messageId: (await sendMailTracked(row.from_user!, to, row.subject ?? '', p.html ?? '', files)).internetMessageId }; }
+      catch (err) { if (!resendClient()) throw err; return viaResend(to, row.subject ?? '', htmlToText(p.html), files); }
+    case 'email': return viaResend(to, row.subject ?? '', p.text ?? '', files);
+    case 'whatsapp': {
+      const client = (await whatsappFor(row.tenant_id))?.client;
+      if (!client) throw new Error('WhatsApp is not connected for this firm.');
+      return client.sendText(to[0], p.body ?? '');
+    }
+    case 'whatsapp_nudge': {
+      const r = await sendUpdateNudge(row.tenant_id, to[0], p.params ?? ['there', 'your case']);
+      if (!r) throw new Error('The WhatsApp update template is not approved.');
+      return r;
+    }
+    case 'whatsapp_reply': await holdForReply(row.tenant_id, row.matter_id, to[0], p.body ?? '', p.template ?? null); return { messageId: null };
+  }
+}
+
 export function productionCommsDeps(): CommsDeps {
   const wa = whatsappClient();
-  const resend = config.resendApiKey && config.resendFromEmail ? new Resend(config.resendApiKey) : null;
+  const resend = resendClient();
   // A demo server sends through the stand-in mailbox (dev-mailbox.ts): kept for the Emails sidebar, never delivered.
   const graphOk = missingFor('graph').length === 0 || devMailboxOn();
   return {
@@ -152,18 +197,26 @@ export function productionCommsDeps(): CommsDeps {
       sendText: async (to, body, tenantId) => {
         const client = tenantId ? (await whatsappFor(tenantId))?.client : wa;
         if (!client) throw new Error('WhatsApp is not connected for this firm.');
-        return client.sendText(to, body);
+        const held = tenantId ? await holdOutgoing({ kind: 'whatsapp', tenantId, fromUser: null, to: [to], subject: null, payload: { body: noEmDash(body) } }) : null;
+        return held ? { messageId: held } : client.sendText(to, noEmDash(body));
       },
       available: async (tenantId) => !!(await whatsappFor(tenantId)),
       windowOpen: (tenantId, to) => windowOpen(tenantId, to),
-      nudge: (tenantId, to, params) => sendUpdateNudge(tenantId, to, params),
-      hold: (tenantId, matterId, to, body, template) => holdForReply(tenantId, matterId, to, body, template),
+      nudge: async (tenantId, to, params) => {
+        // Only a firm whose template Meta has approved can write first: known now, so the message is not promised on WhatsApp.
+        if ((await whatsappFor(tenantId))?.connection?.templateStatus !== 'APPROVED') return null;
+        const held = await holdOutgoing({ kind: 'whatsapp_nudge', tenantId, fromUser: null, to: [to], subject: null, payload: { params } });
+        return held ? { messageId: held } : sendUpdateNudge(tenantId, to, params);
+      },
+      hold: async (tenantId, matterId, to, body, template) => {
+        if (!(await holdOutgoing({ kind: 'whatsapp_reply', tenantId, matterId, fromUser: null, to: [to], subject: null, payload: { body, template } }))) await holdForReply(tenantId, matterId, to, body, template);
+      },
     },
     email: resend
       ? {
-          send: async ({ to, subject, text, attachments }) => {
-            const r = await resend.emails.send({ from: config.resendFromEmail!, to, subject, text, ...(attachments?.length ? { attachments: attachments.map((a) => ({ filename: a.name, content: a.bytes })) } : {}) });
-            return { messageId: r.data?.id ?? null };
+          send: async ({ to, subject, text, attachments, fromUserId }) => {
+            const held = await holdOutgoing({ kind: 'email', tenantId: null, fromUser: fromUserId ?? null, to: [to].flat(), subject, payload: { text }, attachments });
+            return held ? { messageId: held } : viaResend([to].flat(), subject, text, attachments);
           },
         }
       : null,
@@ -174,8 +227,7 @@ export function productionCommsDeps(): CommsDeps {
             const how = sendHow();
             const all = [...(attachments ?? []), ...(await chosenFiles(how))];
             if (how?.outlook) return { messageId: await outlookDraft(userId, Array.isArray(to) ? to : [to], subject, bodyHtml, all) };
-            const r = await sendMailTracked(userId, to, subject, bodyHtml, all);
-            return { messageId: r.internetMessageId };
+            return sendFromMailbox(userId, [to].flat(), subject, bodyHtml, all);
           },
           draft: async (userId, to, subject, bodyHtml) => {
             return { messageId: await outlookDraft(userId, Array.isArray(to) ? to : [to], subject, bodyHtml, await chosenFiles(sendHow())) };
@@ -185,15 +237,16 @@ export function productionCommsDeps(): CommsDeps {
     log: async (i) => {
       await query(
         `insert into client_message (tenant_id, matter_id, direction, channel, address, template, subject, body, provider_ref, status, guard) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11::jsonb)`,
-        [i.tenantId, i.matterId, i.direction, i.channel, i.address, i.template, i.subject ?? null, i.body, i.providerRef, i.status, i.guard === undefined ? null : JSON.stringify(i.guard)]
+        [i.tenantId, i.matterId, i.direction, i.channel, i.address, i.template, i.subject ?? null, i.body, i.providerRef, statusOf(i.providerRef, i.status), i.guard === undefined ? null : JSON.stringify(i.guard)]
       ).catch(() => {});
+      await placeHeld(i.providerRef, i.matterId);
     },
     routeToHuman: async (i) => {
       if (!i.matterId) return;
       const m = await queryOne<{ assigned_to: string | null; created_by: string }>(`select assigned_to, created_by from matter where id = $1 and tenant_id = $2`, [i.matterId, i.tenantId]);
       const userId = m?.assigned_to ?? m?.created_by;
       if (!userId) return;
-      await createTask({ userId, tenantId: i.tenantId, role: 'CONVEYANCER', email: '', displayName: null }, i.matterId, { type: 'TASK', detail: `${i.title} — ${i.detail}`, assigneeUserId: userId, source: 'ASSISTANT' }).catch(() => {});
+      await createTask({ userId, tenantId: i.tenantId, role: 'CONVEYANCER', email: '', displayName: null }, i.matterId, { type: 'TASK', detail: `${i.title}: ${i.detail}`, assigneeUserId: userId, source: 'ASSISTANT' }).catch(() => {});
       await emitMatterEvent({ tenantId: i.tenantId, matterId: i.matterId, eventType: 'CLIENT_QUESTION_ROUTED', title: i.title, details: i.detail, notify: { kind: 'EMAIL_TRIAGED', headline: i.title, did: 'Sent the client a holding reply', action: 'Reply to the client personally', dedupKey: `client-q:${i.fromAddress}` } });
     },
     matterForAddress: async (tenantId, address) => {

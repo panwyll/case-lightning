@@ -50,7 +50,7 @@ export function routeClassification(state: MatterState, c: DocumentClassificatio
     case 'search': {
       if (!c.searchType) return { kind: 'skip', reason: 'search result but the search type could not be determined' };
       const sr = state.searches[c.searchType];
-      if (sr && sr.status !== 'ordered') return { kind: 'skip', reason: `${c.searchType} search already ${sr.status} — file manually if this is a re-issued result` };
+      if (sr && sr.status !== 'ordered') return { kind: 'skip', reason: `${c.searchType} search already ${sr.status}: file manually if this is a re-issued result` };
       return { kind: 'search', searchType: c.searchType, recordOrderFirst: !sr };
     }
     case 'enquiry_reply': {
@@ -85,7 +85,7 @@ export function routeClassification(state: MatterState, c: DocumentClassificatio
       if (state.exchange.exchangedAt) return { kind: 'skip', reason: 'contracts already exchanged; file the contract under Documents' };
       return { kind: 'contract' };
     case 'survey':
-      if (state.exchange.exchangedAt) return { kind: 'skip', reason: 'contracts exchanged — a survey now is manual handling' };
+      if (state.exchange.exchangedAt) return { kind: 'skip', reason: 'contracts exchanged: a survey now is manual handling' };
       return { kind: 'survey' };
     case 'hmlr_requisition':
       if (!state.postCompletion.ap1SubmittedAt || state.postCompletion.ap1ConfirmedAt) return { kind: 'skip', reason: 'a Land Registry requisition arrived but no application is pending' };
@@ -131,7 +131,7 @@ export async function ingestDocument(svc: EngineService, ports: EnginePorts, ten
     const result = await runAction(svc, tenantId, matterId, doc.id, action);
     return { documentId: doc.id, classification: known, action, result };
   }
-  if (!ports.classifier) return { documentId: doc.id, classification: null, action: { kind: 'skip', reason: 'no document classifier configured — use the /ingest route with an explicit role' }, result: null };
+  if (!ports.classifier) return { documentId: doc.id, classification: null, action: { kind: 'skip', reason: 'no document classifier configured: use the /ingest route with an explicit role' }, result: null };
 
   let classification: DocumentClassification;
   try {

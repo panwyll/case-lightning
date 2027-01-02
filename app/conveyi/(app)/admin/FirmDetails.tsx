@@ -47,7 +47,7 @@ export function FirmDetails({ canEdit }: { canEdit: boolean }) {
           <span style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
             <input type="color" aria-label="Pick the colour" value={/^#[0-9a-fA-F]{6}$/.test(f.brandColour ?? '') ? f.brandColour! : '#5a27e0'} onChange={(e) => setF({ ...f, brandColour: e.target.value })} disabled={!canEdit} style={{ width: 40, height: 32, padding: 0, border: '1px solid #cbd5e1', borderRadius: 8, background: '#fff' }} />
             <input className="fd-in" value={f.brandColour ?? ''} onChange={set('brandColour')} disabled={!canEdit} placeholder="#5a27e0" style={{ maxWidth: 120 }} />
-            {f.brandColour && canEdit && <button type="button" className="fd-btn2" onClick={() => setF({ ...f, brandColour: '' })}>Use The Standard</button>}
+            {f.brandColour && canEdit && <button type="button" className="fd-btn2" onClick={() => setF({ ...f, brandColour: '' })}>Use Standard</button>}
           </span>
         </label>
         <label className="fd-row"><span>Signature Notice</span><textarea className="fd-in" rows={2} value={f.signatureNotice ?? ''} onChange={(e) => setF({ ...f, signatureNotice: e.target.value })} disabled={!canEdit} placeholder="We will never change our bank details by email. Call us before sending money." /></label>
@@ -232,7 +232,7 @@ export function MySignature() {
       <div ref={ref} className="fd-sig" contentEditable suppressContentEditableWarning role="textbox" aria-multiline="true" aria-label="My signature" />
       <div className="fd-a">
         <button className="fd-btn" disabled={busy} onClick={() => void save(ref.current?.innerHTML ?? null)}>{busy ? <Spin>Saving…</Spin> : 'Save'}</button>
-        {sig.own && <button className="fd-btn2" disabled={busy} onClick={() => void save(null)}>Use The Firm&apos;s Standard</button>}
+        {sig.own && <button className="fd-btn2" disabled={busy} onClick={() => void save(null)}>Use Firm&apos;s Standard</button>}
         {note && <span className="fd-note">{note}</span>}
       </div>
     </div>

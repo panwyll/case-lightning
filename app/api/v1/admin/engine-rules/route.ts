@@ -32,7 +32,7 @@ const DOCUMENT_RULES = [
   { id: 'lease_short', document: 'Official copies (leasehold)', rule: 'A lease with fewer unexpired years than this is flagged.', value: `${SHORT_LEASE_YEARS.flag} years` },
   { id: 'lease_serious', document: 'Official copies (leasehold)', rule: 'Fewer than this many years is a serious flag (lender and marketability).', value: `${SHORT_LEASE_YEARS.serious} years` },
   { id: 'ground_rent', document: 'Official copies (leasehold)', rule: 'Ground rent above this a year, or a doubling or RPI review clause, is flagged.', value: `£${(GROUND_RENT_FLAG_PENNIES_PA / 100).toLocaleString('en-GB')}` },
-  { id: 'id_outcome', document: 'ID / AML report', rule: 'Clear passes; referred goes to a person with the report; a fail halts the case. A PEP or sanctions hit is never cleared by rule.', value: 'refer / fail' },
+  { id: 'id_outcome', document: 'ID/AML report', rule: 'Clear passes; referred goes to a person with the report; a fail halts the case. A PEP or sanctions hit is never cleared by rule.', value: 'refer / fail' },
   { id: 'pof', document: 'Proof of funds', rule: 'A shortfall against price less mortgage, a gift, an overseas source, or large or unexplained credits on the statements draft a query to the client. Sign-off is always a person.', value: 'query' },
 ];
 

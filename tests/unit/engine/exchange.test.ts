@@ -60,7 +60,7 @@ test('a linked sale abandoned tells the purchase at once, holding its exchange',
   await h.svc.linkChain(TENANT, MATTER, SALE, USER);
   await h.svc.run(TENANT, SALE, { type: 'abandon_matter', actor: USER, reason: 'client_withdrew' } as never);
   const purchase = await h.svc.getState(TENANT, MATTER);
-  const told = Object.values(purchase.issues).find((x) => x.title === "The client's linked sale has fallen through")!;
+  const told = Object.values(purchase.issues).find((x) => x.title === "Linked sale fallen through")!;
   assert.equal(told.gate, 'exchange');
 });
 

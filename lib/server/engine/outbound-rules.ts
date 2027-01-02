@@ -265,6 +265,8 @@ const linkOwed: OutboundRule = {
     if (!s || !/^chase_/.test(c.template ?? '')) return null;
     const t = all(c);
     if (/proof_of_funds/.test(c.template ?? '') && s.proofOfFunds.status === 'requested' && s.proofOfFunds.formUrl) return t.includes(s.proofOfFunds.formUrl) ? ok({ text: 'The proof-of-funds form link is in it' }) : fail('It chases the proof-of-funds form without the form\'s link');
+    // A donor's or an attorney's reminder carries their own link, never the client's.
+    if (c.template === 'chase_id_documents_party') return s.idCheck.link && t.includes(s.idCheck.link) ? fail('It sends the client\'s own ID check link to someone else') : null;
     if (/id_check|chase_id/.test(c.template ?? '') && s.idCheck.status === 'requested' && s.idCheck.link) return t.includes(s.idCheck.link) ? ok({ text: 'The ID check link is in it' }) : fail('It chases the ID check without the client\'s link');
     return null;
   },
@@ -291,7 +293,7 @@ const LENDER_IS_TOLD = new Set(['a gift', 'our client\'s finances']);
 const CONFIDENTIAL: Array<[RegExp, string]> = [
   [/\bgift(?:ed)?\b|\bgifted deposit\b|\bdonor\b/i, 'a gift'],
   [/\bsource of (?:funds|wealth)\b|\bproof of funds\b|\bbank statements?\b|\bsalary\b|\bsavings\b|\binheritance\b|\bour client'?s finances\b/i, 'our client\'s finances'],
-  [/\banti-money laundering\b|\bmoney laundering\b|\bAML\b|\bID check\b|\bidentity check\b|\bsanctions\b|\bPEP\b|\bsuspicious\b|\bfraud\b/i, 'ID / AML'],
+  [/\banti-money laundering\b|\bmoney laundering\b|\bAML\b|\bID check\b|\bidentity check\b|\bsanctions\b|\bPEP\b|\bsuspicious\b|\bfraud\b/i, 'ID/AML'],
   [/\bill(?:ness)?\b|\bdiagnos\w*|\bhospital\w*\b|\bdementia\b|\bcapacity\b|\bdivorc\w*|\bseparat(?:ed|ion)\b|\bbankrupt\w*|\bredundan\w*/i, 'our client\'s circumstances'],
 ];
 const confidential: OutboundRule = {

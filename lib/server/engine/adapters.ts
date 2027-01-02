@@ -198,7 +198,7 @@ export function productionPorts(): EnginePorts {
       lenderDirectory: new PgLenderDirectory(),
       documents: be.documents,
       onEvents: async (input) => {
-        // The case is counted when its ID / AML check comes back; then whatever the backend does with conclusions.
+        // The case is counted when its ID/AML check comes back; then whatever the backend does with conclusions.
         await billOnIdResolved(input).catch((err) => console.warn('[case-billing] reaction failed', (err as Error).message));
         if (be.conclusions) await be.conclusions.onEvents(input);
         // Anything urgent for the fee earner who asked to hear on WhatsApp (staff-whatsapp.ts): once each, never throws.
@@ -239,6 +239,10 @@ export function productionPorts(): EnginePorts {
       outsideAutomation: runOutsideAutomation,
       messagePreview: previewProposal,
       files: { find: findFiles, bytes: fileBytes },
+      draftTransfer: async (tenantId, matterId, userId, lines) => (await import('../doc-generate')).fileDraftTransfer(tenantId, matterId, userId, lines),
+      packDocuments: async (tenantId, matterId) => (await import('./file-finder')).packDocuments(tenantId, matterId),
+      broker: async (tenantId, matterId) => (await import('../contacts')).brokerOn(tenantId, matterId),
+      firmName: async (tenantId) => (await queryOne<{ name: string | null }>(`select name from tenant where id = $1`, [tenantId]))?.name ?? null,
       termsLetter: async (tenantId, matterId, userId) => (await import('../doc-generate')).termsLetter(tenantId, matterId, userId),
       // Loaded when a link is made, not when the ports are built: at build time it sits in an import
       // cycle (file-shares → comms/adapters → …), and constructing it then broke every engine route.

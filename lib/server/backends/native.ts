@@ -32,7 +32,7 @@ const LINES: Record<string, (p: Record<string, unknown>) => string> = {
   enquiry_withdrawn: (p) => `Enquiry ${p.enquiryId} withdrawn: ${p.reason}`,
   manual_handling_required: (p) => `Engine stopped for manual handling: ${p.reason}`,
   matter_abandoned: (p) => `Matter abandoned (${String(p.reason).replace(/_/g, ' ')})${p.detail ? `: ${p.detail}` : ''}`,
-  target_dates_changed: (p) => `Target dates: exchange ${p.targetExchangeDate ?? '—'}, completion ${p.targetCompletionDate ?? '—'}${p.reason ? ` (${p.reason})` : ''}`,
+  target_dates_changed: (p) => `Target dates: exchange ${p.targetExchangeDate ?? '-'}, completion ${p.targetCompletionDate ?? '-'}${p.reason ? ` (${p.reason})` : ''}`,
   completion_date_changed: (p) => `Completion date moved ${p.from} → ${p.to}${p.reason ? ` (${p.reason})` : ''}`,
   mortgage_offer_withdrawn: (p) => `Mortgage offer withdrawn: ${p.reason}`,
   contracts_exchanged: (p) => `Contracts exchanged; completion ${p.completionDate}`,
@@ -67,7 +67,7 @@ export class NativeConclusionSink implements ConclusionSink {
           if (task && task.status !== 'DONE') await runAsSystem(() => updateTask(actorUser, matterId, task.id, { status: 'DONE', statusLabel: `Resolved in CONVEYi: ${p.option ? optionLabel(String(p.option) as DecisionOption) : e.type}` }));
           const who = /^[0-9a-f-]{36}$/i.test(e.actor) ? (await runAsSystem(() => queryOne<{ name: string }>(`select coalesce(display_name, email) as name from app_user where id = $1`, [e.actor])))?.name ?? e.actor : e.actor;
           const option = p.option ? optionLabel(String(p.option) as DecisionOption) : p.method ? `verified out-of-band (${String(p.method).replace(/_/g, ' ')})` : e.type.replace(/_/g, ' ');
-          await this.timeline(tenantId, matterId, e, 'ENGINE_DECISION_RESOLVED', `Engine: ${d ? `${d.kind.replace(/_/g, ' ')}${d.subject ? ` · ${d.subject.replace(/^[a-z_]+:/, '')}` : ''} — ` : ''}${option} by ${who}`, [p.note ? `Reason: ${p.note}` : null, d?.citations?.length ? `Sources: ${d.citations.map((c) => c.label).join('; ')}` : null, `${config.appUrl}${paths.decision(decisionEventId || e.id)}`].filter(Boolean).join('\n'));
+          await this.timeline(tenantId, matterId, e, 'ENGINE_DECISION_RESOLVED', `Engine: ${d ? `${d.kind.replace(/_/g, ' ')}${d.subject ? ` · ${d.subject.replace(/^[a-z_]+:/, '')}` : ''}: ` : ''}${option} by ${who}`, [p.note ? `Reason: ${p.note}` : null, d?.citations?.length ? `Sources: ${d.citations.map((c) => c.label).join('; ')}` : null, `${config.appUrl}${paths.decision(decisionEventId || e.id)}`].filter(Boolean).join('\n'));
           continue;
         }
         const line = LINES[e.type];

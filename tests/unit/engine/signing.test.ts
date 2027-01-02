@@ -43,7 +43,7 @@ test('the gate: a wet-ink deed recorded by hand needs the scan and the original 
   const h = await purchase();
   await h.svc.sendSigningPack(TENANT, MATTER);
   const scan = h.doc(null, 'SIGNED_DEED');
-  await assert.rejects(h.svc.run(TENANT, MATTER, { type: 'mortgage_deed_executed', actor: USER, witnessed: true, completion: { documentId: null, checklist: { every_borrower: true, witnessed: true, original_held: true }, party: null, note: null, readDocument: null } } as never), /Upload the signed mortgage deed first|scan of the signed mortgage deed/i);
+  await assert.rejects(h.svc.run(TENANT, MATTER, { type: 'mortgage_deed_executed', actor: USER, witnessed: true, completion: { documentId: null, checklist: { every_borrower: true, witnessed: true, original_held: true }, party: null, note: null, readDocument: null } } as never), /Upload the signed mortgage deed first|still needed: signed mortgage deed/i);
   await assert.rejects(h.svc.run(TENANT, MATTER, { type: 'mortgage_deed_executed', actor: USER, witnessed: true, completion: { documentId: scan, checklist: { every_borrower: true, witnessed: true }, party: null, note: null, readDocument: true } } as never), /original/i);
   await h.svc.run(TENANT, MATTER, { type: 'mortgage_deed_executed', actor: USER, witnessed: true, completion: { documentId: scan, checklist: { every_borrower: true, witnessed: true, original_held: true }, party: null, note: null, readDocument: true } } as never);
   const s = await h.svc.getState(TENANT, MATTER);

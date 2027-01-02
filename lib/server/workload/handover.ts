@@ -13,7 +13,8 @@ export function handoverCategory(type: string, payload: Record<string, unknown>)
   switch (type) {
     case 'chase_sent': return 'chaser';
     case 'acknowledgement_sent': return 'acknowledgement';
-    case 'request_sent': return /_agent$/.test(template) ? 'status_update' : 'first_request';
+    // The contract pack is counted once, as a file sent (contract_pack_sent).
+    case 'request_sent': return template === 'send_contract_pack' ? null : /_agent$/.test(template) ? 'status_update' : 'first_request';
     case 'signing_pack_sent': case 'contract_pack_sent': case 'certificate_of_title_sent': case 'report_on_title_sent': return 'file_send';
     case 'client_update_sent':
       if (/^(completion_statement|file_copy)$/.test(template)) return 'file_send';

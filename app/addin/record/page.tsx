@@ -75,7 +75,7 @@ export default function RecordDialog() {
         <>
           <div style={{ fontSize: 30, fontWeight: 800, color: '#dc2626', letterSpacing: 1, fontVariantNumeric: 'tabular-nums' }}>{mmss(elapsed)}</div>
           <button onClick={stop} style={round('#dc2626')} aria-label="Stop and transcribe"><span style={{ display: 'block', width: 22, height: 22, background: '#fff', borderRadius: 4 }} /></button>
-          <span style={{ fontSize: 12, color: '#94a3b8' }}>Recording — tap to stop</span>
+          <span style={{ fontSize: 12, color: '#94a3b8' }}>Recording, tap to stop</span>
         </>
       ) : phase === 'processing' ? (
         <div style={{ fontSize: 14, color: '#5A27E0', fontWeight: 700 }}><span style={spin} /> Transcribing…</div>

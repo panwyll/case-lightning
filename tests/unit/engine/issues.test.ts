@@ -100,7 +100,7 @@ test('survey defect → renegotiation: the issue holds exchange, a price reducti
   assert.deepEqual(lender.origin, { issueId, resolution: 'price_reduced' });
   assert.equal(s.exchange.conditionsMet, false, 'the lender has to confirm the offer stands before exchange');
   await readyContract(h);
-  await assert.rejects(h.svc.run(TENANT, MATTER, { type: 'contracts_exchanged', actor: USER, completionDate: '2026-12-11' }), /Lender approval needed/);
+  await assert.rejects(h.svc.run(TENANT, MATTER, { type: 'contracts_exchanged', actor: USER, completionDate: '2026-12-11' }), /Lender approval required/);
   const ok = await h.svc.run(TENANT, MATTER, { type: 'resolve_issue', actor: USER, issueId: lender.id, resolution: 'lender_confirmed', note: 'Revised offer at the lower price received' });
   assert.ok(ok.events.some((e) => e.type === 'exchange_conditions_met'), 'exchange conditions derive as soon as the last hold is released');
   assert.ok(ok.events.find((e) => e.type === 'exchange_conditions_met' && (e.payload as { conditions: string[] }).conditions.includes('no open issue holding exchange')));
@@ -195,7 +195,7 @@ test('chain not ready: holds exchange while the deposit is in; a person may rele
   assert.equal(ex.state.stage, 'exchanged');
 });
 
-test('fatal issue: the chain collapses on exchange day — one command ends the issue and abandons the matter with the reason derived from the kind', async () => {
+test('fatal issue: the chain collapses on exchange day: one command ends the issue and abandons the matter with the reason derived from the kind', async () => {
   const h = harness();
   await toPreExchange(h);
   const r = await h.svc.run(TENANT, MATTER, { type: 'raise_issue', actor: USER, kind: 'chain_dependency', title: 'Bottom of the chain: their buyer pulled out' });
@@ -249,7 +249,7 @@ test('stale issue timer: an issue nobody touches for 10 working days is raised o
   let s = await h.svc.getState(TENANT, MATTER);
   const esc = pendingDecisions(s).find((d) => d.kind === 'escalation' && d.subject === due[0].subject);
   assert.ok(esc, 'the stale issue is a decision for a person, with a dossier');
-  assert.match(esc.summary, /has not moved for \d+ working days/);
+  assert.match(esc.summary, /no progress for \d+ working days/);
   const t2 = await h.svc.tick(TENANT, MATTER);
   assert.equal(t2.escalations, 0, 'raised once per period of silence');
   await h.svc.run(TENANT, MATTER, { type: 'update_issue', actor: USER, issueId: id, status: 'negotiating', note: 'Donor letter received; bank statements promised by Friday' });
@@ -276,7 +276,7 @@ test('readiness milestones and a price change on a lender-funded purchase: advis
   const s = await h.svc.getState(TENANT, MATTER);
   assert.ok(s.readiness.contractApprovedAt && s.readiness.signedContractHeldAt);
   assert.ok(!stageBlockers(s).some((b) => /contract approved|signed contract/.test(b)), 'milestones are advisory');
-  assert.ok(stageBlockers(s).some((b) => b.startsWith('issue: Lender approval needed')));
+  assert.ok(stageBlockers(s).some((b) => b.startsWith('issue: Lender approval required')));
 });
 
 test('a delay is context, not an issue: it holds nothing, makes no task, and is said when someone asks for an update', async () => {

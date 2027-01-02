@@ -392,6 +392,16 @@ export async function leapOnEvents(input: { tenantId: string; matterId: string; 
     }, log: (m, d) => console.warn(`[leap] ${m}`, d instanceof Error ? d.message : d ?? '') }, input.tenantId, input.matterId, input.events, input.state);
 }
 
+/** A held email has gone: its event is written back again, now with the sent message to file (its note is already there and is not repeated). */
+export async function leapFileSent(tenantId: string, matterId: string, heldRef: string, messageId: string): Promise<void> {
+  if (!leapWritebackEnabled()) return;
+  const conn = await leapConnection(tenantId).catch(() => null);
+  if (!apiFactory && conn?.status !== 'CONNECTED') return;
+  const { engine } = await engineModule();
+  const e = (await engine().listEvents(tenantId, matterId)).find((x) => (x.payload as { messageId?: string }).messageId === heldRef);
+  if (e) await leapOnEvents({ tenantId, matterId, events: [{ ...e, payload: { ...(e.payload as object), messageId } } as EngineEvent], state: await engine().getState(tenantId, matterId) });
+}
+
 // ───────────────────────────── sync deps ─────────────────────────────
 
 export async function leapSyncDeps(tenantId: string): Promise<SyncDeps> {

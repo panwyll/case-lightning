@@ -17,7 +17,7 @@ test('every built-in document template has a code', () => {
 test('no two templates share a code, and every code has the house shape', () => {
   const codes = [...Object.values(EMAIL_TEMPLATE_CODES), ...Object.values(DOC_TEMPLATE_CODES)];
   assert.equal(new Set(codes).size, codes.length);
-  for (const c of codes) assert.match(c, /^(UPD|CHS|ACK|NTC|DOC)-\d{2}(-(SAL|REM|TOE|DED))?$/);
+  for (const c of codes) assert.match(c, /^(UPD|CHS|ACK|NTC|DOC)-\d{2}(-(SAL|REM|TOE|DED|PTY))?$/);
 });
 
 test('a version for another kind of case shares its base number', () => {

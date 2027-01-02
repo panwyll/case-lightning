@@ -13,9 +13,9 @@ export interface CompletionConsequence { kind: IssueKind; title: string; detail:
 /** Whether the event can be recorded at this point of the case. */
 export function completionEventProblem(s: MatterState, e: CompletionEvent): string | null {
   const done = !!s.completion.confirmedAt;
-  if (!s.exchange.exchangedAt && e !== 'payment_misdirected') return 'Contracts are not exchanged.';
-  if (!done && (e === 'keys_not_released' || e === 'redemption_returned' || e === 'undertaking_chased')) return 'This is recorded after completion.';
-  if (done && (e === 'completion_missed' || e === 'seller_unconfirmed')) return 'Completion is already confirmed.';
+  if (!s.exchange.exchangedAt && e !== 'payment_misdirected') return "Contracts have not been exchanged.";
+  if (!done && (e === 'keys_not_released' || e === 'redemption_returned' || e === 'undertaking_chased')) return "This can be recorded only after completion.";
+  if (done && (e === 'completion_missed' || e === 'seller_unconfirmed')) return "Completion is already confirmed.";
   return null;
 }
 
@@ -24,21 +24,21 @@ export function completionEventConsequences(s: MatterState, e: { event: Completi
   const money = e.amountPennies ? ` (£${(e.amountPennies / 100).toLocaleString('en-GB')})` : '';
   switch (e.event) {
     case 'payment_misdirected':
-      return [{ kind: 'completion_failure', title: `Money sent to the wrong account${money}`, detail: `${d}. Do not confirm completion. Minutes matter for a recall. If the money cannot be recovered the firm replaces it from its own funds at once (SRA Accounts Rules 6.1); the COLP decides on the report to the SRA.`, gate: 'completion', severity: 'critical' }];
+      return [{ kind: 'completion_failure', title: `Payment sent to wrong account${money}`, detail: `${d}. Do not confirm completion. Request a recall immediately. If the money cannot be recovered the firm replaces it from its own funds at once (SRA Accounts Rules 6.1). The COLP decides on the report to the SRA.`, gate: 'completion', severity: 'critical' }];
     case 'completion_missed':
       return [
-        { kind: 'completion_failure', title: `Completion did not happen today: ${d.slice(0, 70)}`, detail: `${d}. Compensation for late completion runs from today (SCS 7.2); either side can serve a notice to complete from tomorrow (SCS 6.8). Return the advance if the lender's rules say so.`, gate: 'completion', severity: 'critical' },
-        ...(s.relatedMatter ? [{ kind: 'chain_dependency' as IssueKind, title: 'The linked case cannot complete today either', detail: 'Sale and purchase complete on the same day: move the linked file\'s date with this one.', gate: 'completion' as IssueGate, severity: 'critical' as IssueSeverity }] : []),
+        { kind: 'completion_failure', title: `Completion missed: ${d.slice(0, 70)}`, detail: `${d}. Compensation for late completion runs from today (SCS 7.2). A party ready to complete can serve a notice to complete once the contractual completion time has passed (SCS 6.8). Return the advance if the lender's rules require it.`, gate: 'completion', severity: 'critical' },
+        ...(s.relatedMatter ? [{ kind: 'chain_dependency' as IssueKind, title: "Linked case: completion also delayed", detail: "The sale and purchase complete on the same day: move the linked file's date with this one.", gate: 'completion' as IssueGate, severity: 'critical' as IssueSeverity }] : []),
       ];
     case 'keys_not_released':
-      return [{ kind: 'completion_failure', title: 'Keys not released after completion', detail: `${d}. Completion stands: the keys are due on completion under the contract. A seller who will not leave is in breach (vacant possession); tell the lender if someone is in occupation.`, gate: 'none', severity: 'critical' }];
+      return [{ kind: 'completion_failure', title: 'Keys not released after completion', detail: `${d}. The keys are due on completion under the contract, which stands. A seller who does not leave is in breach (vacant possession). Tell the lender if anyone is in occupation.`, gate: 'none', severity: 'critical' }];
     case 'seller_unconfirmed':
-      return [{ kind: 'completion_failure', title: "The seller's solicitor has not confirmed completion", detail: `${d}. The keys stay with the agent until they confirm. Escalate to a partner today if they cannot be reached.`, gate: 'completion', severity: 'critical' }];
+      return [{ kind: 'completion_failure', title: "Completion not confirmed by seller's solicitor", detail: `${d}. The agent keeps the keys until they confirm. Escalate to a partner today if they cannot be reached.`, gate: 'completion', severity: 'critical' }];
     case 'redemption_returned':
-      return [{ kind: 'title_defect', title: `The lender returned the redemption money${money}`, detail: `${d}. Our undertaking to redeem is still live and daily interest is running. Verify the details with the lender on a number you find yourself (the bank details hard stop applies again) before sending it again today.`, gate: 'none', severity: 'critical' }];
+      return [{ kind: 'title_defect', title: `Redemption money returned by lender${money}`, detail: `${d}. Our undertaking to redeem is still live and daily interest is running. Verify the details with the lender on an independently sourced number (the bank details hard stop applies again), then resend it today.`, gate: 'none', severity: 'critical' }];
     case 'undertaking_chased':
-      return [{ kind: 'title_defect', title: "The buyer's solicitor is chasing our undertaking", detail: `${d}. We undertook to redeem and to send the discharge. If HM Land Registry completed their registration leaving the charge on, send the discharge for them to lodge.`, gate: 'none', severity: 'warning' }];
+      return [{ kind: 'title_defect', title: "Undertaking to redeem chased by buyer's solicitor", detail: `${d}. We undertook to redeem and to send the discharge. If HM Land Registry completed their registration leaving the charge on, send the discharge for them to lodge.`, gate: 'none', severity: 'warning' }];
     case 'contract_retention':
-      return [{ kind: 'retention_held', title: `Retention held${side === 'seller' ? ' from our client' : ' from the seller'}${money}${e.until ? ` until ${e.until}` : ''}`, detail: `${d}. Held under the contract (snagging on a new build, a pending indemnity, an apportionment to settle, a service charge year-end). Keep it on the ledger; release it when the condition is met${e.until ? ` or by ${e.until}` : ''}, with the other side's written agreement.`, gate: 'none', severity: 'warning', resolveBy: e.until ?? null }];
+      return [{ kind: 'retention_held', title: `Retention held${side === 'seller' ? ' from our client' : ' from the seller'}${money}${e.until ? ` until ${e.until}` : ''}`, detail: `${d}. Held under the contract (snagging on a new build, a pending indemnity, an apportionment to settle, a service charge year-end). Keep it on the ledger and release it when the condition is met${e.until ? ` or by ${e.until}` : ''}, with the other side's written agreement.`, gate: 'none', severity: 'warning', resolveBy: e.until ?? null }];
   }
 }

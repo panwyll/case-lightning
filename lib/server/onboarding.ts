@@ -427,7 +427,7 @@ async function proposeCluster(
           user.tenantId,
           c.cluster_key,
           null,
-          'Skipped — looks like automated or marketing mail (no property reference, no reply, not a real thread).',
+          'Skipped: looks like automated or marketing mail (no property reference, no reply, not a real thread).',
           Math.max(1, new Set(convs).size),
           c.cnt,
           convs,
@@ -447,7 +447,7 @@ async function proposeCluster(
     }
 
     const isCase = !!proposal && proposal.isConveyancingCase && (proposal.confidence ?? 0) >= MIN_CONFIDENCE;
-    const rationale = proposal?.rationale ?? (proposeError ? `AI proposal failed — ${proposeError}` : 'Not recognised as a conveyancing case.');
+    const rationale = proposal?.rationale ?? (proposeError ? `AI proposal failed: ${proposeError}` : 'Not recognised as a conveyancing case.');
     // Already one of the firm's cases? Matched only when sure (case-match.ts); a maybe is left for the person to judge.
     const matched = isCase ? findSameCase(clusterFacts(proposal!, msgs, own), existing).same : null;
 
@@ -716,12 +716,12 @@ export async function advanceJob(user: SessionUser, job: OnboardingJob): Promise
     await Promise.race([
       slice,
       new Promise<never>((_, reject) =>
-        setTimeout(() => reject(new Error(`The ${job.status.toLowerCase()} step ran past 50s and was stopped — slow call: ${traceString()}`)), 50_000)
+        setTimeout(() => reject(new Error(`The ${job.status.toLowerCase()} step ran past 50s and was stopped: slow call: ${traceString()}`)), 50_000)
       ),
     ]);
   } catch (error) {
     // Attach the op trace so the failure names the exact slow/hung call, not just the stage.
-    const message = `${describeGraphError(error)} — ops: ${traceString()}`;
+    const message = `${describeGraphError(error)}: ops: ${traceString()}`;
     await query(`update onboarding_job set status = 'FAILED', error = $1, updated_at = now() where id = $2`, [message.slice(0, 900), job.id]);
   }
   return (await reloadJob(job.id))!;

@@ -41,7 +41,7 @@ function authPage(title: string, message: string, actions: PageAction[]): NextRe
       : `<a href="${esc(a.href ?? '/')}" style="${base}">${esc(a.label)}</a>`;
   };
   const html = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>${esc(title)} — CONVEYi</title></head>
+<title>${esc(title)}: CONVEYi</title></head>
 <body style="margin:0;font-family:ui-sans-serif,system-ui,-apple-system,sans-serif;background:#f6f7fb;color:#0f172a;min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px">
 <div style="max-width:380px;width:100%;text-align:center">
   <div style="width:46px;height:46px;border-radius:11px;background:#5A27E0;display:flex;align-items:center;justify-content:center;margin:0 auto 16px">

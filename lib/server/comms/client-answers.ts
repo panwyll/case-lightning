@@ -84,7 +84,7 @@ function portalLine(c: AnswerContext, what: string): string {
 }
 
 /** What this number is: an automatic line about the case, never an invitation to ask the lawyer things here. */
-const WHAT_I_DO = 'This is an automatic reply. Here I can tell you where your case is, what we need from you, and send your documents.';
+const WHAT_I_DO = 'This is an automated reply. This service can confirm the progress of your case, what we need from you, and the documents we have sent.';
 function closing(_c: AnswerContext): string {
   return WHAT_I_DO;
 }
@@ -98,21 +98,21 @@ export function answerClient(intent: ClientIntent, c: AnswerContext): string | n
   if (v.closed) return null; // a finished case: a person says so
 
   if (intent === 'waiting_on_me') {
-    if (!v.tasks.length) return join(hello, 'There is nothing waiting on you at the moment. We will let you know here as soon as we need anything.', portalLine(c, 'Your case is on your portal'), closing(c));
+    if (!v.tasks.length) return join(hello, 'We do not need anything from you. We will contact you if that changes.', portalLine(c, 'Full details are in your portal'), closing(c));
     const lines = v.tasks.slice(0, 6).map((t) => `• ${t.title}`);
-    return join(hello, `${v.tasks.length === 1 ? 'There is one thing' : `There are ${v.tasks.length} things`} waiting on you:`, lines.join('\n'), portalLine(c, 'You can do each of them from your portal'), closing(c));
+    return join(hello, 'We need the following from you:', lines.join('\n'), portalLine(c, 'Please complete these in your portal'), closing(c));
   }
 
   if (intent === 'portal') {
     if (!c.portalUrl) return null;
-    return join(hello, `Here is your portal: ${c.portalUrl}`, 'It shows where your case is, what we need from you, and the documents we have sent you.', WHAT_I_DO);
+    return join(hello, `Your portal: ${c.portalUrl}`, WHAT_I_DO);
   }
 
   if (intent === 'files') {
     const ours = c.documents.filter((d) => d.from === 'us');
     if (!ours.length || !c.portalUrl) return null; // nothing sent yet: they may want something new, which a person decides
     const names = ours.slice(0, 6).map((d) => `• ${d.name} (${day(d.at)})`);
-    return join(hello, `Everything we have sent you is under Documents on your portal:`, names.join('\n'), portalLine(c, 'Open it here'), WHAT_I_DO);
+    return join(hello, 'Your documents are in your portal, under Documents:', names.join('\n'), portalLine(c, 'Portal'), WHAT_I_DO);
   }
 
   // Where things are, and how long things take, describe the case: not while something a person should explain is open.
@@ -123,36 +123,36 @@ export function answerClient(intent: ClientIntent, c: AnswerContext): string | n
 
   if (intent === 'chasing') {
     const ch = (c.chasing ?? []).slice(0, 6);
-    if (!ch.length) return join(hello, 'We are not waiting on anyone else at the moment, so there is nobody to chase.', closing(c));
-    const lines = ch.map((x) => `• ${x.what}, from ${x.who}: ${x.next ? `we chase ${x.next <= new Date((c.now ?? new Date()).getTime()).toISOString().slice(0, 10) ? 'today' : `on ${day(x.next)}`}` : 'we are following it up'}${x.chasesSent ? ` (chased ${x.chasesSent === 1 ? 'once' : `${x.chasesSent} times`} so far)` : ''}`);
-    return join(hello, 'What we are waiting on, and when we chase it:', lines.join('\n'), 'We keep chasing until it comes in, and will tell you here when it does.', closing(c));
+    if (!ch.length) return join(hello, 'We are not waiting for a response from anyone else.', closing(c));
+    const lines = ch.map((x) => `• ${x.what}, from ${x.who}: ${x.next ? `we chase ${x.next <= new Date((c.now ?? new Date()).getTime()).toISOString().slice(0, 10) ? 'today' : `on ${day(x.next)}`}` : 'being followed up'}${x.chasesSent ? ` (chased ${x.chasesSent === 1 ? 'once' : `${x.chasesSent} times`} so far)` : ''}`);
+    return join(hello, 'We are waiting for:', lines.join('\n'), closing(c));
   }
 
   if (intent === 'status') {
     const parts = [hello, `Your ${lower(v.transaction)} is at the ${lower(v.stageLabel)} stage.`];
-    if (done.length) parts.push(`Done so far: ${done.map((p) => lower(p.label)).join(', ')}.`);
-    if (withOthers.length) parts.push(`In hand now:\n${withOthers.slice(0, 6).map((p) => `• ${p.label}, with ${lower(p.withWho!)}${p.chased ? ' (we are chasing it)' : ''}`).join('\n')}`);
-    if (v.tasks.length) parts.push(`${v.tasks.length === 1 ? 'One thing is' : `${v.tasks.length} things are`} waiting on you: ${v.tasks.slice(0, 3).map((t) => lower(t.title)).join('; ')}.`);
+    if (done.length) parts.push(`Completed: ${done.map((p) => lower(p.label)).join(', ')}.`);
+    if (withOthers.length) parts.push(`In progress:\n${withOthers.slice(0, 6).map((p) => `• ${p.label}, with ${lower(p.withWho!)}${p.chased ? ' (chased)' : ''}`).join('\n')}`);
+    if (v.tasks.length) parts.push(`We need from you: ${v.tasks.slice(0, 3).map((t) => lower(t.title)).join('; ')}.`);
     if (v.dates.exchanged && v.dates.completion) parts.push(`Contracts are exchanged and completion is set for ${day(v.dates.completion)}.`);
-    parts.push(portalLine(c, 'Everything is on your portal'), closing(c));
+    parts.push(portalLine(c, 'Full details are in your portal'), closing(c));
     return join(...parts);
   }
 
   // timing
   if (v.dates.exchanged && v.dates.completion) {
-    return join(hello, `Contracts are exchanged, so the date is fixed: completion is on ${day(v.dates.completion)}.`, portalLine(c, 'Everything is on your portal'), closing(c));
+    return join(hello, `Contracts are exchanged. Completion is on ${day(v.dates.completion)}.`, portalLine(c, 'Full details are in your portal'), closing(c));
   }
   if (!doing.length) return null;
   const lines = doing.slice(0, 6).map((p) => {
-    const back = p.expected && !p.longerThanUsual ? `, so we expect it around ${day(p.expected)}` : p.longerThanUsual ? ', and it is taking longer than usual, so we are chasing it' : '';
+    const back = p.expected && !p.longerThanUsual ? `; expected around ${day(p.expected)}` : p.longerThanUsual ? '; taking longer than usual and being chased' : '';
     return `• ${p.label}: ${p.usually ? lower(p.usually) : 'in hand'}${back}`;
   });
   return join(
     hello,
-    `Here is how long the parts in hand usually take:`,
+    'Typical timescales for the work in progress:',
     lines.join('\n'),
-    `These are typical times, not promises: the dates for exchange and completion are agreed between everyone once all of this is done. We will tell you here as each part comes in.`,
-    portalLine(c, 'You can follow each part on your portal'),
+    'These are estimates. Exchange and completion dates are agreed between all parties once this work is complete.',
+    portalLine(c, 'Full details are in your portal'),
     closing(c)
   );
 }
@@ -162,5 +162,5 @@ export function answerClient(intent: ClientIntent, c: AnswerContext): string | n
  * It never says a person will answer here, so the number does not become a second inbox for the lawyer.
  */
 export function botOnlyReply(firstName: string | null, feeEarner: string): string {
-  return `Hi ${firstName?.trim() || 'there'}, this is an automatic line for updates on your case. I can tell you where things are, what we need from you, how long things usually take, and send your documents. For anything else, please email ${feeEarner}.`;
+  return `Hi ${firstName?.trim() || 'there'}, this is an automated service. It can confirm the progress of your case, what we need from you, typical timescales and the documents we have sent. For anything else, please email ${feeEarner}.`;
 }

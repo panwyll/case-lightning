@@ -10,9 +10,10 @@ Short, testable rules. A change — core or a client's variant — is done when 
 | [issues.md](issues.md) | Problems on a case: kinds, resolve-by, outcome forms |
 | [scenarios.md](scenarios.md) | What else can happen on a case: the register, deed jobs, reopening, a new buyer |
 | [decisions.md](decisions.md) | Reviews, alternatives, escalation |
+| [undo.md](undo.md) | The two-minute hold on messages, Undo, the Activity list |
+| [wording.md](wording.md) | How titles, labels, forms and emails are written |
 | [ui.md](ui.md) | Where things are shown and how buttons behave |
 | [variants.md](variants.md) | The core flow vs a firm's own rules and flows |
-| [quotes.md](quotes.md) | Quotes, before there is a case |
 | [documents.md](documents.md) | Reading documents, the fact register, search and Ask The File |
 
 ## The five non-negotiables

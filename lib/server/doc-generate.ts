@@ -12,7 +12,7 @@ import { putBlob } from './blob-store';
 import { engine } from './engine/adapters';
 import { profileOf } from './engine/transactions';
 import { STAGES, isResolved, type MatterState, type Stage } from './engine/types';
-import { fillTemplate, generateTemplateForMatter, templateOutputName } from './doc-templates';
+import { createMinimalDocx, fillTemplate, generateTemplateForMatter, templateOutputName } from './doc-templates';
 import { isPremiumTenant, canUseHeavyLlm } from './plan';
 import { uploadToMatterFolder } from './graph';
 import { driveUserFor } from './matter-drive';
@@ -200,6 +200,19 @@ async function careLetter(tenantId: string, matterId: string, userId: string): P
 export async function termsLetterText(tenantId: string, matterId: string, userId: string): Promise<string | null> {
   const l = await careLetter(tenantId, matterId, userId);
   return l ? docxText(l.buffer) : null;
+}
+
+/** The draft transfer (TR1) as a Word document the other side can amend, filed on the case. */
+export async function fileDraftTransfer(tenantId: string, matterId: string, userId: string, lines: string[]): Promise<{ id: string; fileName: string }> {
+  const buffer = createMinimalDocx(lines);
+  const fileName = 'Draft transfer (TR1).docx';
+  const doc = await queryOne<{ id: string }>(
+    `insert into document (tenant_id, matter_id, source_type, storage_path, file_name, mime_type, size_bytes, hash_sha256, doc_type, created_by)
+     values ($1,$2,'GENERATED',$3,$4,$5,$6,$7,'GENERATED_DOCUMENT',(select id from app_user where id::text = $8)) returning id`,
+    [tenantId, matterId, `generated://draft-transfer/${matterId}`, fileName, DOCX, buffer.length, crypto.createHash('sha256').update(buffer).digest('hex'), userId]
+  );
+  await putBlob(tenantId, doc!.id, buffer, { mime: DOCX });
+  return { id: doc!.id, fileName };
 }
 
 /** Filed on the case as what the client was asked to agree. */

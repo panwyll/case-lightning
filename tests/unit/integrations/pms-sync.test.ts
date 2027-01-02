@@ -237,7 +237,7 @@ test('mapping: what is conveyancing, which transaction, where the property is, w
   assert.equal(partyRoleOf('Mortgage Broker'), 'broker');
   assert.equal(partyRoleOf('Vendor'), 'other_side');
   assert.equal(partyRoleOf('Client'), 'client');
-  assert.equal(plainLine('Report sent — approved first → ok'), 'Report sent: approved first to ok');
+  assert.equal(plainLine('Report sent: approved first → ok'), 'Report sent: approved first to ok');
 });
 
 test('a new case goes there as the side and address, with the client\'s name split', () => {

@@ -3,7 +3,7 @@ import { config } from '@/lib/server/config';
 import { NavHeader, SiteFooter, ctaHref, ROUTES, BRAND } from '../_components/shared';
 
 export const metadata: Metadata = {
-  title: 'Start your free trial — CONVEYi',
+  title: 'Start your free trial | CONVEYi',
   description:
     'Sign in with your work Microsoft account and CONVEYi reads your recent mail to find your live matters. No credit card, no migration, nothing to install to begin.',
 };
@@ -17,11 +17,11 @@ const SIGN_IN_HREF = '/api/v1/auth/login?flow=web';
 const steps: Array<[string, string]> = [
   [
     'Sign in with Microsoft',
-    'Your existing work account — there’s no new password to create. Microsoft will show you a consent screen listing what CONVEYi can access; the next section explains exactly what it asks for and why.',
+    'Your existing work account. There’s no new password to create. Microsoft will show you a consent screen listing what CONVEYi can access; the next section explains exactly what it asks for and why.',
   ],
   [
     'We find your live matters',
-    'CONVEYi reads your recent mail and works out which threads are the same transaction — property, parties, the other side’s solicitor. You get a list of your real cases to review, and you decide which ones to keep.',
+    'CONVEYi reads your recent mail and works out which threads are the same transaction: property, parties, the other side’s solicitor. You get a list of your real cases to review, and you decide which ones to keep.',
   ],
   [
     'Then connect Outlook',
@@ -33,7 +33,7 @@ const permissionAsks: Array<[string, string]> = [
   ['Read and write your mail', 'To read the thread you have open and put a draft reply in your Drafts folder.'],
   ['Send mail as you', 'Only when you click Send. Nothing is sent without a person deciding to send it.'],
   ['Read and write your mailbox settings', 'To create the Reply / Action / Delegate categories in your mailbox.'],
-  ['Read and write your files', 'Your own OneDrive only — the matter folder.'],
+  ['Read and write your files', 'Your own OneDrive only: the matter folder.'],
 ];
 
 export default function GetStartedPage() {
@@ -99,8 +99,7 @@ export default function GetStartedPage() {
           <p className="mt-5 text-lg leading-relaxed text-ink-soft">
             Microsoft will ask you to approve a list of permissions. It is a blunt list and it looks
             alarming, so here is what each line is actually for. Everything is scoped to{' '}
-            <strong className="font-semibold text-ink">your own mailbox and your own OneDrive</strong> —
-            CONVEYi cannot see a colleague’s mail, your SharePoint, or anything in your firm’s directory.
+            <strong className="font-semibold text-ink">your own mailbox and your own OneDrive</strong>: CONVEYi cannot see a colleague’s mail, your SharePoint, or anything in your firm’s directory.
           </p>
           <div className="mt-6 space-y-4">
             {permissionAsks.map(([ask, why]) => (
@@ -111,8 +110,7 @@ export default function GetStartedPage() {
             ))}
           </div>
           <p className="mt-6 text-lg leading-relaxed text-ink-soft">
-            If your firm blocks new apps by default, your IT administrator will need to approve it —
-            our{' '}
+            If your firm blocks new apps by default, your IT administrator will need to approve it. Our{' '}
             <a href="/conveyi/security" className="underline decoration-violet/40 underline-offset-4 hover:text-ink">
               security page
             </a>{' '}
@@ -125,7 +123,7 @@ export default function GetStartedPage() {
           <p className="mt-5 text-lg leading-relaxed text-ink-soft">
             We don’t ask for payment details to start a trial. You get {config.trialDays} days to point
             it at real work and decide for yourself. If it isn’t earning its keep, do nothing and it
-            stops — there’s no subscription running in the background to cancel.
+            stops. There’s no subscription running in the background to cancel.
           </p>
           <p className="mt-4 text-lg leading-relaxed text-ink-soft">
             Your mailbox stays in your firm’s own Microsoft 365 throughout, and nothing goes to a

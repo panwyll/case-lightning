@@ -136,7 +136,7 @@ test('a voice note is read as a file to transcribe, with the number it came to',
 test('the WhatsApp version: subject, the opening point, the links and any bank warning; no greeting or signature', async () => {
   const { chatVersion } = await import('../../../lib/server/comms/chat-version');
   const body = 'Hello Olivia,\n\nBefore we can exchange contracts on 21 Ashgrove Road we must verify where the money for the purchase is coming from. This is a legal requirement for every purchase, not a reflection on you. It applies to everyone we act for.\n\nPlease complete our secure proof-of-funds form: https://example.test/pof/abc\n\nIt asks where each part of the money comes from and lets you attach statements.\n\nNever send money to bank details you receive by email, even if the email appears to come from us.\n\nPeter Anwyll\nAnwyll & Co';
-  const t = chatVersion({ subject: 'Your purchase of 21 Ashgrove Road — proof of funds', body, signer: 'Peter Anwyll', firm: 'Anwyll & Co', property: '21 Ashgrove Road' });
+  const t = chatVersion({ subject: 'Your purchase of 21 Ashgrove Road: proof of funds', body, signer: 'Peter Anwyll', firm: 'Anwyll & Co', property: '21 Ashgrove Road' });
   assert.match(t, /^\*Proof of funds\*/, 'the topic, not the subject: they know what they are buying');
   assert.doesNotMatch(t, /Ashgrove|full details/);
   assert.match(t, /https:\/\/example\.test\/pof\/abc/);
@@ -154,7 +154,7 @@ test('the WhatsApp version drops a signature it knows only the firm of', async (
 
 test('the WhatsApp version: the portal is one word and the link, and nothing says the email has more', async () => {
   const { chatVersion } = await import('../../../lib/server/comms/chat-version');
-  const t = chatVersion({ subject: 'Your purchase of 22 Ashgrove Road, Leeds LS6 2QE — searches ordered', property: '22 Ashgrove Road, Leeds LS6 2QE', firm: 'Anwyll & Co',
+  const t = chatVersion({ subject: 'Your purchase of 22 Ashgrove Road, Leeds LS6 2QE: searches ordered', property: '22 Ashgrove Road, Leeds LS6 2QE', firm: 'Anwyll & Co',
     body: 'Hello Olivia,\n\nWe have ordered the local search (CON29) and the drainage search for 22 Ashgrove Road, Leeds LS6 2QE. These usually take two to three weeks.\n\nYour portal:\nhttps://example.test/portal/abc\n\nAnwyll & Co' });
   assert.equal(t, '*Searches ordered*\n\nWe have ordered the local search (CON29) and the drainage search. These usually take two to three weeks.\n\nPortal: https://example.test/portal/abc');
 });

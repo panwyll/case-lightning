@@ -14,6 +14,7 @@ A wait is opened by the request that asks for the thing, chased on its SLA, esca
 - **Overdue colours the case**: theirs late → Delayed - Others; escalations surface as tasks. Critical is the transaction in jeopardy, or ours late *and* theirs past escalation (overdue, escalated): a wait merely past its chase point beside our own lateness is Delayed - Us, not Critical (`health.ts colourOf`).
 - **A case taken on part-way through** was already waiting on things nobody here asked for: the row says "Outstanding when taken on", not "Asked", until we chase it (`waitFromBefore`).
 - **Our terms** (`client_terms`): opened when the terms go to the client, chased like any other, closed when they agree in the portal or a person records it (**Already Agreed**).
+- **Completion questions** (`completion_information`): opened on exchange, closed by replies that undertake to pay off every charge and confirm the signed TR1 is held. **Dated TR1** (`transfer_deed`): opened by completion.
 - Client expectations (mortgage, survey) are timer-opened waits: we check in rather than let them drift.
 
 ## Adding one

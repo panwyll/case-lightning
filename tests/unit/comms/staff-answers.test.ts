@@ -33,7 +33,7 @@ test('management see the firm: workload by person, risk, completions', () => {
   assert.match(w, /\*Sarah Cole\* · 2 cases · 1 task\n🟧🟧🟧🟧🟧🟩🟩🟩🟩🟩\n🟧 1 · 🟩 1/, 'ten squares in proportion, the worst first');
   assert.match(w, /\*Peter Anwyll\* · 1 case · 3 tasks\n🟥{10}\n🟥 1/u);
   assert.match(w, /🟥 Critical/);
-  assert.match(staffAnswer({ ...base, intent: 'person', person: 'Sarah' }), /🟧 CL-3, 3 High St — Searches late/);
+  assert.match(staffAnswer({ ...base, intent: 'person', person: 'Sarah' }), /🟧 CL-3, 3 High St: Searches late/);
   const risk = staffAnswer({ ...base, intent: 'at_risk' });
   assert.ok(risk.indexOf('CL-1') < risk.indexOf('CL-3'), 'Critical first');
   const c = staffAnswer({ ...base, intent: 'completions' });

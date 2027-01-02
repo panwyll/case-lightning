@@ -24,7 +24,7 @@ test('what the other side may hear: progress and the mortgage offer status, neve
   await h.svc.run(TENANT, MATTER, { type: 'raise_issue', actor: USER, kind: 'source_of_funds', title: 'Gift from parents not yet evidenced' });
   let s = await h.svc.getState(TENANT, MATTER);
   const facts = renderCounterpartyFacts(s, new Date(), 'seller_solicitor');
-  assert.match(facts, /mortgage offer is not yet in/);
+  assert.match(facts, /mortgage offer is awaited/);
   assert.match(facts, /exchange by 20 November/);
   assert.doesNotMatch(facts, /Gift from parents|evidenced/i, 'a problem on our side is never shared');
   assert.match(facts, /NEVER SAY/);
@@ -45,7 +45,7 @@ test('"any update?" from the other side is answered from what may be shared, not
   const note = Object.values(res.state.notes).at(-1)!;
   assert.ok(note.messages?.some((m) => m.to === 'seller_solicitor'), 'a reply to them is drafted');
   assert.match(seen, /^WHAT WE MAY TELL THEM/);
-  assert.doesNotMatch(seen, /CASE STATE|Workstreams|ID \/ AML/, 'never the client brief');
+  assert.doesNotMatch(seen, /CASE STATE|Workstreams|ID\/AML/, 'never the client brief');
 });
 
 test('the mortgage offer being in and being ready to exchange go to the other side and the agent, once each, for approval', async () => {
@@ -57,12 +57,12 @@ test('the mortgage offer being in and being ready to exchange go to the other si
   const proposals = Object.values(s.proposals).filter((p) => p.action === 'counterparty_update' && p.status === 'pending');
   assert.deepEqual(proposals.map((p) => `${(p.detail as { milestone: string }).milestone}:${(p.detail as { to: string }).to}`).sort(), ['mortgage_offer:estate_agent', 'mortgage_offer:seller_solicitor']);
   const body = (proposals[0].detail as { body: string }).body;
-  assert.match(body, /mortgage offer is in/);
+  assert.match(body, /mortgage offer has been received/);
   assert.doesNotMatch(body, /£|interest|rate|term/i, 'status only, never the terms');
 
   for (const p of proposals) await resolve(h, p.eventId, 'approve', USER);
   const chaser = h.ports.chaser as unknown as { messages: Array<{ recipientRole: string; subject: string }> };
-  assert.equal(chaser.messages.filter((m) => /mortgage offer is in/i.test(m.subject)).length, 2);
+  assert.equal(chaser.messages.filter((m) => /mortgage offer has been received/i.test(m.subject)).length, 2);
   s = await h.svc.getState(TENANT, MATTER);
   assert.equal(dueCounterpartyNotices(s, new Date()).filter((n) => n.key === 'mortgage_offer').length, 0, 'once each');
 });

@@ -39,7 +39,7 @@ export function humanizeSubscriptionError(error: unknown): SubscriptionSetupErro
   const text = error instanceof Error ? error.message : String(error);
   if (status === 401 || /unauthorized/i.test(text)) {
     return new SubscriptionSetupError(
-      "Outlook wouldn't let us watch your inbox — your sign-in needs refreshing. Sign out and reconnect your account, then turn auto-triage on again."
+      "Outlook wouldn't let us watch your inbox. Your sign-in needs refreshing. Sign out and reconnect your account, then turn auto-triage on again."
     );
   }
   if (status === 403 || /forbidden/i.test(text)) {
@@ -70,7 +70,7 @@ export async function createSubscription(
 ): Promise<{ id: string; expiresAt: string }> {
   if (config.appUrl.includes('localhost')) {
     throw new SubscriptionSetupError(
-      'Auto-triage needs a public HTTPS URL Graph can reach — deploy first, then enable it (localhost is unreachable).'
+      'Auto-triage needs a public HTTPS URL Graph can reach. Deploy first, then enable it (localhost is unreachable).'
     );
   }
   const clientState = crypto.randomUUID();

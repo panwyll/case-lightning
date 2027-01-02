@@ -56,7 +56,7 @@ test('full lifecycle: instruction → post_completion, with every decision cited
 
   // Handler works the feed: refer CON29 to client; approve environmental after reading it.
   await resolve(h, con29Decision.eventId, 'refer_to_client', USER, 'Client to confirm extension was regularised');
-  await resolve(h, envDecision.eventId, 'approve', USER, 'Read the PDF — no contamination entries');
+  await resolve(h, envDecision.eventId, 'approve', USER, 'Read the PDF: no contamination entries');
 
   // ── pre_contract: enquiries ──
   await svc.run(TENANT, MATTER, { type: 'raise_enquiry', actor: USER, enquiryId: 'E1', subject: 'Boundary fence ownership' });
@@ -108,9 +108,7 @@ test('full lifecycle: instruction → post_completion, with every decision cited
   // ── pre_completion → completed ──
   r = await svc.run(TENANT, MATTER, { type: 'completion_statement_generated', actor: USER });
   assert.equal(r.state.stage, 'pre_completion');
-  // The paper first: no completion without the transfer deed, and with a lender the mortgage deed and the certificate of title.
-  await assert.rejects(svc.run(TENANT, MATTER, { type: 'completion_confirmed', actor: USER }), /transfer deed \(TR1\) has not been executed/);
-  await svc.run(TENANT, MATTER, { type: 'transfer_deed_executed', actor: USER, parties: ['Buyer'] });
+  // The paper first: with a lender, the mortgage deed and the certificate of title. A sole buyer signs no transfer: the seller does.
   await assert.rejects(svc.run(TENANT, MATTER, { type: 'completion_confirmed', actor: USER }), /mortgage deed has not been executed/);
   await svc.run(TENANT, MATTER, { type: 'mortgage_deed_executed', actor: USER, witnessed: true });
   await assert.rejects(svc.run(TENANT, MATTER, { type: 'completion_confirmed', actor: USER }), /certificate of title has not been sent/);
@@ -138,7 +136,8 @@ test('full lifecycle: instruction → post_completion, with every decision cited
   await svc.run(TENANT, MATTER, { type: 'buildings_insurance_confirmed', actor: USER, insurer: 'Aviva' });
   await svc.run(TENANT, MATTER, { type: 'certificate_of_title_sent', actor: USER });
   await assert.rejects(svc.run(TENANT, MATTER, { type: 'completion_confirmed', actor: USER }), /advance has not been received/);
-  await svc.run(TENANT, MATTER, { type: 'funds_requested', actor: USER, fromRole: 'lender', bankDetailsId: firmId });
+  // The certificate is the request for the advance: nothing more to send.
+  await assert.rejects(svc.run(TENANT, MATTER, { type: 'funds_requested', actor: USER, fromRole: 'lender' }), /already requested from lender/);
   r = await svc.run(TENANT, MATTER, { type: 'funds_received', actor: USER, fromRole: 'lender' });
   assert.ok(r.state.completion.fundsReceivedAt, 'the advance in too: all in');
   await assert.rejects(svc.run(TENANT, MATTER, { type: 'completion_confirmed', actor: USER }), /No authorised completion payment/);
@@ -162,6 +161,10 @@ test('full lifecycle: instruction → post_completion, with every decision cited
   await assert.rejects(svc.run(TENANT, MATTER, { type: 'ap1_submitted', actor: USER, reference: 'AP1-1' }), /SDLT return has not been filed/);
   r = await svc.run(TENANT, MATTER, { type: 'sdlt_submitted', actor: USER, reference: 'SDLT-1' });
   assert.equal(r.state.stage, 'completed');
+  // And the dated transfer, asked of the seller's solicitor once completion has happened.
+  assert.ok(r.state.waits.some((w) => w.key === 'transfer_deed' && !w.closedAt));
+  await assert.rejects(svc.run(TENANT, MATTER, { type: 'ap1_submitted', actor: USER, reference: 'AP1-1' }), /transfer/);
+  await svc.run(TENANT, MATTER, { type: 'completed_transfer_received', actor: USER });
   r = await svc.run(TENANT, MATTER, { type: 'ap1_submitted', actor: USER, reference: 'AP1-1' });
   assert.equal(r.state.stage, 'post_completion');
   r = await svc.run(TENANT, MATTER, { type: 'ap1_confirmed', actor: USER });
@@ -185,7 +188,7 @@ test('full lifecycle: instruction → post_completion, with every decision cited
   assert.deepEqual(replayed, live, 'replaying the log reproduces the live state exactly');
   assert.deepEqual(project(TENANT, MATTER, log), replayed, 'replay is deterministic');
   const shuffled = [...log].reverse();
-  assert.notDeepEqual(project(TENANT, MATTER, shuffled), replayed, 'order matters — the log is the truth, not a bag of facts');
+  assert.notDeepEqual(project(TENANT, MATTER, shuffled), replayed, 'order matters: the log is the truth, not a bag of facts');
 
   // ── §2.8 (3): every _sent of AI content has a human _approved before it ──
   const sentIdx = log.findIndex((e) => e.type === 'report_on_title_sent');
@@ -256,7 +259,7 @@ test('timers: an unanswered search is chased at day 10 and escalated at day 18 w
   assert.ok(others.every((d) => d.kind === 'proposal' && /searches_back/.test(JSON.stringify(d))), 'nothing else waits on a person but the update to the other side');
 });
 
-test('extraction failure never stalls the matter — it becomes a human decision', async () => {
+test('extraction failure never stalls the matter: it becomes a human decision', async () => {
   const h = harness();
   await h.svc.run(TENANT, MATTER, { type: 'enrol', actor: USER, requireProofOfFunds: false, requireExchangeAuthority: false, hasLender: false, requiredSearches: ['LLC1'] });
   await h.svc.requestIdCheck(TENANT, MATTER, USER);

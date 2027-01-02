@@ -74,7 +74,7 @@ export default function SecureFiles() {
   if (!ctx) return <div className="fs"><style>{CSS}</style><div className="wrap"><Loader size={20} className="spin" /></div></div>;
   if (ctx.status === 'error') return (
     <div className="fs"><style>{CSS}</style><div className="wrap">
-      <h1>We could not open this link just now</h1>
+      <h1>This link could not be opened</h1>
       <div className="card"><div className="line" style={{ margin: 0 }}>Please try again in a few minutes, or reply to our email and we will send your documents another way.</div></div>
     </div></div>
   );

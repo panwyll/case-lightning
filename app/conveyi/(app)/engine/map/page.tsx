@@ -114,7 +114,7 @@ export default function MapPage() {
         const dk = sf ? spec.decisions.find((d) => d.kind === sf.decisionKind) : null;
         return {
           id: `${st.id}-${id}`, title: sf?.label ?? id.replace(/_/g, ' '), state: 'idle' as const, plain: true, order: 'sequence' as const, note: sf?.rule,
-          tiles: sf ? [...step(sf.start[sf.start.length - 1]), ...step(sf.cleared), ...step(sf.flagged), ...step(sf.reviewed ? `${sf.reviewed} — a person${dk ? `: ${dk.options.join(' · ')}` : ''}` : null)] : [],
+          tiles: sf ? [...step(sf.start[sf.start.length - 1]), ...step(sf.cleared), ...step(sf.flagged), ...step(sf.reviewed ? `${sf.reviewed}: a person${dk ? `: ${dk.options.join(' · ')}` : ''}` : null)] : [],
         };
       });
       items.push({ id: `${st.id}-gates`, title: 'Gates To Leave', state: 'idle', plain: true, order: 'sequence', note: st.purpose, tiles: gatesOf(st).map((g) => ({ label: g, status: 'not_started' })) });
@@ -155,7 +155,7 @@ export default function MapPage() {
               <td>{t.workstreams.map((w) => w.replace(/_/g, ' ')).join(', ')}</td>
               <td>{t.subflows.join(', ')}</td>
               <td>{t.fundsFrom.map((f) => f.replace(/_/g, ' ')).join(', ')}</td>
-              <td>{t.registration === 'ap1' ? 'SDLT / AP1 → registered' : t.registration === 'discharge_only' ? 'redeem → account to client → discharge' : '—'}</td>
+              <td>{t.registration === 'ap1' ? 'SDLT / AP1 → registered' : t.registration === 'discharge_only' ? 'redeem → account to client → discharge' : '-'}</td>
             </tr>
           ))}
         </tbody>
@@ -164,14 +164,14 @@ export default function MapPage() {
           <thead><tr><th>Shape</th><th>Side</th><th>What It Adds</th><th>Holds</th><th>Money From</th></tr></thead>
           <tbody>
             {spec.shapes.filter((sh) => !profile || sh.sides.includes(profile.side)).map((sh) => (
-              <tr key={sh.id}><td><b>{sh.label}</b></td><td>{sh.sides.join(', ')}</td><td>{sh.summary}<div className="muted" style={{ marginTop: 3 }}>{sh.issue}</div></td><td>{sh.gate}</td><td>{sh.fundsFrom ? sh.fundsFrom.replace(/_/g, ' ') : <span className="muted">—</span>}</td></tr>
+              <tr key={sh.id}><td><b>{sh.label}</b></td><td>{sh.sides.join(', ')}</td><td>{sh.summary}<div className="muted" style={{ marginTop: 3 }}>{sh.issue}</div></td><td>{sh.gate}</td><td>{sh.fundsFrom ? sh.fundsFrom.replace(/_/g, ' ') : <span className="muted">-</span>}</td></tr>
             ))}
           </tbody>
         </table>
       </details>
 
       <details id="stages" className="mp-sec" open>
-        <summary><ChevronRight size={18} className="mp-chev" /><span>Stages{profile ? ` — ${profile.label}` : ''}</span></summary>
+        <summary><ChevronRight size={18} className="mp-chev" /><span>Stages{profile ? `: ${profile.label}` : ''}</span></summary>
         <div className="ep">
           <Flow tiers={tiers} current={current} toggle={(l) => setCurrent((c) => (c === l.id ? null : l.id))} noticeFor={() => null} transactionType={profile?.type ?? null} />
         </div>
@@ -186,7 +186,7 @@ export default function MapPage() {
       </details>
 
       <details id="commands" className="mp-sec">
-        <summary><ChevronRight size={18} className="mp-chev" /><span>Commands{profile ? ` — ${profile.label}` : ''}</span></summary>
+        <summary><ChevronRight size={18} className="mp-chev" /><span>Commands{profile ? `: ${profile.label}` : ''}</span></summary>
         {commandGroups.map((g) => (
           <div key={g.id} className="mp-group">
             <div className="mp-group-h" style={{ background: g.bg, color: g.fg }}>{g.label}</div>
@@ -214,7 +214,7 @@ export default function MapPage() {
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(420px,1fr))', gap: 12 }}>
         <table>
           <thead><tr><th>Wait</th><th>Chase after</th><th>Every</th><th>Escalate</th><th>Again after</th><th>Who is chased</th></tr></thead>
-          <tbody>{spec.timers.waits.map((w) => <tr key={w.waitKey}><td><b>{w.waitKey.replace(/_/g, ' ')}</b><div className="muted">{w.template}</div></td><td>{w.chaseAfter} wd</td><td>{w.chaseEvery === null ? '—' : `${w.chaseEvery} wd`}</td><td>{w.escalateAfter} wd</td><td>{w.reEscalateAfter} wd</td><td>{w.recipientRole.replace(/_/g, ' ')}</td></tr>)}</tbody>
+          <tbody>{spec.timers.waits.map((w) => <tr key={w.waitKey}><td><b>{w.waitKey.replace(/_/g, ' ')}</b><div className="muted">{w.template}</div></td><td>{w.chaseAfter} wd</td><td>{w.chaseEvery === null ? '-' : `${w.chaseEvery} wd`}</td><td>{w.escalateAfter} wd</td><td>{w.reEscalateAfter} wd</td><td>{w.recipientRole.replace(/_/g, ' ')}</td></tr>)}</tbody>
         </table>
         <table>
           <thead><tr><th>Deadline</th><th>Raised</th><th>What</th></tr></thead>
@@ -233,7 +233,7 @@ export default function MapPage() {
         <tbody>
           {spec.triggers.filter((t) => backend === 'all' || t.backend === backend || t.backend === 'both').map((t) => (
             <tr key={t.id} style={t.implemented ? undefined : { opacity: 0.6 }}>
-              <td><b>{t.label}</b>{!t.implemented && <span className="eg-chip muted" style={{ marginLeft: 6 }}>planned</span>}<div className="muted">{t.description}{t.notes ? ` — ${t.notes}` : ''}</div></td>
+              <td><b>{t.label}</b>{!t.implemented && <span className="eg-chip muted" style={{ marginLeft: 6 }}>planned</span>}<div className="muted">{t.description}{t.notes ? `: ${t.notes}` : ''}</div></td>
               <td><span className={`eg-chip ${t.backend === 'leap' ? 'shadow' : t.backend === 'native' ? 'info' : 'muted'}`}>{t.backend}</span></td>
               <td>{t.source}</td>
               <td>{t.feeds}</td>

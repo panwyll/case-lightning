@@ -43,7 +43,7 @@ test('an auction needs no recorded exchange authority; a seller cannot take a bu
   assert.ok(stageBlockers(await h3.svc.getState(TENANT, MATTER)).length >= 0);
 });
 
-test('a case is counted for billing the moment its ID / AML check comes back resolved, and not before', async () => {
+test('a case is counted for billing the moment its ID/AML check comes back resolved, and not before', async () => {
   const { opensCase } = await import('../../../lib/server/engine/billing-reaction');
   assert.equal(opensCase([{ type: 'matter_created' }, { type: 'id_check_requested' }]), false);
   assert.equal(opensCase([{ type: 'id_check_flagged' }, { type: 'id_check_cleared' }]), true);

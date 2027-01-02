@@ -59,7 +59,7 @@ test('no side is left without a way to settle it', () => {
 
 test('the other side\'s death, incapacity or insolvency is asked of their solicitor, not our client', () => {
   for (const e of ['died_other', 'capacity_other', 'insolvent_other']) {
-    const asks = issueSteps('probate_issue', 'buyer', e).filter((x) => x.kind === 'message' && /^Ask/.test(x.label));
+    const asks = issueSteps('probate_issue', 'buyer', e).filter((x) => x.kind === 'message' && /^(Ask|Request|Query|Confirm)/.test(x.label));
     assert.ok(asks.length && asks.every((x) => x.kind === 'message' && x.to === 'seller_solicitor'), e);
   }
 });

@@ -10,11 +10,12 @@ import { loadCrossChecks, loadCaseRecord } from './crosscheck-run';
 import { outboundChecklistFor } from './outbound-rules';
 import { clientCopy, notOnFileClaims } from './client-copy';
 import { previewProposal } from '../comms/preview';
-import type { EngineEvent, MatterState } from './types';
+import { partyOf, reviewSheet, sheetKindOf, type ReviewSheet } from './review-sheet';
+import type { DecisionState, EngineEvent, Flag, MatterState } from './types';
 
 export type DecisionMatterRow = { matter_ref: string; property_address: string; shadow_mode: boolean | null; buyer_names: string[] | null; seller_names: string[] | null; purchase_price: string | null; lender: string | null; counterparty_solicitor: string | null; counterparty_agent: string | null; exchange_target_date: string | null; completion_target_date: string | null };
 
-export async function loadDecisionContext(tenantId: string, matterId: string, eventId: string, sourceDocumentId: string, pre?: { events?: EngineEvent[]; matter?: DecisionMatterRow | null }): Promise<{ context: ReturnType<typeof taskContext> | null; state: MatterState; events: EngineEvent[]; matter: DecisionMatterRow | null }> {
+export async function loadDecisionContext(tenantId: string, matterId: string, eventId: string, sourceDocumentId: string, pre?: { events?: EngineEvent[]; matter?: DecisionMatterRow | null }): Promise<{ context: (ReturnType<typeof taskContext> & { sheet?: ReviewSheet & { /** Each point is settled here; else it is only shown (a senior's escalation, a review already done). */ settles: boolean } }) | null; state: MatterState; events: EngineEvent[]; matter: DecisionMatterRow | null }> {
   const svc = engine();
   const [events, matter] = await Promise.all([
     pre?.events ?? svc.listEvents(tenantId, matterId),
@@ -32,7 +33,7 @@ export async function loadDecisionContext(tenantId: string, matterId: string, ev
   const statementFacts = live?.kind === 'proof_of_funds'
     ? (await Promise.all((state.proofOfFunds.statements ?? []).filter((st) => st.readable).map(async (st) => { const doc = await productionPorts().documents.get(tenantId, st.documentId).catch(() => null); const f = doc?.extractedFacts as { transactions?: unknown[]; salaryCredits?: unknown[] } | null; return f && Array.isArray(f.transactions) ? { documentId: st.documentId, fileName: doc?.fileName ?? st.fileName, facts: f as never } : null; }))).filter((x): x is NonNullable<typeof x> => !!x)
     : [];
-  const context = live
+  const context: Awaited<ReturnType<typeof loadDecisionContext>>['context'] = live
     ? taskContext({ state, events, target: { kind: 'decision', decision: live }, review, statementFacts, crosschecks, matter: { matterRef: matter?.matter_ref ?? null, propertyAddress: matter?.property_address ?? null, buyerNames: matter?.buyer_names, sellerNames: matter?.seller_names, purchasePrice: matter?.purchase_price, lender: matter?.lender, counterpartySolicitor: matter?.counterparty_solicitor, counterpartyAgent: matter?.counterparty_agent, exchangeTargetDate: matter?.exchange_target_date, completionTargetDate: matter?.completion_target_date } })
     : null;
   // Outbound: the report on title and every proposed message or document are run through their file's rules
@@ -94,5 +95,34 @@ export async function loadDecisionContext(tenantId: string, matterId: string, ev
   }
   // Every warning titled by what is wrong in a few words, its particulars under it, no register or condition codes.
   if (context) context.checklist = concise(context.checklist);
+  if (context && live) {
+    // An escalation shows the review it came from.
+    const origin = live.kind === 'escalation' ? state.decisions[live.origin?.decisionEventId ?? ''] ?? null : null;
+    const sheet = await sheetFor(tenantId, state, events, origin ?? live, matter, statementFacts as never);
+    if (sheet) context.sheet = { ...sheet, settles: !origin && live.status === 'pending' };
+  }
   return { context, state, events, matter };
+}
+
+/** The review sheet for a decision: what its document was read as, the flags it was raised with, and the case's own record. */
+async function sheetFor(tenantId: string, state: MatterState, events: EngineEvent[], d: DecisionState, matter: DecisionMatterRow | null, statementFacts: NonNullable<Parameters<typeof reviewSheet>[0]['statementFacts']>): Promise<ReviewSheet | null> {
+  const doc = await productionPorts().documents.get(tenantId, d.sourceDocumentId).catch(() => null);
+  const { kind } = sheetKindOf(d);
+  const raised = (events.find((e) => e.id === d.eventId)?.payload ?? {}) as { flags?: Flag[]; facts?: unknown };
+  const party = kind === 'id_check' ? partyOf(state, d) : null;
+  const facts = kind === 'id_check' ? raised.facts ?? [...events].reverse().map((e) => (/^id_check_(extracted|cleared|flagged)$/.test(e.type) && ((e.payload as { party?: string | null }).party ?? null) === party ? (e.payload as { facts?: unknown }).facts : null)).find(Boolean) ?? doc?.extractedFacts : doc?.extractedFacts;
+  const read = (facts as { flags?: Flag[] } | null)?.flags;
+  const flags = [...(raised.flags ?? []), ...(Array.isArray(read) ? read : [])];
+  const seen = new Set<string>();
+  const answers = Object.values(state.proofOfFunds.queries ?? {}).flatMap((q) => q.answerEvidenceDocumentIds);
+  const names = kind === 'proof_of_funds' ? Object.fromEntries((await Promise.all([...new Set(answers)].map(async (id) => [id, (await productionPorts().documents.get(tenantId, id).catch(() => null))?.fileName ?? null] as const))).filter((x): x is [string, string] => !!x[1])) : {};
+  // The enquiry as it was sent, for reference beside its reply.
+  const q = kind === 'enquiry' ? state.enquiries[sheetKindOf(d).subject] : null;
+  const start = q?.subject.replace(/\s+/g, ' ').trim().slice(0, 60) ?? '';
+  const sentEmail = start ? await queryOne<{ address: string | null; subject: string | null; body: string; at: string }>(`select address, subject, body, created_at::text as at from client_message where tenant_id = $1 and matter_id = $2 and upper(direction) = 'OUT' and position($3 in regexp_replace(body, '\\s+', ' ', 'g')) > 0 order by created_at desc limit 1`, [tenantId, state.matterId, start]).catch(() => null) : null;
+  return reviewSheet({
+    sentEmail: sentEmail ? { to: sentEmail.address, at: sentEmail.at, subject: sentEmail.subject, body: sentEmail.body } : null,
+    s: state, d, facts, flags: flags.filter((f) => { const k = `${f.code}|${f.description}`; if (seen.has(k)) return false; seen.add(k); return true; }), statementFacts, fileNames: names,
+    matter: { propertyAddress: matter?.property_address, buyerNames: matter?.buyer_names, sellerNames: matter?.seller_names, purchasePrice: matter?.purchase_price, lender: matter?.lender, completionTargetDate: matter?.completion_target_date, exchangeTargetDate: matter?.exchange_target_date },
+  });
 }

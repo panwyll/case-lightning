@@ -10,6 +10,8 @@ export function addressFor(title: string): { role: string; who: string } | null 
   const sol = t.match(/the [a-z ]{3,24}'s solicitor/);
   if (/solicitor/.test(t)) return { role: 'OTHER_SIDE', who: sol?.[0] ?? "the other side's solicitor" };
   if (/family|personal representative/.test(t)) return { role: 'FAMILY', who: "the client's family" };
+  if (/lender being paid off/.test(t)) return { role: 'EXISTING_LENDER', who: 'the lender being paid off' };
+  if (/broker/.test(t)) return { role: 'BROKER', who: 'the mortgage broker' };
   if (/lender/.test(t)) return { role: 'LENDER', who: 'the lender' };
   if (/managing agent|landlord/.test(t)) return { role: 'MANAGING_AGENT', who: 'the managing agent' };
   if (/agent/.test(t)) return { role: 'AGENT', who: 'the estate agent' };

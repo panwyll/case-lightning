@@ -4,7 +4,7 @@ import type { Metadata } from 'next';
 import { NavHeader, SiteFooter, ctaHref, ROUTES } from '../../_components/shared';
 
 export const metadata: Metadata = {
-  title: 'Referral rewards — how payments work — CaseLightning',
+  title: 'Referral rewards: how payments work | CaseLightning',
   description:
     'How CaseLightning referral credit works: earn recurring account credit for every firm you refer, when it pays, and the full terms.',
 };
@@ -26,7 +26,7 @@ export default function ReferralTermsPage() {
         <h1 className="mt-2 text-3xl font-bold md:text-4xl">Earn £10 for every case a firm you refer runs</h1>
         <p className="mt-4 text-lg text-ink/70">
           Share your link. Every firm that signs up through it earns you <strong>£10 in account credit for every
-          case they’re billed for</strong> — recurring, for as long as they stay a customer. Refer five
+          case they’re billed for</strong>: recurring, for as long as they stay a customer. Refer five
           firms running ten cases a month each and that’s £500 a month off your own bill.
         </p>
 
@@ -35,17 +35,17 @@ export default function ReferralTermsPage() {
           <li>
             <span className="font-semibold">1. They sign up with your link.</span> The firm subscribes
             using your referral link (or enters your code at checkout). They’re tied to you as their
-            referrer — one referrer per firm.
+            referrer, one referrer per firm.
           </li>
           <li>
             <span className="font-semibold">2. Credit accrues when they pay.</span> Each time that firm
-            pays a monthly invoice, £10 for every case on it is <em>accrued</em> to you — no cap. Nothing accrues from a sign-up that never pays, or during
+            pays a monthly invoice, £10 for every case on it is <em>accrued</em> to you. No cap. Nothing accrues from a sign-up that never pays, or during
             an unpaid trial.
           </li>
           <li>
             <span className="font-semibold">3. It’s applied the following month.</span> Accrued credit
             becomes payable on the <strong>first of the next month</strong> and is automatically applied
-            to your account as credit — it draws down your next CaseLightning invoice.
+            to your account as credit. It draws down your next CaseLightning invoice.
           </li>
           <li>
             <span className="font-semibold">4. It keeps coming.</span> As long as the referred firm stays
@@ -59,7 +59,7 @@ export default function ReferralTermsPage() {
           <li>• <strong>Account credit, not cash.</strong> Credit reduces your CaseLightning bill; it has no cash value and isn’t withdrawable.</li>
           <li>• <strong>One referrer per firm.</strong> A firm can only be referred once, by one referrer. Self-referrals (referring your own firm) don’t qualify.</li>
           <li>• <strong>It must be a real, paid subscription.</strong> Credit accrues only after a referred firm’s genuine, successful payment.</li>
-          <li>• <strong>Clawback on refunds/cancellations.</strong> If a referred firm’s payment is refunded, charged back, or the invoice is voided, the matching credit is reversed (clawed back) — including credit already applied.</li>
+          <li>• <strong>Clawback on refunds/cancellations.</strong> If a referred firm’s payment is refunded, charged back, or the invoice is voided, the matching credit is reversed (clawed back), including credit already applied.</li>
           <li>• <strong>Recurring while active.</strong> You earn for each month the referred firm pays; if they cancel, future credit simply stops.</li>
           <li>• <strong>We may change or end the programme</strong> with reasonable notice. Abuse (fake firms, fraudulent sign-ups) voids credit.</li>
         </ul>

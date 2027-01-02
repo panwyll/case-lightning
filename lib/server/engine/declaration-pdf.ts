@@ -66,6 +66,7 @@ export function declarationPdf(f: ProofOfFundsFacts, sub: ProofOfFundsSubmission
       ['Donor', `${g.donorName} (${g.donorRelationship})`],
       ['Amount', gbp(s.amountPennies)],
       ['Donor lives', [g.donorAddress, g.donorCountry].filter(Boolean).join(', ') || (g.donorAbroad ? 'Abroad' : 'In the UK')],
+      ['Donor contact', [g.donorEmail, g.donorPhone].filter(Boolean).join(', ') || 'Not given'],
       ['Paid from', g.jointDonorName ? `A joint account with ${g.jointDonorName}` : `${g.donorName}'s own account`],
       ['To be repaid', g.repayable ? 'Yes: this is a loan' : 'No'],
       ['Share in the property', g.expectsShare ? 'Expects a share' : g.willLiveThere ? 'Will live there' : 'None'],
@@ -89,7 +90,7 @@ export function declarationPdf(f: ProofOfFundsFacts, sub: ProofOfFundsSubmission
   if (sub.clientNote) { d.heading('Note from the client'); d.para(sub.clientNote, { size: 10 }); }
   if (sub.answers?.length) {
     d.heading('Answers to your questions');
-    sub.answers.forEach((a, i) => d.para(`${i + 1}. ${a.answer}${a.evidenceDocumentIds.length ? ` (attached: ${a.evidenceDocumentIds.map((id) => evidenceNames[id] ?? 'a file').join(', ')})` : ''}`, { size: 10, gap: 2 }));
+    sub.answers.forEach((a, i) => d.para(`${i + 1}. ${a.answer}${a.evidenceDocumentIds.length ? ` (${a.evidenceDocumentIds.some((id) => evidenceNames[id]) ? `Evidence: ${a.evidenceDocumentIds.map((id) => evidenceNames[id]).filter(Boolean).join(', ')}` : 'evidence attached'})` : ''}`, { size: 10, gap: 2 }));
   }
   if (opts.analysis?.trim()) {
     d.heading('What the statements show');

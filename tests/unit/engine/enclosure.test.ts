@@ -12,5 +12,5 @@ test('asking for a document, or land that is enclosed, is not an enclosure', () 
 test('the scenario letters that enclose something are these, and the form asks for the file', () => {
   const bad: string[] = [];
   for (const [id, sc] of Object.entries(SCENARIOS)) for (const list of Object.values((sc as { steps: Record<string, Array<{ kind: string; label: string; sentence?: string }>> }).steps)) for (const x of list ?? []) if (x.kind === 'message' && claimsEnclosure(x.sentence ?? '')) bad.push(`${id}: ${x.label}`);
-  assert.deepEqual(bad.sort(), ['abortive_costs: Send The Bill And Say What Is Returned', 'contents_dispute: Send The Amended List', 'developer_client: Send The Standard Pack', 'permitted_development: Send What We Have', 'plot_finished: Serve Notice That The Plot Is Finished', 'register_new_charge: Tell The Lender', 'sale_of_part: Ask The Lender To Release It', 'unpaid_transfer: Ask For A Declaration Of Solvency']);
+  assert.deepEqual(bad.sort(), ['abortive_costs: Send Bill And Refund Details', 'contents_dispute: Send Amended List', 'developer_client: Send Standard Pack', 'permitted_development: Send Evidence Held', 'plot_finished: Serve Notice Of Completion Of Plot', 'register_new_charge: Send Register To Lender', 'sale_of_part: Request Lender\'s Release', 'unpaid_transfer: Request Declaration Of Solvency']);
 });

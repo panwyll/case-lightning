@@ -606,7 +606,7 @@ export function IssuesPanel({ api, state, busy, cmd, onChanged, only, onCancel, 
           <button role="menuitem" onClick={() => openForm(i, 'note')}>Add Note</button>
           {!ctx && <button role="menuitem" onClick={() => openForm(i, 'date')}>Change Resolve-By Date</button>}
           {!ctx && i.status === 'open' && <button role="menuitem" onClick={() => openForm(i, 'negotiating')}>Mark Negotiating</button>}
-          {!ctx && !exchanged && <button role="menuitem" onClick={() => openForm(i, 'ask')}>Ask The Other Side</button>}
+          {!ctx && !exchanged && <button role="menuitem" onClick={() => openForm(i, 'ask')}>Ask Other Side</button>}
           {!ctx && i.gate !== 'none' && <button role="menuitem" onClick={() => openForm(i, 'release')}>Release The Hold</button>}
           {!ctx && i.gate === 'none' && !exchanged && <button role="menuitem" onClick={() => openForm(i, 'hold')}>Hold Exchange</button>}
           {!ctx && <button role="menuitem" onClick={() => openForm(i, 'severity')}>Change Severity</button>}

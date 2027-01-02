@@ -40,7 +40,7 @@ test('a target completion after the offer runs out is raised early, with the exp
   const s = await base();
   s.targetCompletionDate = '2027-03-01';
   const r = raised(s).find((x) => x.issueKind === 'mortgage_offer_expiring')!;
-  assert.match(r.title, /expires on 1 February 2027, before the target completion on 1 March 2027/);
+  assert.match(r.title, /expires before target completion: 1 February 2027, target 1 March 2027/);
   assert.equal(r.resolveBy, '2027-02-01');
   const moved = withIssues(s);
   moved.targetCompletionDate = '2027-01-15';
@@ -52,7 +52,7 @@ test('after exchange: completion after the expiry is critical; a lapsed offer ho
   s.exchange = { ...s.exchange, exchangedAt: '2026-09-20T10:00:00Z', completionDate: '2027-02-10' };
   const before = raised(s).find((x) => x.issueKind === 'mortgage_offer_expiring')!;
   assert.equal(before.severity, 'critical');
-  assert.match(before.title, /before completion on 10 February 2027/);
+  assert.match(before.title, /expires before completion: 1 February 2027, completion 10 February 2027/);
   const after = raised(s, new Date('2027-02-03T09:00:00Z'));
   const lapsed = after.find((x) => x.issueKind === 'mortgage_offer_expired')!;
   assert.match(lapsed.title, /after exchange/);
@@ -64,7 +64,7 @@ test('a redemption statement that runs out before completion asks for a fresh on
   s.redemption = { ...s.redemption, status: 'received', lender: 'Halifax', validUntil: '2026-10-20' };
   s.targetCompletionDate = '2026-11-05';
   const r = raised(s).find((x) => x.issueKind === 'redemption_statement_expired')!;
-  assert.match(r.title, /valid only until 2026-10-20, before completion on 2026-11-05/);
+  assert.match(r.title, /expires before completion: valid until 2026-10-20, completion 2026-11-05/);
   assert.equal(r.severity, 'warning');
   const fresh = withIssues(s);
   fresh.redemption.validUntil = '2026-11-30';
@@ -75,7 +75,7 @@ test('a search a month from going out of date warns; once out of date it is crit
   const s = await base();
   s.searches = { LLC1: { searchType: 'LLC1', cycle: 1, status: 'cleared', orderedAt: '2026-04-01T00:00:00Z', returnedAt: '2026-04-20T00:00:00Z', documentId: 'd', facts: null } as never };
   const r = raised(s).find((x) => x.issueKind === 'search_out_of_date')!;
-  assert.match(r.title, /LLC1 search goes out of date on \d+ October 2026/);
+  assert.match(r.title, /LLC1 search expiring on \d+ October 2026/);
   assert.equal(r.severity, 'warning');
   assert.equal(r.gate, 'none', 'a warning holds nothing');
   const stale = raised(s, new Date('2026-11-01T09:00:00Z')).find((x) => x.issueKind === 'search_out_of_date')!;
@@ -91,7 +91,7 @@ test('a completion day that passes without completion is a completion failure, c
   (s.mortgage.facts as { expiryDate?: string | null }).expiryDate = '2027-06-01';
   s.exchange = { ...s.exchange, exchangedAt: '2026-09-10T10:00:00Z', completionDate: '2026-09-30' };
   const r = raised(s).find((x) => x.issueKind === 'completion_failure')!;
-  assert.match(r.title, /Completion was due on 2026-09-30/);
+  assert.match(r.title, /Completion not recorded: due 2026-09-30/);
   const done = withIssues(s);
   done.completion = { ...done.completion, confirmedAt: '2026-10-01T12:00:00Z' };
   assert.ok(timedIssueActions(done, NOW).some((a) => a.kind === 'resolve'));

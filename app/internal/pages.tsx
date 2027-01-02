@@ -10,9 +10,9 @@ type Any = Record<string, any>;
 const gbp = (p: unknown) => '£' + (Number(p ?? 0) / 100).toLocaleString('en-GB', { maximumFractionDigits: 0 });
 const usd = (n: unknown) => '$' + Number(n ?? 0).toLocaleString('en-GB', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const num = (n: unknown) => Number(n ?? 0).toLocaleString('en-GB');
-const day = (iso: unknown) => (iso ? new Date(String(iso)).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : '—');
+const day = (iso: unknown) => (iso ? new Date(String(iso)).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : '-');
 const when = (iso: unknown) => {
-  if (!iso) return '—';
+  if (!iso) return '-';
   const ms = Date.now() - new Date(String(iso)).getTime();
   const m = Math.round(ms / 60_000);
   return m < 60 ? `${m}m ago` : m < 1440 ? `${Math.round(m / 60)}h ago` : `${Math.round(m / 1440)}d ago`;
@@ -161,7 +161,7 @@ function FirmDetail({ k, onBadKey, id, go, onChanged }: { k: string; onBadKey: (
       <section className="panel">
         <h2>Billing</h2>
         <div className="kv">
-          <span>Status</span><span>{b.status ?? '—'}{b.trialEndsAt ? ` · trial ends ${day(b.trialEndsAt)}` : ''}{b.graceEndsAt ? ` · grace ends ${day(b.graceEndsAt)}` : ''}</span>
+          <span>Status</span><span>{b.status ?? '-'}{b.trialEndsAt ? ` · trial ends ${day(b.trialEndsAt)}` : ''}{b.graceEndsAt ? ` · grace ends ${day(b.graceEndsAt)}` : ''}</span>
           <span>Comp</span>
           <span className="inline">
             {comped ? <>{d.comp.comp_until ? `until ${day(d.comp.comp_until)}` : 'no end date'} <button className="ghost" disabled={busy} onClick={() => void comp(false)}>End Comp</button></>
@@ -228,7 +228,7 @@ export function Billing({ k, onBadKey, go }: { k: string; onBadKey: () => void; 
         <section className="panel"><h2>Cases by month</h2><Table rows={d.monthly} empty="No cases yet." columns={[{ key: 'month', label: 'Month' }, { key: 'cases', label: 'Cases', fmt: num, align: 'right' }, { key: 'billed', label: 'Billed', fmt: num, align: 'right' }, { key: 'pennies', label: 'Revenue', fmt: gbp, align: 'right' }]} /></section>
         <section className="panel"><h2>Cases by outcome</h2><Table rows={d.byReason} empty="No cases yet." columns={[{ key: 'reason', label: 'Outcome', fmt: (v) => ({ TRIAL: 'Free (trial)', COMP: 'Free (comped)', PILOT: 'Free (pilot)', NO_SUBSCRIPTION: 'Not billed (no subscription)', ERROR: 'Stripe report failed', SANDBOX: 'Sandbox' } as Record<string, string>)[String(v)] ?? String(v) }, { key: 'cases', label: 'Cases', fmt: num, align: 'right' }]} /></section>
       </div>
-      <section className="panel"><h2>Subscription events</h2><Table filter rows={d.events} maxHeight={360} empty="None yet." columns={[{ key: 'occurred_at', label: 'When', fmt: day }, { key: 'firm', label: 'Firm', fmt: (v) => String(v ?? '—') }, { key: 'event_type', label: 'Event' }, { key: 'from_status', label: 'From', fmt: (v) => String(v ?? '') }, { key: 'to_status', label: 'To', fmt: (v) => String(v ?? '') }]} /></section>
+      <section className="panel"><h2>Subscription events</h2><Table filter rows={d.events} maxHeight={360} empty="None yet." columns={[{ key: 'occurred_at', label: 'When', fmt: day }, { key: 'firm', label: 'Firm', fmt: (v) => String(v ?? '-') }, { key: 'event_type', label: 'Event' }, { key: 'from_status', label: 'From', fmt: (v) => String(v ?? '') }, { key: 'to_status', label: 'To', fmt: (v) => String(v ?? '') }]} /></section>
       {d.failures.length > 0 && <section className="panel"><h2>Stripe report failures</h2><Table rows={d.failures} columns={[{ key: 'charged_at', label: 'When', fmt: day }, { key: 'firm', label: 'Firm' }, { key: 'stripe_error', label: 'Error' }]} /></section>}
     </div>
   );
@@ -302,7 +302,7 @@ export function Errors({ k, onBadKey, go, firm, initialDays }: { k: string; onBa
           <table className="t">
             <thead><tr><th className="r">Count</th><th>Source</th><th>Where</th><th>What</th><th>Last</th></tr></thead>
             <tbody>{d.groups.map((g: Any, i: number) => (
-              <tr key={i}><td className="r strong">{num(g.count)}</td><td><span className="src">{SOURCE[g.source] ?? g.source}</span></td><td className="mono">{g.route || '—'}</td><td className="wrap">{g.message}</td><td>{when(g.last)}</td></tr>
+              <tr key={i}><td className="r strong">{num(g.count)}</td><td><span className="src">{SOURCE[g.source] ?? g.source}</span></td><td className="mono">{g.route || '-'}</td><td className="wrap">{g.message}</td><td>{when(g.last)}</td></tr>
             ))}</tbody>
           </table>
         </section>
@@ -313,8 +313,8 @@ export function Errors({ k, onBadKey, go, firm, initialDays }: { k: string; onBa
             <tbody>{list.map((e, i) => (<Fragment key={i}>
               <tr className={e.detail ? 'link' : undefined} onClick={() => e.detail && setOpen(open === i ? null : i)}>
                 <td title={String(e.created_at)}>{when(e.created_at)}</td><td><span className="src">{SOURCE[e.source] ?? e.source}</span></td>
-                <td>{e.tenant_id ? <button className="lnk" onClick={(ev) => { ev.stopPropagation(); go('firms', { id: e.tenant_id }); }}>{e.firm ?? 'Unnamed firm'}</button> : '—'}</td>
-                <td className="mono">{e.route || '—'}{e.status ? ` · ${e.status}` : ''}</td><td className="wrap">{e.message}</td>
+                <td>{e.tenant_id ? <button className="lnk" onClick={(ev) => { ev.stopPropagation(); go('firms', { id: e.tenant_id }); }}>{e.firm ?? 'Unnamed firm'}</button> : '-'}</td>
+                <td className="mono">{e.route || '-'}{e.status ? ` · ${e.status}` : ''}</td><td className="wrap">{e.message}</td>
               </tr>
               {open === i && e.detail && <tr><td colSpan={5}><pre className="stack">{e.detail}</pre></td></tr>}
             </Fragment>))}</tbody>

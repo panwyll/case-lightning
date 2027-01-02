@@ -73,7 +73,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
         if (matter?.folder_path) {
           const dateStr = new Date().toISOString().slice(0, 10);
           const safeTitle = (title || 'Call note').replace(/[\\/:*?"<>|]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 60);
-          const fileName = `Call note — ${safeTitle} — ${dateStr}.txt`;
+          const fileName = `Call note - ${safeTitle} - ${dateStr}.txt`;
           const content = `Call note: ${title}\nDate: ${new Date().toLocaleString('en-GB')}\n\nSUMMARY\n${existing.summary || '(none)'}\n\nFULL TRANSCRIPT\n${existing.transcript || '(none)'}\n`;
           // Into the matter's own drive, so the note sits with the rest of the case file.
           const uploaded = await uploadToMatterKb(await driveUserFor(user.tenantId, body.matterId, user.userId), matter.folder_path, fileName, Buffer.from(content, 'utf8'));

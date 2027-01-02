@@ -4,7 +4,7 @@ import { stageBlockers } from '../../../lib/server/engine/machine';
 import { pendingDecisions } from '../../../lib/server/engine/types';
 import { harness, firstDecision, resolve, TENANT, MATTER, USER, idClear, idRefer } from './helpers';
 
-test('two buyers named at enrolment: each has an ID / AML check of their own and Instruction holds until both are resolved', async () => {
+test('two buyers named at enrolment: each has an ID/AML check of their own and Instruction holds until both are resolved', async () => {
   const h = harness();
   const r = await h.svc.run(TENANT, MATTER, { type: 'enrol', actor: USER, hasLender: false, requiredSearches: ['CON29'], parties: 2, partyNames: ['Tomasz Nowak', 'Ewa Nowak'] });
   assert.ok(r.events.some((e) => e.type === 'id_party_added'));

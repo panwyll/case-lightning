@@ -1,6 +1,6 @@
 /** Shared look for the engine pages (addendum 3 §3): one palette, one type scale, quiet by default. */
 export const ENGINE_CSS = `
-.eg{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;color:#0f172a;font-size:13.5px;line-height:1.45}
+.eg{color:#0f172a;font-size:13.5px;line-height:1.45}
 .eg a{color:#5A27E0;text-decoration:none}
 .eg-h1{font-size:20px;font-weight:800;margin:0;line-height:1.2;color:#0f172a}
 .eg-sec{font-size:13px;font-weight:800;color:#0f172a;margin:14px 0 6px;line-height:1.3}

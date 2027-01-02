@@ -1,5 +1,5 @@
 'use client';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { PasswordInput } from '@/app/shared/engine/PasswordInput';
 import { api } from '@/app/shared/engine/api';
 import { House } from '@/app/shared/engine/CaseloadMap';
@@ -11,7 +11,8 @@ import { BusyButton, UploadButton } from '@/app/shared/engine/BusyButton';
 import { AddressAndSend } from '@/app/shared/engine/AddressAndSend';
 import { SendPreview } from '@/app/shared/engine/SendPreview';
 import { stepActionLabel, STEP_UPLOADS, directStep, uploadForStep, type UploadOutcome } from '@/app/shared/engine/stepUploads';
-import { type WorkItem , KIND_LABEL , pretty , chipLabel , quickApprovable } from '@/app/shared/engine/types';
+import { PILL_CSS, pillGroup } from '@/lib/pills';
+import { type WorkItem , KIND_LABEL , pretty , chipLabel , quickApprovable , sendsMessage } from '@/app/shared/engine/types';
 import { paths } from '@/lib/paths';
 import { useAttention } from '@/app/shared/epa/useAttention';
 import { fromTask } from '@/lib/server/epa/taxonomy';
@@ -78,14 +79,10 @@ const CSS = `
 .tl-item.new .tl-task::before{content:'';position:absolute;left:20px;top:50%;width:8px;height:8px;margin-top:-4px;border-radius:50%;background:#5A27E0}
 .tl-item.new .tl-task .what > span:last-child{font-weight:800}
 .tl-hang{display:flex;align-items:flex-start}
-.tl-hang .tl-chip{flex:none;margin-top:1px}
-.tl-chip{display:inline-block;font-size:10.5px;font-weight:800;letter-spacing:.04em;text-transform:uppercase;color:#475569;background:#f1f5f9;border-radius:999px;padding:2px 8px;margin-right:8px;vertical-align:1px}
-.tl-chip.prop{color:#5A27E0;background:#f5f3ff}
-.tl-chip.sev-critical{color:#b91c1c;background:#fee2e2}
-.tl-chip.sev-warning{color:#92400e;background:#fef3c7}
-.tl-chip.sev-info{color:#166534;background:#dcfce7}
-.tl-chip.esc{color:#c2410c;background:#ffedd5}
-.tl-chip.esc.late{color:#b91c1c;background:#fee2e2}
+.tl-hang .pill{margin-top:1px}
+.pill i{display:inline-block;width:7px;height:7px;border-radius:50%;margin-right:5px;vertical-align:1px}
+.pill i.sev-critical{background:#dc2626}.pill i.sev-warning{background:#f59e0b}.pill i.sev-info{background:#22c55e}
+${PILL_CSS}
 .tl-task .sub{font-size:12px;color:#64748b;margin-top:2px}
 .tl-acts{display:flex;align-items:center;gap:6px;justify-content:flex-end}
 .tl-task .age{font-size:12px;color:#94a3b8;white-space:nowrap;font-variant-numeric:tabular-nums}
@@ -95,7 +92,9 @@ const CSS = `
 .tl-btn:hover{background:#f5f3ff}
 .tl-btn.go{background:#5A27E0;color:#fff}
 .tl-btn.go:hover{background:#4c1fc4}
-.tl-btn.on{background:#fff;color:#64748b;border-color:#e2e8f0;padding:6px 8px}
+.tl-btn.on{background:#fff;color:#64748b;border-color:#cbd5e1}
+.tl-pv{min-width:76px;justify-content:center}
+.tl-hid{visibility:hidden}
 .tl-item.open{background:#f8f7ff;box-shadow:inset 3px 0 0 #5A27E0;border-top:1px solid #e6e8ee;border-bottom:1px solid #e6e8ee}
 .tl-item.open .tl-task{border-top:0}
 .tl-item.open + .tl-item .tl-task{border-top:0}
@@ -175,7 +174,56 @@ export default function TaskList({ who, sort, q }: { who: string; sort: TaskSort
   }, [dismissed, q, disSort, disBy]);
   /** Every word typed matches the case (address, reference, clients) or the task itself. */
   const matches = useCallback((i: WorkItem) => { const hay = `${i.propertyAddress ?? ''} ${i.matterRef ?? ''} ${(i.clients ?? []).join(' ')} ${i.what} ${i.chip ?? ''}`.toLowerCase(); return q.trim().toLowerCase().split(/\s+/).filter(Boolean).every((w) => hay.includes(w)); }, [q]);
-  const [open, setOpen] = useState<string | null>(null);
+  // Opening one leaves the others as they are, so nothing above the click moves. `open` is the last one opened.
+  const [opens, setOpens] = useState<Array<{ row: string; view: string }>>([]);
+  const open = opens[opens.length - 1]?.view ?? null;
+  // The row being opened, closed or worked in stays exactly where it is on screen: what is under it moves, never it.
+  const list = useRef<HTMLDivElement | null>(null);
+  const pin = useRef<{ el: HTMLElement; top: number } | null>(null);
+  const openRow = useRef<string | null>(null);
+  openRow.current = open;
+  const [slack, setSlack] = useState(0);
+  const rowEl = (k: string | null) => (k ? [...(list.current?.querySelectorAll<HTMLElement>('.tl-item[data-key]') ?? [])].find((e) => k === e.dataset.key || k.startsWith(`${e.dataset.key}:`)) ?? null : null);
+  const keep = (k: string | null) => { const el = rowEl(k); if (el) pin.current = { el, top: el.getBoundingClientRect().top }; };
+  const openFor = (row: string, next: string | null | ((cur: string | null) => string | null)) => {
+    keep(row);
+    setOpens((cur) => {
+      const was = cur.find((o) => o.row === row)?.view ?? null, to = typeof next === 'function' ? next(was) : next;
+      return to === was ? cur : to ? [...cur.filter((o) => o.row !== row), { row, view: to }] : cur.filter((o) => o.row !== row);
+    });
+  };
+  const settle = () => {
+    const h = pin.current;
+    if (!h) return;
+    if (!h.el.isConnected) { pin.current = null; return; }
+    // Scrolled out of sight: nothing to hold still.
+    if (h.top < 0 || h.top > window.innerHeight) return;
+    const by = h.el.getBoundingClientRect().top - h.top;
+    if (Math.abs(by) < 0.5) return;
+    window.scrollBy({ top: by, behavior: 'instant' });
+    // Too little page left under it to hold it there: leave room at the foot until the person scrolls.
+    const short = h.el.getBoundingClientRect().top - h.top;
+    if (short > 0.5) setSlack((n) => n + Math.ceil(short));
+  };
+  useLayoutEffect(settle);
+  // A panel above it finishing its load changes height later: the same hold, before it is painted. A scroll by the person moves the hold with it.
+  const ready = !!data;
+  useEffect(() => {
+    const el = list.current;
+    if (!el) return;
+    const ro = new ResizeObserver(settle);
+    ro.observe(el);
+    const moved = () => { const h = pin.current; if (h?.el.isConnected) h.top = h.el.getBoundingClientRect().top; };
+    window.addEventListener('scroll', moved, { passive: true });
+    return () => { ro.disconnect(); window.removeEventListener('scroll', moved); };
+  }, [ready]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (!slack) return;
+    const at = window.scrollY;
+    const off = () => { if (window.scrollY < at - slack) setSlack(0); };
+    window.addEventListener('scroll', off, { passive: true });
+    return () => window.removeEventListener('scroll', off);
+  }, [slack]);
   // EPA (docs/epa.md §2): the task open in place is what this person's time is on while they work on it.
   const openItem = useMemo(() => {
     if (!open || !data) return null;
@@ -248,10 +296,10 @@ export default function TaskList({ who, sort, q }: { who: string; sort: TaskSort
     finally { busyOn(eventId, false); }
   };
   /** A previewed send, sent from its preview: the button says Sent, then the task leaves; a refusal stays in the preview with why. */
-  const sendPreviewed = async (i: WorkItem): Promise<boolean> => {
-    const gone = () => setTimeout(() => { markDone(rowOf(i)); setOpen(null); void load(); window.dispatchEvent(new Event('conveyi:counts')); }, 1500);
+  const sendPreviewed = async (i: WorkItem, to?: string): Promise<boolean> => {
+    const gone = () => setTimeout(() => { markDone(rowOf(i)); openFor(`${i.matterId}:${i.id}`, null); void load(); window.dispatchEvent(new Event('conveyi:counts')); }, 1500);
     if (i.ref.type === 'decision') {
-      try { await api(`/decisions/${i.ref.id}/resolve`, { method: 'POST', body: JSON.stringify({ option: 'approve' }) }); }
+      try { await api(`/decisions/${i.ref.id}/resolve`, { method: 'POST', body: JSON.stringify({ option: 'approve', ...(to ? { edited: { to } } : {}) }) }); }
       catch (e: unknown) { if ((e as { status?: number }).status !== 409) throw e; }
       gone(); return true;
     }
@@ -264,7 +312,7 @@ export default function TaskList({ who, sort, q }: { who: string; sort: TaskSort
   const declinePreviewed = async (i: WorkItem): Promise<boolean> => {
     try { await api(`/decisions/${i.ref.id}/resolve`, { method: 'POST', body: JSON.stringify({ option: 'reject' }) }); }
     catch (e: unknown) { if ((e as { status?: number }).status !== 409) throw e; }
-    setTimeout(() => { markDone(rowOf(i)); setOpen(null); void load(); window.dispatchEvent(new Event('conveyi:counts')); }, 1500);
+    setTimeout(() => { markDone(rowOf(i)); openFor(`${i.matterId}:${i.id}`, null); void load(); window.dispatchEvent(new Event('conveyi:counts')); }, 1500);
     return true;
   };
   /** Send without opening the preview: the same send; a refusal shows under the task. */
@@ -279,6 +327,7 @@ export default function TaskList({ who, sort, q }: { who: string; sort: TaskSort
     try {
       const fresh = await api<{ do: WorkItem[]; waiting: WorkItem[]; escalate: WorkItem[]; viewerRole?: string }>(who ? `/engine/my-work?user=${who}` : '/engine/my-work?all=1');
       if (mine !== loadSeq.current) return;
+      keep(openRow.current);
       setData(fresh); setCheckedAt(new Date());
       // Forget what the server no longer lists (or after two minutes, whatever it says).
       const ids = new Set([...fresh.do, ...fresh.escalate].filter((i) => i.ref?.id).map(rowOf));
@@ -310,6 +359,7 @@ export default function TaskList({ who, sort, q }: { who: string; sort: TaskSort
   }, [load]);
 
   const now = Date.now();
+  const order = useRef<Map<string, number>>(new Map());
   const tasks = useMemo(() => {
     if (!data) return [];
     const all = [...data.do, ...data.escalate].filter((i) => !(i.ref?.id && done.has(rowOf(i))));
@@ -319,8 +369,15 @@ export default function TaskList({ who, sort, q }: { who: string; sort: TaskSort
       due: (a, b) => (dueIn(a, now) ?? ageDays(a, now) == null ? 9999 : -(ageDays(a, now) ?? 0)) - (dueIn(b, now) ?? ageDays(b, now) == null ? 9999 : -(ageDays(b, now) ?? 0)),
       case: (a, b) => (a.propertyAddress ?? a.matterRef ?? '').localeCompare(b.propertyAddress ?? b.matterRef ?? '') || (RANK[a.urgency] ?? 9) - (RANK[b.urgency] ?? 9),
     };
-    return filtered.slice().sort(by[sort]);
-  }, [data, matches, sort, now, done]);
+    const sorted = filtered.slice().sort(by[sort]);
+    // While one is open the rest keep the order they had; new tasks join at the end.
+    if (open && order.current.size) {
+      const at = (i: WorkItem) => order.current.get(`${i.matterId}:${i.id}`) ?? 1e6;
+      sorted.sort((a, b) => at(a) - at(b));
+    }
+    order.current = new Map(sorted.map((i, n) => [`${i.matterId}:${i.id}`, n]));
+    return sorted;
+  }, [data, matches, sort, done, open]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Grouped by case, in the order the sort puts their first task.
   // Emails filed and still being read: under their case if it is listed, else in Pending (below Waiting).
@@ -338,7 +395,7 @@ export default function TaskList({ who, sort, q }: { who: string; sort: TaskSort
 
   if (!data) return null;
   return (
-    <div>
+    <div ref={list} style={slack ? { paddingBottom: slack } : undefined}>
       <style>{WORK_CSS + CSS}</style>
       {outcome && <div className={`tl-out${outcome.ok ? '' : ' warn'}`} role="status">{outcome.text}</div>}
       {tasks.length === 0 && checkedAt && q.trim() && <div className="tl-clear" style={{ color: "#64748b" }}><Search size={16} /><span>Nothing Matches</span></div>}
@@ -364,24 +421,26 @@ export default function TaskList({ who, sort, q }: { who: string; sort: TaskSort
             const isIssue = i.ref?.type === 'issue';
             const isDeadline = i.ref?.type === 'case';
             const key = `${i.matterId}:${i.id}`;
+            const open = opens.find((o) => o.row === key)?.view ?? null;
+            const setOpen = (next: string | null | ((cur: string | null) => string | null)) => openFor(key, next);
             const isOpen = open === key;
             const isPreview = open === `${key}:send`;
             const due = dueIn(i, now);
             return (
-              <div key={key} className={`tl-item${isOpen ? ' open' : ''}${(i as { seen?: boolean }).seen === false && !clicked.has(key) ? ' new' : ''}`} data-tour="task-row" onClickCapture={() => markSeen(key, i)}>
+              <div key={key} className={`tl-item${isOpen ? ' open' : ''}${(i as { seen?: boolean }).seen === false && !clicked.has(key) ? ' new' : ''}`} data-key={key} data-tour="task-row" onClickCapture={() => markSeen(key, i)}>
                 <div className="tl-task">
                   <div>
-                    <div className="what tl-hang">{i.kind && <span className={`tl-chip${i.bucket === 'escalate' || i.kind.startsWith('escalation') ? ` esc${due != null && due < 0 ? ' late' : ''}` : i.kind.startsWith('proposal') ? ' prop' : i.severity ? ` sev-${i.severity}` : ''}`} title={i.severity ? `${SEVERITY_LABEL[i.severity]} severity` : undefined}>{i.chip ?? chipLabel(i.kind)}</span>}<span>{sentence(i.what)}</span></div>
+                    <div className="what tl-hang">{i.kind && <span className={`pill ${pillGroup(i.chip ?? chipLabel(i.kind))}`} title={i.severity ? `${SEVERITY_LABEL[i.severity]} severity` : undefined}>{i.severity && <i className={`sev-${i.severity}`} />}{i.chip ?? chipLabel(i.kind)}</span>}<span>{sentence(i.what)}</span></div>
                     {quickErr?.id === rowOf(i) && <div className="sub" style={{ color: '#b91c1c' }}>{quickErr.text}</div>}
                     {stepMsg[key] && <div className={`tl-msg${stepMsg[key].ok ? ' ok' : ''}`}>{stepMsg[key].text}</div>}
                   </div>
                   <span className={`age${due != null && due < 0 ? ' over' : due != null && due <= 2 ? ' soon' : ''}`}>{due != null ? (due < 0 ? `${-due}d overdue` : due === 0 ? 'due today' : `due in ${due}d`) : i.since ? stamp(i.since) : ''}</span>
                   <span className="tl-acts">
                   {isDecision && forConveyancer(i) && <span className="tl-for">For A Conveyancer</span>}
-                  {isDecision && !forConveyancer(i) && i.preview && !isOpen && <><button type="button" className={`tl-btn${isPreview ? ' on' : ''}`} aria-expanded={isPreview} onClick={() => setOpen(isPreview ? null : `${key}:send`)}>{isPreview ? 'Close Preview' : 'Preview'}</button>{!isPreview && <BusyButton className="tl-btn go" busyLabel="Sending…" doneLabel="Sent" onClick={() => sendNow(i)}>Send</BusyButton>}</>}
-                  {isDecision && !forConveyancer(i) && !i.preview && quickApprovable(i.kind) && !isOpen && <BusyButton className="tl-btn go" busyLabel="Approving…" doneLabel="Approved" onClick={() => quickApprove(rowOf(i), i.ref.id)}>Approve</BusyButton>}
+                  {isDecision && !forConveyancer(i) && i.preview && !isOpen && <><button type="button" className={`tl-btn tl-pv${isPreview ? ' on' : ''}`} aria-expanded={isPreview} onClick={() => setOpen(isPreview ? null : `${key}:send`)}>{isPreview ? 'Close' : 'Preview'}</button>{<BusyButton className={`tl-btn go${isPreview ? ' tl-hid' : ''}`} busyLabel="Sending…" doneLabel="Sent" onClick={() => sendNow(i)}>Send</BusyButton>}</>}
+                  {isDecision && !forConveyancer(i) && !i.preview && quickApprovable(i.kind) && !isOpen && <BusyButton className="tl-btn go" busyLabel={sendsMessage(i.kind) ? 'Sending…' : 'Saving…'} doneLabel={sendsMessage(i.kind) ? 'Sent' : i.kind === 'note_actions:ack' ? 'Dismissed' : 'Approved'} onClick={() => quickApprove(rowOf(i), i.ref.id)}>{sendsMessage(i.kind) ? 'Send' : i.kind === 'note_actions:ack' ? 'Dismiss' : 'Approve'}</BusyButton>}
                   {isStep && i.preview && directStep(i.ref.id)
-                    ? <><button type="button" className={`tl-btn${isPreview ? ' on' : ''}`} aria-expanded={isPreview} onClick={() => setOpen(isPreview ? null : `${key}:send`)}>{isPreview ? 'Close Preview' : 'Preview'}</button>{!isPreview && <BusyButton className="tl-btn go" busyLabel="Sending…" doneLabel="Sent" onClick={() => sendNow(i)}>{directStep(i.ref.id)!.label}</BusyButton>}{i.ref.id === 'client_terms' && !isPreview && <button type="button" className={`tl-btn${isOpen ? ' on' : ''}`} aria-expanded={isOpen} onClick={() => setOpen(isOpen ? null : key)}>{isOpen ? 'Close' : 'Already Agreed'}</button>}</>
+                    ? <><button type="button" className={`tl-btn tl-pv${isPreview ? ' on' : ''}`} aria-expanded={isPreview} onClick={() => setOpen(isPreview ? null : `${key}:send`)}>{isPreview ? 'Close' : 'Preview'}</button>{<BusyButton className={`tl-btn go${isPreview ? ' tl-hid' : ''}`} busyLabel="Sending…" doneLabel="Sent" onClick={() => sendNow(i)}>{directStep(i.ref.id)!.label}</BusyButton>}{['client_terms', 'contract_pack', 'draft_transfer'].includes(i.ref.id) && <button type="button" className={`tl-btn${isOpen ? ' on' : ''}${isPreview ? ' tl-hid' : ''}`} aria-expanded={isOpen} onClick={() => setOpen(isOpen ? null : key)}>{i.ref.id === 'client_terms' ? 'Already Agreed' : 'Already Sent'}</button>}</>
                     : isStep && STEP_UPLOADS[i.ref.id]
                     ? <UploadButton label={STEP_UPLOADS[i.ref.id].label} className="tl-btn go" onFiles={async (files, progress) => {
                         setStepMsg((m) => { const n = { ...m }; delete n[key]; return n; });
@@ -404,7 +463,7 @@ export default function TaskList({ who, sort, q }: { who: string; sort: TaskSort
                     : isDecision && i.preview && !forConveyancer(i) && !isOpen
                     ? null // Preview is the review: what goes, with Send, Edit and Decline under it.
                     : isDecision || isStep
-                    ? <button type="button" data-tour="task-open" className={`tl-btn${isOpen ? ' on' : isStep ? ' go' : ''}`} aria-label={isOpen ? 'Collapse' : isStep ? (i.ref.id.startsWith('resend:') ? 'Send It' : stepActionLabel(i.ref.id) ?? 'Open') : 'Review'} onClick={() => setOpen(isOpen ? null : key)}>{isOpen ? null : `${isStep ? (i.ref.id.startsWith('resend:') ? 'Send It' : stepActionLabel(i.ref.id) ?? 'Open') : 'Review'} `}<ChevronRight size={14} style={{ transform: isOpen ? 'rotate(90deg)' : undefined }} /></button>
+                    ? <button type="button" data-tour="task-open" className={`tl-btn${isOpen ? ' on' : isStep ? ' go' : ''}`} aria-label={isOpen ? 'Collapse' : isStep ? (i.ref.id.startsWith('resend:') ? 'Send' : stepActionLabel(i.ref.id) ?? 'Open') : sendsMessage(i.kind) ? 'Preview' : 'Review'} style={isDecision && sendsMessage(i.kind) ? { order: -1 } : undefined} onClick={() => setOpen(isOpen ? null : key)}>{`${isStep ? (i.ref.id.startsWith('resend:') ? 'Send' : stepActionLabel(i.ref.id) ?? 'Open') : sendsMessage(i.kind) ? (isOpen ? 'Close' : 'Preview') : 'Review'} `}{!(isDecision && sendsMessage(i.kind)) && <ChevronRight size={14} style={{ transform: isOpen ? 'rotate(90deg)' : undefined }} />}</button>
                     : <>
                       {isIssue && !!i.emails?.length && <button type="button" className={`tl-btn${open === `${key}:email` ? ' on' : ''}`} onClick={() => setOpen((cur) => (cur === `${key}:email` ? null : `${key}:email`))}>{i.emails.length === 1 ? 'Email' : `Emails (${i.emails.length})`}</button>}
                       {i.kind === 'aml_hold' && <>
@@ -418,7 +477,7 @@ export default function TaskList({ who, sort, q }: { who: string; sort: TaskSort
                         ? <AddressAndSend api={api} matterId={i.matterId} issueId={i.ref.id} need={i.needsAddress} buttonClass="tl-btn go" inputClass="tl-in" onError={(text) => setQuickErr({ id: rowOf(i), text })} onDone={() => { markDone(rowOf(i)); void load(); window.dispatchEvent(new Event('conveyi:counts')); }} />
                         : i.kind === 'issue:send_failed:retry' && <BusyButton className="tl-btn go" busyLabel="Sending…" doneLabel="Sent" onClick={() => retry(i.matterId, i.ref.id)}>Try Again</BusyButton>}
                       {(isIssue && (i.kind === 'issue' || i.kind?.startsWith('issue:send_failed'))) || isDeadline
-                        ? <button type="button" className={`tl-btn${isOpen ? ' on' : isIssue && i.kind === 'issue' ? ' go' : ''}`} aria-label={isOpen ? 'Collapse' : i.kind?.startsWith('issue:send_failed') ? 'Sent Another Way' : isIssue ? 'Resolve' : 'Review'} onClick={() => { setOpen(isOpen ? null : key); if (isOpen) void load(); }}>{isOpen ? null : i.kind?.startsWith('issue:send_failed') ? 'Sent Another Way ' : isIssue ? 'Resolve ' : 'Review '}<ChevronRight size={14} style={{ transform: isOpen ? 'rotate(90deg)' : undefined }} /></button>
+                        ? <button type="button" className={`tl-btn${isOpen ? ' on' : isIssue && i.kind === 'issue' ? ' go' : ''}`} aria-label={isOpen ? 'Collapse' : i.kind?.startsWith('issue:send_failed') ? 'Sent Another Way' : isIssue ? 'Resolve' : sendsMessage(i.kind) ? 'Preview' : 'Review'} onClick={() => { setOpen(isOpen ? null : key); if (isOpen) void load(); }}>{i.kind?.startsWith('issue:send_failed') ? 'Sent Another Way ' : isIssue ? 'Resolve ' : sendsMessage(i.kind) ? 'Preview ' : 'Review '}<ChevronRight size={14} style={{ transform: isOpen ? 'rotate(90deg)' : undefined }} /></button>
                         : isIssue || i.kind?.startsWith('aml_hold') ? null
                         : <a className="tl-btn" href={paths.matter(i.matterId)}>Open Case <ChevronRight size={14} /></a>}
                     </>}
@@ -428,12 +487,12 @@ export default function TaskList({ who, sort, q }: { who: string; sort: TaskSort
                 </div>
                 {isPreview && (
                   <div data-tour="task-panel" className="tl-open">
-                    <SendPreview api={api} matterId={i.matterId} target={isDecision ? { decision: i.ref.id } : { step: i.ref.id }} sendLabel={isDecision ? 'Send' : directStep(i.ref.id)?.label ?? 'Send'} onSend={() => sendPreviewed(i)} {...(isDecision ? { onEdit: () => setOpen(key), onDecline: () => declinePreviewed(i) } : {})} />
+                    <SendPreview api={api} matterId={i.matterId} target={isDecision ? { decision: i.ref.id } : { step: i.ref.id }} sendLabel={isDecision ? 'Send' : directStep(i.ref.id)?.label ?? 'Send'} onSend={(to) => sendPreviewed(i, to)} {...(isDecision ? { onEdit: () => setOpen(key), onDecline: () => declinePreviewed(i) } : {})} />
                   </div>
                 )}
                 {isOpen && isDecision && (
                   <div data-tour="task-panel" className="tl-open">
-                    <DecisionPanel eventId={i.ref.id} inline onResolved={() => { markDone(rowOf(i)); setOpen((cur) => (cur === key ? null : cur)); void load(); }} />
+                    <DecisionPanel eventId={i.ref.id} inline waitHeight={sendsMessage(i.kind) || i.kind === 'proposal:enquiry_draft' ? 330 : undefined} onResolved={() => { markDone(rowOf(i)); setOpen((cur) => (cur === key ? null : cur)); void load(); }} />
                   </div>
                 )}
                 {isOpen && isIssue && (

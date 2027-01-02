@@ -261,14 +261,14 @@ export async function seedTasksFromOutstanding(
 const MILESTONE_UPDATE: Record<string, { subject: (ref: string) => string; body: (addr: string) => string; label: string }> = {
   EXCHANGE: {
     label: 'contracts exchanged',
-    subject: (ref) => `${ref} — Contracts exchanged`,
+    subject: (ref) => `${ref}: Contracts exchanged`,
     body: (addr) =>
       `<p>Dear Sir or Madam,</p><p>We are pleased to confirm that contracts have now been exchanged${addr ? ` on ${addr}` : ''}. ` +
       `The transaction is now legally binding. We will write again shortly with the arrangements for completion.</p><p>Kind regards</p>`,
   },
   COMPLETION: {
     label: 'completion',
-    subject: (ref) => `${ref} — Completion`,
+    subject: (ref) => `${ref}: Completion`,
     body: (addr) =>
       `<p>Dear Sir or Madam,</p><p>We are pleased to confirm that completion has now taken place${addr ? ` on ${addr}` : ''}. ` +
       `We will attend to the post-completion formalities and revert with any further requirements.</p><p>Kind regards</p>`,
@@ -302,7 +302,7 @@ export async function onStageAdvanced(
         kind: 'STATUS_CHANGED',
         headline: `Moved to the ${label} stage`,
         did: 'Raised a task and lined up this checkpoint’s workflow',
-        action: `Update the client — case now at the ${label} stage`,
+        action: `Update the client: case now at the ${label} stage`,
         dedupKey: `stage:${matterId}:${stage}`,
       }).catch(() => {});
       return;
@@ -318,14 +318,14 @@ export async function onStageAdvanced(
       tenantId: user.tenantId,
       matterId,
       dedupKey: `stage:${stage}`, // one per stage per matter — never re-drafts the same milestone
-      title: `Update drafted — ${milestone.label}`,
+      title: `Update drafted: ${milestone.label}`,
       detail: subject,
       graphMessageId: (draft?.id as string) ?? null,
     });
     await notifyMatter(user.tenantId, matterId, {
       kind: 'STATUS_CHANGED',
       headline: `Reached ${milestone.label}`,
-      did: 'Drafted the client update — it’s in your ready-to-send queue',
+      did: 'Drafted the client update. It’s in your ready-to-send queue',
       action: 'Review the draft and send it',
       dedupKey: `stage:${matterId}:${stage}`,
     }).catch(() => {});

@@ -142,8 +142,8 @@ function EmailsRead({ intouch }: { intouch: boolean }) {
               <tr key={i}>
                 <td className="when">{when(e.at)}</td>
                 <td>{e.direction === 'out' ? 'Sent' : 'Received'}</td>
-                <td>{e.roles.map((r) => ROLE[r] ?? r).join(', ') || '—'}</td>
-                <td>{e.subject == null ? '—' : e.webLink ? <a href={e.webLink} target="_blank" rel="noreferrer">{e.subject || '(No Subject)'}</a> : e.subject || '(No Subject)'}</td>
+                <td>{e.roles.map((r) => ROLE[r] ?? r).join(', ') || '-'}</td>
+                <td>{e.subject == null ? '-' : e.webLink ? <a href={e.webLink} target="_blank" rel="noreferrer">{e.subject || '(No Subject)'}</a> : e.subject || '(No Subject)'}</td>
                 <td>{e.label}</td>
               </tr>
             ))}
@@ -155,7 +155,7 @@ function EmailsRead({ intouch }: { intouch: boolean }) {
           <thead><tr><th>When</th><th>Case</th><th>Document Or Note</th><th>Labelled As</th></tr></thead>
           <tbody>
             {(data.items ?? []).map((x, i) => (
-              <tr key={i}><td className="when">{when(x.at)}</td><td>{x.caseRef ?? '—'}</td><td>{x.name ?? '—'}</td><td>{x.label}</td></tr>
+              <tr key={i}><td className="when">{when(x.at)}</td><td>{x.caseRef ?? '-'}</td><td>{x.name ?? '-'}</td><td>{x.label}</td></tr>
             ))}
           </tbody>
         </table>
@@ -251,7 +251,7 @@ export default function MeasurePage() {
                 <Fig value={n(perDay(c.setAside))} label="Set Aside A Day" />
                 {c.intouch.state === 'read' && <Fig value={n(c.intouch.cases)} label="InTouch Cases" />}
                 {c.intouch.state === 'read' && <Fig value={n(c.intouch.items)} label="InTouch Filings" />}
-                {m && <Fig value={m.replyHours != null ? waitText(m.replyHours) : '—'} label="Average Reply Time" />}
+                {m && <Fig value={m.replyHours != null ? waitText(m.replyHours) : '-'} label="Average Reply Time" />}
               </div>
               {c.intouch.state === 'failed' && <p className="ms-err">InTouch could not be read: {c.intouch.error}</p>}
               {c.intouch.state === 'read' && !c.intouch.cases && !!c.intouch.feeEarners?.length && (

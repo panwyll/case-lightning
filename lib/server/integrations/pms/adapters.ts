@@ -106,7 +106,7 @@ export function pmsApi(tenantId: string, system: PmsSystemKey): PmsApi {
 // ───────────────────────────── the mirror ─────────────────────────────
 
 const SOURCE: Record<PmsSystemKey, string> = { clio: 'CLIO', actionstep: 'ACTIONSTEP' };
-export const CONTACT_ROLE: Record<PmsParty['role'], ContactRole> = { client: 'CLIENT', other_side: 'OTHER', other_side_solicitor: 'OTHER_SIDE', agent: 'AGENT', lender: 'LENDER', broker: 'OTHER', other: 'OTHER' };
+export const CONTACT_ROLE: Record<PmsParty['role'], ContactRole> = { client: 'CLIENT', other_side: 'OTHER', other_side_solicitor: 'OTHER_SIDE', agent: 'AGENT', lender: 'LENDER', broker: 'BROKER', other: 'OTHER' };
 
 export class PgPmsWritebackStore implements PmsWritebackStore {
   async options(tenantId: string, system: PmsSystemKey): Promise<PmsWritebackOptions> {

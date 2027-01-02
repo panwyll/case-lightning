@@ -147,7 +147,7 @@ test('client messages: a chase for the proof-of-funds form must carry the form; 
 
 test('counterparty: finances, gifts, AML, the client\'s chain and tipping off are held; progress passes', () => {
   assert.match(held('counterparty_message', ctx({ subject: 'x', text: 'Dear Colleagues,\n\nOur client is waiting for a gifted deposit from her parents.' }))!, /a gift/);
-  assert.match(held('counterparty_message', ctx({ subject: 'x', text: 'Dear Colleagues,\n\nThe ID check on our client is still with the provider.' }))!, /ID \/ AML/);
+  assert.match(held('counterparty_message', ctx({ subject: 'x', text: 'Dear Colleagues,\n\nThe ID check on our client is still with the provider.' }))!, /ID\/AML/);
   const chain = state({ relatedMatter: { matterId: 'm2', relation: 'sale', linkedAt: '2026-10-01' }, shareChain: false });
   assert.match(held('counterparty_message', ctx({ state: chain, subject: 'x', text: 'Dear Colleagues,\n\nOur client\'s sale is ready to exchange as well.' }))!, /without their consent/);
   const aml = state({ abandoned: { at: '2026-11-01', reason: 'aml', detail: null, stage: 'pre_contract' } });
@@ -161,14 +161,14 @@ test('a report to the lender may say where the money comes from; the other side 
   assert.equal(held('counterparty_message', ctx({ lenderReport: true, recipients: to('lender'), subject: 'x', text: gift })), null);
   assert.match(held('counterparty_message', ctx({ recipients: to('lender'), subject: 'x', text: gift }))!, /a gift/, 'a progress update to the lender still says nothing of it');
   assert.match(held('counterparty_message', ctx({ recipients: to('estate_agent'), subject: 'x', text: gift }))!, /a gift/);
-  assert.match(held('counterparty_message', ctx({ lenderReport: true, recipients: to('lender'), subject: 'x', text: 'Dear Colleagues,\n\nThe ID check on our client is still with the provider.' }))!, /ID \/ AML/);
+  assert.match(held('counterparty_message', ctx({ lenderReport: true, recipients: to('lender'), subject: 'x', text: 'Dear Colleagues,\n\nThe ID check on our client is still with the provider.' }))!, /ID\/AML/);
   assert.equal(isLenderReport({ kind: 'party_message', recipientRole: 'lender' }), true);
   assert.equal(isLenderReport({ kind: 'party_message', recipientRole: 'estate_agent' }), false);
 });
 
 test('a finished completion statement has no draft marker left, and its balance is the sum of its lines', () => {
   const r = (l: string, v: string) => `${l.padEnd(52)}${v.padStart(16)}`;
-  const draft = ['COMPLETION STATEMENT (DRAFT — requires conveyancer approval before sending)', '', 'Completion date: 2027-01-04', '', r('Purchase price', '£385,000.00'), r('Less deposit paid on exchange', '(£38,500.00)'), r('Our fees', '[TO CONFIRM]'), r('Bank transfer fee', '[TO CONFIRM]'), '', r('BALANCE REQUIRED FROM YOU (before the items to confirm)', '£346,500.00'), '', 'POINTS FOR THE CONVEYANCER TO CONFIRM', '- SDLT: check', ''].join('\n');
+  const draft = ['COMPLETION STATEMENT (DRAFT: requires conveyancer approval before sending)', '', 'Completion date: 2027-01-04', '', r('Purchase price', '£385,000.00'), r('Less deposit paid on exchange', '(£38,500.00)'), r('Our fees', '[TO CONFIRM]'), r('Bank transfer fee', '[TO CONFIRM]'), '', r('BALANCE REQUIRED FROM YOU (before the items to confirm)', '£346,500.00'), '', 'POINTS FOR THE CONVEYANCER TO CONFIRM', '- SDLT: check', ''].join('\n');
   const done = finishedStatement(draft, 'buyer');
   assert.doesNotMatch(done.text!, /TO CONFIRM|DRAFT|before the items/);
   assert.equal(done.balancePennies, 38_500_000 - 3_850_000 + 174_000 + 3_600);

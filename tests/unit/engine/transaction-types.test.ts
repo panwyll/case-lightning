@@ -79,7 +79,7 @@ test('freehold sale end to end: forms → pack → buyer\'s enquiries answered �
   await h.svc.titleReceived(TENANT, MATTER, h.doc(titleWithCharge()));
   s = await h.svc.getState(TENANT, MATTER);
   assert.equal(s.title.status, 'flagged');
-  await resolve(h, firstDecision(s, 'title').eventId, 'approve', USER, 'registered charge — to be redeemed on completion');
+  await resolve(h, firstDecision(s, 'title').eventId, 'approve', USER, 'registered charge: to be redeemed on completion');
 
   const pack = await h.svc.run(TENANT, MATTER, { type: 'contract_pack_sent', actor: USER });
   assert.ok((pack.events[0].payload as { includes: string[] }).includes.includes('TA6'));
@@ -131,10 +131,7 @@ test('freehold sale end to end: forms → pack → buyer\'s enquiries answered �
   // The seller's executed TR1 is held before completion.
   await assert.rejects(h.svc.run(TENANT, MATTER, { type: 'completion_confirmed', actor: USER }), /transfer deed \(TR1\) has not been executed by the seller/);
   await h.svc.run(TENANT, MATTER, { type: 'transfer_deed_executed', actor: USER, parties: ['Ms Client'] });
-  // Completion cannot be confirmed until the redemption payment is authorised against verified lender details.
-  await assert.rejects(h.svc.run(TENANT, MATTER, { type: 'completion_confirmed', actor: USER }), /No authorised redemption payment/);
-  const lenderDetails = await verifiedDetails(h, 'lender', '22223333', 'Big Bank plc');
-  await h.svc.run(TENANT, MATTER, { type: 'payment_authorised', actor: USER, payeeKind: 'lender', bankDetailsId: lenderDetails, amountPennies: 18_250_000, purpose: 'other' });
+  await assert.rejects(h.svc.run(TENANT, MATTER, { type: 'completion_confirmed', actor: USER }), /undertaking to redeem/);
   await h.svc.run(TENANT, MATTER, { type: 'undertaking_given', actor: USER, to: "The buyer's solicitor", terms: 'To redeem the charge and send the DS1' });
   await h.svc.run(TENANT, MATTER, { type: 'completion_confirmed', actor: USER });
   s = await h.svc.getState(TENANT, MATTER);
@@ -142,7 +139,9 @@ test('freehold sale end to end: forms → pack → buyer\'s enquiries answered �
   assert.match(stageBlockers(s).join(' | '), /mortgage not yet recorded as redeemed/);
   assert.match(stageBlockers(s).join(' | '), /balance to the client not authorised/);
 
-  // Redeem, then account to the client against verified client details.
+  // The sale money pays the lender off after completion, against verified lender details; then account to the client.
+  const lenderDetails = await verifiedDetails(h, 'lender', '22223333', 'Big Bank plc');
+  await h.svc.run(TENANT, MATTER, { type: 'payment_authorised', actor: USER, payeeKind: 'lender', bankDetailsId: lenderDetails, amountPennies: 18_250_000, purpose: 'other' });
   await assert.rejects(h.svc.run(TENANT, MATTER, { type: 'discharge_confirmed', actor: USER }), /discharge follows redemption/);
   await h.svc.run(TENANT, MATTER, { type: 'mortgage_redeemed', actor: USER });
   const clientDetails = await verifiedDetails(h, 'client', '44445555', 'Ms Client');
@@ -213,14 +212,14 @@ test('leasehold sale: the TA7 joins the forms, the management pack gates the pac
   assert.deepEqual((asked!.payload as { forms: string[] }).forms, ['TA6', 'TA10', 'TA7']);
   await h.svc.titleReceived(TENANT, MATTER, h.doc(titleLeasehold()));
   s = await h.svc.getState(TENANT, MATTER);
-  assert.equal(s.title.status, 'flagged', 'the lease has not been read (no lease facts) — a person reviews; the tenure itself is as expected');
+  assert.equal(s.title.status, 'flagged', 'the lease has not been read (no lease facts): a person reviews; the tenure itself is as expected');
   assert.equal(s.manualHandling.required, false, 'no tenure mismatch: automation continues');
   assert.doesNotMatch(firstDecision(s, 'title').summary, /enrolled as freehold/);
   assert.deepEqual(profileOf('leasehold_sale').subflows.includes('management_pack'), true);
   assert.equal(TRANSACTION_PROFILES.leasehold_sale.registration, 'discharge_only');
 });
 
-test('remortgage end to end: no exchange — title, offer and redemption figure → deed executed (witnessed) and certificate sent → advance in → old lender paid against verified details → completed → AP1 → discharged and registered → closed', async () => {
+test('remortgage end to end: no exchange: title, offer and redemption figure → deed executed (witnessed) and certificate sent → advance in → old lender paid against verified details → completed → AP1 → discharged and registered → closed', async () => {
   const h = harness();
   await h.svc.run(TENANT, MATTER, { type: 'enrol', actor: USER, transactionType: 'remortgage', hasLender: true, hasExistingMortgage: true });
   await idCleared(h);
@@ -264,9 +263,7 @@ test('remortgage end to end: no exchange — title, offer and redemption figure 
   await h.svc.run(TENANT, MATTER, { type: 'certificate_of_title_sent', actor: USER, completionDate: '2026-11-27' });
   await assert.rejects(h.svc.run(TENANT, MATTER, { type: 'completion_confirmed', actor: USER }), /advance has not been received/);
 
-  // The advance is requested to our verified client account and arrives; the old lender is paid against verified details.
-  const ourAccount = await verifiedDetails(h, 'firm_client_account', '99990000', 'Firm client account');
-  await h.svc.run(TENANT, MATTER, { type: 'funds_requested', actor: USER, fromRole: 'lender', bankDetailsId: ourAccount, amountPennies: 25_000_000 });
+  // The certificate of title asked for the advance, and it arrives; the old lender is paid against verified details.
   await h.svc.run(TENANT, MATTER, { type: 'funds_received', actor: USER, fromRole: 'lender', amountPennies: 25_000_000 });
   await assert.rejects(h.svc.run(TENANT, MATTER, { type: 'completion_confirmed', actor: USER }), /No authorised redemption payment/);
   const oldLender = await verifiedDetails(h, 'lender', '12121212', 'Old Lender plc');

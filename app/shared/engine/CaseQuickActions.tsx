@@ -57,12 +57,12 @@ const AFTER_COMPLETION = new Set(['died', 'complaint', 'ceasing_to_act', 'fee_di
 
 /** People on the case: who it is about, and what happened (people.ts). */
 const PARTY_EVENTS: Array<[string, string]> = [
-  ['uncontactable', 'Cannot Reach The Client'], ['instructing_for_client', 'Someone Else Is Giving Instructions'], ['complaint', 'Client Complaint'], ['fee_dispute', 'Client Disputes The Bill'],
-  ['gift_withdrawn', 'A Gift Is Withdrawn'], ['contributions_changed', 'What Each Buyer Puts In Has Changed'], ['refuses_to_sign', 'A Co-Owner Will Not Sign'], ['confidence', 'A Joint Client Told Us Something In Confidence'],
-  ['withhold_from_lender', 'Client Asks Us Not To Tell The Lender'], ['third_party_payment', 'Client Asks Us To Pay Someone Else'], ['moving_firm', 'Client Moving To Another Firm'], ['ceasing_to_act', 'We Are Ceasing To Act'],
-  ['cdd_refused', 'Client Will Not Give ID Or Source Of Funds'], ['cash_paid_in', 'Client Paid Cash In'], ['capacity_doubt', 'Doubt About Capacity'], ['capacity_lost', 'Someone Has Lost Capacity'],
-  ['bankrupt', 'Someone Is Bankrupt'], ['company_insolvent', 'A Company Is In Liquidation Or Struck Off'], ['sanctions_designated', 'Someone Is Now On A Sanctions List'],
-  ['died', 'Someone Has Died'], ['donor_died', 'The Donor Of A Power Of Attorney Has Died'], ['gift_donor_died', 'Someone Giving Money Has Died'],
+  ['uncontactable', 'Client Uncontactable'], ['instructing_for_client', 'Instructions From Third Party'], ['complaint', 'Client Complaint'], ['fee_dispute', 'Bill Disputed'],
+  ['gift_withdrawn', 'Gift Withdrawn'], ['contributions_changed', 'Change Of Contributions'], ['refuses_to_sign', 'Co-Owner Refusing To Sign'], ['confidence', 'Confidential Disclosure By Joint Client'],
+  ['withhold_from_lender', 'Client Refuses Disclosure To Lender'], ['third_party_payment', 'Payment To Third Party Requested'], ['moving_firm', 'Client Moving To Another Firm'], ['ceasing_to_act', 'Firm Ceasing To Act'],
+  ['cdd_refused', 'Client Refuses ID Or Source Of Funds'], ['cash_paid_in', 'Cash Paid In By Client'], ['capacity_doubt', 'Doubt About Capacity'], ['capacity_lost', 'Loss Of Capacity'],
+  ['bankrupt', 'Bankruptcy'], ['company_insolvent', 'Company In Liquidation Or Struck Off'], ['sanctions_designated', 'Sanctions Designation'],
+  ['died', 'Death Of A Party'], ['donor_died', 'Death Of Power Of Attorney Donor'], ['gift_donor_died', 'Death Of Gift Donor'],
 ];
 
 export function CaseQuickActions({ api, matterId, onChanged, lazy = false, seq }: { /** The case's last event: a step recorded elsewhere on the page changes what these offer (Reopen on a file just closed). */ seq?: number; api: Api; matterId: string; onChanged?: () => void; /** Load the case only when a menu opens (the Tasks list has many cases). */ lazy?: boolean }) {
@@ -130,20 +130,20 @@ export function CaseQuickActions({ api, matterId, onChanged, lazy = false, seq }
   const clock = isSc ? scenarioOf(what.slice(3))?.dueFrom ?? null : null;
   const sections: Array<{ id: string; label: string; options: Array<[string, string]>; more?: Array<[string, string]> }> = [
     { id: 'client', label: 'Client', options: [
-      ...opt('uncontactable', 'Cannot Reach The Client', !completed), ...opt('instructing_for_client', 'Someone Else Is Giving Instructions', !completed),
-      ...opt('complaint', 'Client Complaint'), ...opt('fee_dispute', 'Client Disputes The Bill'), ...opt('third_party_payment', 'Client Asks Us To Pay Someone Else'),
-      ...opt('gift_withdrawn', 'A Gift Is Withdrawn', buying && !completed), ...opt('contributions_changed', 'What Each Buyer Puts In Has Changed', buying && joint && !completed),
-      ...opt('confidence', 'A Joint Client Told Us Something In Confidence', joint && !completed), ...opt('refuses_to_sign', 'A Co-Owner Will Not Sign', joint && !completed),
-      ...opt('withhold_from_lender', 'Client Asks Us Not To Tell The Lender', !!state?.hasLender && !completed),
-      ...opt('moving_firm', 'Client Moving To Another Firm', !completed), ...opt('ceasing_to_act', 'We Are Ceasing To Act'),
+      ...opt('uncontactable', 'Client Uncontactable', !completed), ...opt('instructing_for_client', 'Instructions From Third Party', !completed),
+      ...opt('complaint', 'Client Complaint'), ...opt('fee_dispute', 'Bill Disputed'), ...opt('third_party_payment', 'Payment To Third Party Requested'),
+      ...opt('gift_withdrawn', 'Gift Withdrawn', buying && !completed), ...opt('contributions_changed', 'Change Of Contributions', buying && joint && !completed),
+      ...opt('confidence', 'Confidential Disclosure By Joint Client', joint && !completed), ...opt('refuses_to_sign', 'Co-Owner Refusing To Sign', joint && !completed),
+      ...opt('withhold_from_lender', 'Client Refuses Disclosure To Lender', !!state?.hasLender && !completed),
+      ...opt('moving_firm', 'Client Moving To Another Firm', !completed), ...opt('ceasing_to_act', 'Firm Ceasing To Act'),
     ], more: sc('client') },
     { id: 'death', label: 'Death Or Capacity', options: [
-      ...opt('capacity_doubt', 'Doubt About Capacity', !completed), ...opt('capacity_lost', 'Someone Has Lost Capacity', !completed),
-      ...opt('bankrupt', 'Someone Is Bankrupt', !completed), ...opt('company_insolvent', 'A Company Is In Liquidation Or Struck Off', !completed),
-      ...opt('died', 'Someone Has Died'), ...opt('donor_died', 'The Donor Of A Power Of Attorney Has Died', !completed), ...opt('gift_donor_died', 'Someone Giving Money Has Died', buying && !completed),
+      ...opt('capacity_doubt', 'Doubt About Capacity', !completed), ...opt('capacity_lost', 'Loss Of Capacity', !completed),
+      ...opt('bankrupt', 'Bankruptcy', !completed), ...opt('company_insolvent', 'Company In Liquidation Or Struck Off', !completed),
+      ...opt('died', 'Death Of A Party'), ...opt('donor_died', 'Death Of Power Of Attorney Donor', !completed), ...opt('gift_donor_died', 'Death Of Gift Donor', buying && !completed),
     ], more: sc('death') },
     { id: 'aml', label: 'Money Laundering', options: [
-      ...opt('cdd_refused', 'Client Will Not Give ID Or Source Of Funds', !completed), ...opt('cash_paid_in', 'Client Paid Cash In', !completed), ...opt('sanctions_designated', 'Someone Is Now On A Sanctions List', !completed),
+      ...opt('cdd_refused', 'Client Refuses ID Or Source Of Funds', !completed), ...opt('cash_paid_in', 'Cash Paid In By Client', !completed), ...opt('sanctions_designated', 'Sanctions Designation', !completed),
       ...opt('sar', 'Report Made To The NCA (Hold)', !holdPending), ...opt('daml_granted', 'NCA Consent Received', holdPending), ...opt('daml_refused', 'NCA Consent Refused', holdPending),
     ], more: sc('aml') },
     { id: 'mortgage', label: 'Mortgage', options: completed || !buying ? [] : [
@@ -180,16 +180,16 @@ export function CaseQuickActions({ api, matterId, onChanged, lazy = false, seq }
     { id: 'owed', label: 'Money Owed On It', options: completed || buying || exchanged ? [] : [
       ...opt('care_charge', 'Council Charge For Care Fees'), ...opt('short_sale', 'Sale Will Not Clear The Mortgage', side === 'seller'),
     ] },
-    { id: 'deal', label: 'The Deal', options: completed ? [] : exchanged ? [...opt('sitting_tenant', 'A Tenant Who Is Leaving'), ...opt('nominee', 'Transfer To Someone Else Or An Extra Person', buying)] : [
+    { id: 'deal', label: 'The Deal', options: completed ? [] : exchanged ? [...opt('sitting_tenant', 'A Tenant Who Is Leaving'), ...opt('nominee', 'Change Of Transferee', buying)] : [
       ...opt('contract_race', 'Contract Race'), ...opt('lockout', 'Lock-Out Agreed'), ...opt('reservation', 'New-Build Reservation', buying), ...opt('renegotiated', 'Terms Renegotiated'),
-      ...opt('sitting_tenant', 'A Tenant Who Is Leaving'), ...opt('nominee', 'Transfer To Someone Else Or An Extra Person', buying), ...opt('buy_out', 'Sale Replaced By A Buy-Out', side === 'seller'),
-      ...opt('incentive', 'Incentive From The Seller', buying), ...opt('deposit_direct', 'Deposit Paid Directly To The Seller Or Agent'),
+      ...opt('sitting_tenant', 'A Tenant Who Is Leaving'), ...opt('nominee', 'Change Of Transferee', buying), ...opt('buy_out', 'Sale Replaced By A Buy-Out', side === 'seller'),
+      ...opt('incentive', 'Seller Incentive', buying), ...opt('deposit_direct', 'Direct Deposit To Seller Or Agent'),
     ], more: sc('deal') },
     { id: 'completion', label: 'Completion', options: !exchanged ? [] : [
-      ...opt('ce:completion_missed', 'Completion Did Not Happen Today', !completed), ...opt('ce:seller_unconfirmed', "Seller's Solicitor Has Not Confirmed Completion", !completed && buying),
-      ...opt('ce:payment_misdirected', 'Money Sent To The Wrong Account'), ...opt('ce:keys_not_released', 'Keys Not Released', completed && buying),
-      ...opt('ce:redemption_returned', 'Lender Returned The Redemption Money', completed), ...opt('ce:undertaking_chased', "Buyer's Solicitor Chasing Our Undertaking", completed && side === 'seller'),
-      ...opt('sdlt_amend', 'The SDLT Return Was Amended', completed && buying), ...opt('ce:contract_retention', 'Retention Held Under The Contract'),
+      ...opt('ce:completion_missed', 'Completion Missed', !completed), ...opt('ce:seller_unconfirmed', 'Completion Not Confirmed By Seller\'s Solicitor', !completed && buying),
+      ...opt('ce:payment_misdirected', 'Payment Misdirected'), ...opt('ce:keys_not_released', 'Keys Not Released', completed && buying),
+      ...opt('ce:redemption_returned', 'Redemption Money Returned By Lender', completed), ...opt('ce:undertaking_chased', 'Undertaking Chased By Buyer\'s Solicitor', completed && side === 'seller'),
+      ...opt('sdlt_amend', 'SDLT Return Amended', completed && buying), ...opt('ce:contract_retention', 'Contractual Retention Held'),
     ], more: sc('completion') },
     { id: 'isa', label: 'ISA', options: completed ? [] : [...opt('isa:lifetime_isa', 'Lifetime ISA Opened On', (state?.shapes ?? []).includes('lifetime_isa')), ...opt('isa:help_to_buy_isa', 'Help To Buy ISA Closed On', (state?.shapes ?? []).includes('help_to_buy_isa'))] },
     { id: 'shape', label: 'This Case Is Also', options: completed ? [] : shapeOptions.map((sh): [string, string] => [`shape:${sh.id}`, sh.label]) },

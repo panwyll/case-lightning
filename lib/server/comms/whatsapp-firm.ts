@@ -283,7 +283,7 @@ export async function matterForPhone(tenantId: string, phone: string): Promise<{
   return { matterId: h.matter_id, role: h.role, name: h.name };
 }
 
-const RELATION: Record<string, 'client' | 'other_side' | 'agent' | 'lender' | 'colleague' | 'unknown'> = { CLIENT: 'client', OTHER_SIDE: 'other_side', AGENT: 'agent', LENDER: 'lender' };
+const RELATION: Record<string, 'client' | 'other_side' | 'agent' | 'lender' | 'broker' | 'colleague' | 'unknown'> = { CLIENT: 'client', OTHER_SIDE: 'other_side', AGENT: 'agent', LENDER: 'lender', BROKER: 'broker' };
 
 /**
  * One message a client sent: kept once (Meta retries), their 24 hours noted, anything held for them sent, and filed to

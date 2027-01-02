@@ -90,7 +90,7 @@ const RULE: Record<'green' | 'amber' | 'red', string> = {
 };
 const pct = (x: number) => `${Math.round(x * 100)}%`;
 const hrs = (x: number) => (x > 0 && x < 0.05 ? '<0.1h' : `${x.toFixed(1)}h`);
-const mins = (x: number | null) => (x == null ? '—' : x < 1 ? '<1 min' : `${Math.round(x)} min`);
+const mins = (x: number | null) => (x == null ? '-' : x < 1 ? '<1 min' : `${Math.round(x)} min`);
 const day = (iso: string, plus = 0) => new Date(Date.parse(iso) + plus * 86_400_000).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
 const title = (s: string) => s.replace(/\b[a-z]/g, (c) => c.toUpperCase());
 const split = (s: RagSplit) => RAG.map(([k, l]) => `${l} ${pct(s[k])}`).join(' · ');

@@ -7,10 +7,11 @@
  * sandbox material; Claude never reads them. Timers run on the real clock, so chases are
  * not part of a script.
  */
+import { paper, type PaperReading } from '../paper-reading';
 import { ISSUE_KIND_SPEC } from '../issues';
 import type { EngineService } from '../service';
 import type { CaseShape } from '../shapes';
-import { openPofQueries, type DecisionKind, type DecisionOption, type SearchFacts, type TransactionType } from '../types';
+import { deedsToSign, openPofQueries, type DecisionKind, type DecisionOption, type SearchFacts, type TransactionType } from '../types';
 import { moneyOf } from '../money';
 import * as F from './fixtures';
 
@@ -76,6 +77,8 @@ export interface ScenarioCast {
     searches?: Partial<Record<F.SearchTypeLike, SearchFacts>>;
     /** What pays into the donor's account (a pension, not the client's salary): the library's salary otherwise. */
     donorIncome?: F.StatementIncome[];
+    /** A payment into the client's account that has to be asked about, and what the client says when asked (with the paper that shows it). */
+    creditToExplain?: { description: string; from: string; amountPennies: number; answer: string; paper: { fileName: string; body: string } };
     /** The client's SDLT answers, recorded at enrolment (a demo whose fee earner gave them on an earlier case). */
     sdltFacts?: { mainResidence: boolean; anyEverOwned: boolean };
     /** The ID check's facts as the demo's own report reads (its referral's points for a person to weigh); the library's otherwise. */
@@ -90,7 +93,7 @@ export interface ScenarioCast {
 /** The flagged run's problems this cast has (lib/server/engine/scenarios: every one when the cast does not say). */
 const storyOf = (c: { flagged: boolean; cast: ScenarioCast }) => {
   const st = c.cast.story ?? {};
-  return { idRefer: c.flagged && (st.idRefer ?? true), abroad: st.giftDonorAbroad ?? true, joint: st.giftJointAccount ?? true, knotweed: c.flagged && (st.knotweed ?? true), extra: st.extraFundsPennies ?? 0, searches: st.searches ?? {}, donorIncome: st.donorIncome };
+  return { idRefer: c.flagged && (st.idRefer ?? true), abroad: st.giftDonorAbroad ?? true, joint: st.giftJointAccount ?? true, knotweed: c.flagged && (st.knotweed ?? true), extra: st.extraFundsPennies ?? 0, searches: st.searches ?? {}, donorIncome: st.donorIncome, credit: st.creditToExplain ?? null };
 };
 
 export const SANDBOX_CAST: ScenarioCast = { buyer: 'Sandbox Buyer', buyerEmail: 'sandbox.buyer@example.invalid', donors: ['Sandbox Donor', 'Sandbox Donor Two'], seller: 'Sandbox Seller', lender: 'Mock Building Society', bank: 'Sandbox Savings Bank', employer: 'Sandbox Employer Ltd', council: 'Sampletown Council', insurer: 'Sandbox Insurance plc', searchProvider: 'Sandbox search provider', idProvider: 'sandbox-id', titleNumber: 'AB123456', sellerLender: 'Big Bank plc', approvedNote: 'Sandbox scenario: approved by the script.' };
@@ -122,9 +125,9 @@ const step = (id: string, label: string, run: ScenarioStep['run'], opts: Partial
 
 // ── shared steps ──
 const idCheck = (): ScenarioStep[] => [
-  step('id_request', 'ID / AML check requested', async (c) => { await c.svc.requestIdCheck(c.tenantId, c.matterId, c.userId); }),
-  step('id_result', 'ID / AML result received', async (c) => {
-    const doc = await c.doc({ docType: 'ID_CHECK', fileName: 'id-check-result.txt', facts: (c.cast.story?.idFacts as ReturnType<typeof F.idRefer> | undefined) ?? (storyOf(c).idRefer ? F.idRefer(c.cast.idProvider) : F.idClear(c.cast.idProvider)), body: F.body('ID / AML check result', storyOf(c).idRefer ? ['Outcome: REFER', 'Possible PEP match on one applicant'] : ['Outcome: CLEAR', 'Identity verified electronically; no PEP or sanctions match']) });
+  step('id_request', 'ID/AML check requested', async (c) => { await c.svc.requestIdCheck(c.tenantId, c.matterId, c.userId); }),
+  step('id_result', 'ID/AML result received', async (c) => {
+    const doc = await c.doc({ docType: 'ID_CHECK', fileName: 'id-check-result.txt', facts: (c.cast.story?.idFacts as ReturnType<typeof F.idRefer> | undefined) ?? (storyOf(c).idRefer ? F.idRefer(c.cast.idProvider) : F.idClear(c.cast.idProvider)), body: F.body('ID/AML check result', storyOf(c).idRefer ? ['Outcome: REFER', 'Possible PEP match on one applicant'] : ['Outcome: CLEAR', 'Identity verified electronically; no PEP or sanctions match']) });
     await c.svc.idCheckResultReceived(c.tenantId, c.matterId, doc);
   }),
   step('id_decision', 'The referred ID check is decided by a person', async (c) => { if (!storyOf(c).idRefer) return; await c.resolve('id_check', 'approve', 'PEP match reviewed: different date of birth; enhanced due diligence recorded.');
@@ -210,7 +213,7 @@ const title = (leasehold: boolean): ScenarioStep[] => [
     const doc = await c.doc({ docType: 'TITLE', fileName: 'official-copy-of-the-register.txt', facts, body: F.body('Official copy of the register', [`Title number ${c.cast.titleNumber}`, `Tenure: ${leasehold ? 'leasehold' : 'freehold'}`, ...(c.flagged && !leasehold ? [`C1 Registered charge dated 12 May 2019 in favour of ${c.cast.sellerLender}`] : []), ...(c.flagged && leasehold ? ['Lease: 78 years unexpired; ground rent £350 a year doubling every 10 years'] : [])]) });
     await c.svc.titleReceived(c.tenantId, c.matterId, doc);
   }),
-  step('title_decision', 'The title entries are decided by a person', async (c) => { await c.resolve('title', 'approve', leasehold ? 'Short lease and doubling rent reported to the client and lender; extension to be negotiated.' : 'Registered charge: undertaking to discharge on completion.'); }, { flaggedOnly: true, decision: 'title' }),
+  step('title_decision', 'The title entries are decided by a person', async (c) => { await c.resolve('title', 'approve', leasehold ? 'Short lease and doubling rent reported to the client and lender; extension to be negotiated.' : c.cast.story?.titleFacts ? 'The entries on the register were dealt with: raised with the seller\'s solicitor or explained to the client.' : 'Registered charge: undertaking to discharge on completion.'); }, { flaggedOnly: true, decision: 'title' }),
   step('title_findings', leasehold ? 'The short lease extended and the ground rent varied before exchange' : 'The title entries dealt with', async (c) => {
     await resolveFindings(c, /./, { lease_extended: 'Seller served the statutory notice and the lease is extended to 990 years on completion; benefit assigned.', deed_of_variation: 'Landlord agreed a deed of variation fixing the ground rent at a peppercorn.', restriction_complied: 'Certificate of compliance obtained from the management company.', evidence_provided: 'Evidence on file.' });
   }, { flaggedOnly: true }),
@@ -253,7 +256,7 @@ const proofOfFunds = (price: number, advance: number | null): ScenarioStep[] => 
     const gift = c.flagged ? 4_000_000 : 0;
     const st = storyOf(c);
     const donorHolder = st.joint ? `${c.cast.donors[0]} & ${c.cast.donors[1]}` : c.cast.donors[0];
-    const statement = await c.doc({ docType: 'BANK_STATEMENT', fileName: 'savings-statement.txt', facts: F.statement(c.cast.buyer, balance - gift + st.extra, c.cast), body: F.statementBody(F.statement(c.cast.buyer, balance - gift + st.extra, c.cast)) });
+    const statement = await c.doc({ docType: 'BANK_STATEMENT', fileName: 'savings-statement.txt', facts: F.statement(c.cast.buyer, balance - gift + st.extra, c.cast, undefined, st.credit), body: F.statementBody(F.statement(c.cast.buyer, balance - gift + st.extra, c.cast, undefined, st.credit)) });
     const donor = c.flagged ? await c.doc({ docType: 'BANK_STATEMENT', fileName: 'donor-statement.txt', facts: F.statement(donorHolder, gift, c.cast, st.donorIncome), body: F.statementBody(F.statement(donorHolder, gift, c.cast, st.donorIncome)) }) : null;
     const letter = c.flagged ? await c.doc({ docType: 'GIFT_LETTER', fileName: 'gift-letter.txt', facts: { content: 'sandbox gift letter' }, body: F.body('Gift letter', [`I, ${c.cast.donors[0]}, gift £40,000 to my child. Not repayable. No interest in the property.`]) }) : null;
     await c.svc.proofOfFundsSubmitted(c.tenantId, c.matterId, s.proofOfFunds.requestId, F.pofSubmission(price, advance, c.flagged, statement, donor, letter, c.cast, { abroad: st.abroad, joint: st.joint, extraPennies: st.extra }), { [statement]: c.fileName(statement), ...(donor ? { [donor]: c.fileName(donor) } : {}), ...(letter ? { [letter]: c.fileName(letter) } : {}) });
@@ -271,22 +274,23 @@ const proofOfFunds = (price: number, advance: number | null): ScenarioStep[] => 
     if (!requestId) throw new Error('No follow-up request id.');
     const balance = price - (advance ?? 0);
     const gift = c.flagged ? 4_000_000 : 0;
-    const statement = await c.doc({ docType: 'BANK_STATEMENT', fileName: 'savings-statement-round-2.txt', facts: F.statement(c.cast.buyer, balance - gift + storyOf(c).extra, c.cast), body: F.statementBody(F.statement(c.cast.buyer, balance - gift + storyOf(c).extra, c.cast)) });
+    const statement = await c.doc({ docType: 'BANK_STATEMENT', fileName: 'savings-statement-round-2.txt', facts: F.statement(c.cast.buyer, balance - gift + storyOf(c).extra, c.cast, undefined, storyOf(c).credit), body: F.statementBody(F.statement(c.cast.buyer, balance - gift + storyOf(c).extra, c.cast, undefined, storyOf(c).credit)) });
     // Round 2 keeps what round 1 attached for the gift (as the client form does): the donors' statement, and the letter again.
     const donorDoc = s.proofOfFunds.facts?.sources.find((x) => x.kind === 'gift')?.gift?.donorEvidenceDocumentIds?.[0] ?? null;
     const letter = c.flagged ? await c.doc({ docType: 'GIFT_LETTER', fileName: 'gift-letter-signed-by-both.txt', facts: { content: 'sandbox gift letter' }, body: F.body('Gift letter', [`We, ${c.cast.donors[0]} and ${c.cast.donors[1]}, gift £40,000 from our joint account to our child. Not repayable. No interest in the property.`]) }) : null;
     const st2 = storyOf(c);
+    const paper = st2.credit ? await c.doc({ docType: 'SUPPORTING_DOCUMENT', fileName: st2.credit.paper.fileName, facts: { content: st2.credit.paper.body }, body: st2.credit.paper.body }) : null;
     const sub = F.pofSubmission(price, advance, c.flagged, statement, donorDoc, letter, c.cast, { abroad: st2.abroad, joint: st2.joint, extraPennies: st2.extra });
-    await c.svc.proofOfFundsSubmitted(c.tenantId, c.matterId, requestId, { ...sub, round: 2, answers: open.map((q) => ({ queryId: q.id, answer: c.cast === SANDBOX_CAST ? 'Sandbox answer: explained and evidenced.' : 'Explained and evidenced: the statement attached shows it.', evidenceDocumentIds: [statement] })) }, { [statement]: c.fileName(statement), ...(donorDoc ? { [donorDoc]: c.fileName(donorDoc) } : {}), ...(letter ? { [letter]: c.fileName(letter) } : {}) });
+    await c.svc.proofOfFundsSubmitted(c.tenantId, c.matterId, requestId, { ...sub, round: 2, answers: open.map((q) => ({ queryId: q.id, answer: st2.credit && /_CREDIT$/.test(q.flagCode) ? st2.credit.answer : c.cast === SANDBOX_CAST ? 'Sandbox answer: explained and evidenced.' : 'Explained and evidenced: the statement attached shows it.', evidenceDocumentIds: paper && /_CREDIT$/.test(q.flagCode) ? [paper] : [statement] })) }, { [statement]: c.fileName(statement), ...(donorDoc ? { [donorDoc]: c.fileName(donorDoc) } : {}), ...(letter ? { [letter]: c.fileName(letter) } : {}) });
   }),
-  step('donor_id', 'The gift donors\' ID / AML results received (the gift comes from a joint account: both holders are donors)', async (c) => {
+  step('donor_id', 'The gift donors\' ID/AML results received (the gift comes from a joint account: both holders are donors)', async (c) => {
     const s = await c.svc.getState(c.tenantId, c.matterId);
     const donors = Object.values(s.partyChecks).filter((pc) => pc.role === 'donor');
     const want = storyOf(c).joint ? 2 : 1;
     if (donors.length < want) throw new Error(`The declared gift should add ${want === 2 ? 'both holders of the joint account' : 'the donor'} as donors; found ${donors.length}.`);
     for (const donor of donors) {
       if (donor.status === 'not_started') await c.run({ type: 'request_id_check', provider: c.cast.idProvider, party: donor.party });
-      const doc = await c.doc({ docType: 'ID_CHECK', fileName: `id-check-result-${donor.party.replace(/^donor:/, '')}.txt`, facts: F.idClear(c.cast.idProvider), body: F.body('ID / AML check result — donor', [`Subject: ${donor.label}`, 'Outcome: CLEAR']) });
+      const doc = await c.doc({ docType: 'ID_CHECK', fileName: `id-check-result-${donor.party.replace(/^donor:/, '')}.txt`, facts: F.idClear(c.cast.idProvider), body: F.body('ID/AML check result: donor', [`Subject: ${donor.label}`, 'Outcome: CLEAR']) });
       await c.svc.idCheckResultReceived(c.tenantId, c.matterId, doc, donor.party);
     }
   }, { flaggedOnly: true }),
@@ -300,6 +304,11 @@ const proofOfFunds = (price: number, advance: number | null): ScenarioStep[] => 
 ];
 
 /** The contract, ready to exchange: the draft in the pack approved from its task, and our client's signed part back. */
+const draftTransferStep = (): ScenarioStep =>
+  step('draft_transfer', "Our draft of the transfer (TR1) sent to the seller's solicitor", async (c) => {
+    const doc = await c.doc({ docType: 'GENERATED_DOCUMENT', fileName: 'draft-transfer-tr1.txt', facts: { content: 'draft transfer' }, body: F.body('Transfer of whole of registered title(s) (TR1), draft', [`Title ${c.cast.titleNumber}`, `From ${c.cast.seller} to ${c.cast.buyer}`]) });
+    await c.run({ type: 'draft_transfer_sent', documentId: doc });
+  });
 const contractBuyer = (): ScenarioStep[] => [
   // The draft contract arrives and is read: its own step, so a run can stop with the contract's review waiting.
   step('contract_in', 'The draft contract received and read', async (c) => {
@@ -319,8 +328,9 @@ const contractBuyer = (): ScenarioStep[] => [
     if (Object.values(s.decisions).some((d) => d.kind === 'contract' && d.status === 'pending')) await c.resolve('contract', 'approve', 'Terms checked against the report on title; approved for signature.');
     else await c.run({ type: 'contract_approved' });
   }),
+  draftTransferStep(),
   step('contract_signed', "The client's signed contract comes back", async (c) => {
-    const doc = await c.doc({ docType: 'SIGNED_CONTRACT', fileName: 'signed-contract.txt', facts: { content: 'signed contract' }, body: F.body('Contract', ['Signed by the buyer, undated']) });
+    const doc = await c.doc({ docType: 'SIGNED_CONTRACT', fileName: 'signed-contract.txt', facts: { content: 'signed contract', paper: signedPaper(c, 'buyer') }, body: F.body('Contract', ['Signed by the buyer, undated']) });
     await c.run({ type: 'signed_contract_held', documentId: doc });
   }),
   // The rest of the signing pack comes back with it: filed, each waiting for a person to check and record it.
@@ -328,15 +338,22 @@ const contractBuyer = (): ScenarioStep[] => [
     const s = await c.svc.getState(c.tenantId, c.matterId);
     for (const deed of s.signing.documents.filter((d) => d === 'mortgage_deed' || d === 'transfer')) {
       if (s.signing.received?.[deed]) continue;
-      const doc = await c.doc({ docType: deed === 'mortgage_deed' ? 'MORTGAGE_DEED' : 'TRANSFER_DEED', fileName: deed === 'mortgage_deed' ? 'signed-mortgage-deed.txt' : 'signed-transfer-tr1.txt', facts: { content: deed === 'mortgage_deed' ? 'signed mortgage deed' : 'signed transfer' }, body: F.body(deed === 'mortgage_deed' ? 'Mortgage deed' : 'Transfer of whole of registered title(s) (TR1)', [`Signed by ${c.cast.buyer}`, 'Witnessed', 'Undated']) });
+      const doc = await c.doc({ docType: deed === 'mortgage_deed' ? 'MORTGAGE_DEED' : 'TRANSFER_DEED', fileName: deed === 'mortgage_deed' ? 'signed-mortgage-deed.txt' : 'signed-transfer-tr1.txt', facts: { content: deed === 'mortgage_deed' ? 'signed mortgage deed' : 'signed transfer', paper: signedPaper(c, 'buyer', { witnesses: [CLIENT_WITNESS], ...(deed === 'mortgage_deed' ? { lender: c.cast.lender, sellers: [], pricePennies: null } : {}) }) }, body: F.body(deed === 'mortgage_deed' ? 'Mortgage deed' : 'Transfer of whole of registered title(s) (TR1)', [`Signed by ${c.cast.buyer}`, `Witnessed by ${CLIENT_WITNESS.name}, ${CLIENT_WITNESS.address}`, 'Undated']) });
       await c.run({ type: 'record_signed_document', document: deed, documentId: doc });
     }
   }),
 ];
+/** What a signed paper says, kept with it as a reading would be (paper-reading.ts). */
+const CLIENT_WITNESS = { name: 'Helen Marsh', address: '20 Headingley Lane, Leeds LS6 1BL' };
+const SELLER_WITNESS = { name: 'Paul Redfern', address: '8 Abbey Walk, Leeds LS5 3NG' };
+function signedPaper(c: ScenarioContext, by: 'buyer' | 'seller', more: Partial<PaperReading> = {}): PaperReading {
+  return paper({ signatures: [{ name: c.cast[by], signed: true }], titleNumber: c.cast.titleNumber, pricePennies: c.cast.pricePennies ?? PRICE, sellers: [c.cast.seller], buyers: [c.cast.buyer], ...more });
+}
 const contractSeller = (): ScenarioStep[] => [
+  step('transfer_approve', "The buyer's draft transfer (TR1) approved", async (c) => { await c.run({ type: 'draft_transfer_approved' }); }),
   step('contract_approved', "The buyer's solicitor approves the contract", async (c) => { await c.run({ type: 'contract_approved' }); }),
   step('contract_signed', "The client's signed contract comes back", async (c) => {
-    const doc = await c.doc({ docType: 'SIGNED_CONTRACT', fileName: 'signed-contract.txt', facts: { content: 'signed contract' }, body: F.body('Contract', ['Signed by the seller, undated']) });
+    const doc = await c.doc({ docType: 'SIGNED_CONTRACT', fileName: 'signed-contract.txt', facts: { content: 'signed contract', paper: signedPaper(c, 'seller') }, body: F.body('Contract', ['Signed by the seller, undated']) });
     await c.run({ type: 'signed_contract_held', documentId: doc });
   }),
 ];
@@ -347,21 +364,27 @@ const completionOf = (c: ScenarioContext) => c.cast.dates?.completion ?? F.compl
 /** A payment's or a return's reference: plainly the sandbox's, or a demo case's own. */
 const referenceOf = (c: ScenarioContext, kind: string) => (c.cast.dates ? `${kind}-${c.cast.dates.completion.replace(/-/g, '')}` : kind === 'DS1' ? 'DS1-SANDBOX' : `${kind}-SANDBOX-1`);
 
+/** The deposit the case's own contract states (a demo may agree less than 10%), or the scenario's. */
+const depositOf = (c: ScenarioContext, usual: number): number => (c.cast.story?.contractFacts as { depositPennies?: number | null } | undefined)?.depositPennies ?? usual;
 const exchangeBuyer = (price: number, deposit: number, advance: number | null): ScenarioStep[] => [
   ...contractBuyer(),
-  step('deposit', 'Deposit received on client account', async (c) => { await c.run({ type: 'deposit_received', amountPennies: deposit }); }),
+  step('deposit', 'Deposit received on client account', async (c) => { await c.run({ type: 'deposit_received', amountPennies: depositOf(c, deposit) }); }),
   step('authority', 'The client authorises exchange', async (c) => { await c.run({ type: 'client_decision_recorded', subject: 'exchange_authority', decision: 'authorised', note: 'Authority given by email after the report on title.' }); }),
   step('exchange', 'Contracts exchanged', async (c) => { await c.run({ type: 'contracts_exchanged', completionDate: completionOf(c), ...(c.cast.dates ? { exchangedAt: `${c.cast.dates.exchanged}T11:00:00.000Z` } : {}) }); }),
+  step('deposit_payment', "The deposit sent to the seller's solicitor", async (c) => {
+    const theirs = await c.verifiedDetails('seller_solicitor', '11112222', `${c.cast.sellerFirm ?? 'Seller Solicitors LLP'} client account`);
+    await c.run({ type: 'payment_authorised', payeeKind: 'seller_solicitor', bankDetailsId: theirs, amountPennies: depositOf(c, deposit), purpose: 'deposit' });
+  }),
   step('statement', 'Completion statement drafted and produced', async (c) => {
     const { documentId } = await c.svc.draftCompletionStatement(c.tenantId, c.matterId);
-    await c.run({ type: 'completion_statement_generated', documentId, balancePennies: (await c.finishedStatement(documentId)).balancePennies ?? price - deposit - (advance ?? 0) });
+    await c.run({ type: 'completion_statement_generated', documentId, balancePennies: (await c.finishedStatement(documentId)).balancePennies ?? price - depositOf(c, deposit) - (advance ?? 0) });
   }),
+  step('final_bill', 'The final bill sent to the client', async (c) => { if (!(await c.svc.getState(c.tenantId, c.matterId)).finalBill) await c.run({ type: 'final_bill_delivered', amountPennies: 150_000 }); }),
   // The order lenders work to: the client's money in, the searches and insurance done, the deed signed; then the certificate of title, and the advance against it.
   step('balance', "The client's balance requested and received", async (c) => {
-    const ours = await c.verifiedDetails('firm_client_account', '99990000', 'Firm client account');
     // What the statement asks for: the price less the deposit and advance, with the tax, the fees and the disbursements.
-    const balance = moneyOf(await c.svc.getState(c.tenantId, c.matterId)).statementBalancePennies ?? price - deposit - (advance ?? 0);
-    await c.run({ type: 'funds_requested', fromRole: 'client', bankDetailsId: ours, amountPennies: balance });
+    const balance = moneyOf(await c.svc.getState(c.tenantId, c.matterId)).statementBalancePennies ?? price - depositOf(c, deposit) - (advance ?? 0);
+    await c.run({ type: 'funds_requested', fromRole: 'client', amountPennies: balance });
     await c.run({ type: 'funds_received', fromRole: 'client', amountPennies: balance });
   }),
   step('pre_completion_checks', advance != null ? "Pre-completion checks: bankruptcy search clear, priority search made, buildings insurance confirmed" : 'Priority search (OS1) made', async (c) => {
@@ -373,31 +396,47 @@ const exchangeBuyer = (price: number, deposit: number, advance: number | null): 
     await c.run({ type: 'priority_search_made', expiresAt: F.completionDate(3), documentId: os1 });
     if (advance != null) await c.run({ type: 'buildings_insurance_confirmed', insurer: c.cast.insurer, fromDate: c.cast.dates?.exchanged ?? F.exchangeDate() });
   }),
-  // The signed deeds, checked and recorded as they come back (the TR1 for every purchase, the mortgage deed with a lender).
-  step('transfer_deed', 'Transfer deed (TR1) executed', async (c) => { await c.run({ type: 'transfer_deed_executed', parties: [c.cast.buyer] }); }),
+  // The buyer signs the TR1 only where it has a promise of theirs in it (buying jointly, a positive covenant).
+  step('transfer_deed', 'The TR1 signed by the buyer where they have to', async (c) => {
+    const s = await c.svc.getState(c.tenantId, c.matterId);
+    if (deedsToSign(s).includes('transfer') && !s.deeds.transferDeedAt) await c.run({ type: 'transfer_deed_executed', parties: [c.cast.buyer] });
+  }),
+  // Their replies, with the undertaking to redeem, are in hand before any money goes to them.
+  step('ta13', "The seller's solicitor's replies to completion information (TA13), with their undertaking to redeem", async (c) => {
+    const doc = await c.doc({ docType: 'TA13', fileName: 'ta13-completion-information.txt', facts: { content: 'TA13 replies' }, body: F.body('Completion information and undertakings (TA13)', ["We undertake to redeem the charge in favour of the seller's lender and to send the DS1 on receipt.", 'We hold the transfer signed by our client and will date and release it on completion.', 'Keys: with the estate agent, to be released when the money arrives.']) });
+    await c.run({ type: 'completion_information_received', undertakingToRedeem: true, transferHeld: true, documentId: doc });
+  }),
   ...(advance != null ? [
     step('mortgage_deed', 'Mortgage deed executed and witnessed', async (c) => { await c.run({ type: 'mortgage_deed_executed', witnessed: true }); }),
-    step('certificate', 'Certificate of title sent to the lender', async (c) => { await c.run({ type: 'certificate_of_title_sent', completionDate: completionOf(c) }); }),
-    step('advance', 'Advance requested against the certificate and received', async (c) => {
-      const st = await c.svc.getState(c.tenantId, c.matterId);
-      const ours = Object.values(st.bankDetails).find((b) => b.payeeKind === 'firm_client_account' && b.status === 'verified')?.id ?? (await c.verifiedDetails('firm_client_account', '99990000', 'Firm client account'));
-      await c.run({ type: 'funds_requested', fromRole: 'lender', bankDetailsId: ours, amountPennies: advance });
-      await c.run({ type: 'funds_received', fromRole: 'lender', amountPennies: advance });
-    }),
+    step('certificate', 'Certificate of title sent to the lender, asking for the advance', async (c) => { await c.run({ type: 'certificate_of_title_sent', completionDate: completionOf(c) }); }),
+    step('advance', 'The advance arrives', async (c) => { await c.run({ type: 'funds_received', fromRole: 'lender', amountPennies: advance }); }),
   ] : []),
   step('pay_seller', 'Completion monies authorised against verified seller\'s-solicitor details', async (c) => {
-    const theirs = await c.verifiedDetails('seller_solicitor', '11112222', `${c.cast.sellerFirm ?? 'Seller Solicitors LLP'} client account`);
-    await c.run({ type: 'payment_authorised', payeeKind: 'seller_solicitor', bankDetailsId: theirs, amountPennies: price - deposit, purpose: 'completion_monies' });
+    // The account the deposit went to.
+    const theirs = Object.values((await c.svc.getState(c.tenantId, c.matterId)).bankDetails).find((b) => b.payeeKind === 'seller_solicitor' && b.status === 'verified')!.id;
+    await c.run({ type: 'payment_authorised', payeeKind: 'seller_solicitor', bankDetailsId: theirs, amountPennies: price - depositOf(c, deposit), purpose: 'completion_monies' });
   }),
   step('money_sent', 'Completion money sent by CHAPS', async (c) => { await c.run({ type: 'completion_payment_sent', reference: referenceOf(c, 'CHAPS') }); }),
-  step('ta13', "The seller's solicitor's replies to completion information (TA13), with their undertaking to redeem", async (c) => {
-    const doc = await c.doc({ docType: 'TA13', fileName: 'ta13-completion-information.txt', facts: { content: 'TA13 replies' }, body: F.body('Completion information and undertakings (TA13)', ["We undertake to redeem the charge in favour of the seller's lender and to send the DS1 on receipt."]) });
-    await c.run({ type: 'completion_information_received', undertakingToRedeem: true, documentId: doc });
-  }),
   step('complete', 'Completion confirmed', async (c) => { await c.run({ type: 'completion_confirmed', ...(c.cast.dates?.completed ? { completedAt: c.cast.dates.completed } : {}) }); }),
+  step('dated_transfer', "The dated transfer (TR1) in from the seller's solicitor", async (c) => {
+    const datedOn = (await c.svc.getState(c.tenantId, c.matterId)).completion.confirmedAt?.slice(0, 10) ?? null;
+    const doc = await c.doc({ docType: 'TRANSFER_DEED', fileName: 'dated-transfer-tr1.txt', facts: { content: 'dated transfer', paper: signedPaper(c, 'seller', { witnesses: [SELLER_WITNESS], date: datedOn }) }, body: F.body('Transfer of whole of registered title(s) (TR1)', [`Title ${c.cast.titleNumber}`, `From ${c.cast.seller} to ${c.cast.buyer}`, 'Signed as a deed by the transferor and dated on completion']) });
+    await c.run({ type: 'completed_transfer_received', documentId: doc, datedOn });
+  }),
   step('sdlt', 'SDLT return submitted', async (c) => { await c.run({ type: 'sdlt_submitted', reference: referenceOf(c, 'SDLT'), ...(c.cast.dates ? { paidOn: c.cast.dates.completed ?? c.cast.dates.completion } : {}) }); }),
   step('ap1', 'AP1 submitted to HM Land Registry', async (c) => { await c.run({ type: 'ap1_submitted', reference: referenceOf(c, 'AP1') }); }),
-  step('registered', 'Registration confirmed', async (c) => { await c.run({ type: 'ap1_confirmed' }); }),
+  step('registered', 'Registration confirmed', async (c) => {
+    const s = await c.svc.getState(c.tenantId, c.matterId);
+    const on = (c.cast.dates?.completed ?? c.cast.dates?.completion ?? new Date().toISOString()).slice(0, 10);
+    const onDay = new Date(on).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
+    // The new register, as HM Land Registry sends it back: our client the owner, their lender's charge, the old one gone.
+    await c.doc({ docType: 'OFFICIAL_COPY', fileName: 'new-official-copy.txt', facts: {
+      titleNumber: s.title.facts?.titleNumber ?? c.cast.titleNumber, tenure: s.title.facts?.tenure ?? 'freehold', proprietors: [c.cast.buyer], proprietorSince: on, editionDate: on, pricePaidPennies: s.purchasePricePennies ?? c.cast.pricePennies ?? PRICE, covenants: s.title.facts?.covenants ?? [], confidence: 0.97,
+      restrictions: s.hasLender ? [{ code: 'B3', register: 'B', text: `RESTRICTION: No disposition of the registered estate by the proprietor of the registered estate is to be registered without a written consent signed by the proprietor for the time being of the Charge dated ${onDay} in favour of ${c.cast.lender} referred to in the Charges Register.` }] : [],
+      charges: s.hasLender ? [{ code: 'C2', register: 'C', text: `REGISTERED CHARGE dated ${onDay}. PROPRIETOR: ${c.cast.lender}.` }] : [],
+    }, body: F.body('Official copy of the register', [`Title ${c.cast.titleNumber}`, `Proprietor: ${c.cast.buyer}`, ...(s.hasLender ? [`Charge: ${c.cast.lender}`] : [])]) });
+    await c.run({ type: 'ap1_confirmed' });
+  }),
   step('register_check', 'The new register checked; the seller\'s DS1 in where their title was charged', async (c) => {
     await c.run({ type: 'register_checked', lenderTold: true });
     const st = await c.svc.getState(c.tenantId, c.matterId);
@@ -410,7 +449,6 @@ const exchangeBuyer = (price: number, deposit: number, advance: number | null): 
       await c.run({ type: 'resolve_issue', issueId: i.id, resolution: 'consent_obtained', note: 'Deed of covenant signed at completion; certificate of compliance received from the management company and lodged with the AP1.', documentId: cert });
     }
   }),
-  step('final_bill', 'The final bill sent to the client', async (c) => { if (!(await c.svc.getState(c.tenantId, c.matterId)).finalBill) await c.run({ type: 'final_bill_delivered', amountPennies: 150_000 }); }),
   step('close', 'Matter closed', async (c) => { await c.run({ type: 'close_matter' }); }),
 ];
 
@@ -511,13 +549,13 @@ export const SCENARIOS: Scenario[] = [
       step('transfer_deed', 'Transfer deed (TR1) executed by the seller', async (c) => { await c.run({ type: 'transfer_deed_executed', parties: [c.cast.seller] }); }),
       step('undertaking', "Our undertaking to redeem given to the buyer's solicitor (reply to their TA13)", async (c) => { await c.run({ type: 'undertaking_given', to: "The buyer's solicitor", terms: `To redeem the charge in favour of ${c.cast.sellerLender} from the completion money and send the DS1 on receipt.` }); }),
       step('funds', 'Completion monies received from the buyer\'s solicitor', async (c) => { await c.run({ type: 'funds_received', fromRole: 'buyer_solicitor', amountPennies: 42_500_000 }); }),
-      step('redeem_pay', 'Redemption payment authorised against verified lender details', async (c) => { const lender = await c.verifiedDetails('lender', '22223333', c.cast.sellerLender); await c.run({ type: 'payment_authorised', payeeKind: 'lender', bankDetailsId: lender, amountPennies: 18_250_000, purpose: 'other' }); }),
       step('complete', 'Completion confirmed', async (c) => { await c.run({ type: 'completion_confirmed' }); }),
+      step('redeem_pay', 'Redemption payment authorised against verified lender details', async (c) => { const lender = await c.verifiedDetails('lender', '22223333', c.cast.sellerLender); await c.run({ type: 'payment_authorised', payeeKind: 'lender', bankDetailsId: lender, amountPennies: 18_250_000, purpose: 'other' }); }),
       step('redeemed', 'Mortgage redeemed', async (c) => { await c.run({ type: 'mortgage_redeemed' }); }),
+      step('final_bill', 'The final bill sent to the client', async (c) => { if (!(await c.svc.getState(c.tenantId, c.matterId)).finalBill) await c.run({ type: 'final_bill_delivered', amountPennies: 150_000 }); }),
       step('balance', 'Balance paid to the client against verified details', async (c) => { const client = await c.verifiedDetails('client', '44445555', c.cast.seller); await c.run({ type: 'payment_authorised', payeeKind: 'client', bankDetailsId: client, amountPennies: 23_000_000, purpose: 'other' }); }),
       step('discharge', 'Discharge confirmed', async (c) => { await c.run({ type: 'discharge_confirmed', reference: 'DS1-SANDBOX' }); }),
       step('undertaking_done', "The DS1 sent to the buyer's solicitor: our undertaking is done", async (c) => { await c.run({ type: 'undertaking_discharged' }); }),
-      step('final_bill', 'The final bill sent to the client', async (c) => { if (!(await c.svc.getState(c.tenantId, c.matterId)).finalBill) await c.run({ type: 'final_bill_delivered', amountPennies: 150_000 }); }),
       step('close', 'Matter closed', async (c) => { await c.run({ type: 'close_matter' }); }),
     ],
   },
@@ -556,13 +594,13 @@ export const SCENARIOS: Scenario[] = [
       step('transfer_deed', 'Transfer deed (TR1) executed by the seller', async (c) => { await c.run({ type: 'transfer_deed_executed', parties: [c.cast.seller] }); }),
       step('undertaking', "Our undertaking to redeem given to the buyer's solicitor (reply to their TA13)", async (c) => { await c.run({ type: 'undertaking_given', to: "The buyer's solicitor", terms: `To redeem the charge in favour of ${c.cast.sellerLender} from the completion money and send the DS1 on receipt.` }); }),
       step('funds', 'Completion monies received from the buyer\'s solicitor', async (c) => { await c.run({ type: 'funds_received', fromRole: 'buyer_solicitor', amountPennies: 28_000_000 }); }),
-      step('redeem_pay', 'Redemption payment authorised', async (c) => { const lender = await c.verifiedDetails('lender', '22223333', c.cast.sellerLender); await c.run({ type: 'payment_authorised', payeeKind: 'lender', bankDetailsId: lender, amountPennies: 9_000_000, purpose: 'other' }); }),
       step('complete', 'Completion confirmed', async (c) => { await c.run({ type: 'completion_confirmed' }); }),
+      step('redeem_pay', 'Redemption payment authorised', async (c) => { const lender = await c.verifiedDetails('lender', '22223333', c.cast.sellerLender); await c.run({ type: 'payment_authorised', payeeKind: 'lender', bankDetailsId: lender, amountPennies: 9_000_000, purpose: 'other' }); }),
       step('redeemed', 'Mortgage redeemed', async (c) => { await c.run({ type: 'mortgage_redeemed' }); }),
+      step('final_bill', 'The final bill sent to the client', async (c) => { if (!(await c.svc.getState(c.tenantId, c.matterId)).finalBill) await c.run({ type: 'final_bill_delivered', amountPennies: 150_000 }); }),
       step('balance', 'Balance paid to the client', async (c) => { const client = await c.verifiedDetails('client', '44445555', c.cast.seller); await c.run({ type: 'payment_authorised', payeeKind: 'client', bankDetailsId: client, amountPennies: 18_000_000, purpose: 'other' }); }),
       step('discharge', 'Discharge confirmed', async (c) => { await c.run({ type: 'discharge_confirmed', reference: 'DS1-SANDBOX' }); }),
       step('undertaking_done', "The DS1 sent to the buyer's solicitor: our undertaking is done", async (c) => { await c.run({ type: 'undertaking_discharged' }); }),
-      step('final_bill', 'The final bill sent to the client', async (c) => { if (!(await c.svc.getState(c.tenantId, c.matterId)).finalBill) await c.run({ type: 'final_bill_delivered', amountPennies: 150_000 }); }),
       step('close', 'Matter closed', async (c) => { await c.run({ type: 'close_matter' }); }),
     ],
   },
@@ -588,7 +626,7 @@ export const SCENARIOS: Scenario[] = [
       }),
       step('occupiers', 'Who else lives there is settled', async (c) => { const st = await c.svc.getState(c.tenantId, c.matterId); const i = Object.values(st.issues).find((x) => x.event === 'sc:owner_occupiers' && x.status === 'open'); if (i) await c.run({ type: 'resolve_issue', issueId: i.id, resolution: 'condition_satisfied', note: 'Nobody else aged 17 or over lives there: the client confirmed it in writing.' }); }),
       step('certificate', 'Certificate of title sent to the new lender', async (c) => { await c.run({ type: 'certificate_of_title_sent', completionDate: F.completionDate() }); }),
-      step('advance', 'Advance requested and received', async (c) => { const ours = await c.verifiedDetails('firm_client_account', '99990000', 'Firm client account'); await c.run({ type: 'funds_requested', fromRole: 'lender', bankDetailsId: ours, amountPennies: 25_000_000 }); await c.run({ type: 'funds_received', fromRole: 'lender', amountPennies: 25_000_000 }); }),
+      step('advance', 'Advance requested and received', async (c) => { await c.run({ type: 'funds_received', fromRole: 'lender', amountPennies: 25_000_000 }); }),
       step('redeem_pay', 'Old lender paid against verified details', async (c) => { const old = await c.verifiedDetails('lender', '12121212', 'Old Lender plc'); await c.run({ type: 'payment_authorised', payeeKind: 'lender', bankDetailsId: old, amountPennies: 12_000_000, purpose: 'other' }); }),
       step('complete', 'Completion confirmed', async (c) => { await c.run({ type: 'completion_confirmed' }); }),
       step('sdlt', 'SDLT recorded as not required', async (c) => { await c.run({ type: 'sdlt_not_required', reason: 'Remortgage: no chargeable land transaction.' }); }),
@@ -677,7 +715,7 @@ SCENARIOS.push({
     ...upTo(buyerExchange, 'exchange'),
     // The sale exchanges only once the purchase can; the purchase then exchanges on the same completion date.
     onSale(saleSteps.find((x) => x.id === 'exchange')!),
-    ...from(buyerExchange, 'exchange').filter((x) => ['exchange'].includes(x.id)),
+    ...from(buyerExchange, 'exchange').filter((x) => ['exchange', 'deposit_payment'].includes(x.id)),
     // The purchase gets ready first (statement, checks, deed, certificate, the advance in), so the client is never left without a home;
     // then the sale completes, its money funding the purchase, which completes the same day.
     ...upTo(from(buyerExchange, 'statement'), 'pay_seller'),

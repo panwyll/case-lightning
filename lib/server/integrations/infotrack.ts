@@ -320,13 +320,13 @@ export class InfoTrackIdCheckProvider implements IdCheckProvider {
     private orders: IntegrationOrderStore,
     private lookup: MatterLookup
   ) {}
-  async requestCheck(input: { tenantId: string; matterId: string; party?: string | null; label?: string | null }): Promise<{ reference: string; link?: string | null }> {
+  async requestCheck(input: { tenantId: string; matterId: string; party?: string | null; label?: string | null; email?: string | null; phone?: string | null }): Promise<{ reference: string; link?: string | null }> {
     const m = await this.lookup(input.tenantId, input.matterId);
     // A named party (a co-buyer, a gift donor, an attorney) is checked in their own name, not the first client's.
     const named = input.party && input.label ? input.label.replace(/\s*\([^)]*\)\s*$/, '').trim() : '';
     const name = named || m.buyerNames[0];
     if (!name) throw new InfoTrackError('No buyer name on the matter to run an ID check for.', 400, false);
-    const r = await this.client.orderIdCheck({ matterRef: m.matterRef, party: { name, email: named ? null : m.clientEmail ?? null, phone: named ? null : m.clientPhone ?? null }, orderedBy: m.handler ?? null });
+    const r = await this.client.orderIdCheck({ matterRef: m.matterRef, party: { name, email: named ? input.email ?? null : m.clientEmail ?? null, phone: named ? input.phone ?? null : m.clientPhone ?? null }, orderedBy: m.handler ?? null });
     await this.orders.record({ tenantId: input.tenantId, matterId: input.matterId, provider: 'infotrack', kind: 'id_check', subject: name, providerRef: r.reference, status: 'ORDERED' }, { name });
     return { reference: r.reference, link: r.link ?? null };
   }
@@ -422,7 +422,7 @@ export class FirmInfoTrackRouter implements SearchProvider, IdCheckProvider {
     return this.standIn.search.placeholderResult?.({ ...input, reference: input.reference.slice(STAND_IN.length) }) ?? null;
   }
 
-  async requestCheck(input: { tenantId: string; matterId: string; party?: string | null; label?: string | null }): Promise<{ reference: string; link?: string | null; provider: string }> {
+  async requestCheck(input: { tenantId: string; matterId: string; party?: string | null; label?: string | null; email?: string | null; phone?: string | null }): Promise<{ reference: string; link?: string | null; provider: string }> {
     const viaPractice = await this.practice(input, 'id_check', `the ID check${input.label ? ` for ${input.label}` : ''}`);
     if (viaPractice) return viaPractice;
     const c = await this.client(input.tenantId);
@@ -481,7 +481,7 @@ export async function handleInfoTrackResult(deps: { client: InfoTrackClient; ord
   if (order.status !== 'ORDERED') return { status: 'IGNORED', reason: `order already ${order.status}` };
   if (event.event === 'order.failed' || event.status === 'FAILED') {
     await deps.orders.update('infotrack', event.reference, 'FAILED', event.raw);
-    return { status: 'FAILED', reason: 'provider reported the order failed — re-order or record manually' };
+    return { status: 'FAILED', reason: 'provider reported the order failed: re-order or record manually' };
   }
   if (event.event !== 'order.completed' && event.status !== 'COMPLETED') return { status: 'IGNORED', reason: `not a completion event (${event.event}${event.status ? `/${event.status}` : ''})` };
 
@@ -490,7 +490,7 @@ export async function handleInfoTrackResult(deps: { client: InfoTrackClient; ord
   // first is the one; the second is recorded against the order and goes no further.
   if (await deps.router.alreadyHave(order.tenantId, order.matterId, order.kind, order.subject)) {
     await deps.orders.update('infotrack', event.reference, 'RETURNED', { duplicate: true, at: new Date().toISOString(), note: 'result already on the case (arrived via the CRM mirror)' });
-    return { status: 'IGNORED', reason: 'result already on the case — arrived via the CRM mirror first' };
+    return { status: 'IGNORED', reason: 'result already on the case: arrived via the CRM mirror first' };
   }
   const bytes = await deps.client.downloadDocument(event.reference, event.documentUrl);
   const docType = order.kind === 'search' ? `SEARCH_${order.subject}` : order.kind === 'official_copies' ? 'TITLE_REGISTER' : 'ID_CHECK_REPORT';

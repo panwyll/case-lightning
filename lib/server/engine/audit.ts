@@ -83,7 +83,7 @@ export function verifyChain(events: EngineEvent[]): ChainVerdict {
     if (e.seq !== i + 1) return { ok: false, events: events.length, brokenAtSeq: e.seq, reason: `sequence gap: expected ${i + 1}, found ${e.seq}` };
     if ((e.prevHash ?? '') !== prev) return { ok: false, events: events.length, brokenAtSeq: e.seq, reason: 'prev_hash does not match the previous event' };
     const expected = eventHash(prev, e);
-    if (e.hash !== expected) return { ok: false, events: events.length, brokenAtSeq: e.seq, reason: 'content hash mismatch — the event was altered' };
+    if (e.hash !== expected) return { ok: false, events: events.length, brokenAtSeq: e.seq, reason: 'content hash mismatch: the event was altered' };
     prev = expected;
   }
   return { ok: true, events: events.length, brokenAtSeq: null, reason: null };
@@ -123,7 +123,7 @@ export function buildAuditReport(tenantId: string, matterId: string, events: Eng
   const replay = cachedState
     ? canonicalJson(cachedState) === canonicalJson(state)
       ? { ok: true, detail: 'read model equals replayed state' }
-      : { ok: false, detail: 'read model differs from replayed state — rebuild it from the log' }
+      : { ok: false, detail: 'read model differs from replayed state: rebuild it from the log' }
     : { ok: true, detail: 'no read model supplied; state replayed from the log' };
   const byActorKind: Record<'system' | 'ai' | 'external' | 'user', number> = { system: 0, ai: 0, external: 0, user: 0 };
   for (const e of events) {

@@ -7,10 +7,11 @@
  * Capture is best-effort and idempotent on (matter, email): we never overwrite a
  * human-assigned role, and a name fills in the first time we learn one.
  */
+import { realEmail } from '../contact-email';
 import { query, queryOne } from './db';
 import { extractFirmRef } from './matching';
 
-export type ContactRole = 'CLIENT' | 'OTHER_SIDE' | 'AGENT' | 'LENDER' | 'MANAGING_AGENT' | 'FAMILY' | 'OUR_FIRM' | 'OTHER' | 'UNKNOWN';
+export type ContactRole = 'CLIENT' | 'OTHER_SIDE' | 'AGENT' | 'LENDER' | 'BROKER' | 'EXISTING_LENDER' | 'MANAGING_AGENT' | 'FAMILY' | 'OUR_FIRM' | 'OTHER' | 'UNKNOWN';
 
 export interface ObservedContact {
   email: string;
@@ -106,4 +107,10 @@ export async function learnFirmRef(
   } catch {
     return null; // firm_ref column not migrated yet
   }
+}
+
+/** The client's mortgage broker on a case, when one is recorded with an address. */
+export async function brokerOn(tenantId: string, matterId: string): Promise<{ name: string | null; email: string } | null> {
+  const rows = await query<{ name: string | null; email: string }>(`select name, email from matter_contact where tenant_id = $1 and matter_id = $2 and role = 'BROKER' order by last_seen_at desc`, [tenantId, matterId]);
+  return rows.find((r) => !!realEmail(r.email)) ?? null;
 }

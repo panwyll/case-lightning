@@ -81,7 +81,7 @@ export function staffAnswer(input: { intent: StaffIntent; person?: string; admin
   // Ten squares, each a tenth of the cases, coloured by band (worst first), then the counts: reads the same at 5 cases
   // or 500. A band with any case gets at least one square, so a single Critical never rounds away.
   const bar = (rs: Row[]) => barOf(rs.map((r) => r.health.band));
-  const caseLines = (rs: Row[], n = 6) => rs.slice(0, n).map((r) => `${SQUARE[r.health.band]} ${label(r)}${r.health.headline ? ` — ${r.health.headline.replace(/\.$/, '')}` : ''}`).join('\n');
+  const caseLines = (rs: Row[], n = 6) => rs.slice(0, n).map((r) => `${SQUARE[r.health.band]} ${label(r)}${r.health.headline ? `: ${r.health.headline.replace(/\.$/, '')}` : ''}`).join('\n');
   const tasksOf = (rs: Row[]) => rs.reduce((n, r) => n + (r.pendingCount ?? 0), 0);
   const personBlock = (p: Person) => {
     const theirs = live(input.rows.filter((r) => r.assignedTo === p.id));

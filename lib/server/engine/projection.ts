@@ -1,4 +1,5 @@
 import { deedJob } from './deed-jobs';
+import { undoneIds } from './undone';
 import { addWorkingDays, subtractWorkingDays } from './working-days';
 import { SHAPE_SPEC, type CaseShape } from './shapes';
 import { resolveWithinWorkingDays, type IssueGate, type IssueKind } from './issues';
@@ -37,12 +38,17 @@ function keepUntil(r: NonNullable<MatterState['retention']>): NonNullable<Matter
 }
 
 /** Fold a whole log (must be ordered by seq). */
+/** The events an undo took back: read as never having happened. */
+export const undoneEvents = (log: EngineEvent[]): Set<string> => undoneIds(log);
+/** An undo rewrites what came before it: the case is rebuilt from the whole log, never folded forward. */
+export const rewrites = (events: EngineEvent[]): boolean => events.some((e) => e.type === 'manual_step_undone' || e.type === 'action_undone');
+
 export function project(tenantId: string, matterId: string, events: EngineEvent[]): MatterState {
   // One copy of the log, then every event applied in place: copying the whole state per event made a
   // rebuild quadratic in the case's size. The copy keeps the caller's events untouched by the fold.
   const log = clone(events);
   // A completion undone as an error is read as never having happened (the undo stays on the log).
-  const undone = new Set(log.filter((e) => e.type === 'manual_step_undone').map((e) => (e.payload as Payloads['manual_step_undone']).completionEventId));
+  const undone = undoneEvents(log);
   const state = initialState(tenantId, matterId);
   for (const e of log) if (!undone.has(e.id)) applyInPlace(state, e);
   return state;
@@ -125,6 +131,8 @@ export function applyEvent(prev: MatterState, e: EngineEvent): MatterState {
 function applyInPlace(s: MatterState, e: EngineEvent): MatterState {
   s.lastSeq = e.seq;
   s.lastEventAt = e.createdAt;
+  const advice = (e.payload as { advice?: string[] | null } | null)?.advice;
+  if (Array.isArray(advice) && advice.length) { s.clientAdvice = [...(s.clientAdvice ?? []), ...advice.map((text) => ({ text, at: e.createdAt }))]; reportOutOfDate(s, 'a review added something the client must be told'); }
 
   // Every decision-bearing event registers its decision in one place.
   if (DECISION_EVENT_TYPES.includes(e.type)) {
@@ -186,16 +194,17 @@ function applyInPlace(s: MatterState, e: EngineEvent): MatterState {
       break;
     }
 
-    // ── ID / AML ──
+    // ── ID/AML ──
     case 'id_party_added': {
       const p = e.payload as Payloads['id_party_added'];
-      if (!s.partyChecks[p.party]) s.partyChecks[p.party] = { party: p.party, label: p.label, role: p.role, status: 'not_started', requestedAt: null, documentId: null, decisionEventId: null };
+      if (!s.partyChecks[p.party]) s.partyChecks[p.party] = { party: p.party, label: p.label, role: p.role, status: 'not_started', requestedAt: null, documentId: null, decisionEventId: null, ...(p.email ? { email: p.email } : {}), ...(p.phone ? { phone: p.phone } : {}) };
       break;
     }
     case 'id_check_requested': {
       const p = e.payload as Payloads['id_check_requested'];
       const target = p.party ? s.partyChecks[p.party] : s.idCheck;
       if (target) { target.status = 'requested'; target.requestedAt = e.createdAt; if (p.link) target.link = p.link; }
+      if (p.party && p.email && s.partyChecks[p.party]) s.partyChecks[p.party].email = p.email;
       openWait(s, 'id_check', p.party ?? '', e);
       break;
     }
@@ -491,6 +500,8 @@ function applyInPlace(s: MatterState, e: EngineEvent): MatterState {
       // Exchanged: the offer and the survey are behind us.
       closeWait(s, 'mortgage_offer', null, e);
       closeWait(s, 'survey', null, e);
+      // Insurance was asked for before exchange, to start today: from now it is waited for and chased.
+      if (s.clientUpdateLastSentAt.buildings_insurance_request && !s.preCompletion.insuranceConfirmedAt) openWait(s, 'insurance', '', e);
       break;
     }
 
@@ -697,7 +708,10 @@ function applyInPlace(s: MatterState, e: EngineEvent): MatterState {
       break;
     case 'completion_information_received': {
       const p = e.payload as Payloads['completion_information_received'];
-      s.completionInformation = { receivedAt: e.createdAt, undertakingToRedeem: p.undertakingToRedeem, documentId: p.documentId ?? e.sourceDocumentId ?? null };
+      s.completionInformation = { receivedAt: e.createdAt, undertakingToRedeem: p.undertakingToRedeem, documentId: p.documentId ?? e.sourceDocumentId ?? null, transferHeld: p.transferHeld ?? null };
+      // Still chased while something in them is missing: no undertaking on a charged title, or no word that they hold the signed transfer.
+      const charged = ((s.title.facts as { charges?: Array<{ text: string }> } | null)?.charges ?? []).some((c) => isFinancialCharge(c.text));
+      if (p.transferHeld !== false && (p.undertakingToRedeem || !charged)) closeWait(s, 'completion_information', '', e);
       break;
     }
     case 'funds_cleared': {
@@ -846,7 +860,7 @@ function applyInPlace(s: MatterState, e: EngineEvent): MatterState {
       if (p.template === 'ownership_basis_request' && !s.clientDecisions.ownership_basis) openWait(s, 'client_decision', 'ownership_basis', e);
       if (p.template === 'exchange_authority_request' && s.clientDecisions.exchange_authority?.decision !== 'authorised') openWait(s, 'client_decision', 'exchange_authority', e);
       if (p.template === 'terms_request' && !s.terms) openWait(s, 'terms', '', e);
-      if (p.template === 'buildings_insurance_request' && !s.preCompletion.insuranceConfirmedAt) openWait(s, 'insurance', '', e);
+      if (p.template === 'buildings_insurance_request' && !s.preCompletion.insuranceConfirmedAt && (!!s.exchange.exchangedAt || !profileOf(s.transactionType ?? 'freehold_purchase').hasExchange)) openWait(s, 'insurance', '', e);
       break;
     }
     case 'chase_sent': {
@@ -1151,7 +1165,7 @@ function applyInPlace(s: MatterState, e: EngineEvent): MatterState {
       // An extension moves the offer's expiry (the deadline timer reads it).
       if ((p.resolution === 'offer_extended' || p.resolution === 'expiry_recorded') && typeof p.details?.newExpiry === 'string' && s.mortgage.facts) s.mortgage.facts.expiryDate = p.details.newExpiry;
       i.updatedAt = e.createdAt;
-      i.history.push({ at: e.createdAt, by: e.actor, what: `resolved: ${p.resolution.replace(/_/g, ' ')}${p.costPennies != null ? ` (£${(p.costPennies / 100).toLocaleString('en-GB')}${p.paidBy ? `, paid by ${p.paidBy}` : ''})` : ''}${p.note ? ` — ${p.note}` : ''}` });
+      i.history.push({ at: e.createdAt, by: e.actor, what: `resolved: ${p.resolution.replace(/_/g, ' ')}${p.costPennies != null ? ` (£${(p.costPennies / 100).toLocaleString('en-GB')}${p.paidBy ? `, paid by ${p.paidBy}` : ''})` : ''}${p.note ? `: ${p.note}` : ''}` });
       settleSurvey(s);
       break;
     }
@@ -1255,10 +1269,26 @@ function applyInPlace(s: MatterState, e: EngineEvent): MatterState {
     }
     // ── leasehold ──
     case 'signed_transfer_requested': {
+      // Older cases asked for it at exchange: it stays with the seller's solicitor until completion, so it is asked for (and chased) after.
+      if (!s.completion.confirmedAt) break;
       s.deeds = { ...s.deeds, transferRequestedAt: e.createdAt };
       openWait(s, 'transfer_deed', '', e);
       break;
     }
+    case 'draft_transfer_sent':
+      s.deeds = { ...s.deeds, transferDraftSentAt: e.createdAt };
+      break;
+    case 'draft_transfer_approved':
+      s.deeds = { ...s.deeds, transferApprovedAt: e.createdAt };
+      break;
+    case 'completed_transfer_received':
+      s.deeds = { ...s.deeds, transferDatedAt: e.createdAt };
+      closeWait(s, 'transfer_deed', '', e);
+      break;
+    case 'completion_information_requested':
+      s.completionInfoRequestedAt = e.createdAt;
+      if (!s.completionInformation) openWait(s, 'completion_information', '', e);
+      break;
     case 'contract_pack_requested': {
       s.contractPack = { ...s.contractPack, requestedAt: e.createdAt };
       openWait(s, 'contract_pack', '', e);
@@ -1498,6 +1528,7 @@ function applyInPlace(s: MatterState, e: EngineEvent): MatterState {
       if (s.manualSteps) delete s.manualSteps[p.step];
       break;
     }
+    case 'action_undone': break; // the rebuild leaves out the events it names (project() above)
     case 'step_reopened': {
       // Done once, no longer holds: outstanding again from now; what it unlocked is locked again.
       const p = e.payload as Payloads['step_reopened'];
@@ -1556,6 +1587,12 @@ function applyInPlace(s: MatterState, e: EngineEvent): MatterState {
     }
     case 'certificate_of_title_sent': {
       s.deeds.certificateOfTitleAt = e.createdAt;
+      // The certificate is the request for the advance: what comes next is the money.
+      if (profileOf(s.transactionType ?? 'freehold_purchase').fundsFrom.includes('lender') && !(s.completion.receivedFrom ?? []).includes('lender')) {
+        openWait(s, 'funds', 'lender', e);
+        const adv = (s.mortgage.facts as { amountPennies?: number | null } | null)?.amountPennies;
+        if (adv != null && !moneyOf(s).received.lender) s.money = { ...moneyOf(s), requested: { ...moneyOf(s).requested, lender: adv } };
+      }
       break;
     }
     case 'lender_consent_requested': {

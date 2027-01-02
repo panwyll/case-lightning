@@ -86,7 +86,7 @@ async function main() {
     const st = await svc.getState(tenant, id);
     for (const d of Object.values(st.decisions).filter((x) => x.status === 'pending' && kinds.includes(x.kind))) {
       await svc.openDecisionSource(tenant, id, d.eventId, alice);
-      await svc.resolveDecision(tenant, id, d.eventId, alice, 'approve', 'reviewed — acceptable');
+      await svc.resolveDecision(tenant, id, d.eventId, alice, 'approve', 'reviewed: acceptable');
     }
   };
 

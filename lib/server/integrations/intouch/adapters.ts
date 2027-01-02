@@ -114,7 +114,7 @@ export function inTouchClientConfig(creds: { apiBaseUrl: string; apiToken: strin
 
 export async function inTouchClient(tenantId: string): Promise<InTouchApi & InTouchHttpClient> {
   const creds = await inTouchCredentials(tenantId);
-  if (!creds) throw new InTouchError('InTouch is not connected for this firm — connect it from the integrations page.', 503, false);
+  if (!creds) throw new InTouchError('InTouch is not connected for this firm. Connect it from the integrations page.', 503, false);
   return new InTouchHttpClient(inTouchClientConfig(creds), tenantId);
 }
 
@@ -207,7 +207,7 @@ export const CONTACT_ROLE: Record<InTouchParty['role'], ContactRole> = {
   other_side: 'OTHER',
   other_side_solicitor: 'OTHER_SIDE',
   estate_agent: 'AGENT',
-  broker: 'OTHER',
+  broker: 'BROKER',
   lender: 'LENDER',
   other: 'OTHER',
 };
@@ -225,7 +225,7 @@ export class PgInTouchWritebackStore implements InTouchWritebackStore {
     const rows = await runAsSystem(() => query<{ id: string; at: Date; subject: string | null; body: string | null; address: string | null; from_email: string | null; from_name: string | null }>(
       `select c.id, c.created_at as at, c.subject, c.body, c.address, u.email as from_email, u.display_name as from_name
          from client_message c left join matter m on m.id = c.matter_id left join app_user u on u.id = m.assigned_to
-        where c.tenant_id = $1 and c.matter_id = $2 and c.direction = 'OUT' and c.channel = 'email' and c.status not like 'FAILED%'
+        where c.tenant_id = $1 and c.matter_id = $2 and c.direction = 'OUT' and c.channel = 'email' and c.status not like 'FAILED%' and c.status not in ('HELD', 'UNDONE')
           and not exists (select 1 from intouch_applied a where a.tenant_id = $1 and a.kind = 'email_out' and a.external_id = c.id::text)
         order by c.created_at limit 25`, [tenantId, matterId]));
     return rows.map((r) => ({ id: r.id, at: r.at.toISOString(), subject: r.subject ?? '', text: r.body ?? '', to: r.address, from: r.from_email ? { email: r.from_email, name: r.from_name } : null }));
@@ -295,7 +295,7 @@ export class PgInTouchMirrorStore implements InTouchMirrorStore {
          values ($1,$2,$3,'{}','{}','OPEN','INSTRUCTION',$4,$5,$6,$7,$8,$9,now(),$10)
          on conflict (tenant_id, matter_ref) do update set intouch_case_id = excluded.intouch_case_id, property_address = excluded.property_address, intouch_synced_at = now()
          returning id`,
-        [tenantId, ref, address, TRACK[c.side] ?? 'PURCHASE', creator, extras.assignedTo, c.firmReference, price, c.id, `Mirrored from InTouch (${c.side} · ${c.tenure}) — case ${c.reference}`]
+        [tenantId, ref, address, TRACK[c.side] ?? 'PURCHASE', creator, extras.assignedTo, c.firmReference, price, c.id, `Mirrored from InTouch (${c.side} · ${c.tenure}), case ${c.reference}`]
       );
       return { matterId: r!.id, created: true };
     }).then(async (res) => {

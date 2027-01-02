@@ -127,17 +127,22 @@ export interface FundSource {
    * contribution, so they are identified and sign like a donor (LSAG 6.17.2.1 treats every contributor as the client).
    */
   jointHolderName?: string | null;
+  jointHolderEmail?: string | null;
   /** Documents the client attached for this source (ids of rows in `document`). */
   evidenceDocumentIds: string[];
   gift?: {
     donorName: string;
     donorRelationship: string;
     donorAddress?: string | null;
+    /** Their own email and mobile: their identity check goes to them (id-request.ts). */
+    donorEmail?: string | null;
+    donorPhone?: string | null;
     /** A "gift" that must be repaid is a loan and the lender must know. */
     repayable: boolean;
     donorAbroad: boolean;
     /** The gift comes from a joint account: the other holder owns the money too, so they are a donor in their own right. */
     jointDonorName?: string | null;
+    jointDonorEmail?: string | null;
     donorEvidenceDocumentIds: string[];
     /** Where the donor lives (abroad: checked against the high-risk list). */
     donorCountry?: string | null;
@@ -192,7 +197,7 @@ export interface ProofOfFundsFacts {
   requiredPennies: number | null;
   totalDeclaredPennies: number;
   shortfallPennies: number | null;
-  sources: Array<{ kind: FundSourceKind; amountPennies: number; description: string; evidenceCount: number; gift: FundSource['gift']; overseas: FundSource['overseas']; jointHolderName?: string | null; owner?: string | null; notYetReceived?: boolean }>;
+  sources: Array<{ kind: FundSourceKind; amountPennies: number; description: string; evidenceCount: number; gift: FundSource['gift']; overseas: FundSource['overseas']; jointHolderName?: string | null; jointHolderEmail?: string | null; owner?: string | null; notYetReceived?: boolean }>;
   giftedPennies: number;
   declarations: ProofOfFundsSubmission['declarations'];
   confidence: number;
@@ -216,7 +221,7 @@ export function factsFromSubmission(requestId: string, sub: ProofOfFundsSubmissi
     requiredPennies: required,
     totalDeclaredPennies: total,
     shortfallPennies: required != null ? Math.max(0, required - total) : null,
-    sources: sub.sources.map((s) => ({ kind: s.kind, amountPennies: s.amountPennies, description: s.description, evidenceCount: s.evidenceDocumentIds.length + (s.gift?.donorEvidenceDocumentIds.length ?? 0), gift: s.gift ?? null, overseas: s.overseas ?? null, owner: s.owner?.trim() || null, notYetReceived: !!s.notYetReceived || (s.kind === 'overseas' && s.overseas?.alreadyInUk === false), jointHolderName: s.jointHolderName?.trim() || null })),
+    sources: sub.sources.map((s) => ({ kind: s.kind, amountPennies: s.amountPennies, description: s.description, evidenceCount: s.evidenceDocumentIds.length + (s.gift?.donorEvidenceDocumentIds.length ?? 0), gift: s.gift ?? null, overseas: s.overseas ?? null, owner: s.owner?.trim() || null, notYetReceived: !!s.notYetReceived || (s.kind === 'overseas' && s.overseas?.alreadyInUk === false), jointHolderName: s.jointHolderName?.trim() || null, ...(s.jointHolderEmail?.trim() ? { jointHolderEmail: s.jointHolderEmail.trim() } : {}) })),
     giftedPennies: sub.sources.filter((s) => s.kind === 'gift').reduce((n, s) => n + s.amountPennies, 0),
     declarations: sub.declarations,
     // The client typed it; there is no extraction uncertainty. 1 unless the form is internally inconsistent.
@@ -274,11 +279,11 @@ export function evaluateProofOfFunds(f: ProofOfFundsFacts, m: PofMatterContext =
         if (g.repayable) flags.push({ code: 'POF_GIFT_REPAYABLE', severity: 'high', description: `The "gift" from ${g.donorName} is stated to be repayable: it is a loan, which the lender must approve and which may affect affordability. Record its terms; if ${g.donorName} wants it secured on the property it is a second charge (the main lender's consent), and if they want a share in return it is a declaration of trust, not a loan or a gift.`, locator: where });
         if (g.donorAbroad) flags.push({ code: 'POF_GIFT_DONOR_ABROAD', severity: 'medium', description: `The donor (${g.donorName}) is outside the UK: identity and source of the donor's funds need extra care.`, locator: where });
         if (!FAMILY_RE.test(g.donorRelationship) && m.acceptsNonFamilyGift !== true) flags.push({ code: 'POF_GIFT_NON_FAMILY', severity: 'high', description: `The donor (${g.donorName}) is described as "${g.donorRelationship}", not a close family member. Most lenders accept gifted deposits only from family (spouse or partner, parent, grandparent, sibling, child, aunt or uncle, in-law or step relation) and refuse gifts from friends or employers: report it to the lender and wait for written instructions.`, locator: where });
-        if (g.jointDonorName?.trim()) flags.push({ code: 'POF_GIFT_JOINT_ACCOUNT', severity: 'medium', description: `The gift comes from an account ${g.donorName} holds jointly with ${g.jointDonorName.trim()}: the money is theirs too, so ${g.jointDonorName.trim()} is a donor in their own right — ID / AML check, the gift letter signed by both, and both named to the lender.`, locator: where });
+        if (g.jointDonorName?.trim()) flags.push({ code: 'POF_GIFT_JOINT_ACCOUNT', severity: 'medium', description: `The gift comes from an account ${g.donorName} holds jointly with ${g.jointDonorName.trim()}: the money is theirs too, so ${g.jointDonorName.trim()} is a donor in their own right: ID/AML check, the gift letter signed by both, and both named to the lender.`, locator: where });
         if (g.donorEvidenceDocumentIds.length === 0) flags.push({ code: 'POF_GIFT_NO_DONOR_EVIDENCE', severity: 'medium', description: `No donor documents (ID, gift letter, statements) attached for the gift from ${g.donorName}.`, locator: where });
       }
     }
-    if (s.kind !== 'gift' && s.jointHolderName) flags.push({ code: 'POF_JOINT_HOLDER', severity: 'medium', description: `${FUND_SOURCE_LABEL[s.kind]} of ${gbp(s.amountPennies)} sits in an account held jointly with ${s.jointHolderName}, who is not buying: their share is a third-party contribution — ID / AML check, a signed confirmation that they gift their share and claim no interest in the property, and the lender told.`, locator: where });
+    if (s.kind !== 'gift' && s.jointHolderName) flags.push({ code: 'POF_JOINT_HOLDER', severity: 'medium', description: `${FUND_SOURCE_LABEL[s.kind]} of ${gbp(s.amountPennies)} sits in an account held jointly with ${s.jointHolderName}, who is not buying: their share is a third-party contribution: ID/AML check, a signed confirmation that they gift their share and claim no interest in the property, and the lender told.`, locator: where });
     if (HIGH_RISK_SOURCES.has(s.kind)) flags.push({ code: `POF_HIGH_RISK:${s.kind.toUpperCase()}`, severity: 'high', description: `${FUND_SOURCE_LABEL[s.kind]} (${gbp(s.amountPennies)}) is a higher-risk source under the firm's AML policy: enhanced due diligence questions apply.${s.kind === 'overseas' && s.overseas ? ` Country: ${s.overseas.country}; ${s.overseas.alreadyInUk ? 'already in a UK account' : 'not yet transferred to the UK'}.` : ''}`, locator: where });
     if (s.kind === 'loan') flags.push({ code: 'POF_LOAN', severity: 'high', description: `A loan of ${gbp(s.amountPennies)} forms part of the funds: the mortgage lender must be told and may decline.`, locator: where });
     if (s.kind === 'directors_loan') flags.push({ code: 'POF_LOAN', severity: 'high', description: `A director's loan of ${gbp(s.amountPennies)} is borrowing, not income: the mortgage lender must be told (most refuse a borrowed deposit). See the loan account ledger; an unrepaid loan can carry a tax charge on the company (CTA 2010 s.455).`, locator: where });
@@ -300,10 +305,10 @@ export function evaluateProofOfFunds(f: ProofOfFundsFacts, m: PofMatterContext =
 export function declarationQueries(f: ProofOfFundsFacts): Array<{ key: string; flagCode: string; question: string }> {
   const out: Array<{ key: string; flagCode: string; question: string }> = [];
   f.sources.forEach((s, i) => {
-    if (s.kind === 'other') out.push({ key: `POF_SOURCE_UNCLEAR:${f.requestId}:${i}`, flagCode: 'POF_SOURCE_UNCLEAR', question: `You described ${gbp(s.amountPennies)} as "${s.description}". Please tell us what this money is, how you came to have it, and attach a document that shows it (a statement, a letter or an agreement).` });
+    if (s.kind === 'other') out.push({ key: `POF_SOURCE_UNCLEAR:${f.requestId}:${i}`, flagCode: 'POF_SOURCE_UNCLEAR', question: `You described ${gbp(s.amountPennies)} as "${s.description}". Please confirm the source of this money and attach evidence, such as a statement, letter or agreement.` });
     if (s.kind === 'dividend') out.push({ key: `POF_DIVIDEND:${f.requestId}:${i}`, flagCode: 'POF_DIVIDEND', question: 'For the dividend: please send the dividend voucher, the board minute declaring it and the company\'s latest filed accounts, and confirm it will be declared on your tax return.' });
-    if (s.gift?.expectsShare || s.gift?.willLiveThere) out.push({ key: `POF_GIFT_NOT_A_GIFT:${f.requestId}:${i}`, flagCode: 'POF_GIFT_NOT_A_GIFT', question: `You told us ${s.gift.donorName} ${s.gift.expectsShare ? 'expects a share of the property' : 'will live in the property'}. Please tell us what you have agreed with them: if they are to own part of it we record that in a declaration of trust instead of a gift letter.` });
-    if (s.gift?.via?.trim()) out.push({ key: `POF_GIFT_VIA:${f.requestId}:${i}`, flagCode: 'POF_GIFT_VIA', question: `The gift from ${s.gift.donorName} comes through ${s.gift.via.trim()}. Please send a statement showing it reach ${s.gift.via.trim()} from ${s.gift.donorName} and leave for your account, and ask ${s.gift.via.trim()} to confirm in writing they are only passing it on.` });
+    if (s.gift?.expectsShare || s.gift?.willLiveThere) out.push({ key: `POF_GIFT_NOT_A_GIFT:${f.requestId}:${i}`, flagCode: 'POF_GIFT_NOT_A_GIFT', question: `You told us ${s.gift.donorName} ${s.gift.expectsShare ? 'expects a share of the property' : 'will live in the property'}. Please confirm what has been agreed. If they are to own a share, this must be recorded in a declaration of trust instead of a gift letter.` });
+    if (s.gift?.via?.trim()) out.push({ key: `POF_GIFT_VIA:${f.requestId}:${i}`, flagCode: 'POF_GIFT_VIA', question: `The gift from ${s.gift.donorName} comes through ${s.gift.via.trim()}. Please send a statement showing it reach ${s.gift.via.trim()} from ${s.gift.donorName} and leave for your account, and ask ${s.gift.via.trim()} to confirm in writing that they have no interest in the money.` });
   });
   return out;
 }
@@ -335,7 +340,7 @@ export function renderDeclaration(f: ProofOfFundsFacts, sub: ProofOfFundsSubmiss
   lines.push('');
   lines.push('SOURCES');
   sub.sources.forEach((s, i) => {
-    lines.push(`Source ${i + 1}: ${FUND_SOURCE_LABEL[s.kind]} — ${gbp(s.amountPennies)}`);
+    lines.push(`Source ${i + 1}: ${FUND_SOURCE_LABEL[s.kind]}: ${gbp(s.amountPennies)}`);
     lines.push(`  ${s.description}`);
     if (s.bankName || s.accountHolder) lines.push(`  Account: ${[s.bankName, s.accountHolder].filter(Boolean).join(', ')}`);
     if (s.gift) lines.push(`  Gift from ${s.gift.donorName} (${s.gift.donorRelationship})${s.gift.donorAddress ? `, ${s.gift.donorAddress}` : ''}; repayable: ${s.gift.repayable ? 'YES' : 'no'}; donor abroad: ${s.gift.donorAbroad ? 'yes' : 'no'}`);
@@ -359,9 +364,9 @@ export function renderDeclaration(f: ProofOfFundsFacts, sub: ProofOfFundsSubmiss
 export function templateBriefing(f: ProofOfFundsFacts, flags: Flag[], review?: TransactionReview | null, queries: PofQuery[] = []): string {
   const lines: string[] = [];
   if (f.round > 1) lines.push(`ROUND ${f.round}: the client has answered ${queries.filter((q) => q.status === 'answered').length} of ${queries.filter((q) => q.status !== 'withdrawn').length} queries (answers below).`, '');
-  lines.push(`Proof of funds from ${f.declarantName}: ${f.sources.length} source${f.sources.length === 1 ? '' : 's'} declared totalling ${gbp(f.totalDeclaredPennies)}${f.requiredPennies != null ? ` against ${gbp(f.requiredPennies)} needed after the mortgage` : ''}${f.shortfallPennies ? ` — SHORTFALL ${gbp(f.shortfallPennies)}` : f.shortfallPennies === 0 ? ' — covers the balance' : ''}.`, '');
+  lines.push(`Proof of funds from ${f.declarantName}: ${f.sources.length} source${f.sources.length === 1 ? '' : 's'} declared totalling ${gbp(f.totalDeclaredPennies)}${f.requiredPennies != null ? ` against ${gbp(f.requiredPennies)} needed after the mortgage` : ''}${f.shortfallPennies ? `: SHORTFALL ${gbp(f.shortfallPennies)}` : f.shortfallPennies === 0 ? ': covers the balance' : ''}.`, '');
   f.sources.forEach((s, i) => {
-    lines.push(`${i + 1}. ${FUND_SOURCE_LABEL[s.kind]} ${gbp(s.amountPennies)} — ${s.description}${s.evidenceCount ? ` (${s.evidenceCount} document${s.evidenceCount === 1 ? '' : 's'})` : ' (no documents)'}${s.gift ? ` — gift from ${s.gift.donorName}, ${s.gift.donorRelationship}${s.gift.repayable ? ', REPAYABLE' : ''}${s.gift.donorAbroad ? ', donor abroad' : ''}` : ''}`);
+    lines.push(`${i + 1}. ${FUND_SOURCE_LABEL[s.kind]} ${gbp(s.amountPennies)}: ${s.description}${s.evidenceCount ? ` (${s.evidenceCount} document${s.evidenceCount === 1 ? '' : 's'})` : ' (no documents)'}${s.gift ? `: gift from ${s.gift.donorName}, ${s.gift.donorRelationship}${s.gift.repayable ? ', REPAYABLE' : ''}${s.gift.donorAbroad ? ', donor abroad' : ''}` : ''}`);
   });
   lines.push('');
   if (review?.statements.length) {
@@ -382,11 +387,11 @@ export function templateBriefing(f: ProofOfFundsFacts, flags: Flag[], review?: T
     answered.forEach((q) => lines.push(`- Q: ${q.question}\n  A: ${q.answer}${q.answerEvidenceDocumentIds.length ? ` (${q.answerEvidenceDocumentIds.length} document${q.answerEvidenceDocumentIds.length === 1 ? '' : 's'} attached)` : ''}`));
   }
   if (open.length) {
-    lines.push('', `Queries drafted for the client (${open.length}) — "query" sends them; edit or withdraw any first:`);
+    lines.push('', `Queries drafted for the client (${open.length}): "query" sends them; edit or withdraw any first:`);
     open.forEach((q, i) => lines.push(`${i + 1}. ${q.question}`));
   }
-  lines.push('', `Risk rating from the flags: ${riskRating(flags).toUpperCase()}${riskRating(flags) === 'enhanced' ? ' — enhanced due diligence applies (record the additional measures taken).' : '.'}`);
-  lines.push('Check in the source: the declaration and each attached document — statements must show the balance building up, not just a closing figure.');
+  lines.push('', `Risk rating from the flags: ${riskRating(flags).toUpperCase()}${riskRating(flags) === 'enhanced' ? ': enhanced due diligence applies (record the additional measures taken).' : '.'}`);
+  lines.push('Check in the source: the declaration and each attached document. Statements must show the balance building up, not just a closing figure.');
   return lines.join('\n');
 }
 
@@ -575,7 +580,7 @@ export function reviewTransactions(facts: ProofOfFundsFacts, evidence: EvidenceD
     const source = doc.sourceIndex != null ? facts.sources[doc.sourceIndex - 1] ?? null : null;
     const holders = [facts.declarantName, source?.jointHolderName ?? ''].filter(Boolean);
     if (ps.employeeName && holders.length && !holders.some((h) => sameName(h, ps.employeeName!))) {
-      push({ code: 'PAYSLIP_NAME_MISMATCH', severity: 'medium', description: `Payslip "${doc.fileName ?? doc.id}" is in the name of ${ps.employeeName}, not ${holders.join(' / ')}.`, locator: cite(doc, null) }, { key: `PAYSLIP_NAME_MISMATCH:${doc.id}`, flagCode: 'PAYSLIP_NAME_MISMATCH', documentId: doc.id, transaction: null, question: `The payslip you attached is in the name of ${ps.employeeName}. Whose income is this, and how does it reach the account the deposit is coming from?` });
+      push({ code: 'PAYSLIP_NAME_MISMATCH', severity: 'medium', description: `Payslip "${doc.fileName ?? doc.id}" is in the name of ${ps.employeeName}, not ${holders.join(' / ')}.`, locator: cite(doc, null) }, { key: `PAYSLIP_NAME_MISMATCH:${doc.id}`, flagCode: 'PAYSLIP_NAME_MISMATCH', documentId: doc.id, transaction: null, question: `The payslip you attached is in the name of ${ps.employeeName}. Please confirm whose income this is and how it reaches the account holding the deposit.` });
     }
   }
 
@@ -596,7 +601,7 @@ export function reviewTransactions(facts: ProofOfFundsFacts, evidence: EvidenceD
     // Whose account is this? A joint account names two people; the second is a contributor the client must have declared.
     const undeclared = holderNames(st.accountHolder).filter((h) => !samePerson(h, [...expectedHolders, ...knownParties].filter(Boolean)));
     if (holderNames(st.accountHolder).length > 1 && undeclared.length > 0 && looksLike(st.accountHolder, expectedHolders.filter(Boolean))) {
-      push({ code: 'JOINT_ACCOUNT_UNDECLARED', severity: 'high', description: `"${doc.fileName ?? doc.id}" is a joint account (${st.accountHolder}); ${undeclared.join(' and ')} ${undeclared.length === 1 ? 'is' : 'are'} not declared as ${donor ? 'a donor' : 'a joint holder'}. Their share of the money is a third-party contribution: ID / AML and a signed gift letter or no-interest confirmation are needed.`, locator: cite(doc, null) }, { key: `JOINT_ACCOUNT_UNDECLARED:${doc.id}`, flagCode: 'JOINT_ACCOUNT_UNDECLARED', documentId: doc.id, transaction: null, question: `The statement "${doc.fileName ?? ''}" is in the names of ${st.accountHolder}. Please name the other account holder on the form${donor ? ' as a joint donor' : ' as a joint account holder'}: they will need to give their ID and sign to confirm the money is a gift and they claim no interest in the property.` });
+      push({ code: 'JOINT_ACCOUNT_UNDECLARED', severity: 'high', description: `"${doc.fileName ?? doc.id}" is a joint account (${st.accountHolder}); ${undeclared.join(' and ')} ${undeclared.length === 1 ? 'is' : 'are'} not declared as ${donor ? 'a donor' : 'a joint holder'}. Their share of the money is a third-party contribution: ID/AML and a signed gift letter or no-interest confirmation are needed.`, locator: cite(doc, null) }, { key: `JOINT_ACCOUNT_UNDECLARED:${doc.id}`, flagCode: 'JOINT_ACCOUNT_UNDECLARED', documentId: doc.id, transaction: null, question: `The statement "${doc.fileName ?? ''}" is in the names of ${st.accountHolder}. Please name the other account holder on the form${donor ? ' as a joint donor' : ' as a joint account holder'}: they will need to give their ID and sign to confirm the money is a gift and they claim no interest in the property.` });
     } else if (st.accountHolder && !looksLike(st.accountHolder, expectedHolders.filter(Boolean))) {
       push({ code: 'HOLDER_MISMATCH', severity: 'high', description: `"${doc.fileName ?? doc.id}" is in the name of ${st.accountHolder}, which does not match ${donor ? `the donor (${donor.donorName})` : `the client (${facts.declarantName})`}.`, locator: cite(doc, null) }, { key: `HOLDER_MISMATCH:${doc.id}`, flagCode: 'HOLDER_MISMATCH', documentId: doc.id, transaction: null, question: `The statement "${doc.fileName ?? ''}" is in the name of ${st.accountHolder}. Please explain whose account this is and how the money in it relates to your purchase.` });
     }
@@ -610,11 +615,11 @@ export function reviewTransactions(facts: ProofOfFundsFacts, evidence: EvidenceD
     // Balance versus what this statement is supposed to prove.
     const targetPennies = donor ? (facts.sources[doc.donorFor! - 1]?.amountPennies ?? 0) : source?.amountPennies ?? 0;
     if (st.closingBalancePennies != null && targetPennies > 0 && st.closingBalancePennies < targetPennies && !(source && source.kind !== 'savings' && source.kind !== 'gift')) {
-      push({ code: 'BALANCE_SHORT', severity: 'medium', description: `"${doc.fileName ?? doc.id}" closes at ${gbp(st.closingBalancePennies)} against ${gbp(targetPennies)} declared for ${donor ? 'the gift' : FUND_SOURCE_LABEL[source!.kind].toLowerCase()}.`, locator: cite(doc, null) }, { key: `BALANCE_SHORT:${doc.id}`, flagCode: 'BALANCE_SHORT', documentId: doc.id, transaction: null, question: `The closing balance on "${doc.fileName ?? 'this statement'}" is ${gbp(st.closingBalancePennies)}, but ${gbp(targetPennies)} was declared from this source. Where is the rest held? Please send the statement for that account.` });
+      push({ code: 'BALANCE_SHORT', severity: 'medium', description: `"${doc.fileName ?? doc.id}" closes at ${gbp(st.closingBalancePennies)} against ${gbp(targetPennies)} declared for ${donor ? 'the gift' : FUND_SOURCE_LABEL[source!.kind].toLowerCase()}.`, locator: cite(doc, null) }, { key: `BALANCE_SHORT:${doc.id}`, flagCode: 'BALANCE_SHORT', documentId: doc.id, transaction: null, question: `The closing balance on "${doc.fileName ?? 'this statement'}" is ${gbp(st.closingBalancePennies)}, but ${gbp(targetPennies)} was declared from this source. Please send a statement for the account holding the balance.` });
     }
     // Savings declared "from salary" with no salary in sight.
     if (source?.kind === 'savings' && st.transactions.length >= 10 && st.salaryCredits.length === 0 && !st.transactions.some((t) => t.amountPennies > 0 && SALARY_RE.test(t.description))) {
-      push({ code: 'NO_SALARY_CREDITS', severity: 'medium', description: `Savings of ${gbp(source.amountPennies)} are declared but "${doc.fileName ?? doc.id}" shows no salary or regular income credits in the period.`, locator: cite(doc, null) }, { key: `NO_SALARY_CREDITS:${doc.id}`, flagCode: 'NO_SALARY_CREDITS', documentId: doc.id, transaction: null, question: `Your savings are described as coming from salary, but we cannot see salary credits on "${doc.fileName ?? 'the statement'}". Which account is your salary paid into? Please send its last three months of statements.` });
+      push({ code: 'NO_SALARY_CREDITS', severity: 'medium', description: `Savings of ${gbp(source.amountPennies)} are declared but "${doc.fileName ?? doc.id}" shows no salary or regular income credits in the period.`, locator: cite(doc, null) }, { key: `NO_SALARY_CREDITS:${doc.id}`, flagCode: 'NO_SALARY_CREDITS', documentId: doc.id, transaction: null, question: `Your savings are described as coming from salary, but no salary credits appear on "${doc.fileName ?? 'the statement'}". Please send the last three months' statements for the account your salary is paid into.` });
     }
 
     // Line by line.
@@ -629,23 +634,23 @@ export function reviewTransactions(facts: ProofOfFundsFacts, evidence: EvidenceD
       if (CASH_RE.test(t.description)) {
         cashCount += 1;
         cashTotal += t.amountPennies;
-        if (t.amountPennies >= policy.cashDepositPennies) push({ code: 'CASH_DEPOSIT', severity: 'high', description: `Cash paid in — ${desc}.`, locator: cite(doc, t) }, { key: key('CASH_DEPOSIT'), flagCode: 'CASH_DEPOSIT', documentId: doc.id, transaction: t, question: `On ${dateOf(t.date)} ${gbp(t.amountPennies)} was paid into your ${st.bankName ? `${st.bankName} ` : ''}account in cash ("${t.description}"). Where did this cash come from, and can you evidence it?` });
+        if (t.amountPennies >= policy.cashDepositPennies) push({ code: 'CASH_DEPOSIT', severity: 'high', description: `Cash paid in: ${desc}.`, locator: cite(doc, t) }, { key: key('CASH_DEPOSIT'), flagCode: 'CASH_DEPOSIT', documentId: doc.id, transaction: t, question: `On ${dateOf(t.date)} ${gbp(t.amountPennies)} was paid into your ${st.bankName ? `${st.bankName} ` : ''}account in cash ("${t.description}"). Please confirm the source of the cash and send evidence of it.` });
         return;
       }
       if (CRYPTO_RE.test(t.description) || CRYPTO_RE.test(t.counterparty ?? '')) {
-        push({ code: 'CRYPTO_CREDIT', severity: 'high', description: `Credit from a cryptoasset exchange — ${desc}.`, locator: cite(doc, t) }, { key: key('CRYPTO_CREDIT'), flagCode: 'CRYPTO_CREDIT', documentId: doc.id, transaction: t, question: `On ${dateOf(t.date)} ${gbp(t.amountPennies)} arrived from what appears to be a cryptoasset exchange ("${t.description}"). Please send the exchange statements showing the original purchases, the sale, and the transfer to your bank, and tell us how the original investment was funded.` });
+        push({ code: 'CRYPTO_CREDIT', severity: 'high', description: `Credit from a cryptoasset exchange: ${desc}.`, locator: cite(doc, t) }, { key: key('CRYPTO_CREDIT'), flagCode: 'CRYPTO_CREDIT', documentId: doc.id, transaction: t, question: `On ${dateOf(t.date)} ${gbp(t.amountPennies)} arrived from what appears to be a cryptoasset exchange ("${t.description}"). Please send the exchange statements showing the original purchases, the sale, and the transfer to your bank, and tell us how the original investment was funded.` });
         return;
       }
       if (GAMBLING_RE.test(t.description) || GAMBLING_RE.test(t.counterparty ?? '')) {
-        push({ code: 'GAMBLING_CREDIT', severity: 'high', description: `Credit from a gambling operator — ${desc}.`, locator: cite(doc, t) }, { key: key('GAMBLING_CREDIT'), flagCode: 'GAMBLING_CREDIT', documentId: doc.id, transaction: t, question: `On ${dateOf(t.date)} ${gbp(t.amountPennies)} was received from "${t.description}". Please explain this credit and send the operator's account history for the period.` });
+        push({ code: 'GAMBLING_CREDIT', severity: 'high', description: `Credit from a gambling operator: ${desc}.`, locator: cite(doc, t) }, { key: key('GAMBLING_CREDIT'), flagCode: 'GAMBLING_CREDIT', documentId: doc.id, transaction: t, question: `On ${dateOf(t.date)} ${gbp(t.amountPennies)} was received from "${t.description}". Please explain this credit and send the operator's account history for the period.` });
         return;
       }
       if (OVERSEAS_RE.test(t.description) || OVERSEAS_RE.test(t.counterparty ?? '')) {
-        push({ code: 'OVERSEAS_CREDIT', severity: large ? 'high' : 'medium', description: `Credit from overseas / a money-transfer service — ${desc}.`, locator: cite(doc, t) }, { key: key('OVERSEAS_CREDIT'), flagCode: 'OVERSEAS_CREDIT', documentId: doc.id, transaction: t, question: `On ${dateOf(t.date)} ${gbp(t.amountPennies)} arrived from abroad or via a transfer service ("${t.description}"). Who sent it, from which country, and how was the money earned or accumulated there? Please send the sending account's statement.` });
+        push({ code: 'OVERSEAS_CREDIT', severity: large ? 'high' : 'medium', description: `Credit from overseas / a money-transfer service: ${desc}.`, locator: cite(doc, t) }, { key: key('OVERSEAS_CREDIT'), flagCode: 'OVERSEAS_CREDIT', documentId: doc.id, transaction: t, question: `On ${dateOf(t.date)} ${gbp(t.amountPennies)} arrived from abroad or via a transfer service ("${t.description}"). Please confirm who sent it, from which country and the source of the money, and send the sending account's statement.` });
         return;
       }
       if (LOAN_RE.test(t.description) && large) {
-        push({ code: 'LOAN_CREDIT', severity: 'high', description: `Credit that looks like a loan — ${desc}.`, locator: cite(doc, t) }, { key: key('LOAN_CREDIT'), flagCode: 'LOAN_CREDIT', documentId: doc.id, transaction: t, question: `On ${dateOf(t.date)} ${gbp(t.amountPennies)} arrived from "${t.description}", which looks like borrowing. Is any of the purchase money borrowed? If so, from whom and on what terms — your mortgage lender will need to know.` });
+        push({ code: 'LOAN_CREDIT', severity: 'high', description: `Credit that looks like a loan. ${desc}.`, locator: cite(doc, t) }, { key: key('LOAN_CREDIT'), flagCode: 'LOAN_CREDIT', documentId: doc.id, transaction: t, question: `On ${dateOf(t.date)} ${gbp(t.amountPennies)} arrived from "${t.description}", which appears to be a loan. Please confirm whether any of the purchase money is borrowed and, if so, the lender and terms. Your mortgage lender must be told of any borrowing.` });
         return;
       }
       // A one-off the client declared (a bonus, a redundancy payment, a pension lump sum, an inheritance): evidenced by its own document, not queried as unknown (money.md 2.6).
@@ -654,16 +659,16 @@ export function reviewTransactions(facts: ProofOfFundsFacts, evidence: EvidenceD
         const thirdParty = t.counterparty && !looksLike(t.counterparty, [...expectedHolders, ...knownParties].filter(Boolean));
         const round = t.amountPennies % policy.roundSumPennies === 0;
         const code = thirdParty ? 'THIRD_PARTY_CREDIT' : 'LARGE_CREDIT';
-        push({ code, severity: thirdParty ? 'high' : 'medium', description: `${thirdParty ? `Large credit from a third party (${t.counterparty})` : 'Large credit'}${round ? ', round sum' : ''} — ${desc}.`, locator: cite(doc, t) }, { key: key(code), flagCode: code, documentId: doc.id, transaction: t, question: thirdParty ? `On ${dateOf(t.date)} ${gbp(t.amountPennies)} was received from ${t.counterparty}. Who is this, why did they pay you, and is any of it a gift or a loan towards the purchase?` : `On ${dateOf(t.date)} ${gbp(t.amountPennies)} was paid in ("${t.description}"). Where did this money come from? Please send evidence (the sending account's statement, a completion statement, a sale contract…).` });
+        push({ code, severity: thirdParty ? 'high' : 'medium', description: `${thirdParty ? `Large credit from a third party (${t.counterparty})` : 'Large credit'}${round ? ', round sum' : ''}: ${desc}.`, locator: cite(doc, t) }, { key: key(code), flagCode: code, documentId: doc.id, transaction: t, question: thirdParty ? `On ${dateOf(t.date)} ${gbp(t.amountPennies)} was received from ${t.counterparty}. Please confirm who this is, the reason for the payment, and whether any of it is a gift or loan towards the purchase.` : `On ${dateOf(t.date)} ${gbp(t.amountPennies)} was paid in ("${t.description}"). Please confirm the source of this money and send evidence, for example the sending account's statement.` });
         // In and out: the same money leaves again within days.
         const out = st.transactions.slice(idx + 1).find((u) => u.amountPennies < 0 && Math.abs(u.amountPennies) >= t.amountPennies * policy.inAndOutShare && days(t.date, u.date) <= policy.inAndOutDays);
         if (out) push({ code: 'IN_AND_OUT', severity: 'high', description: `The ${gbp(t.amountPennies)} received on ${dateOf(t.date)} left again on ${dateOf(out.date)} (${out.description}, ${gbp(Math.abs(out.amountPennies))}).`, locator: cite(doc, out) }, { key: key('IN_AND_OUT'), flagCode: 'IN_AND_OUT', documentId: doc.id, transaction: out, question: `${gbp(t.amountPennies)} came in on ${dateOf(t.date)} and ${gbp(Math.abs(out.amountPennies))} went out on ${dateOf(out.date)} ("${out.description}"). Please explain both movements.` });
       }
     });
-    if (cashCount >= policy.cashDepositCount) push({ code: 'CASH_PATTERN', severity: 'high', description: `${cashCount} cash deposits totalling ${gbp(cashTotal)} on "${doc.fileName ?? doc.id}".`, locator: cite(doc, null) }, { key: `CASH_PATTERN:${doc.id}`, flagCode: 'CASH_PATTERN', documentId: doc.id, transaction: null, question: `Your ${st.bankName ? `${st.bankName} ` : ''}statement shows ${cashCount} cash deposits totalling ${gbp(cashTotal)}. Where does this cash come from? If it is from work or a business, please send the records that show it being earned.` });
+    if (cashCount >= policy.cashDepositCount) push({ code: 'CASH_PATTERN', severity: 'high', description: `${cashCount} cash deposits totalling ${gbp(cashTotal)} on "${doc.fileName ?? doc.id}".`, locator: cite(doc, null) }, { key: `CASH_PATTERN:${doc.id}`, flagCode: 'CASH_PATTERN', documentId: doc.id, transaction: null, question: `Your ${st.bankName ? `${st.bankName} ` : ''}statement shows ${cashCount} cash deposits totalling ${gbp(cashTotal)}. Please confirm the source of the cash. If it is from work or a business, please send the supporting records.` });
     // Balance jump without visible income.
     if (st.openingBalancePennies != null && st.closingBalancePennies != null && st.closingBalancePennies - st.openingBalancePennies >= policy.largeCreditPennies * 2 && credits.every((t) => t.amountPennies < policy.largeCreditPennies) && st.salaryCredits.length === 0) {
-      push({ code: 'BALANCE_JUMP', severity: 'medium', description: `"${doc.fileName ?? doc.id}" rises from ${gbp(st.openingBalancePennies)} to ${gbp(st.closingBalancePennies)} with no single large credit and no salary — many small credits.`, locator: cite(doc, null) }, { key: `BALANCE_JUMP:${doc.id}`, flagCode: 'BALANCE_JUMP', documentId: doc.id, transaction: null, question: `The balance on "${doc.fileName ?? 'this account'}" rose by ${gbp(st.closingBalancePennies - st.openingBalancePennies)} over the period through many smaller credits. What are they?` });
+      push({ code: 'BALANCE_JUMP', severity: 'medium', description: `"${doc.fileName ?? doc.id}" rises from ${gbp(st.openingBalancePennies)} to ${gbp(st.closingBalancePennies)} with no single large credit and no salary, many small credits.`, locator: cite(doc, null) }, { key: `BALANCE_JUMP:${doc.id}`, flagCode: 'BALANCE_JUMP', documentId: doc.id, transaction: null, question: `The balance on "${doc.fileName ?? 'this account'}" rose by ${gbp(st.closingBalancePennies - st.openingBalancePennies)} over the period through smaller credits. Please confirm what these are.` });
     }
   }
 
@@ -679,7 +684,7 @@ export function reviewTransactions(facts: ProofOfFundsFacts, evidence: EvidenceD
       // Payslips show the income; the statements show the money. Ask for the statements, plainly, and note what the payslips do establish.
       const net = slips.map((d) => d.payslip?.netPayPennies ?? 0).filter(Boolean);
       const employer = slips.map((d) => d.payslip?.employer).find(Boolean) ?? null;
-      push({ code: `PAYSLIPS_NOT_STATEMENTS:${s.kind.toUpperCase()}`, severity: 'medium', description: `${slips.length} payslip${slips.length === 1 ? '' : 's'} attached for ${FUND_SOURCE_LABEL[s.kind].toLowerCase()} (${gbp(s.amountPennies)})${employer ? ` from ${employer}` : ''}${net.length ? `, net ${gbp(Math.max(...net))} a period` : ''}: income is evidenced, but no statement shows the money.`, locator: cite(slips[0], null) }, { key: `PAYSLIPS_NOT_STATEMENTS:${i + 1}`, flagCode: 'PAYSLIPS_NOT_STATEMENTS', documentId: slips[0].id, transaction: null, question: `Thank you for the payslips — they show your income${employer ? ` from ${employer}` : ''}. We also need to see the money itself: please attach statements for the account your salary is paid into, and for the account the ${FUND_SOURCE_LABEL[s.kind].toLowerCase()} is held in if that is different, covering the last three months.` });
+      push({ code: `PAYSLIPS_NOT_STATEMENTS:${s.kind.toUpperCase()}`, severity: 'medium', description: `${slips.length} payslip${slips.length === 1 ? '' : 's'} attached for ${FUND_SOURCE_LABEL[s.kind].toLowerCase()} (${gbp(s.amountPennies)})${employer ? ` from ${employer}` : ''}${net.length ? `, net ${gbp(Math.max(...net))} a period` : ''}: income is evidenced, but no statement shows the money.`, locator: cite(slips[0], null) }, { key: `PAYSLIPS_NOT_STATEMENTS:${i + 1}`, flagCode: 'PAYSLIPS_NOT_STATEMENTS', documentId: slips[0].id, transaction: null, question: `Your payslips show your income${employer ? ` from ${employer}` : ''}. We also need bank statements showing the money. Please attach the last three months' statements for the account your salary is paid into and, if different, for the account the ${FUND_SOURCE_LABEL[s.kind].toLowerCase()} are held in.` });
       return;
     }
     if (attached && !readable && !statementDocs.some((d) => forSource(d))) {
@@ -740,8 +745,8 @@ export const FLAG_GUIDANCE: Record<string, string> = {
   POF_SALE_PROCEEDS_UNLINKED: 'Sale proceeds need the sale: link the matter, or the other side\'s completion statement and the memorandum of sale.',
   POF_CASH_PURCHASE: 'With no lender the firm is the only check on the money: trace every source in full and record the source of wealth where the sums are large for the client\'s circumstances.',
   SOURCE_OF_WEALTH: 'Enhanced due diligence asks how the client came to have their overall wealth, not only where these funds sit; record the answer and whether it is plausible against what is known of them.',
-  POF_GIFT_JOINT_ACCOUNT: 'Both holders of the donor\'s joint account are donors: an ID / AML check and the gift letter for each, and both named to the lender.',
-  POF_JOINT_HOLDER: 'A non-buying joint holder of the client\'s account is a third-party contributor: ID / AML check and a signed confirmation that their share is gifted and they claim no interest; the lender is told.',
+  POF_GIFT_JOINT_ACCOUNT: 'Both holders of the donor\'s joint account are donors: an ID/AML check and the gift letter for each, and both named to the lender.',
+  POF_JOINT_HOLDER: 'A non-buying joint holder of the client\'s account is a third-party contributor: ID/AML check and a signed confirmation that their share is gifted and they claim no interest; the lender is told.',
   STATEMENT_STALE: 'Source of funds must be current at the point money is received; ask for statements up to date.',
   STATEMENT_UNREADABLE: 'An unreadable document is no evidence; get a legible copy or the bank\'s PDF.',
   BALANCE_SHORT: 'The money declared must be visible in the accounts shown; ask where the balance is.',

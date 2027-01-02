@@ -366,14 +366,14 @@ async function fireEmailNode(userId: string, tenantId: string, matterId: string,
       for (const dtid of attachIds) files.push(await generateTemplateForMatter({ userId, tenantId } as SessionUser, matterId, dtid, isPremium));
       const total = files.reduce((n, f) => n + f.buffer.length, 0);
       if (total > MAX_ATTACH_TOTAL) {
-        attachWarning = `attachments too large (${(total / 1048576).toFixed(1)} MB, limit ${Math.round(MAX_ATTACH_TOTAL / 1048576)} MB) — email held without them`;
+        attachWarning = `attachments too large (${(total / 1048576).toFixed(1)} MB, limit ${Math.round(MAX_ATTACH_TOTAL / 1048576)} MB), email held without them`;
       } else if (await getPolicy(tenantId, 'protectOutgoingFiles')) {
         // Firm policy: the files travel inside a password-protected zip; the password goes to the client on its own channel first.
         const bundle = await protectFiles(files, `${(vars.matterRef ?? 'documents').replace(/[^A-Za-z0-9-]+/g, '-')}-documents.zip`);
         await addAttachmentToMessage(userId, draft.id, bundle.fileName, bundle.buffer, bundle.contentType);
         if (wantsSend) {
           try { await sendFilePassword(tenantId, matterId, bundle); }
-          catch (err) { attachWarning = `the file password could not be sent to the client (${err instanceof Error ? err.message : String(err)}) — email held; the password is ${bundle.password}`; }
+          catch (err) { attachWarning = `the file password could not be sent to the client (${err instanceof Error ? err.message : String(err)}), email held; the password is ${bundle.password}`; }
         } else {
           attachWarning = null;
           filePasswordNote = ` · zip password (tell the client separately): ${bundle.password}`;
@@ -382,7 +382,7 @@ async function fireEmailNode(userId: string, tenantId: string, matterId: string,
         for (const f of files) await addAttachmentToMessage(userId, draft.id, f.fileName, f.buffer, DOCX_CT);
       }
     } catch {
-      attachWarning = 'one or more documents could not be attached — email held for review';
+      attachWarning = 'one or more documents could not be attached, email held for review';
     }
   }
   // An auto-send that was meant to carry documents but couldn't must NOT leave silently:
@@ -393,9 +393,9 @@ async function fireEmailNode(userId: string, tenantId: string, matterId: string,
     // Don't fire instantly — park it on the deferred-send queue (~20 min) so a human
     // can catch/cancel the auto-update before it leaves. The worker sends it when due.
     await scheduleSend({ tenantId, userId, matterId, graphMessageId: draft.id, subject, recipient, source: 'WORKFLOW' }).catch(() => {});
-    await addDraftReady({ tenantId, matterId, dedupKey: `wfemail:${t.id}`, title: `Update email scheduled — ${tpl.name}`, detail: subject, graphMessageId: draft.id }).catch(() => {});
+    await addDraftReady({ tenantId, matterId, dedupKey: `wfemail:${t.id}`, title: `Update email scheduled: ${tpl.name}`, detail: subject, graphMessageId: draft.id }).catch(() => {});
   } else {
-    await addDraftReady({ tenantId, matterId, dedupKey: `wfemail:${t.id}`, title: attachWarning ? `Email needs attention — ${tpl.name}` : `Email drafted — ${tpl.name}`, detail: subject + flag + filePasswordNote, graphMessageId: draft.id }).catch(() => {});
+    await addDraftReady({ tenantId, matterId, dedupKey: `wfemail:${t.id}`, title: attachWarning ? `Email needs attention: ${tpl.name}` : `Email drafted: ${tpl.name}`, detail: subject + flag + filePasswordNote, graphMessageId: draft.id }).catch(() => {});
   }
 }
 
@@ -411,7 +411,7 @@ async function fireDocNode(userId: string, tenantId: string, matterId: string, t
     // Into the matter's own drive — a generated document belongs with the case,
     // not in the drive of whoever happened to trigger the stage change.
     await uploadToMatterFolder(await driveUserFor(tenantId, matterId, userId), matter.folder_path, fileName, buffer);
-    await addDraftReady({ tenantId, matterId, dedupKey: `wfdoc:${t.id}`, title: `Document generated — ${t.detail}`, detail: fileName }).catch(() => {});
+    await addDraftReady({ tenantId, matterId, dedupKey: `wfdoc:${t.id}`, title: `Document generated: ${t.detail}`, detail: fileName }).catch(() => {});
   } catch { /* best-effort — a failed generation never breaks the stage change */ }
 }
 

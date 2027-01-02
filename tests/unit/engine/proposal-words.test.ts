@@ -12,13 +12,13 @@ async function state(tt = 'freehold_purchase') {
 
 test('chase titles name the thing once, with acronyms intact', async () => {
   const s = await state();
-  assert.equal(chaseTitle('id_check', 'client', null, s), 'Chase the client for their ID');
-  assert.equal(chaseTitle('search', 'search_provider', 'CON29', s), 'Chase the search provider for the CON29 search result');
-  assert.equal(chaseTitle('enquiry', 'seller_solicitor', 'ISS-10-E1', s), "Chase the seller's solicitor for their reply to enquiry E1");
-  assert.equal(chaseTitle('survey', 'client', null, s), 'Ask the client whether they are having a survey');
-  assert.equal(chaseTitle('client_decision', 'client', 'exchange_authority', s), 'Chase the client for authority to exchange');
+  assert.equal(chaseTitle('id_check', 'client', null, s), 'Chase client: ID/AML check');
+  assert.equal(chaseTitle('search', 'search_provider', 'CON29', s), 'Chase search provider: CON29 search result');
+  assert.equal(chaseTitle('enquiry', 'seller_solicitor', 'ISS-10-E1', s), "Chase seller's solicitor: reply to enquiry (E1)");
+  assert.equal(chaseTitle('survey', 'client', null, s), 'Chase client: survey arrangements');
+  assert.equal(chaseTitle('client_decision', 'client', 'exchange_authority', s), 'Chase client: authority to exchange');
   const sale = await state('freehold_sale');
-  assert.equal(chaseTitle('enquiry', 'seller_solicitor', null, sale), "Chase the buyer's solicitor for replies to our enquiries", 'acting for the seller the other side is the buyer\'s solicitor');
+  assert.equal(chaseTitle('enquiry', 'seller_solicitor', null, sale), "Chase buyer's solicitor: replies to enquiries", 'acting for the seller the other side is the buyer\'s solicitor');
 });
 
 test('a chase brief says when we asked, how often we have chased, and what this chase does', async () => {
@@ -27,11 +27,11 @@ test('a chase brief says when we asked, how often we have chased, and what this 
   const b = proposalBrief({ s, action: 'chase', detail: { waitKey: 'id_check', recipientRole: 'client' }, events: [], summary: '', names: { clients: ['Sam Patel'] } });
   assert.match(b.headline, /^We asked the client \(Sam Patel\) for their ID on 1 Sept 2026 and have had nothing back; chased once already, last on 8 Sept 2026\. This is chase 2: it repeats what we need and re-sends their links and forms\.$/);
   assert.deepEqual(b.rows.find((r) => r[0] === 'Chased')?.slice(0, 2), ['Chased', 'Once (last on 8 Sept 2026)']);
-  assert.equal(chaseTitle('id_check', 'client', null, s), 'Chase the client for their ID (asked 1 Sept, chased once)');
+  assert.equal(chaseTitle('id_check', 'client', null, s), 'Chase client: ID/AML check (asked 1 Sept, chased once)');
 });
 
 test('enquiries go to the other side, never to the client', async () => {
   const s = await state();
-  const b = proposalBrief({ s, action: 'enquiry_draft', detail: { about: "the seller's forms", subject: 'Arising from the forms:\n\n1. works without consent — details\n2. knotweed — when treated' }, events: [], summary: '', names: { counterpartySolicitor: 'Smith & Co' } });
+  const b = proposalBrief({ s, action: 'enquiry_draft', detail: { about: "the seller's forms", subject: 'Arising from the forms:\n\n1. works without consent: details\n2. knotweed: when treated' }, events: [], summary: '', names: { counterpartySolicitor: 'Smith & Co' } });
   assert.match(b.headline, /^2 enquiries to the seller's solicitor \(Smith & Co\) arising from the seller's forms\./);
 });

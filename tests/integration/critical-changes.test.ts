@@ -50,6 +50,8 @@ test('the automation can never verify bank details, exchange, complete, decide f
   await query(`insert into payee_bank_details (id, tenant_id, matter_id, payee_kind, sort_code, account_number, account_name, source_channel, status, recorded_by) values ($1,$2,$3,'seller_solicitor','000000','00000001','From an email','email','unverified','ai')`, [`bd-unv-${suffix}`, t, M]);
   await assert.rejects(event('payment_authorised', HUMAN, { payeeKind: 'seller_solicitor', bankDetailsId: `bd-unv-${suffix}`, purpose: 'completion_monies', approvedBy: HUMAN }), refused, 'payment to unverified details');
   await assert.rejects(event('funds_requested', HUMAN, { fromRole: 'client', bankDetailsId: 'bd-does-not-exist', approvedBy: HUMAN }), refused, 'funds to details that do not exist');
+  // A payment always names one; only a request for money may name none (migration 156).
+  await assert.rejects(event('payment_authorised', HUMAN, { payeeKind: 'seller_solicitor', purpose: 'completion_monies', approvedBy: HUMAN }), refused, 'payment to no account');
 
   // ── 3. bank details are never verified by automation ──
   await assert.rejects(

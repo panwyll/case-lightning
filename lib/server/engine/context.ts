@@ -246,7 +246,7 @@ export function taskContext(input: { state: MatterState; matter: MatterFacts; ev
   }
   return taskContextOf(input);
 }
-const DECISION_WORDS: Record<string, string> = { id_check: 'the ID / AML result', search: 'the search result', enquiry: 'the reply to our enquiry', mortgage: 'the mortgage offer', title: 'the title', report_on_title: 'the report on title', contract: 'the contract', requisition: "HM Land Registry's requisition", proof_of_funds: 'the source of funds', management_pack: 'the management pack', auto_clear: 'a document our checks found clear', bank_details: 'the bank details', note_actions: 'what to record from the note' };
+const DECISION_WORDS: Record<string, string> = { id_check: 'the ID/AML result', search: 'the search result', enquiry: 'the reply to our enquiry', mortgage: 'the mortgage offer', title: 'the title', report_on_title: 'the report on title', contract: 'the contract', requisition: "HM Land Registry's requisition", proof_of_funds: 'the source of funds', management_pack: 'the management pack', auto_clear: 'a document our checks found clear', bank_details: 'the bank details', note_actions: 'what to record from the note' };
 
 function taskContextOf(input: { state: MatterState; matter: MatterFacts; events: EngineEvent[]; target: ContextTarget; now?: Date; review?: SourceReview | null; statementFacts?: Array<{ documentId: string; fileName: string | null; facts: StatementFactsLite }> | null; crosschecks?: Array<{ check: string; label: string; status: string; message: string }> | null }): TaskContext {
   const { state: s, matter: m, events, target } = input;
@@ -363,7 +363,7 @@ function taskContextOf(input: { state: MatterState; matter: MatterFacts; events:
       }
       addT('Conditions flagged', flagLines(flags) || (f?.conditions ?? []).filter((c) => !c.standard).map((c) => c.text).join(' · ') || null, flags.some((x) => x.severity === 'high'));
       addT('Standard conditions cleared', f ? String(f.conditions.filter((c) => c.standard).length) : null);
-      if (s.mortgage.status === 'awaiting' || s.mortgage.status === 'not_required') addT('Offer now', 'withdrawn or replaced since this was raised — check the current offer before deciding', true);
+      if (s.mortgage.status === 'awaiting' || s.mortgage.status === 'not_required') addT('Offer now', 'withdrawn or replaced since this was raised. Check the current offer before deciding', true);
       checks = KIND_CHECKS.mortgage;
     } else if (d.kind === 'title' && leaseSourced(s, d)) {
       const l = s.title.lease!;
@@ -395,7 +395,7 @@ function taskContextOf(input: { state: MatterState; matter: MatterFacts; events:
         checks = ['It is an identity document', "The name is the client's", 'In date', 'Readable, with the photo and the whole document visible', 'Seen against the original, or an electronic check run'];
       } else {
       const idWho = d.subject && s.partyChecks[d.subject] ? s.partyChecks[d.subject].label : (p.side === 'seller' ? m.sellerNames : m.buyerNames)?.filter(Boolean).join(' & ') || 'the client';
-      headline = `The ID / AML check on ${idWho} ${f?.outcome === 'clear' ? 'came back clear' : f?.outcome === 'fail' ? 'failed' : 'was referred: the provider could not verify them on its own'}${f?.flags?.length ? `. ${f.flags.map((x) => (x.description || x.code.replace(/_/g, ' ')).replace(/\.$/, '')).join('; ')}` : ''}.`;
+      headline = `The ID/AML check on ${idWho} ${f?.outcome === 'clear' ? 'came back clear' : f?.outcome === 'fail' ? 'failed' : 'was referred: the provider could not verify them on its own'}${f?.flags?.length ? `. ${f.flags.map((x) => (x.description || x.code.replace(/_/g, ' ')).replace(/\.$/, '')).join('; ')}` : ''}.`;
       addT('Provider', f?.provider ?? null);
       addT('Outcome', f?.outcome ? ({ clear: 'Clear', refer: 'Referred', fail: 'Failed' } as Record<string, string>)[f.outcome] : null, f?.outcome === 'fail');
       addT('Points', flagLines(f?.flags), (f?.flags ?? []).some((x) => x.severity === 'high'));
@@ -409,7 +409,7 @@ function taskContextOf(input: { state: MatterState; matter: MatterFacts; events:
       addT('Needed', f?.requiredPennies != null ? `${gbp(f.requiredPennies)} (price ${gbp(f.purchasePricePennies)} less mortgage ${gbp(f.mortgageAdvancePennies ?? 0)}${f.sdltEstimatePennies ? ` plus Stamp Duty ${gbp(f.sdltEstimatePennies)}` : ''})` : null);
       addT('Declared', gbp(f?.totalDeclaredPennies));
       addT('Shortfall', f?.shortfallPennies ? gbp(f.shortfallPennies) : null, !!f?.shortfallPennies);
-      addT('Sources', f?.sources?.length ? f.sources.map((x) => `${pretty(x.kind)} ${gbp(x.amountPennies)}${x.gift ? ' (gift)' : ''}${x.overseas ? ' (overseas)' : ''}${x.evidenceCount ? '' : ' — no evidence'}`).join(' · ') : null);
+      addT('Sources', f?.sources?.length ? f.sources.map((x) => `${pretty(x.kind)} ${gbp(x.amountPennies)}${x.gift ? ' (gift)' : ''}${x.overseas ? ' (overseas)' : ''}${x.evidenceCount ? '' : ': no evidence'}`).join(' · ') : null);
       addT('Risk', s.proofOfFunds.risk ?? null, s.proofOfFunds.risk === 'enhanced');
       const oq = Object.values(s.proofOfFunds.queries ?? {}).filter((q) => q.status === 'draft' || q.status === 'sent');
       addT('Open queries', oq.length ? oq.map((q) => `${q.id} (${q.status})`).join(', ') : null, oq.length > 0);
@@ -620,7 +620,7 @@ function asFindings(items: ChecklistItem[]): ChecklistItem[] {
 /** "Search result received 11 Sept" / "Offer read 2 Sept": who or what put this decision in front of a person, and when. */
 function receivedLine(d: DecisionState, raised: EngineEvent | null): TaskContext['submitted'] {
   const at = raised?.createdAt ?? d.createdAt ?? null;
-  const by: Record<string, string> = { search: 'Search result received', enquiry: 'Reply received', mortgage: 'Mortgage offer received', title: 'Official copies received', id_check: 'ID / AML result received', management_pack: 'Management pack received', report_on_title: 'Draft ready for approval', bank_details: 'Bank details received', proposal: 'Proposed', auto_clear: 'Cleared by the rules', escalation: 'Escalated', requisition: 'Requisition received', note_actions: 'Note read' };
+  const by: Record<string, string> = { search: 'Search result received', enquiry: 'Reply received', mortgage: 'Mortgage offer received', title: 'Official copies received', id_check: 'ID/AML result received', management_pack: 'Management pack received', report_on_title: 'Draft ready for approval', bank_details: 'Bank details received', proposal: 'Proposed', auto_clear: 'Cleared by the rules', escalation: 'Escalated', requisition: 'Requisition received', note_actions: 'Note read' };
   return { by: by[d.kind] ?? 'Raised', at };
 }
 
@@ -629,8 +629,8 @@ function sourceFile(s: MatterState, d: DecisionState, raised: EngineEvent | null
   const docId = d.sourceDocumentId ?? null;
   if (!docId) return [];
   const rp = (raised?.payload ?? {}) as Record<string, unknown>;
-  const label = d.citations.find((c) => c.documentId === docId && !/^[A-Z0-9_:]+ — /.test(c.label))?.label?.replace(/ — full document$/, '') ?? null;
-  const KIND_TITLE: Record<string, string> = { enquiry: 'Reply', mortgage: 'Mortgage offer', title: 'Official copies', contract: 'Draft contract', id_check: 'ID / AML result', management_pack: 'Management pack', bank_details: 'Bank details', proposal: 'Proposal', auto_clear: 'Document', escalation: 'Escalation', requisition: 'Requisition' };
+  const label = d.citations.find((c) => c.documentId === docId && !/^[A-Z0-9_]+(?::[A-Z0-9_]+)*(?: —|:) /.test(c.label))?.label?.replace(/(?: —|:) full document$/, '') ?? null;
+  const KIND_TITLE: Record<string, string> = { enquiry: 'Reply', mortgage: 'Mortgage offer', title: 'Official copies', contract: 'Draft contract', id_check: 'ID/AML result', management_pack: 'Management pack', bank_details: 'Bank details', proposal: 'Proposal', auto_clear: 'Document', escalation: 'Escalation', requisition: 'Requisition' };
   const title = label ?? KIND_TITLE[d.kind] ?? pretty(d.kind);
   const flagLines = (flags: Flag[] | undefined): Ev[] => (flags ?? []).map((fl) => ({ text: seeTail(fl.description), documentId: docId, page: fl.locator?.page ?? null, quote: fl.locator?.quote ?? fl.locator?.section ?? null, warn: fl.severity === 'high' || fl.severity === 'medium' }));
   const rv = x.review;
@@ -675,7 +675,7 @@ function sourceFile(s: MatterState, d: DecisionState, raised: EngineEvent | null
   }
   if (d.kind === 'id_check') {
     const f = rp.facts as IdCheckFacts | undefined;
-    return [{ documentId: docId, title, summary: [`${f?.provider ?? 'ID / AML'} result: ${f?.outcome === 'clear' ? 'clear' : f?.outcome === 'fail' ? 'failed' : 'referred'}`, f?.flags?.length ? n(f.flags.length, 'flag') : null].filter(Boolean).join(', '), lines: flagLines(f?.flags), warn: f?.outcome !== 'clear' }];
+    return [{ documentId: docId, title, summary: [`${f?.provider ?? 'ID/AML'} result: ${f?.outcome === 'clear' ? 'clear' : f?.outcome === 'fail' ? 'failed' : 'referred'}`, f?.flags?.length ? n(f.flags.length, 'flag') : null].filter(Boolean).join(', '), lines: flagLines(f?.flags), warn: f?.outcome !== 'clear' }];
   }
   if (d.kind === 'management_pack') {
     const f = s.managementPack.facts;
@@ -992,7 +992,7 @@ function pofChecklist(s: MatterState, docId: string | null, x: BuildExtras): Bui
   const narrative: Ev[] = [];
 
   // The money, source by source, with its share.
-  for (const src of f.sources) narrative.push({ text: `${gbp(src.amountPennies)} ${src.kind === 'gift' && src.gift ? `gifted by ${src.gift.donorName} (${src.gift.donorRelationship})` : pretty(src.kind).toLowerCase()}${f.sources.length > 1 ? ` — ${pct(src.amountPennies, total)}` : ''}${src.description && src.kind !== 'gift' ? `, ${src.description.replace(/^\w/, (c) => c.toLowerCase())}` : ''}${src.evidenceCount ? '' : ' — nothing attached'}`, warn: src.evidenceCount === 0, documentId: docId });
+  for (const src of f.sources) narrative.push({ text: `${gbp(src.amountPennies)} ${src.kind === 'gift' && src.gift ? `gifted by ${src.gift.donorName} (${src.gift.donorRelationship})` : pretty(src.kind).toLowerCase()}${f.sources.length > 1 ? `: ${pct(src.amountPennies, total)}` : ''}${src.description && src.kind !== 'gift' ? `, ${src.description.replace(/^\w/, (c) => c.toLowerCase())}` : ''}${src.evidenceCount ? '' : ': nothing attached'}`, warn: src.evidenceCount === 0, documentId: docId });
 
   // Each statement as a file of its own: what it is in a line, and underneath the payments and receipts worth a look.
   let txCount = 0;
@@ -1068,7 +1068,7 @@ function pofChecklist(s: MatterState, docId: string | null, x: BuildExtras): Bui
     title: 'Form responses',
     summary: `${n(f.sources.length, 'source')} declared${f.coDeclarants?.length ? `, confirmed by ${f.coDeclarants.join(', ')}` : ''}; ${f.declarations.accurate && f.declarations.noThirdPartyInterest && f.declarations.noUndisclosedBorrowing ? 'all three declarations confirmed' : 'NOT every declaration confirmed'}${f.round && f.round > 1 ? `; round ${f.round}` : ''}`,
     lines: [
-      ...f.sources.map((src, i) => ({ text: `${i + 1}. ${pretty(src.kind)} ${gbp(src.amountPennies)}${src.description && src.kind !== 'gift' ? ` — ${src.description}` : ''}${src.gift ? ` — from ${src.gift.donorName} (${src.gift.donorRelationship})${src.gift.repayable ? ', repayable' : ''}${src.gift.donorAbroad ? ', donor abroad' : ''}` : ''}${src.overseas ? ` — ${src.overseas.country}${src.overseas.alreadyInUk ? ', already in the UK' : ', not yet in the UK'}` : ''} · ${src.evidenceCount ? n(src.evidenceCount, 'document') : 'nothing attached'}`, documentId: docId, warn: src.evidenceCount === 0 })),
+      ...f.sources.map((src, i) => ({ text: `${i + 1}. ${pretty(src.kind)} ${gbp(src.amountPennies)}${src.description && src.kind !== 'gift' ? `: ${src.description}` : ''}${src.gift ? `: from ${src.gift.donorName} (${src.gift.donorRelationship})${src.gift.repayable ? ', repayable' : ''}${src.gift.donorAbroad ? ', donor abroad' : ''}` : ''}${src.overseas ? `: ${src.overseas.country}${src.overseas.alreadyInUk ? ', already in the UK' : ', not yet in the UK'}` : ''} · ${src.evidenceCount ? n(src.evidenceCount, 'document') : 'nothing attached'}`, documentId: docId, warn: src.evidenceCount === 0 })),
       { text: `Declarations: accurate ${f.declarations.accurate ? '✓' : '✗'} · no third-party interest ${f.declarations.noThirdPartyInterest ? '✓' : '✗'} · no undisclosed borrowing ${f.declarations.noUndisclosedBorrowing ? '✓' : '✗'}`, documentId: docId, warn: !(f.declarations.accurate && f.declarations.noThirdPartyInterest && f.declarations.noUndisclosedBorrowing) },
     ],
     warn: false,
@@ -1106,7 +1106,7 @@ function pofChecklist(s: MatterState, docId: string | null, x: BuildExtras): Bui
       ...(lenderToTell && title !== 'Lender to be told about the gift' ? [{ text: 'Lender to be told', warn: true }] : []),
       ...gifts.map((gg): Ev => ({ text: `${gg.gift!.donorAbroad ? 'Donor abroad · ' : ''}${gg.gift!.jointDonorName ? `joint account with ${gg.gift!.jointDonorName} · ` : ''}${gg.evidenceCount ? n(gg.evidenceCount, 'donor document') : 'no donor documents'}`, documentId: docId, warn: gg.evidenceCount === 0 })),
       ...gflags.map(flagEv),
-      ...donorChecks.map((pc): Ev => ({ text: `${pc.label}: ID / AML ${pc.status === 'cleared' || pc.status === 'reviewed' ? 'done' : `${pc.status === 'not_started' ? 'not yet sent' : pc.status.replace(/_/g, ' ')} (its own check; it holds exchange)`}`, documentId: pc.documentId })),
+      ...donorChecks.map((pc): Ev => ({ text: `${pc.label}: ID/AML ${pc.status === 'cleared' || pc.status === 'reviewed' ? 'done' : `${pc.status === 'not_started' ? 'not yet sent' : pc.status.replace(/_/g, ' ')} (its own check; it holds exchange)`}`, documentId: pc.documentId })),
     ];
     items.push(item(title, ev.some((e) => e.warn) ? 'flag' : 'open', ev));
   }
