@@ -40,7 +40,9 @@ const NAMES: Array<[string, string | null]> = [
   ['Draft TR1', 'draft_transfer'], ['TR1 approved', 'transfer_approved'], ['TA13 received', 'completion_information'], ['Redemption statement received', 'redemption_figure'], ['Buildings insurance', 'insurance'],
   ['Order K16', 'bankruptcy_search'], ['Bankruptcy search result', 'bankruptcy_result'], ['Order OS1', 'priority_search'], ['Pre-completion searches', 'priority_search'], ['OS1 result received', 'priority_result'],
   ['Certificate of title', 'certificate_of_title'], ['Completion statement', 'completion_statement'], ['Mortgage advance received', 'funds_in'], ['Send completion monies', 'completion_payment'], ['Completion', 'completed'], ['Completion date agreed', null],
-  ['Redeem mortgage', 'redeemed'], ['Pay estate agents commission', 'agent_paid'], ['Final bill', 'final_bill'], ['Submit SDLT return', 'sdlt'], ['Pay stamp duty', 'sdlt_paid'], ['DS1 received', 'discharge'],
+  ['Redeem mortgage', 'redeemed'], ['Pay estate agents commission', 'agent_paid'], ['Final bill', 'final_bill'], ['Submit SDLT return', 'sdlt'], ['SDLT5 - InfoTrack', 'sdlt'], ['Pay stamp duty', 'sdlt_paid'], ['DS1 received', 'discharge'],
+  ['Send Client Care Letter', 'client_care_sent'], ['Client care letter sent and returned signed', 'client_care'], ['Request Redemption Statement', 'redemption_requested'], ['Redemption statement in', 'redemption_figure'], ['Send TA6 and TA10', 'property_forms_requested'], ['TA6 and TA10 Back', 'property_forms'],
+  ['Send ID link', 'id_check_requested'], ['Request source of funds', 'source_of_funds_requested'], ['Request LPE1', 'management_pack_requested'], ['Request draft contract pack', 'contract_requested'],
   ['Serve notice of transfer', 'notice_of_transfer'], ['Submit AP1', 'registration_submitted'], ['Registration completed', 'registration_done'], ['Close file', 'file_closed'], ['Client onboarding', null], ['Diary call with client', null],
 ];
 test("a firm's own task names read as the right step", () => {
@@ -49,8 +51,7 @@ test("a firm's own task names read as the right step", () => {
 
 const store = () => { const seen = new Set<string>(); const s: TickStore = { seen: async (id) => seen.has(id), markSeen: async (id) => { seen.add(id); }, forget: async (id) => { seen.delete(id); } }; return { seen, s }; };
 const MAP = approvedMap(Object.fromEntries(NAMES.map(([n, k]) => [n, k ?? 'none'])), 'Pat');
-async function live() {
-  const h = harness();
+async function live(h = harness()) {
   await h.svc.run(TENANT, MATTER, { type: 'enrol', actor: USER, hasLender: true, requiredSearches: ['CON29', 'DRAINAGE_WATER'] });
   const st = store();
   const tick = (...names: string[]) => applyTicks({ engine: h.svc, systemUserId: USER, source: 'InTouch', store: st.s, log: () => {} }, TENANT, MATTER, names.map((n) => ({ id: n, name: n, completed: true })), MAP);
@@ -140,4 +141,28 @@ test('a K16 lands in the folder with no order recorded: the order is, and its re
   const s = await c.state();
   assert.ok(s.preCompletion.ordered?.k16);
   assert.ok(!s.preCompletion.bankruptcySearchAt, 'never recorded clear without a person');
+});
+
+test('a request already sent from the case system shows on its draft here, and asking is never read as having it back', async () => {
+  const h = harness();
+  h.ports.autoStartOnEnrol = true;
+  await h.store.setLevel(TENANT, 'client_update', 'propose');
+  const c = await live(h);
+  const drafted = (x: MatterState) => matterWork(x, new Date()).items.filter((w) => w.what.startsWith('Send ID/AML check') || w.what.startsWith('Send client care'));
+  const before = drafted(await c.state());
+  await c.tick('Send ID link', 'Send Client Care Letter');
+  const rows = drafted(await c.state());
+  assert.ok(before.length && rows.length, JSON.stringify(before.map((w) => w.what)));
+  assert.ok(rows.every((w) => w.ticked), JSON.stringify(rows.map((w) => [w.what, w.ticked])));
+  assert.deepEqual(tickedWaits(await c.state()), []);
+});
+
+test('a check already done in the case system shows on the draft that would ask for it', async () => {
+  const h = harness();
+  h.ports.autoStartOnEnrol = true;
+  await h.store.setLevel(TENANT, 'client_update', 'propose');
+  const c = await live(h);
+  await c.tick('ID & AML checks');
+  const row = matterWork(await c.state(), new Date()).items.find((w) => w.what.startsWith('Send ID/AML check'));
+  assert.equal(row?.ticked?.task, 'ID & AML checks');
 });

@@ -16,7 +16,7 @@
 import type { EngineService } from '../engine/service';
 import { SYSTEM, type EngineEvent, type MatterState, type SearchType } from '../engine/types';
 import { dueSteps } from '../engine/due';
-import { tickForRow } from '../engine/case-system-steps';
+import { requestOf, tickForRow } from '../engine/case-system-steps';
 import { approvedStepForTask, lineForTick, mappingApproved, namesFor, placementStepsFor, searchesNamed, stepOf, stepReady, tasksForStep, type CaseTask } from './intouch/task-steps';
 
 export interface TickStore {
@@ -71,7 +71,7 @@ export async function applyTicks(d: { engine: EngineService; systemUserId: strin
     }
     // One task for each thing: a tick with its own row on the Tasks list shows there, and only one without is a line to approve.
     const now = await d.engine.getState(tenantId, matterId);
-    const rows = new Set([...dueSteps(now, new Date()).map((x) => tickForRow(now, { due: x.key })?.taskId), ...Object.values(now.decisions).filter((x) => x.status === 'pending').map((x) => tickForRow(now, { decision: x.kind })?.taskId)]);
+    const rows = new Set([...dueSteps(now, new Date()).map((x) => tickForRow(now, { due: x.key })?.taskId), ...Object.values(now.decisions).filter((x) => x.status === 'pending').map((x) => tickForRow(now, { decision: x.kind, request: x.kind === 'proposal' ? requestOf(now, x.eventId) : undefined })?.taskId)]);
     const lines = fresh.flatMap((t) => { const l = t.step && !rows.has(t.id) ? lineForTick(t.step, now, d.source) : null; return l ? [{ task: t.name, ...l }] : []; });
     if (lines.length && d.systemUserId) await d.engine.recordCaseSystemTicks(tenantId, matterId, { actor: d.systemUserId, source: d.source, lines });
   }

@@ -2358,6 +2358,29 @@ export class EngineService {
     }
   }
 
+  /** One more person's ID/AML check (a co-client, a gift donor): from the firm's InTouch where it is done there, else proposed or sent as the trust level says. */
+  private async startPartyCheck(tenantId: string, matterId: string, subflows: LevelConfig, p: { party: string; label: string; role: string; email?: string | null }): Promise<void> {
+    if ((await this.orderedInInTouch(tenantId, matterId)).idChecks) {
+      await this.recordIdFromInTouch(tenantId, matterId, p.party).catch((err) => this.ports.log('ID check from InTouch not recorded', err));
+      return;
+    }
+    const detail = { kind: 'id_check_request', provider: this.ports.idCheckProvider.name, party: p.party, label: p.label };
+    const why = p.role === 'donor' ? 'a gift donor is a source of funds: identity and AML are checked as for the client' : 'every client on the matter is identified in their own right';
+    // No address for them yet: a person adds it on the task, whatever the trust level.
+    const noAddress = !!thirdPartyOf(await this.getState(tenantId, matterId), p.party) && !p.email;
+    if (!(await this.proposeUnless(tenantId, matterId, subflows, 'client_update', 'id_check_request', `id_check_request:${p.party}`, detail, `ID/AML CHECK: ${p.label}\n\nTo: ${p.label}, via ${providerName(this.ports.idCheckProvider.name)}\nWhy: ${why}.`, noAddress))) {
+      try { await this.perform(tenantId, matterId, 'client_update', detail); } catch (err) { this.ports.log(`ID check could not be requested for ${p.label}`, err); await this.recordSendFailure(tenantId, matterId, 'client_update', detail, err); }
+    }
+  }
+
+  /** A case taken on part-way, once a person has said where it is: the checks they did not say were done. */
+  private async startAfterPlacement(tenantId: string, matterId: string, subflows: LevelConfig, key: string): Promise<void> {
+    const s = await this.getState(tenantId, matterId);
+    if (s.completion.confirmedAt) return;
+    await this.startClientChecks(tenantId, matterId, subflows, key);
+    for (const c of Object.values(s.partyChecks)) if (c.status === 'not_started') await this.startPartyCheck(tenantId, matterId, subflows, c);
+  }
+
   /** The case has reached pre-contract: every required search not yet ordered is ordered (or proposed). */
   private async orderMissingSearches(tenantId: string, matterId: string, subflows: LevelConfig): Promise<void> {
     const state = await this.getState(tenantId, matterId);
@@ -2615,20 +2638,10 @@ export class EngineService {
         // Nobody should have to press a button for either; the trust level decides whether a
         // person is asked first.
         if (e.type === 'matter_created' && this.ports.autoStartOnEnrol !== false) await this.startClientChecks(tenantId, matterId, subflows, e.id);
+        // A case taken on part-way: whatever the person did not say was done is started now, for each client. Nothing was while it was being placed.
+        if (e.type === 'placement_confirmed' && this.ports.autoStartOnEnrol !== false) await this.startAfterPlacement(tenantId, matterId, subflows, e.id);
         // Another person to identify (a co-client named at enrolment, a gift donor declared on the form): their own check, proposed or sent as the trust level says.
-        if (e.type === 'id_party_added' && (await this.orderedInInTouch(tenantId, matterId)).idChecks) {
-          const p = e.payload as { party: string };
-          await this.recordIdFromInTouch(tenantId, matterId, p.party).catch((err) => this.ports.log('ID check from InTouch not recorded', err));
-        } else if (e.type === 'id_party_added') {
-          const p = e.payload as { party: string; label: string; role: string };
-          const detail = { kind: 'id_check_request', provider: this.ports.idCheckProvider.name, party: p.party, label: p.label };
-          const why = p.role === 'donor' ? 'a gift donor is a source of funds: identity and AML are checked as for the client' : 'every client on the matter is identified in their own right';
-          // No address for them yet: a person adds it on the task, whatever the trust level.
-          const noAddress = !!thirdPartyOf(await this.getState(tenantId, matterId), p.party) && !(e.payload as { email?: string | null }).email;
-          if (!(await this.proposeUnless(tenantId, matterId, subflows, 'client_update', 'id_check_request', `id_check_request:${p.party}`, detail, `ID/AML CHECK: ${p.label}\n\nTo: ${p.label}, via ${providerName(this.ports.idCheckProvider.name)}\nWhy: ${why}.`, noAddress))) {
-            try { await this.perform(tenantId, matterId, 'client_update', detail); } catch (err) { this.ports.log(`ID check could not be requested for ${p.label}`, err); await this.recordSendFailure(tenantId, matterId, 'client_update', detail, err); }
-          }
-        }
+        if (e.type === 'id_party_added') await this.startPartyCheck(tenantId, matterId, subflows, e.payload as { party: string; label: string; role: string; email?: string | null });
         // Stage entry into pre_contract → order every required search (spec 2.4 step 1).
         if (e.type === 'stage_advanced' && (e.payload as { to: string }).to === 'pre_contract') await this.orderMissingSearches(tenantId, matterId, subflows);
         // At contract review the contract on file becomes a task to approve.

@@ -197,7 +197,7 @@ export function PmsSettings({ system }: { system: System }) {
 
               <div className="eg-card" style={{ padding: 14, marginBottom: 12 }}>
                 <b>Task Mapping</b>
-                <TaskMapping canManage={!!s.canManage} label={label} url={`/integrations/pms/${system}/tasks`} />
+                {reading ? <div className="eg-sub" style={{ marginTop: 8 }}>Your {label} tasks show here once your cases have come across.</div> : <TaskMapping key={s.counts.cases} canManage={!!s.canManage} label={label} url={`/integrations/pms/${system}/tasks`} />}
               </div>
 
               <div className="eg-card" style={{ padding: 14, marginBottom: 12 }}>

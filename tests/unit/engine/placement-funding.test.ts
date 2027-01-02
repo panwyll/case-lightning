@@ -26,3 +26,22 @@ test('on a sale, the funding answer is ignored', async () => {
   await h.svc.run(TENANT, MATTER, { type: 'confirm_placement', actor: USER, steps: [], hasLender: true });
   assert.equal((await h.svc.getState(TENANT, MATTER)).hasLender, false);
 });
+
+test('confirming where a case is starts the checks not said to be done, and a mortgage it always had is not news', async () => {
+  const h = harness();
+  h.ports.autoStartOnEnrol = true;
+  await h.store.setLevel(TENANT, 'client_update', 'propose');
+  await h.svc.run(TENANT, MATTER, { type: 'enrol', actor: USER, hasLender: false, requiredSearches: [], placing: 'Taken on from InTouch part-way through' });
+  const asked = async () => Object.values((await h.svc.getState(TENANT, MATTER)).proposals).filter((p) => p.detail.kind === 'id_check_request').length;
+  assert.equal(await asked(), 0, 'nothing while it is being placed');
+  await h.svc.run(TENANT, MATTER, { type: 'confirm_placement', actor: USER, steps: [], hasLender: true });
+  assert.equal(await asked(), 1);
+  assert.deepEqual(Object.values((await h.svc.getState(TENANT, MATTER)).issues), []);
+
+  const done = harness();
+  done.ports.autoStartOnEnrol = true;
+  await done.store.setLevel(TENANT, 'client_update', 'propose');
+  await done.svc.run(TENANT, MATTER, { type: 'enrol', actor: USER, hasLender: false, requiredSearches: [], placing: 'Taken on part-way through' });
+  await done.svc.run(TENANT, MATTER, { type: 'confirm_placement', actor: USER, steps: ['id_check'], hasLender: false });
+  assert.equal(Object.values((await done.svc.getState(TENANT, MATTER)).proposals).filter((p) => p.detail.kind === 'id_check_request').length, 0, 'said to be done: not asked for');
+});

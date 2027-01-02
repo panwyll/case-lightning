@@ -19,7 +19,7 @@ export async function GET() {
     const user = await requireUser();
     const conn = await inTouchConnection(user.tenantId);
     if (conn?.status !== 'CONNECTED') return ok({ connected: false, tasks: [], steps: [], approved: null });
-    const cases = await query<{ id: string }>(`select intouch_case_id as id from matter where tenant_id = $1 and intouch_case_id is not null order by intouch_synced_at desc nulls last limit $2`, [user.tenantId, CASES_READ]);
+    const cases = await query<{ id: string }>(`select id from (select id, at, row_number() over (partition by kind order by at desc nulls last) as n from (select m.intouch_case_id as id, m.intouch_synced_at as at, coalesce(e.state->>'transactionType', '') as kind from matter m left join matter_engine_state e on e.matter_id = m.id where m.tenant_id = $1 and m.intouch_case_id is not null) x) y order by n, at desc nulls last limit $2`, [user.tenantId, CASES_READ]);
     const api = await inTouchClient(user.tenantId);
     return ok(await taskMapView(user, await taskNames(cases.map((c) => c.id), (id) => api.tasks(id)), conn.taskMap ?? {}));
   } catch (e) {

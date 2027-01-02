@@ -39,7 +39,7 @@ import { escalationTarget, escalationTitle } from './escalation';
 import { sendPlan } from './send-preview';
 import { ENGINE_ACTION_LABEL, ENGINE_ACTION_SUBJECTS, openIssues, openWaits, pendingDecisions, unaskedWaits, waitFromBefore, waitUnasked, surfacedDecisions, type MatterState, type LevelConfig, type DecisionState } from './types';
 import { EW_CALENDAR, addWorkingDays, workingDaysBetween, type WorkingCalendar } from './working-days';
-import { tickForRow, tickedWaits } from './case-system-steps';
+import { requestOf, tickForRow, tickedWaits } from './case-system-steps';
 import { bare, chaseTitle, clearedThing, enquiryName, enquiryTitle } from './proposal-words';
 import { readableIssueTitle } from './findings';
 import { count } from '../../plural';
@@ -453,7 +453,7 @@ export function matterWork(s: MatterState, now: Date = new Date(), ctx: WorkCont
   const base = { matterId: s.matterId, matterRef: ctx.matterRef ?? null, propertyAddress: ctx.propertyAddress ?? null, clients: profileOf(s.transactionType).side === 'seller' ? ctx.sellers ?? [] : ctx.buyers ?? [], responsibilityOwner: owner };
   const bandOf = (code: string): HealthBand => health.reasons.find((r) => r.ref.id === code)?.band ?? 'normal';
 
-  const tick = (row: { due?: string; decision?: string }) => { const t = tickForRow(s, row); return t ? { source: t.source, task: t.task, at: t.at } : null; };
+  const tick = (row: { due?: string; decision?: string; request?: string }) => { const t = tickForRow(s, row); return t ? { source: t.source, task: t.task, at: t.at } : null; };
   const arrivedTicks = tickedWaits(s);
   const ticked = new Set(arrivedTicks.map((t) => `${t.key}:${t.subject}`));
 
@@ -477,7 +477,7 @@ export function matterWork(s: MatterState, now: Date = new Date(), ctx: WorkCont
       bucket: d.kind === 'escalation' ? 'escalate' : 'do',
       ...decisionTask(s, d),
       what,
-      ticked: tick({ decision: d.kind }),
+      ticked: tick({ decision: d.kind, request: d.kind === 'proposal' ? requestOf(s, d.eventId) : undefined }),
       unblocks: d.kind === 'bank_details' ? `Payment to ${BANK_WHO[bankPayee(s, d.subject ?? null)] ?? 'them'}` : null,
       actionOwner: 'conveyancer',
       // An escalation exists because a clock already ran out — it is never "normal".

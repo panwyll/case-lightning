@@ -20,7 +20,7 @@ export async function GET(_req: Request, { params }: { params: Promise<{ system:
     const user = await requireUser();
     const conn = await pmsConnection(user.tenantId, system);
     if (conn?.status !== 'CONNECTED') return ok({ connected: false, tasks: [], steps: [], approved: null });
-    const cases = await query<{ id: string }>(`select pms_matter_id as id from matter where tenant_id = $1 and pms_system = $2 and pms_matter_id is not null order by pms_synced_at desc nulls last limit $3`, [user.tenantId, system, CASES_READ]);
+    const cases = await query<{ id: string }>(`select id from (select id, at, row_number() over (partition by kind order by at desc nulls last) as n from (select m.pms_matter_id as id, m.pms_synced_at as at, coalesce(e.state->>'transactionType', '') as kind from matter m left join matter_engine_state e on e.matter_id = m.id where m.tenant_id = $1 and m.pms_system = $2 and m.pms_matter_id is not null) x) y order by n, at desc nulls last limit $3`, [user.tenantId, system, CASES_READ]);
     const api = pmsApi(user.tenantId, system);
     return ok(await taskMapView(user, await taskNames(cases.map((c) => c.id), (id) => api.listTasks(id)), conn.taskMap));
   } catch (e) {

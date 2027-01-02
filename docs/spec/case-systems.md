@@ -8,7 +8,7 @@ One list of steps, each with the events that mean it is done, the Tasks rows and
 
 ## Task Mapping
 
-The firm's own tasks, read from its 25 most recent cases, each given one step or No Step. Several tasks can mean one step. Nothing is used in either direction until an admin approves it. A task new since then shows as New Task.
+The firm's own tasks, read once its cases are all across, from 25 recent cases with every kind of transaction among them, each given one step or No Step. Several tasks can mean one step. Nothing is used in either direction until an admin approves it. A task new since then shows as New Task.
 
 ## Ticked There
 
@@ -18,6 +18,7 @@ Read once each, every 15 minutes and on a webhook:
 |---|---|
 | Something ordered there (searches, K16, OS1) | Recorded as ordered there. It is not ordered again, and its result is the next step |
 | A step on the Tasks list | Its row says Ticked In InTouch with the task and date, and opens the form that records it |
+| A request (Send Client Care Letter, Request Redemption Statement) | The drafted request here says Ticked In InTouch, so it is not sent twice. Never read as the thing being back |
 | Something the case waits for | The chase stops. A task asks for the paper to be filed or the step recorded |
 | An act of the firm's own with no row yet | A line a person approves |
 | Anything else, mapped or not | On the case's activity |

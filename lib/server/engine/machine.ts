@@ -1265,7 +1265,8 @@ function decideCore(s: MatterState, cmd: Command, ctx: DecideContext): NewEvent[
       if (bad.length) reject(`"${bad[0]}" is not a step that can be marked done.`, 400);
       const note = cmd.note?.trim() || 'Done before CONVEYi took the case on';
       // How a purchase is funded, which the case system does not say: answered here, as Something Happened would record it.
-      const funding = cmd.hasLender != null && isPurchase(s) && !s.exchange.exchangedAt && !!s.hasLender !== cmd.hasLender ? fundingEvents(s, cmd.actor, cmd.hasLender, 'Confirmed when the case was taken on') : [];
+      // It was always so: nobody has to be told it changed.
+      const funding: NewEvent[] = cmd.hasLender != null && isPurchase(s) && !s.exchange.exchangedAt && !!s.hasLender !== cmd.hasLender ? [{ type: 'funding_changed', actor: cmd.actor, payload: { hasLender: cmd.hasLender, reason: 'Confirmed when the case was taken on' } }] : [];
       // Each step done outside CONVEYi, as Mark Complete records it; facts it would ask for are left to the file.
       const done: NewEvent[] = steps.filter((x) => !s.manualSteps?.[x]).map((step) => ({ type: 'step_completed_manually', actor: cmd.actor, payload: { step, note, documentIds: [], facts: null, skipReason: (MANUAL_STEP_REQUIRED[step] ?? []).length ? 'Confirmed when the case was taken on' : null } }));
       return [...funding, ...done, ...steps.flatMap((x) => withdrawRequestFor(s, x)), { type: 'placement_confirmed', actor: cmd.actor, payload: { steps, note } }];

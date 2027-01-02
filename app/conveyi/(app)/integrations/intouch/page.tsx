@@ -370,7 +370,8 @@ export default function InTouchPage() {
 
               <div className="eg-card" id="it-tasks" style={{ padding: 14, marginBottom: 12, scrollMarginTop: 80 }}>
                 <b>Task Mapping</b>
-                <TaskMapping canManage={!!s.canManage} label="InTouch" url="/integrations/intouch/tasks" />
+                {/* Read once the cases are all across: a list read part-way would be approved with tasks missing. */}
+                {reading ? <div className="eg-sub" style={{ marginTop: 8 }}>Your InTouch tasks show here once your cases have come across.</div> : <TaskMapping key={s.counts.cases} canManage={!!s.canManage} label="InTouch" url="/integrations/intouch/tasks" />}
               </div>
 
               <div className="eg-card" style={{ padding: 14, marginBottom: 12 }}>
