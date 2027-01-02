@@ -1,5 +1,7 @@
 /** What a person did, as the Activity list names it. */
 import { COMPLETION_CONTRACTS } from './completion';
+import { chaseTitle } from './proposal-words';
+import { DEFAULT_SLA, ruleForWait } from './sla';
 import { matterWork } from './work';
 import type { DecisionOption, MatterState } from './types';
 
@@ -14,11 +16,19 @@ const TITLES: Record<string, string> = {
   request_terms: 'Send Terms', retry_action: 'Try Send Again', retry_issue: 'Try Send Again', record_note: 'Add Note', raise_issue: 'Raise Issue', resolve_issue: 'Resolve Issue', complete_step_manually: 'Mark Step Complete',
   undo_manual_step: 'Undo Completed Step', record_bank_details: 'Record Bank Details',
 };
-export function commandTitle(c: { type: string } & Record<string, unknown>): string {
+/** With the case's state, it names the thing as the Tasks list does: the wait chased, the step completed, the issue resolved. */
+export function commandTitle(c: { type: string } & Record<string, unknown>, s?: MatterState | null): string {
+  if (s && c.type === 'chase_now') {
+    const key = String(c.waitKey ?? '') as keyof typeof DEFAULT_SLA, subject = typeof c.subject === 'string' ? c.subject : null;
+    const w = s.waits.find((x) => !x.closedAt && x.key === key && (x.subject || null) === (subject || null));
+    if (w && DEFAULT_SLA[key]) return chaseTitle(key, ruleForWait(s, w, DEFAULT_SLA[key]).recipientRole, w.subject, s);
+  }
+  const named = !s ? null : typeof c.issueId === 'string' ? s.issues[c.issueId]?.title ?? null : typeof c.step === 'string' ? matterWork(s).items.find((i) => i.ref.id === c.step)?.what ?? null : null;
+
   const contract = COMPLETION_CONTRACTS[c.type as keyof typeof COMPLETION_CONTRACTS];
   const made = contract?.label;
   const base = TITLES[c.type] ?? (made ? (contract?.submit && contract.submit !== 'Register Correct' ? contract.submit : `Record ${made}`) : null)
     ?? c.type.split('_').map((w) => SMALL[w] ?? w.charAt(0).toUpperCase() + w.slice(1)).join(' ');
-  const about = c.type === 'raise_issue' ? c.title : c.type === 'complete_step_manually' || c.type === 'undo_manual_step' || c.type === 'reopen_step' ? String(c.step).replace(/[_:]/g, ' ') : c.type === 'chase_now' ? String(c.waitKey ?? '').replace(/_/g, ' ') : null;
+  const about = named ?? (c.type === 'raise_issue' ? c.title : c.type === 'complete_step_manually' || c.type === 'undo_manual_step' || c.type === 'reopen_step' ? String(c.step).replace(/[_:]/g, ' ') : c.type === 'chase_now' ? String(c.waitKey ?? '').replace(/_/g, ' ') : null);
   return about ? `${base}: ${String(about).slice(0, 120)}` : base;
 }

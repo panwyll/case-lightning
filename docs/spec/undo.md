@@ -18,6 +18,6 @@
 - **Never**: a bank details check, a payment authorisation, a search, ID check or signing pack already with an outside provider, opening a case, anything already written to the firm's case system, or an action that changed a linked case.
 - The server decides all of this. The button shows only when it would work.
 
-## Activity (`app/shared/ActivitySidebar.tsx`)
+## Activity (`app/conveyi/(app)/activity/page.tsx`)
 
-A tab on the right edge of Tasks and of a case: what was done, on which case, by whom and when, newest first, with Sends In 1:32 and Undo. On a case it lists that case only.
+A page in the left navigation, with a count of what has not gone yet: what was done, on which case (reference, property, client), by whom and when, newest first, with Sends In 1:32 and Undo. It filters by kind, by person, by case and by words, and the filters are in the address. A row opens to what was sent and links to its case. It never appears as a tab on the right.

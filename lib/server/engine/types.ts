@@ -1039,6 +1039,8 @@ export interface ClientUpdateSpec {
   triggeredByEventId?: string | null;
   /** The waits this update told the client about (`key:subject`), so the next update does not repeat them for a few days. */
   mentioned?: string[];
+  /** The other standing messages this one took in (several updates put together): none of them goes again. */
+  covers?: string[];
   /** The address it went to. */
   to?: string | null;
 }
@@ -1100,7 +1102,7 @@ export interface Payloads {
   /** advice, on any review: what the client must be told, kept for the report on title (review-sheet.ts). */
   search_reviewed: { searchType: SearchType; advice?: string[] | null; decisionEventId: string; option: DecisionOption; note?: string | null; engagement?: Engagement | null };
 
-  enquiry_raised: { enquiryId: string; subject: string; origin?: { decisionEventId?: string; followUpOf?: string; issueId?: string; alsoIssueIds?: string[]; formsQuestion?: string; purpose?: string; about?: string } | null; counterpartyType?: CounterpartyType | null };
+  enquiry_raised: { enquiryId: string; subject: string; origin?: { decisionEventId?: string; followUpOf?: string; issueId?: string; alsoIssueIds?: string[]; formsQuestion?: string; purpose?: string; about?: string } | null; counterpartyType?: CounterpartyType | null; /** Who it is put to, when that is not the other side's solicitor: the lender about its offer, our client where there is no other side. */ to?: 'lender' | 'client' };
   enquiry_reply_received: { enquiryId: string; facts?: EnquiryReplyFacts | null; counterpartyType?: CounterpartyType | null };
   enquiry_reply_cleared: { enquiryId: string; reasons: string[] };
   enquiry_reply_flagged: { enquiryId: string; flags: Flag[]; decision: DecisionSpec };
@@ -1225,7 +1227,7 @@ export interface Payloads {
   /** A person (or, for lender_approval, the machine) recorded that something is wrong and the matter has to wait for it. */
   issue_raised: { /** Already reported to the lender by the review that raised it: no letter is drafted. */ reported?: boolean; /** The recorded event that raised it (a completion event): its own next steps (issues.ts STEPS_BY_EVENT). */ event?: string | null; issueId: string; kind: IssueKind; title: string; detail: string | null; gate: IssueGate; stage: Stage; sourceDocumentId: string | null; origin?: { issueId: string; resolution: IssueResolution } | null; party?: string | null; /** Severity at raise (defaults to the kind's). */ severity?: IssueSeverity | null; /** The issue whose investigation discovered this one (DISCOVERED_BY / chains of ordinary issues). */ causedBy?: string | null; resolveBy?: string | null; /** findings.ts code */ finding?: string | null };
   /** Progress on an open issue: negotiating, a note, a gate change (e.g. accepted to carry to completion), the party it concerns. */
-  issue_updated: { issueId: string; status: 'open' | 'negotiating'; note: string | null; gate?: IssueGate | null; party?: string | null; resolveBy?: string | null; /** What the date is ("The Landlord's 8 Weeks End"): each named date is kept, and the earliest still to come is the issue's own. */ dateLabel?: string | null; /** A named date that has been dealt with. */ dateMet?: string | null; /** Handed to someone in the firm (issues.ts REFER_TO). */ referredTo?: 'mlro' | 'partner' | 'colp' | null };
+  issue_updated: { issueId: string; status: 'open' | 'negotiating'; note: string | null; gate?: IssueGate | null; party?: string | null; resolveBy?: string | null; /** What the date is ("The Landlord's 8 Weeks End"): each named date is kept, and the earliest still to come is the issue's own. */ dateLabel?: string | null; /** A named date that has been dealt with. */ dateMet?: string | null; lenderReply?: 'information' | 'declined' | null; /** Handed to someone in the firm (issues.ts REFER_TO). */ referredTo?: 'mlro' | 'partner' | 'colp' | null };
   /** Resolved with one of the kind's realistic outcomes and, where money changed hands, what it cost and who paid. Side-effects (price change, lender approval) are separate events that follow it. */
   issue_resolved: { issueId: string; resolution: IssueResolution; note: string | null; costPennies?: number | null; paidBy?: IssuePaidBy | null; details?: Record<string, string | number | boolean | null> | null; documentId?: string | null };
   /** Raised in error / overtaken / the client dropped it. */
@@ -1754,6 +1756,8 @@ export interface EnquiryState {
   resolution: DecisionOption | null;
   /** Where it came from: a decision, a follow-up, an issue, or a "not known" answer on the seller's forms. */
   origin?: { decisionEventId?: string; followUpOf?: string; issueId?: string; alsoIssueIds?: string[]; formsQuestion?: string; purpose?: string; about?: string } | null;
+  /** Who it was put to, when not the other side's solicitor. */
+  to?: 'lender' | 'client';
 }
 
 export interface IssueState {
@@ -1772,6 +1776,10 @@ export interface IssueState {
   resolution: IssueResolution | null;
   resolvedAt: string | null;
   resolvedBy: Actor | null;
+  /** When each party was last written to about it, by a letter that went (a draft waiting to be sent is not one). */
+  writtenTo?: Record<string, string>;
+  /** What the lender last said, where that did not settle it: it asked for more, or will not lend. */
+  lenderReply?: { answer: 'information' | 'declined'; note: string; at: string } | null;
   /** The issue this one was raised from (e.g. lender_approval raised off a price_reduced resolution). */
   origin: { issueId: string; resolution: IssueResolution } | null;
   /** The reading's finding that raised it (findings.ts code): a finding is raised once per case. */

@@ -10,7 +10,8 @@ import { dueSteps } from './engine/due';
 import { matterWork, buckets } from './engine/work';
 import { pendingDecisions, surfacedDecisions, type LevelConfig } from './engine/types';
 import { profileOf } from './engine/transactions';
-import { COMPLETION_CONTRACTS } from './engine/completion';
+import { escalationTarget } from './engine/escalation';
+import { contractsFor } from './engine/completion';
 
 export const DEV_TENANT = '11111111-1111-4111-8111-111111111111';
 export const DEV_MATTER = '22222222-2222-4222-8222-222222222222';
@@ -62,7 +63,7 @@ export async function devView() {
     documentCount: 0,
     people: {},
     levels: LEVELS,
-    contracts: COMPLETION_CONTRACTS,
+    contracts: contractsFor(state),
     matter: { matterRef: 'DEV-001', propertyAddress: '14 Oak Street, Leeds LS1 2AB', shadowMode: false, sandbox: false },
   };
 }
@@ -197,6 +198,7 @@ export async function devDecision(eventId: string) {
     context,
     noteActions: note ? { title: note.messages?.length || note.reply ? replyTitle(note.from, note.actions) : noteTaskTitle(note.actions), noteId: note.id, noteKind: note.kind, actions: note.actions.map((a) => ({ id: a.id, kind: a.kind, summary: a.summary, quote: a.quote, confidence: a.confidence, command: a.command?.type ?? null, effect: a.command ? effectText(a.command, { withMessages: !!note.messages?.length }) : null, changes: a.command ? effectChanges(a.command, { jeopardy: isJeopardy }) : [] })), applied: ap?.applied ?? null, skipped: ap?.skipped ?? null, refused: note.refusedActions ?? [], messages: note.messages ?? [], messagesSent: ap?.messages ?? null } : null,
     message: null, openQueries: 0,
+    target: d.status === 'pending' ? escalationTarget(state, d, new Date()) ?? undefined : undefined,
     decision: { ...d, tenantId: DEV_TENANT, matterId: DEV_MATTER, options: offeredOptions(d.kind, d.options), sourceOpenedByMe: d.openedBy.includes(DEV_USER) },
     matter: { matterRef: 'DEV-001', propertyAddress: '14 Oak Street, Leeds LS1 2AB', shadowMode: false },
     raised: null, resolution: applied ? { eventId: applied.id, type: applied.type, by: DEV_USER, at: applied.createdAt, option: 'approve', note: null, engagement: null, verification: null } : null,

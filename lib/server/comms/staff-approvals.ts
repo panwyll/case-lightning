@@ -10,6 +10,7 @@
  * Meta's 24 hours: buttons can only go inside them. Outside, the person gets the alert template once a day ("a draft is
  * waiting for you to approve"), and every draft still waiting goes with its buttons the moment they reply.
  */
+import { currentDetail } from '../engine/waiting-message';
 import { query, queryOne, runAsSystem } from '../db';
 import { config } from '../config';
 import { normaliseE164, type WhatsAppClient } from './whatsapp';
@@ -93,7 +94,7 @@ async function sendDraft(tenantId: string, matterId: string, eventId: string, u:
   if (!pr || state.decisions[eventId]?.status !== 'pending') return false;
   const m = await runAsSystem(() => queryOne<{ matter_ref: string | null; property_address: string | null }>(`select matter_ref, property_address from matter where id = $1 and tenant_id = $2`, [matterId, tenantId]));
   const { previewProposal } = await import('./preview');
-  const preview = await runAsSystem(() => previewProposal(tenantId, matterId, pr.action, (pr.detail ?? {}) as Record<string, unknown>)).catch(() => null);
+  const preview = await runAsSystem(() => previewProposal(tenantId, matterId, pr.action, currentDetail(state, new Date(), pr))).catch(() => null);
   const text = draftText({ caseLabel: caseLabelOf(m?.matter_ref ?? null, m?.property_address ?? null), preview: (preview ?? { kind: 'action', title: 'A draft to approve' }) as DraftPreview, link: taskLink(eventId) });
   const phone = normaliseE164(u.whatsapp_phone);
   try {

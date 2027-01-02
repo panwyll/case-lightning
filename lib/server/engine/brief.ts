@@ -20,7 +20,8 @@ import { caseHealth, type CaseHealth, type HealthBand } from './health';
 import { lifecycle, workstreams, nextActions, LIFECYCLE_LABEL, type Lifecycle, type WorkstreamStatus } from './graph';
 import { openIssues, askedWaits, pendingDecisions, type MatterState } from './types';
 import { profileOf } from './transactions';
-import { DEFAULT_SLA } from './sla';
+import { deedJob } from './deed-jobs';
+import { DEFAULT_SLA, waitingOnRole } from './sla';
 import { EW_CALENDAR, workingDaysBetween, type WorkingCalendar } from './working-days';
 
 /** Who we are waiting on, in words a client would recognise. Never a firm's name. */
@@ -31,6 +32,14 @@ const PARTY: Record<string, string> = {
   client: 'you',
   id_provider: 'our identity checking provider',
   hmlr: 'HM Land Registry',
+  managing_agent: 'the managing agent',
+  broker: 'your mortgage broker',
+};
+/** The same, for whose side this case is: our role name for the other side's solicitor is the seller's. */
+const partyOf = (s: MatterState, role: string): string => {
+  if (role !== 'seller_solicitor') return PARTY[role] ?? 'a third party';
+  const side = profileOf(s.transactionType).side, job = deedJob(s.deedJob);
+  return side === 'seller' ? "the buyer's solicitor" : side === 'owner' ? (job ? job.otherWord : "the other side's solicitor") : PARTY.seller_solicitor;
 };
 /** What we are waiting FOR, in the same register. */
 const SUBJECT: Record<string, string> = {
@@ -48,6 +57,17 @@ const SUBJECT: Record<string, string> = {
   redemption: 'a redemption statement',
   lender_consent: "your lender's consent",
   discharge: 'evidence that the old mortgage is discharged',
+  client_decision: 'your instructions',
+  'client_decision:exchange_authority': 'your authority to exchange',
+  completion_information: 'the completion information',
+  deposit: 'your deposit',
+  insurance: 'your buildings insurance schedule',
+  retention_release: 'release of the retention',
+  seller_discharge: "evidence that the seller's mortgage is discharged",
+  signed_documents: 'your signed documents',
+  tax_answers: 'your answers to our tax questions',
+  terms: 'your agreement to our terms of engagement',
+  transfer_deed: 'the signed transfer',
 };
 
 export interface BriefWait {
@@ -115,10 +135,10 @@ export function caseBrief(s: MatterState, now: Date = new Date(), cal: WorkingCa
     return {
       key: w.key,
       subject: w.subject,
-      what: SUBJECT[w.key] ?? w.key.replace(/_/g, ' '),
+      what: SUBJECT[`${w.key}:${w.subject}`] ?? SUBJECT[w.key] ?? w.key.replace(/_/g, ' '),
       detail: `${SUBJECT[w.key] ?? w.key.replace(/_/g, ' ')}${w.subject ? ` (${w.subject})` : ''}`,
-      who: PARTY[rule?.recipientRole ?? ''] ?? 'a third party',
-      role: rule?.recipientRole ?? 'third_party',
+      who: partyOf(s, waitingOnRole(s, w) ?? ''),
+      role: waitingOnRole(s, w) ?? 'third_party',
       sinceWorkingDays: age,
       sinceCalendarDays: calDays(w.openedAt, now),
       chasesSent: chases,
@@ -141,7 +161,7 @@ export function caseBrief(s: MatterState, now: Date = new Date(), cal: WorkingCa
     health: { band: health.band, headline: health.reasons[0]?.headline ?? null },
     workstreams: workstreams(s, now).map((w) => ({ id: w.id, label: w.label, status: w.status, detail: w.detail })),
     waiting,
-    away: activeAvailability(s, now).map((w) => ({ who: w.party === 'client' ? 'you' : w.party === 'seller_side' ? "the seller's side" : w.party === 'agent' ? 'the estate agent' : w.party === 'broker' ? 'your mortgage broker' : 'your lender', from: w.from, until: w.until })),
+    away: activeAvailability(s, now).map((w) => ({ who: w.party === 'client' ? 'you' : w.party === 'seller_side' ? (profileOf(s.transactionType).side === 'seller' ? "the buyer's side" : "the seller's side") : w.party === 'agent' ? 'the estate agent' : w.party === 'broker' ? 'your mortgage broker' : 'your lender', from: w.from, until: w.until })),
     context: openIssues(s).filter((i) => ISSUE_KIND_SPEC[i.kind]?.context).map((i) => ({ kind: i.kind, label: ISSUE_KIND_SPEC[i.kind]?.label ?? i.kind, title: i.title.replace(/\s*\[[a-z-]+:[^\]]*\]/g, '').trim() })),
     issues: openIssues(s).filter((i) => !ISSUE_KIND_SPEC[i.kind]?.context).map((i) => ({ id: i.id, kind: i.kind, label: ISSUE_KIND_SPEC[i.kind]?.label ?? i.kind, title: i.title, gate: i.gate, severity: i.severity, clientToldAt: i.clientToldAt ?? null })),
     decisionsPending: pendingDecisions(s).filter((d) => d.kind !== 'auto_clear').map((d) => ({ kind: d.kind, subject: d.subject })),

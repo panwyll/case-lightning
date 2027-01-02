@@ -36,6 +36,12 @@ An issue title is a noun phrase, never a sentence: "Gift withdrawn: Susan Bennet
 - Fraud warnings stay, in full.
 - No em dashes.
 
+- **No sentence has a hole in it.** A message with a date or a name missing ("is set for  and we…") is held (`messageProblem`) and becomes a task.
+- **A letter never says "today"** about something that may be approved tomorrow: "have been exchanged", "has completed".
+- **What comes next is read from the case** (`nextStepFor`): it never waits for something already done, never says the searches are ordered and received in one email, and never gives a target date that has passed.
+
 ## Labels and buttons
+
+- **A step says what is to be recorded**, never that it was done: Record Notice Of Claim Served, not Served Notice Of Claim.
 
 Title Case, one to four words, verb first for a button. No first person ("I have read it"), no explanation under a heading. A field is filled from the case or the document wherever either holds the answer.

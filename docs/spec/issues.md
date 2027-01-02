@@ -38,6 +38,9 @@ A typed problem (`issues.ts ISSUE_KIND_SPEC`) with what it stops, who owns the n
 
 - **Readings raise typed issues** (engine/findings.ts): the review decision says a title, lease, search or contract was read; each finding that changes what the file needs (a consent restriction, a creditor's charge, home rights, a covenant against works the seller did, a short lease, a doubling rent, an enforcement notice, a 5% deposit, compensation excluded) is an issue of its own kind with its gate, raised once per case (`issue.finding` holds the finding's code) however many times the document is read.
 
+- **The outcome comes first, then its own fields** (`lib/issue-form.ts`). An issue offers only outcomes its case can have (no price to reduce on a remortgage) and each asks for what that outcome is checked against. A point for a lender always offers the lender's answers: Confirmed, With Conditions, More Information Required, Declined.
+- **A report to the lender is written as a letter** (`lender-report.ts`), never from our own task title, and is brought up to date or withdrawn when the facts change.
+
 ## Adding a kind
 
 Spec entry (label, group, gate, stages, resolutions, responsible, window), `ISSUE_CHIP`, its next steps in `STEPS_BY_KIND` if the defaults do not fit, and — if a resolution needs a new field — `RESOLUTION_FIELDS`. The simulator resolves issues with each kind's first outcome and its required fields.

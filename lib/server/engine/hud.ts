@@ -8,7 +8,7 @@
  */
 import { requirements, workstreams, type WorkstreamStatus } from './graph';
 import { profileOf } from './transactions';
-import { DEFAULT_SLA } from './sla';
+import { waitingOnRole } from './sla';
 import { ISSUE_KIND_SPEC } from './issues';
 import { isResolved, openIssues, askedWaits, type MatterState, type Stage } from './types';
 
@@ -91,7 +91,7 @@ function stepsFor(s: MatterState, wsId: string, now: Date): HudStep[] {
     const w = waitFor(key, subject);
     if (!w) return null;
     const days = Math.max(0, Math.floor((now.getTime() - new Date(w.openedAt).getTime()) / 86_400_000));
-    return `waiting on ${WHO[DEFAULT_SLA[w.key]?.recipientRole ?? ''] ?? 'a third party'} · ${days}d${chased(w.chasesSentAt.length)}`;
+    return `waiting on ${WHO[waitingOnRole(s, w) ?? ''] ?? 'a third party'} · ${days}d${chased(w.chasesSentAt.length)}`;
   };
 
   // Items with their own life: each search, each enquiry, each source-of-funds query.

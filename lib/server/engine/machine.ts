@@ -16,6 +16,9 @@
  *     the matter is marked for manual handling;
  *   - every command is either automation (system/ai/external) or a human decision.
  */
+import { inSentence } from './lender-report';
+import { DEADLINE_NAME } from './deadline-names';
+import { currentDetail, overtaken } from './waiting-message';
 import { personName, thirdPartyOf } from './id-request';
 import { deedJob, jobEvent, type DeedJobId } from './deed-jobs';
 import { scenarioDetail, scenarioEvent, scenarioOf, scenarioProblem, mayBeLease, type ScenarioId } from './case-scenarios';
@@ -222,7 +225,7 @@ type CommandBody =
   | { type: 'specialist_report_received'; actor: Actor; documentId: string; facts: SurveyFacts; forIssueId?: string | null; extractor: string }
   | { type: 'client_decision_recorded'; actor: Actor; subject: ClientDecisionSubject; decision: string; party?: string | null; note?: string | null; evidenceDocumentId?: string | null; approvedEventId?: string | null; scope?: string[] | null }
   | { type: 'close_matter'; actor: Actor; reason?: string | null }
-  | { type: 'update_issue'; actor: Actor; issueId: string; status: 'open' | 'negotiating'; note?: string | null; gate?: IssueGate | null; party?: string | null; resolveBy?: string | null; dateLabel?: string | null; dateMet?: string | null; referredTo?: ReferTo | null }
+  | { type: 'update_issue'; actor: Actor; issueId: string; status: 'open' | 'negotiating'; note?: string | null; gate?: IssueGate | null; party?: string | null; resolveBy?: string | null; dateLabel?: string | null; dateMet?: string | null; lenderReply?: 'information' | 'declined' | null; referredTo?: ReferTo | null }
   | { type: 'resolve_issue'; actor: Actor; issueId: string; resolution: IssueResolution; note?: string | null; newPricePennies?: number | null; costPennies?: number | null; paidBy?: IssuePaidBy | null; details?: Record<string, string | number | boolean | null> | null; documentId?: string | null }
   // ── proof of funds (docs/proof-of-funds.md) ──
   | { type: 'request_proof_of_funds'; actor: Actor; requestId: string; channel: string; messageId?: string | null; to?: string | null; formUrl?: string | null; sendError?: string | null; followUpOf?: string | null; noteToClient?: string | null; queryIds?: string[] }
@@ -919,8 +922,8 @@ function automatic(state: MatterState, now: Date): NewEvent[] {
     let ev: NewEvent | null = null;
     if (s.abandoned) break;
     const side = profile(s).side;
-    // A first request (the contract pack, a redemption statement…) or a letter to a party rides the chase level but is not a chase: it is never 'stale'.
-    const staleChase = Object.values(s.proposals).find((p) => p.status === 'pending' && p.action === 'chase' && (p.detail as { kind?: string }).kind !== 'request' && (p.detail as { kind?: string }).kind !== 'party_message' && !s.waits.some((w) => w.closedAt === null && `${w.key}:${w.subject}` === p.dedupKey));
+    // A message waiting to be sent that the case has overtaken (what it asks for has come, what it says is no longer so): taken back.
+    const stale = Object.values(s.proposals).map((p) => ({ p, why: overtaken(s, now, p) })).find((x) => x.why);
     // Two pending proposals that would send the same thing (the same acknowledgement to the same party, the
     // same enquiry): the newer is taken back, so a person never sees, or approves, a duplicate.
     const pending = Object.values(s.proposals).filter((p) => p.status === 'pending').sort((a, b) => a.proposedAt.localeCompare(b.proposedAt));
@@ -929,18 +932,17 @@ function automatic(state: MatterState, now: Date): NewEvent[] {
     const duplicate = pending.find((p) => { const k = sameAs(p); if (!k) return false; if (seenKeys.has(k)) return true; seenKeys.add(k); return false; });
     const rot = s.reportOnTitle;
     // The offer that was withdrawn has been replaced: a new one is in and checked, so the issue it raised is answered.
-    const replacedOffer = (s.mortgage.status === 'cleared' || s.mortgage.status === 'reviewed') ? Object.values(s.issues).find((i) => i.kind === 'mortgage_at_risk' && (i.status === 'open' || i.status === 'negotiating') && i.title.startsWith('Mortgage offer withdrawn') && !i.title.includes('after exchange')) : undefined;
+    const replacedOffer = (s.mortgage.status === 'cleared' || s.mortgage.status === 'reviewed') ? Object.values(s.issues).find((i) => i.kind === 'mortgage_at_risk' && (i.status === 'open' || i.status === 'negotiating') && /^Mortgage offer (withdrawn|expired)/.test(i.title) && !i.title.includes('after exchange')) : undefined;
     if (replacedOffer) {
       ev = { type: 'issue_resolved', actor: SYSTEM, payload: { issueId: replacedOffer.id, resolution: 'lender_confirmed', note: 'A new mortgage offer is in and checked.', costPennies: null, paidBy: null } };
     } else if (rot.status === 'drafted' && rot.outOfDate && rot.draftId && rot.draftEventId) {
       // The report waiting for approval was written before this: it would go out missing it. Withdrawn, and written again
       // from the whole file (on its own once title, searches and enquiries are resolved), so nobody approves a stale report.
       ev = { type: 'report_on_title_rejected', actor: SYSTEM, payload: { draftId: rot.draftId, decisionEventId: rot.draftEventId, note: `Withdrawn by the engine: ${rot.outOfDate} after it was drafted, so it is drafted again from the whole file.` }, sourceDocumentId: rot.draftDocumentId };
-    } else if (duplicate && !staleChase) {
+    } else if (duplicate && !stale) {
       ev = { type: 'action_rejected', actor: SYSTEM, payload: { proposalEventId: duplicate.eventId, action: duplicate.action, detail: duplicate.detail, note: 'Withdrawn by the system: the same thing is already proposed.' } };
-    } else if (staleChase) {
-      // The thing we were going to chase for has arrived: the proposal is withdrawn, not left for a person to reject.
-      ev = { type: 'action_rejected', actor: SYSTEM, payload: { proposalEventId: staleChase.eventId, action: staleChase.action, detail: staleChase.detail, note: 'Withdrawn by the engine: what was being chased has arrived.' } };
+    } else if (stale) {
+      ev = { type: 'action_rejected', actor: SYSTEM, payload: { proposalEventId: stale.p.eventId, action: stale.p.action, detail: stale.p.detail, note: `Withdrawn by the engine: ${stale.why}` } };
     } else if (side === 'buyer' && s.enrolled && !s.contractPack.requestedAt && !s.title.documentId && !s.abandoned) {
       // A purchase asks the seller's solicitor for the draft contract pack at instruction, not after the client's checks: the clock on it starts the day we are instructed.
       ev = { type: 'contract_pack_requested', actor: SYSTEM, payload: { to: 'seller_solicitor' } };
@@ -1040,7 +1042,7 @@ export function decide(state: MatterState, cmd: Command, ctx: DecideContext): De
   // so automation, ingestion and scripts are not asked for a sheet they cannot fill.
   if (cmd.completion !== undefined) {
     try {
-      assertCompletion(cmd.type, cmd as unknown as Record<string, unknown>, state.shapes ?? [], state.hasLender);
+      assertCompletion(cmd.type, cmd as unknown as Record<string, unknown>, state.shapes ?? [], state.hasLender, state);
     } catch (err) {
       if (err instanceof CompletionError) reject(err.message, 400);
       throw err;
@@ -1385,7 +1387,7 @@ function decideCore(s: MatterState, cmd: Command, ctx: DecideContext): NewEvent[
       if (s.enquiries[enquiryId]) reject(`Enquiry ${enquiryId} already exists.`);
       // Addendum: correspondence with the other side is stamped internal/external so a
       // compliance review can find every crossing of an ethical wall from the log alone.
-      return [{ type: 'enquiry_raised', actor: cmd.actor, payload: { enquiryId, subject: cmd.subject.trim(), origin: cmd.origin ?? null, counterpartyType: s.counterpartyType } }];
+      return [{ type: 'enquiry_raised', actor: cmd.actor, payload: { enquiryId, subject: cmd.subject.trim(), origin: cmd.origin ?? null, counterpartyType: s.counterpartyType, ...enquiryTo(s, cmd.origin?.followUpOf ? 'enquiry' : null, cmd.origin?.followUpOf) } }];
     }
     case 'enquiry_reply_received': {
       requireEnrolled(s);
@@ -1460,7 +1462,8 @@ function decideCore(s: MatterState, cmd: Command, ctx: DecideContext): NewEvent[
       if (s.title.status === 'flagged') reject('A title decision is pending; resolve it before re-extracting.');
       // After the report went (property.md 9.3): the title is read again and a supplementary report follows, before exchange.
       // After exchange the contract binds: the new copy is not re-run through the report; what it shows is an issue for a person.
-      if (s.exchange.exchangedAt) return lateTitleInformation(s, cmd.documentId, `Title ${cmd.facts.titleNumber}`, cmd.facts.restrictions.length + cmd.facts.charges.length + cmd.facts.covenants.length);
+      // (sold in the room before any title was held: the first copy is read as the title, with nothing before it to be new against)
+      if (s.exchange.exchangedAt && s.title.documentId) return lateTitleInformation(s, cmd.documentId, `Title ${cmd.facts.titleNumber}`, cmd.facts.restrictions.length + cmd.facts.charges.length + cmd.facts.covenants.length);
       const extracted: NewEvent = { type: 'title_extracted', actor: SYSTEM, payload: { facts: cmd.facts, extractor: cmd.extractor }, sourceDocumentId: cmd.documentId, confidenceScore: cmd.facts.confidence };
       const txType = s.transactionType ?? 'freehold_purchase';
       const expectedTenure = profile(s).tenure;
@@ -1493,7 +1496,7 @@ function decideCore(s: MatterState, cmd: Command, ctx: DecideContext): NewEvent[
       if (!isLeasehold(s)) reject('A lease is read on a leasehold matter; this matter is freehold.');
       if (s.title.status === 'flagged') reject('A title decision is pending; resolve it before reading the lease.');
       // Read after the report went: before exchange a supplementary report follows (projection); after exchange it is an issue for a person.
-      if (s.exchange.exchangedAt) return lateTitleInformation(s, cmd.documentId, `Lease${cmd.facts.demise ? ` of ${cmd.facts.demise}` : ''}`, (cmd.facts.flags ?? []).length);
+      if (s.exchange.exchangedAt && s.title.leaseDocumentId) return lateTitleInformation(s, cmd.documentId, `Lease${cmd.facts.demise ? ` of ${cmd.facts.demise}` : ''}`, (cmd.facts.flags ?? []).length);
       const extracted: NewEvent = { type: 'lease_extracted', actor: SYSTEM, payload: { facts: cmd.facts, extractor: cmd.extractor }, sourceDocumentId: cmd.documentId, confidenceScore: cmd.facts.confidence ?? null };
       // The lease's flags are title flags: one decision, one sub-flow, the official copy and the lease side by side.
       const verdict = evaluateLease(cmd.facts, s.lenderRequirements?.minUnexpiredYears ?? null);
@@ -1654,7 +1657,7 @@ function decideCore(s: MatterState, cmd: Command, ctx: DecideContext): NewEvent[
       if (cmd.result === 'hammer') {
         const by = cmd.completionDate?.trim() || addWorkingDays(new Date(`${cmd.on}T12:00:00Z`), 20, EW_CALENDAR).toISOString().slice(0, 10);
         if (cmd.depositPennies) out.push({ type: 'deposit_received', actor: cmd.actor, payload: { amountPennies: cmd.depositPennies, contractDepositPennies: cmd.depositPennies } });
-        out.push({ type: 'contracts_exchanged', actor: cmd.actor, payload: { completionDate: by, exchangedAt: `${cmd.on}T12:00:00.000Z`, formula: null, spokeWith: null, depositRoute: null, atHammer: true } });
+        out.push({ type: 'contracts_exchanged', actor: cmd.actor, payload: { completionDate: by, exchangedAt: [`${cmd.on}T12:00:00.000Z`, ctx.now.toISOString()].sort()[0], formula: null, spokeWith: null, depositRoute: null, atHammer: true } });
         if (buying) out.push(issueWith(s, issueIds(s, out)(), 'auction_conditions', `Bound at the hammer: complete by ${prettyDate(by)}`, `Contracts were made on ${prettyDate(cmd.on)}. Insure the building today: it is at the client's risk. Put the certificate, the searches after exchange and the money on this timetable; late completion costs interest and, after a notice to complete, the deposit.`, 'none', 'warning', null, 'auction_won'));
       } else if (cmd.result === 'not_sold') {
         out.push(issueWith(s, issueIds(s, out)(), 'transaction_at_risk', buying ? 'The client did not buy the lot' : 'The lot did not sell', buying ? 'Close the case and account for any money held, or keep it open if the client will make an offer after the auction.' : 'Take the client\'s instructions: accept an offer after the auction, enter it again, or stop.', 'exchange', 'warning', null, 'auction_not_sold'));
@@ -1883,7 +1886,7 @@ function decideCore(s: MatterState, cmd: Command, ctx: DecideContext): NewEvent[
         /certificate of compliance|restriction|consent/i.test(consents) && ['After completion: certificate of compliance', 'The register carries a restriction: get the certificate of compliance (or the consent) from the landlord or management company and send it with the AP1, or HM Land Registry will requisition it.'],
       ].filter((x): x is [string, string] => !!x) : [];
       if (isLeasehold(s) && parts.length) {
-        for (const [title, detail] of parts) if (!openOf(s, 'missing_consent', title)) completed.push(issueWith(s, issueIds(s, completed)(), 'missing_consent', title, `${detail} (The management pack: "${consents!.slice(0, 200)}".)`, 'none', 'warning'));
+        for (const [title, detail] of parts) if (!openOf(s, 'missing_consent', title)) completed.push(issueWith(s, issueIds(s, completed)(), 'missing_consent', title, `${detail} (The management pack: "${consents!.slice(0, 200)}".)`, 'none', 'warning', null, LANDLORD_PAPERS[title]));
       } else if (isLeasehold(s) && consents && !Object.values(s.issues).some((i) => i.kind === 'missing_consent' && i.title.startsWith('After completion:'))) {
         completed.push({ type: 'issue_raised', actor: SYSTEM, payload: { issueId: nextIssueId(s), kind: 'missing_consent', title: `After completion: ${consents}`, detail: 'The management pack says the landlord or management company requires this on assignment. A deed of covenant or share transfer is signed at or after completion; a certificate of compliance is needed with the AP1 where the register carries a restriction, or HM Land Registry will raise a requisition. Pay the fee quoted in the pack.', gate: 'none', stage: 'completed', sourceDocumentId: s.managementPack.documentId, origin: null, party: null, severity: 'warning', causedBy: null } });
       }
@@ -1986,6 +1989,8 @@ function decideCore(s: MatterState, cmd: Command, ctx: DecideContext): NewEvent[
     }
     case 'payment_authorised': {
       moneyMayMove(s, ctx.now, 'No payment');
+      // The price, the tax and our costs are all in before the price goes out: after completion nobody can be made to send the rest.
+      if (cmd.purpose === 'completion_monies' && profile(s).side === 'buyer') { const less = position(s).shortfallPennies; if (less > 0) reject(`The money is ${pounds(less)} short of what completion needs. Request it from the client first.`); }
       if (cmd.purpose === 'completion_monies' && moneyOf(s).uncleared.length) reject("The completion money cannot go out while some of what came in has not cleared: confirm it has cleared first.");
       requireEnrolled(s);
       requireStageAtLeast(s, 'pre_exchange', 'Authorising a payment');
@@ -2251,11 +2256,11 @@ function decideCore(s: MatterState, cmd: Command, ctx: DecideContext): NewEvent[
       if (s.mortgage.status === 'awaiting' || s.mortgage.status === 'not_required') reject('No mortgage offer is on file.');
       // After exchange the client is still bound to complete: the offer going is an emergency on the money, not a reset (exchange.md 6.6).
       if (s.exchange.exchangedAt) {
-        const raised = issue(s, issueIds(s)(), 'mortgage_at_risk', `Mortgage offer withdrawn after exchange${cmd.reason ? `: ${cmd.reason}` : ''}`, `The client is bound to complete on ${s.exchange.completionDate ?? 'the contract date'} with or without the advance. Today: find out why the lender withdrew and whether it can be reinstated; look for replacement funding (another lender, bridging, family money, each with its own source-of-funds check); tell the client in writing that if they cannot complete the seller may serve notice and keep the deposit; keep the seller's solicitor informed if the date is at risk.`, 'completion');
+        const raised = issue(s, issueIds(s)(), 'mortgage_at_risk', offerGone(cmd.reason, ' after exchange'), `The client is bound to complete on ${s.exchange.completionDate ?? 'the contract date'} with or without the advance. Today: find out why the lender withdrew and whether it can be reinstated; look for replacement funding (another lender, bridging, family money, each with its own source-of-funds check); tell the client in writing that if they cannot complete the seller may serve notice and keep the deposit; keep the seller's solicitor informed if the date is at risk.`, 'completion');
         return [{ ...raised, payload: { ...(raised.payload as object), severity: 'critical' } } as NewEvent];
       }
       // Before exchange: the case waits for a new offer, and the issue carries the work (ask the lender or broker, ask the client, record the outcome).
-      const atRisk = openOf(s, 'mortgage_at_risk', 'Mortgage offer withdrawn') ? [] : [issue(s, issueIds(s)(), 'mortgage_at_risk', `Mortgage offer withdrawn${cmd.reason ? `: ${cmd.reason}` : ''}`, 'The lender has withdrawn the offer. Find out why and whether it can be reinstated, or a new lender found; do not exchange until a new offer is in and checked.', 'exchange')];
+      const atRisk = (openOf(s, 'mortgage_at_risk', 'Mortgage offer withdrawn') || openOf(s, 'mortgage_at_risk', 'Mortgage offer expired')) ? [] : [issue(s, issueIds(s)(), 'mortgage_at_risk', offerGone(cmd.reason), /^Offer expired/.test(cmd.reason ?? '') ? 'Ask the lender or broker to extend the offer or issue a new one. Do not exchange until it is in and checked.' : 'The lender has withdrawn the offer. Find out why and whether it can be reinstated, or a new lender found; do not exchange until a new offer is in and checked.', 'exchange')];
       return [{ type: 'mortgage_offer_withdrawn', actor: cmd.actor, payload: { reason: cmd.reason, lender: cmd.lender ?? s.mortgage.facts?.lender ?? null } }, ...atRisk];
     }
     case 'withdraw_enquiry': {
@@ -2304,7 +2309,7 @@ function decideCore(s: MatterState, cmd: Command, ctx: DecideContext): NewEvent[
         kind: 'escalation',
         summary: cmd.summary,
         sourceDocumentId: cmd.sourceDocumentId,
-        citations: [{ documentId: cmd.sourceDocumentId, label: `Deadline: ${cmd.kind.replace(/_/g, ' ')}, ${dayDate(cmd.dueDate)}` }],
+        citations: [{ documentId: cmd.sourceDocumentId, label: `Deadline: ${DEADLINE_NAME[cmd.kind] ?? 'Deadline'}, ${dayDate(cmd.dueDate)}` }],
         options: OPTIONS_FOR.escalation,
         summarisedBy: 'template',
       };
@@ -2471,10 +2476,11 @@ function decideCore(s: MatterState, cmd: Command, ctx: DecideContext): NewEvent[
       if (dateMet && !i.dates?.some((d) => d.label === dateMet && !d.met)) reject('That date is not on this issue.', 400);
       const referredTo = cmd.referredTo && cmd.referredTo !== i.referredTo ? cmd.referredTo : null;
       if (referredTo && !cmd.note?.trim()) reject('Say what they need to decide.', 400);
+      if (cmd.lenderReply && !cmd.note?.trim()) reject(cmd.lenderReply === 'declined' ? 'Record the reason the lender gave.' : 'Record what the lender asked for.', 400);
       if (cmd.status === i.status && !gate && party === undefined && !resolveBy && !dateMet && !referredTo && !cmd.note?.trim()) reject('Nothing to update: give a note, a new status, a new gate, a date or the party.', 400);
       if (gate && i.title.startsWith(SANCTIONS_PREFIX) && i.kind === 'aml_kyc_problem') reject('A sanctions match is a hard stop: it is cleared by resolving it with the evidence, never by changing what it holds.', 400);
       if (gate === 'none' && !cmd.note?.trim()) reject('Releasing an issue\'s hold on the matter needs a note saying why (the client accepts the risk, the lender is content…).', 400);
-      return [{ type: 'issue_updated', actor: cmd.actor, payload: { issueId: i.id, status: cmd.status, note: cmd.note?.trim() || null, gate, ...(party !== undefined ? { party } : {}), ...(resolveBy ? { resolveBy, ...(label ? { dateLabel: label } : {}) } : {}), ...(dateMet ? { dateMet } : {}), ...(referredTo ? { referredTo } : {}) } }];
+      return [{ type: 'issue_updated', actor: cmd.actor, payload: { issueId: i.id, status: cmd.status, note: cmd.note?.trim() || null, gate, ...(party !== undefined ? { party } : {}), ...(resolveBy ? { resolveBy, ...(label ? { dateLabel: label } : {}) } : {}), ...(dateMet ? { dateMet } : {}), ...(cmd.lenderReply ? { lenderReply: cmd.lenderReply } : {}), ...(referredTo ? { referredTo } : {}) } }];
     }
     case 'resolve_issue': {
       requireEnrolled(s);
@@ -2521,8 +2527,12 @@ function decideCore(s: MatterState, cmd: Command, ctx: DecideContext): NewEvent[
       if (cmd.resolution === 'buyer_covers_shortfall' && profile(s).side === 'buyer' && s.requireProofOfFunds && !openOf(s, 'source_of_funds', 'Extra money from the client')) {
         out.push(issue(s, issueIds(s, out)(), 'source_of_funds', 'Extra money from the client: where it comes from, with proof', `${i.title}: the client is making up the difference with money of their own. It is new money, so it needs its own proof of funds (where it comes from, the evidence), and the lender is told the deposit changed.`, s.exchange.exchangedAt ? 'completion' : 'exchange'));
       }
+      // Each condition the lender made is its own piece of work, and holds what the report held.
+      if (cmd.resolution === 'lender_conditions') {
+        for (const c of String(details.conditions ?? '').split(/\n+/).map((x) => x.replace(/^[\s•*\-\d.)]+/, '').trim()).filter(Boolean)) out.push(issue(s, issueIds(s, out)(), 'mortgage_condition_outstanding', `Lender condition: ${c.slice(0, 160)}`, `Made in the lender's reply to: ${i.title}.${c.length > 160 ? ` In full: ${c}` : ''}`, s.exchange.exchangedAt ? 'completion' : i.gate === 'none' ? 'exchange' : i.gate));
+      }
       if (REOPENS_OFFER.has(cmd.resolution) && s.hasLender && !s.exchange.exchangedAt && s.mortgage.status !== 'awaiting' && s.mortgage.status !== 'not_required') {
-        out.push({ type: 'mortgage_offer_withdrawn', actor: cmd.actor, payload: { reason: `${spec.label} resolved by a new lender / fresh valuation: the current offer no longer applies`, lender: s.mortgage.facts?.lender ?? null } });
+        out.push({ type: 'mortgage_offer_withdrawn', actor: cmd.actor, payload: { reason: `${spec.label} resolved by ${cmd.resolution === 'revised_offer' ? 'a revised offer, which is awaited' : 'a new lender or fresh valuation'}: the current offer no longer applies`, lender: s.mortgage.facts?.lender ?? null } });
       }
       // The document is agreed but the law's own clock still runs (the last day to complete a claimed lease): it stays on the list.
       const running = (i.dates ?? []).filter((d) => !d.met && d.on >= ctx.now.toISOString().slice(0, 10) && (i.event?.startsWith('job:') || OUTLIVES.test(d.label)));
@@ -2568,7 +2578,7 @@ function decideCore(s: MatterState, cmd: Command, ctx: DecideContext): NewEvent[
       if (!cmd.reason?.trim()) reject('Say why the price changed.', 400);
       const out: NewEvent[] = [{ type: 'price_changed', actor: cmd.actor, payload: { fromPennies: s.purchasePricePennies, toPennies: cmd.toPennies, reason: cmd.reason.trim(), issueId: null } }];
       // The first recorded price is the agreed price, not a change; a change on a lender-funded purchase must be reported to the lender.
-      if (s.hasLender && s.purchasePricePennies !== null) out.push(lenderApprovalIssue(s, `price:${s.lastSeq + 1}:lender`, `Report to lender: price changed to £${(cmd.toPennies / 100).toLocaleString('en-GB')} (${cmd.reason.trim()})`, null, null));
+      if (s.hasLender && s.purchasePricePennies !== null) { const t = `Report to lender: price changed to £${(cmd.toPennies / 100).toLocaleString('en-GB')} (${cmd.reason.trim()})`; out.push(...restateToLender(s, 'price', `price:${s.lastSeq + 1}:lender`, t, t, null)); }
       const short = pofShortfallIssue(s, cmd.toPennies);
       if (short) out.push(short);
       out.push(...lapseExchangeAuthority(s, `the price changed to £${(cmd.toPennies / 100).toLocaleString('en-GB')}`));
@@ -2581,7 +2591,7 @@ function decideCore(s: MatterState, cmd: Command, ctx: DecideContext): NewEvent[
         const basis = { ...(s.sdltBasis ?? { firstTimeBuyer: false, additionalProperty: false, nonUkResident: false }), company: s.shapes?.includes('company_buyer') ?? false };
         const before = computeSdlt(chargeableConsideration(s) ?? s.purchasePricePennies, basis).totalPennies;
         const after = computeSdlt(chargeableConsideration({ ...s, purchasePricePennies: cmd.toPennies } as MatterState) ?? cmd.toPennies, basis).totalPennies;
-        if (before !== after) out.push(issue(s, issueIds(s, out)(), 'sdlt_basis', `${TAX_CHANGED}: estimate ${pounds(before)} → ${pounds(after)} at the new price`, `Tell the client the new ${s.sdltBasis?.wales ? 'Land Transaction Tax' : 'Stamp Duty'} figure with the new price, and update the statement.`, 'exchange'));
+        if (before !== after) out.push(issue(s, issueIds(s, out)(), 'sdlt_basis', `${TAX_CHANGED}: estimate now ${gbp(after)} at the new price, previously ${gbp(before)}`, `Tell the client the new ${s.sdltBasis?.wales ? 'Land Transaction Tax' : 'Stamp Duty'} figure with the new price, and update the statement.`, 'exchange'));
       }
       return out;
     }
@@ -2888,7 +2898,9 @@ function decideCore(s: MatterState, cmd: Command, ctx: DecideContext): NewEvent[
         return [{ type: 'mortgage_offer_withdrawn', actor: cmd.actor, payload: { reason: cmd.reason.trim(), lender: s.mortgage.facts?.lender ?? null } }, { type: 'step_reopened', actor: cmd.actor, payload: { step: cmd.step, reason: cmd.reason.trim() } }];
       }
       if (['contract_approved', 'deposit', 'contract_pack', 'property_forms'].includes(cmd.step) && s.exchange.exchangedAt) reject('Contracts are exchanged: that step cannot be reopened now.');
-      return [{ type: 'step_reopened', actor: cmd.actor, payload: { step: cmd.step, reason: cmd.reason.trim() } }];
+      // The gift in the funds just set aside is not reported on figures nobody has approved; one already reported is put right when they are.
+      const unsent = cmd.step === 'proof_of_funds' ? Object.values(s.issues).filter((i) => /^pof:.*:gift:lender/.test(i.id) && (i.status === 'open' || i.status === 'negotiating') && !lenderTold(s, i.id)).map((i) => ({ type: 'issue_withdrawn', actor: SYSTEM, payload: { issueId: i.id, reason: 'The source of funds is being looked at again.' } }) as NewEvent) : [];
+      return [{ type: 'step_reopened', actor: cmd.actor, payload: { step: cmd.step, reason: cmd.reason.trim() } }, ...unsent];
     }
     case 'unlink_related_matter': {
       requireEnrolled(s);
@@ -3014,7 +3026,7 @@ function decideCore(s: MatterState, cmd: Command, ctx: DecideContext): NewEvent[
       if (s.sdltBasis && price) {
         const before = computeSdlt(price, { ...s.sdltBasis, company: s.shapes?.includes('company_buyer') ?? false });
         const after = computeSdlt(chargeableConsideration({ ...s, sdltFacts: facts } as MatterState) ?? price, d.basis);
-        if (before.totalPennies !== after.totalPennies) out.push(issue(s, nextId(), 'sdlt_basis', `${TAX_CHANGED}: estimate ${pounds(before.totalPennies)} → ${pounds(after.totalPennies)}`, `${d.reasons.join(' ')} Update the completion statement and tell the client: the money they need has changed.`, 'none'));
+        if (before.totalPennies !== after.totalPennies) out.push(issue(s, nextId(), 'sdlt_basis', `${TAX_CHANGED}: estimate now ${gbp(after.totalPennies)}, previously ${gbp(before.totalPennies)}`, `${d.reasons.join(' ')} Update the completion statement and tell the client: the money they need has changed.`, 'none'));
       }
       for (const c of d.contradictions) {
         // "Tax answers contradict the case: a Help to Buy ISA bonus is for first-time buyers only, …" (a title: no full stop, no capital after the colon).
@@ -3088,7 +3100,7 @@ function decideCore(s: MatterState, cmd: Command, ctx: DecideContext): NewEvent[
       if (cmd.event === 'separate_lender_solicitor' && (profile(s).side !== 'buyer' || !s.hasLender)) reject('Only a purchase with a lender has a lender to represent.');
       if (s.completion.confirmedAt) reject('The matter has completed.');
       const side = profile(s).side;
-      const d = cmd.detail.trim();
+      const d = cmd.detail.trim().replace(/[.\s]+$/, ''); // the sentences below end it
       const out: NewEvent[] = [{ type: 'deal_event_recorded', actor: cmd.actor, payload: { event: cmd.event, detail: d, until: cmd.until ?? null, amountPennies: cmd.amountPennies ?? null } }];
       const nextId = issueIds(s);
       const tag = (side === 'seller' && EVENTS_WITH_STEPS.includes(`${cmd.event}_sale`) ? `${cmd.event}_sale` : cmd.event) as string;
@@ -3099,10 +3111,10 @@ function decideCore(s: MatterState, cmd: Command, ctx: DecideContext): NewEvent[
           else raise('transaction_at_risk', 'Contract race: competing buyer', `${d}. The first buyer to deliver a signed contract and the deposit wins. Tell the client in writing that their costs may be wasted, and take their instructions to proceed (and how fast).`, 'exchange', 'critical');
           break;
         case 'lockout':
-          raise('chain_dependency', `Lock-out agreement${cmd.until ? ` until ${cmd.until}` : ''}`, `${d}. ${cmd.until ? `Exchange must happen by ${cmd.until} or the seller is free to deal with others.` : 'It has no end date, so it is probably unenforceable: get a definite period agreed.'}${cmd.amountPennies ? ` Consideration paid: ${pounds(cmd.amountPennies)}.` : ''}`, 'none', 'warning', cmd.until ?? null);
+          raise('chain_dependency', `Lock-out agreement${cmd.until ? ` until ${prettyDate(cmd.until)}` : ''}`, `${d}. ${cmd.until ? `Exchange must happen by ${prettyDate(cmd.until)} or the seller is free to deal with others.` : 'It has no end date, so it is probably unenforceable: get a definite period agreed.'}${cmd.amountPennies ? ` Consideration paid: ${pounds(cmd.amountPennies)}.` : ''}`, 'none', 'warning', cmd.until ?? null);
           break;
         case 'reservation':
-          raise('chain_dependency', `New-build reservation${cmd.until ? `: exchange by ${cmd.until}` : ''}`, `${d}. ${cmd.until ? `The developer's deadline to exchange is ${cmd.until}; miss it and the plot can be released and the fee may be lost.` : 'Get the developer\'s exchange deadline.'} Check the refund terms.${cmd.amountPennies ? ` The fee (${pounds(cmd.amountPennies)}) is credited against the deposit on the completion statement.` : ''}`, 'none', 'warning', cmd.until ?? null);
+          raise('chain_dependency', `New-build reservation${cmd.until ? `: exchange by ${prettyDate(cmd.until)}` : ''}`, `${d}. ${cmd.until ? `The developer's deadline to exchange is ${prettyDate(cmd.until)}; miss it and the plot can be released and the fee may be lost.` : 'Get the developer\'s exchange deadline.'} Check the refund terms.${cmd.amountPennies ? ` The fee (${pounds(cmd.amountPennies)}) is credited against the deposit on the completion statement.` : ''}`, 'none', 'warning', cmd.until ?? null);
           break;
         case 'renegotiated':
           raise('contract_term', `Renegotiated before exchange: ${d.slice(0, 70)}`, `${d}. Put it in the contract as an amendment, not a side letter; approve the contract again and take the client's authority again.${s.hasLender ? ' Tell the lender of any retention or allowance.' : ''}`, 'exchange', 'warning');
@@ -3116,11 +3128,12 @@ function decideCore(s: MatterState, cmd: Command, ctx: DecideContext): NewEvent[
           break;
         case 'buy_out':
           // Separating owners: the sale is replaced by one buying the other out (parties.md 2.11).
-          raise('client_change', 'Sale replaced by buy-out between owners', `${d}. Tell the buyer's solicitor and the agent the sale is withdrawn; abandon this case with the reason, and open a transfer of equity for the owner staying (with the court order, if there is one: the Court Order Transfer shape). The money on account and the searches can move across; the staying owner's lender (or a new one) must agree to them taking the mortgage alone.`, 'exchange', 'critical');
+          raise('client_change', 'Sale replaced by buy-out between owners', `${d}. Tell the buyer's solicitor and the agent the sale is withdrawn; abandon this case with the reason, and open a transfer of equity for the owner staying (with the court order, if there is one). The money on account and the searches can move across; the staying owner's lender (or a new one) must agree to them taking the mortgage alone.`, 'exchange', 'critical');
           break;
         case 'incentive':
           // Cashback, a deposit contribution, paid fees or extras from the seller or developer (money.md 5.15).
-          raise('lender_approval', `Seller incentive: ${d.slice(0, 70)}`, `${d}. Tell the lender on the UK Finance disclosure of incentives form (a new build) or in writing: it lends on the price net of incentives, and may reduce the advance. Put it in the contract; show it on the statement. Stamp Duty stays on the full contract price (a cashback paid by the seller may reduce it; an incentive paid to a third party does not).${cmd.amountPennies ? ` Value: £${(cmd.amountPennies / 100).toLocaleString('en-GB')}.` : ''}`, 'exchange', 'warning');
+          // Without a lender there is nobody to report it to: it is a term for the contract.
+          raise(s.hasLender ? 'lender_approval' : 'contract_term', `Seller incentive: ${d.slice(0, 70)}`, `${d}. ${s.hasLender ? 'Tell the lender on the UK Finance disclosure of incentives form (a new build) or in writing: it lends on the price net of incentives, and may reduce the advance. ' : ''}Put it in the contract; show it on the statement. Stamp Duty stays on the full contract price (a cashback paid by the seller may reduce it; an incentive paid to a third party does not).${cmd.amountPennies ? ` Value: £${(cmd.amountPennies / 100).toLocaleString('en-GB')}.` : ''}`, 'exchange', 'warning');
           break;
         case 'deposit_direct':
           // A deposit (or a reservation fee) paid to the seller or the agent, not through us (money.md 8.6).
@@ -3321,7 +3334,9 @@ function decideCore(s: MatterState, cmd: Command, ctx: DecideContext): NewEvent[
       const nextId = issueIds(s);
       const note = cmd.note?.trim();
       const found = partyEventConsequences(s, { event: cmd.event, party: cmd.party.trim(), hasAttorney: cmd.hasAttorney ?? null }, profile(s).side);
-      return [ev, ...found.map((c) => { const e = issue(s, nextId(), c.kind, c.title, note ? `${c.detail} (${note})` : c.detail, c.gate); return { ...e, payload: { ...(e.payload as object), severity: c.severity, ...(c.event ? { event: c.event } : {}) } } as NewEvent; })];
+      // The gift the lender was told of (or was about to be) has gone.
+      const told = cmd.event === 'gift_withdrawn' && s.hasLender && !s.completion.confirmedAt ? restateToLender(s, 'gift', `gift_withdrawn:${s.lastSeq + 1}:lender`, null, `Report to lender: gift withdrawn by ${cmd.party.trim()}`, null) : [];
+      return [ev, ...told, ...found.map((c) => { const e = issue(s, nextId(), c.kind, c.title, note ? `${c.detail} (${note})` : c.detail, c.gate); return { ...e, payload: { ...(e.payload as object), severity: c.severity, ...(c.event ? { event: c.event } : {}) } } as NewEvent; })];
     }
     case 'record_completion_event': {
       requireEnrolled(s);
@@ -3834,7 +3849,11 @@ function taxRefundNotice(s: MatterState, completedAt: string | null, now: Date, 
 }
 /** Names what happened, so the issue offers the steps written for it. */
 const withEvent = (event: string, e: NewEvent): NewEvent => ({ ...e, payload: { ...(e.payload as object), event } }) as NewEvent;
+/** What the landlord or management company needs after completion: each its own steps (issues.ts). */
+const LANDLORD_PAPERS: Record<string, string> = { 'After completion: deed of covenant': 'landlord_deed', 'After completion: management company share': 'landlord_share', 'After completion: certificate of compliance': 'landlord_certificate' };
 const openOf = (s: MatterState, kind: IssueKind, prefix: string) => Object.values(s.issues).some((i) => i.kind === kind && i.title.startsWith(prefix) && (i.status === 'open' || i.status === 'negotiating'));
+/** An offer that ran out was not withdrawn: each said as what it is. */
+const offerGone = (reason: string | null | undefined, when = ''): string => (/^Offer expired/.test(reason ?? '') ? `Mortgage offer expired${when}${reason!.replace(/^Offer expired/, '')}` : `Mortgage offer withdrawn${when}${reason ? `: ${reason}` : ''}`);
 /** An issue with its own severity and resolve-by date. */
 const issueWith = (s: MatterState, id: string, kind: IssueKind, title: string, detail: string, gate: IssueGate, severity: IssueSeverity, resolveBy?: string | null, event?: string | null): NewEvent => { const r = issue(s, id, kind, title, detail, gate); return { ...r, payload: { ...(r.payload as object), severity, ...(resolveBy ? { resolveBy } : {}), ...(event ? { event } : {}) } } as NewEvent; };
 /** A title or lease read after exchange: the contract binds, so it is not re-run through the report; a person looks at what is new. */
@@ -3893,7 +3912,7 @@ function afterRegistration(s: MatterState): string[] {
   return left.length ? left : ['matter complete'];
 }
 /** How long the file is kept (a purchase 15 years; a sale, or a case that never completed, 6), and the CDD records (5 years from completion, MLR reg 40). */
-function retentionDates(s: MatterState, now: Date): { destroyAfter: string; cddUntil: string } {
+export function retentionDates(s: MatterState, now: Date): { destroyAfter: string; cddUntil: string } {
   const years = (from: Date, n: number) => new Date(Date.UTC(from.getUTCFullYear() + n, from.getUTCMonth(), from.getUTCDate())).toISOString().slice(0, 10);
   const completed = s.completion.confirmedAt ? new Date(s.completion.confirmedAt) : now;
   return { destroyAfter: years(now, profile(s).side === 'seller' || !s.completion.confirmedAt ? 6 : 15), cddUntil: years(completed, 5) };
@@ -3901,6 +3920,8 @@ function retentionDates(s: MatterState, now: Date): { destroyAfter: string; cddU
 
 // ── People events (people.ts) ──
 /** Money, exchange and completion wait on an uncleared sanctions match or a pending consent request; the reason given is neutral (no tipping off). */
+/** Nothing is exchanged or paid while this holds: the step is not offered until it clears. */
+export const moneyHeld = (s: MatterState, now: Date): boolean => sanctionsHold(s) || amlHoldActive(s, now);
 function moneyMayMove(s: MatterState, now: Date, what: string): void {
   if (sanctionsHold(s)) reject(`${what}: a sanctions match is not cleared.`, 423);
   if (amlHoldActive(s, now)) reject(`${what} for now: the matter is on hold. Speak to the MLRO.`, 423);
@@ -3938,7 +3959,6 @@ function findingEvents(s: MatterState, found: Finding[], documentId: string | nu
 }
 
 /** A title inside a sentence: its capital goes, an acronym's stays ("Planning enforcement (CON29)" → "planning enforcement (CON29)"). */
-const inSentence = (t: string): string => (/^[A-Z]{2}|^(?:I|HM|UK|Help to Buy|Lifetime ISA|Right to Buy)\b/.test(t) ? t : t.charAt(0).toLowerCase() + t.slice(1));
 
 // ── Money reconciled (engine/money.ts) ──
 const SHORT_PREFIX = 'Completion money short';
@@ -3980,6 +4000,9 @@ function fundingEvents(s: MatterState, actor: Actor, hasLender: boolean, reason:
   const funded: NewEvent[] = [{ type: 'funding_changed', actor, payload: { hasLender, reason } }];
   // The funds were evidenced for the old plan: a mortgage dropped means the whole price from the clients' own money; one added means the lender must know where the deposit comes from.
   if (s.proofOfFunds.status !== 'not_started' && !openOf(s, 'source_of_funds', 'Funds: re-evidence')) funded.push(issue(s, nextIssueId(s), 'source_of_funds', `Funds: re-evidence for ${hasLender ? 'a mortgage purchase' : 'a cash purchase'}`, hasLender ? 'The purchase now has a mortgage: the deposit and costs are still the clients\' own money to evidence, and the lender will ask where the deposit comes from.' : 'The purchase is now cash: the whole price, SDLT and costs come from the clients\' own money. Evidence the new total with a further proof-of-funds round.', 'exchange'));
+  if (!hasLender) funded.push(...lenderStoodDown(s, 'The purchase no longer has a mortgage.'));
+  // A mortgage added after the funds were signed off: its lender has not heard of the gift.
+  else if (s.proofOfFunds.status === 'reviewed' && s.proofOfFunds.resolution === 'approve') { const gift = giftReport(s); if (gift) funded.push(...restateToLender(s, 'gift', `pof:${s.proofOfFunds.facts!.requestId}:gift:lender`, gift.title, gift.title, null)); }
   funded.push(...lapseExchangeAuthority(s, hasLender ? 'the purchase is now funded by a mortgage' : 'the purchase is now a cash purchase'));
   // Who must hear of it: the lender (stood down, or its details to get) and the other side, whose timing may move.
   if (!openOf(s, 'other', hasLender ? 'Now with a mortgage' : 'Now a cash purchase')) funded.push(issueWith(s, issueIds(s, funded)(), 'other', hasLender ? 'Now with a mortgage: the lender and the other side' : 'Now a cash purchase: the lender and the other side', hasLender ? `The client now buys with a mortgage (${reason}). Get the lender and broker, tell the other side, and expect the offer before exchange: the mortgage step is back on the case and is chased.` : `The client now buys without the mortgage (${reason}). Tell the lender to close its instructions and tell the other side; the whole price is now the clients' own money.`, 'none', 'info', null, hasLender ? 'funding_to_mortgage' : 'funding_to_cash'));
@@ -4043,6 +4066,36 @@ function lenderApprovalIssue(s: MatterState, issueId: string, title: string, sou
   };
 }
 
+/** Whether the lender has been told: its letter was sent (by a person, or on its own), not merely drafted. */
+export const lenderTold = (s: MatterState, issueId: string): boolean => !!s.issues[issueId]?.writtenTo?.lender;
+/**
+ * What the lender was told about one thing (the gift, the price), put right when that thing changes. A letter that has not
+ * gone is taken back with its issue; one that has gone is corrected by a new one, which replaces it on the case.
+ * `title` is what is true now (null: nothing to report); `corrected` is the letter's title when the lender has heard otherwise.
+ */
+function restateToLender(s: MatterState, about: 'gift' | 'price', key: string, title: string | null, corrected: string, sourceDocumentId: string | null): NewEvent[] {
+  const mine = Object.values(s.issues).filter((i) => i.kind === 'lender_approval' && (i.event === `report:${about}` || (about === 'gift' ? /^pof:.*:gift:lender/.test(i.id) : /^price:.*:lender/.test(i.id))));
+  const live = mine.filter((i) => i.status === 'open' || i.status === 'negotiating');
+  const heard = mine.filter((i) => lenderTold(s, i.id) || i.status === 'resolved').sort((a, b) => a.raisedAt.localeCompare(b.raisedAt)).at(-1) ?? null;
+  const same = live.find((i) => i.title === title);
+  // Nothing the lender has heard, and nothing now: nothing to put right.
+  const say = heard ? (heard.title === title || heard.title === corrected ? null : corrected) : title;
+  const keep = say === null && heard ? heard.id : same && !heard ? same.id : null;
+  const out: NewEvent[] = live.filter((i) => i.id !== keep).map((i) => ({ type: 'issue_withdrawn', actor: SYSTEM, payload: { issueId: i.id, reason: say ? 'Replaced: the position changed.' : 'No longer the position.' } }) as NewEvent);
+  if (say && !(same && !heard)) out.push(withEvent(`report:${about}`, lenderApprovalIssue(s, key, say, sourceDocumentId, null)));
+  return out;
+}
+/** The gifted deposit as it stands, in the words the lender is told it: null when there is none. */
+function giftReport(s: MatterState): { pennies: number; title: string; who: string } | null {
+  const facts = s.proofOfFunds.facts;
+  if (!facts || facts.giftedPennies <= 0) return null;
+  const who = facts.sources.filter((x) => x.kind === 'gift' && x.gift).flatMap((x) => [x.gift!.donorName, ...(x.gift!.jointDonorName?.trim() ? [`${x.gift!.jointDonorName.trim()} (joint account)`] : [])]).join(', ');
+  return { pennies: facts.giftedPennies, who, title: `Report to lender: gifted deposit ${gbp(facts.giftedPennies)}${who ? ` from ${who}` : ''}` };
+}
+/** The mortgage has gone: what was to be reported to, or confirmed by, its lender is no longer anyone's to do. */
+const LENDERS_OWN: IssueKind[] = ['lender_approval', 'mortgage_condition_outstanding', 'mortgage_offer_outstanding', 'mortgage_offer_expiring', 'mortgage_offer_expired', 'mortgage_offer_expiry_unknown', 'mortgage_at_risk', 'lender_funds_delayed'];
+const lenderStoodDown = (s: MatterState, reason: string): NewEvent[] => Object.values(s.issues).filter((i) => LENDERS_OWN.includes(i.kind) && (i.status === 'open' || i.status === 'negotiating')).map((i) => ({ type: 'issue_withdrawn', actor: SYSTEM, payload: { issueId: i.id, reason } }) as NewEvent);
+
 /**
  * Proof of funds was signed off against a price; if the price rises beyond what was declared,
  * the verified funds no longer cover the purchase and the check has to be revisited.
@@ -4084,7 +4137,7 @@ function howOf(e: { attach?: string[] | null; outlook?: boolean | null } | null 
   return attach.length || outlook ? { attach, outlook } : null;
 }
 
-function resolveEvents(s: MatterState, d: DecisionState, option: DecisionOption, note: string | null, userId: string, verification: { method: string; reference?: string | null; cop?: 'match' | 'close_match' | 'no_match' | 'unavailable' | null } | null = null, engagement: Engagement | null = null, selection: string[] | null = null, editedIn: { to?: string | null; subject?: string | null; body?: string | null; document?: string | null; attach?: string[] | null; outlook?: boolean | null; messages?: Array<{ id: string; subject?: string | null; body?: string | null; asAttachments?: boolean; alwaysAttach?: boolean; attach?: string[] | null; outlook?: boolean | null }> | null } | null = null, escalateTo: string | null = null): NewEvent[] {
+function resolveEvents(s: MatterState, d: DecisionState, option: DecisionOption, note: string | null, userId: string, verification: { method: string; reference?: string | null; cop?: 'match' | 'close_match' | 'no_match' | 'unavailable' | null } | null = null, engagement: Engagement | null = null, selection: string[] | null = null, editedIn: { to?: string | null; subject?: string | null; body?: string | null; document?: string | null; attach?: string[] | null; outlook?: boolean | null; messages?: Array<{ id: string; subject?: string | null; body?: string | null; asAttachments?: boolean; alwaysAttach?: boolean; attach?: string[] | null; outlook?: boolean | null }> | null } | null = null, escalateTo: string | null = null, now: Date = new Date()): NewEvent[] {
   const out: NewEvent[] = [];
   const subject = d.subject ?? '';
 
@@ -4095,6 +4148,8 @@ function resolveEvents(s: MatterState, d: DecisionState, option: DecisionOption,
     // Approved as worded, or with a person's edits: the edits are what goes, and the log keeps both.
     // Files the person added, and Open In Outlook, go with the words (comms/send-how.ts reads them at the send).
     const how = howOf(editedIn);
+    // What goes is what the message says now, as its preview showed.
+    const said = currentDetail(s, now, p);
     const edited = editedIn && (editedIn.subject?.trim() || editedIn.body?.trim() || how || editedIn.to?.trim()) ? { subject: editedIn.subject?.trim() || null, body: editedIn.body?.trim() || null, ...(editedIn.to?.trim() ? { to: editedIn.to.trim() } : {}), ...(how ?? {}) } : null;
     // An ID check for someone who is not our client goes to them: no address, nowhere to send it.
     const idFor = p.detail.kind === 'id_check_request' ? thirdPartyOf(s, p.detail.party as string | null) : null;
@@ -4102,7 +4157,7 @@ function resolveEvents(s: MatterState, d: DecisionState, option: DecisionOption,
     if (option === 'approve' && idFor && !idFor.email && !to) reject(`Add ${personName(idFor.label)}'s email address first. Preview has a box for it.`, 400);
     // A document that goes with it (the completion statement): the client's copy as the person edited it goes, not the draft.
     const clientCopy = editedIn?.document?.trim() || null;
-    if (option === 'approve') return [{ type: 'action_approved', actor: userId, payload: { proposalEventId: d.eventId, action: p.action, detail: edited || clientCopy ? { ...p.detail, ...(edited ? { edited } : {}), ...(clientCopy ? { clientCopy } : {}) } : p.detail, note, ...(edited ? { edited } : {}) }, sourceDocumentId: d.sourceDocumentId }];
+    if (option === 'approve') return [{ type: 'action_approved', actor: userId, payload: { proposalEventId: d.eventId, action: p.action, detail: edited || clientCopy ? { ...said, ...(edited ? { edited } : {}), ...(clientCopy ? { clientCopy } : {}) } : said, note, ...(edited ? { edited } : {}) }, sourceDocumentId: d.sourceDocumentId }];
     if (option === 'reject') return [{ type: 'action_rejected', actor: userId, payload: { proposalEventId: d.eventId, action: p.action, detail: p.detail, note }, sourceDocumentId: d.sourceDocumentId }];
     reject(`"${option}" is not an option for a proposal (approve or reject).`, 400);
   }
@@ -4206,7 +4261,8 @@ function resolveEvents(s: MatterState, d: DecisionState, option: DecisionOption,
     case 'escalation': {
       out.push({ type: 'escalation_resolved', actor: userId, payload: { escalationEventId: d.eventId, decisionEventId: d.eventId, option, note } });
       if (option === 'escalate') {
-        // Escalating an escalation: chain upwards with a fresh decision carrying the same origin.
+        // Escalating an escalation: chain upwards with a fresh decision carrying the same origin (and the same wait).
+        const again = s.waits.find((w) => !w.closedAt && w.escalations.some((x) => x.eventId === d.eventId));
         const decision: DecisionSpec = {
           kind: 'escalation',
           summary: `Escalated again${note ? `: ${note}` : ''}.\n\n${d.summary}`,
@@ -4216,7 +4272,7 @@ function resolveEvents(s: MatterState, d: DecisionState, option: DecisionOption,
           options: OPTIONS_FOR.escalation,
           summarisedBy: d.summarisedBy,
         };
-        out.push({ type: 'escalation_raised', actor: userId, payload: { waitKey: null, subject, reason: note ?? 'escalated again', decision, origin: d.origin, assignedTo: escalateTo }, sourceDocumentId: d.sourceDocumentId });
+        out.push({ type: 'escalation_raised', actor: userId, payload: { ...(again ? { waitKey: again.key, subject: again.subject } : { waitKey: null, subject }), reason: note ?? 'escalated again', decision, origin: d.origin, assignedTo: escalateTo }, sourceDocumentId: d.sourceDocumentId });
         return out;
       }
       // Resolving the escalation resolves the sub-flow it came from (user escalations).
@@ -4282,7 +4338,7 @@ function resolveEvents(s: MatterState, d: DecisionState, option: DecisionOption,
   if (option === 'request_further' && (d.kind === 'search' || d.kind === 'enquiry' || d.kind === 'title' || d.kind === 'mortgage')) {
     // A follow-up on a search is keyed by the search (CON29-F1), so it reads as "our enquiry on the CON29 search".
     const enquiryId = nextEnquiryId(s, d.kind === 'enquiry' ? subject : d.kind === 'search' && subject ? subject.toUpperCase() : d.kind.toUpperCase());
-    out.push({ type: 'enquiry_raised', actor: userId, payload: { enquiryId, subject: `Further enquiry on ${d.kind === 'search' ? searchName(subject) : d.kind === 'enquiry' && subject ? `the reply to ${enquiryName(subject, s)}` : d.kind === 'title' ? 'title' : 'the mortgage offer'}${note ? `: ${note}` : ''}`, origin: { decisionEventId: d.eventId, followUpOf: d.kind === 'enquiry' ? subject : undefined }, counterpartyType: s.counterpartyType } });
+    out.push({ type: 'enquiry_raised', actor: userId, payload: { enquiryId, subject: `Further enquiry on ${d.kind === 'search' ? searchName(subject) : d.kind === 'enquiry' && subject ? `the reply to ${enquiryName(subject, s)}` : d.kind === 'title' ? 'title' : 'the mortgage offer'}${note ? `: ${note}` : ''}`, origin: { decisionEventId: d.eventId, followUpOf: d.kind === 'enquiry' ? subject : undefined }, counterpartyType: s.counterpartyType, ...enquiryTo(s, d.kind, subject) } });
   }
   // An indemnity policy on a lender-funded purchase needs the lender's approval before exchange (docs/engine-issues.md).
   if (option === 'indemnity' && s.hasLender && !s.exchange.exchangedAt && (d.kind === 'search' || d.kind === 'title' || d.kind === 'enquiry')) {
@@ -4356,7 +4412,7 @@ function settleEvents(s: MatterState, d: DecisionState, points: SettledPoint[], 
     const ids = [...new Set([...asked.flatMap((p) => p.issueIds), ...(q ? [q.origin?.issueId, ...(q.origin?.alsoIssueIds ?? [])] : [])].filter((x): x is string => !!x && !!s.issues[x]))];
     const enquiryId = nextEnquiryId(s, kind === 'enquiry' ? subject : kind === 'search' ? subject.toUpperCase() : kind.toUpperCase());
     const about = q ? q.origin?.about ?? q.subject : new Set(asked.map((p) => p.key)).size === 1 ? asked[0].title : undefined;
-    out.push({ type: 'enquiry_raised', actor: userId, payload: { enquiryId, subject: numbered(asked.map((p) => p.text)), origin: { decisionEventId: d.eventId, ...(q ? { followUpOf: subject } : {}), ...(about ? { about } : {}), ...(ids.length ? { issueId: ids[0] } : {}), ...(ids.length > 1 ? { alsoIssueIds: ids.slice(1) } : {}) }, counterpartyType: s.counterpartyType } });
+    out.push({ type: 'enquiry_raised', actor: userId, payload: { enquiryId, subject: numbered(asked.map((p) => p.text)), origin: { decisionEventId: d.eventId, ...(q ? { followUpOf: subject } : {}), ...(about ? { about } : {}), ...(ids.length ? { issueId: ids[0] } : {}), ...(ids.length > 1 ? { alsoIssueIds: ids.slice(1) } : {}) }, counterpartyType: s.counterpartyType, ...enquiryTo(s, kind, subject) } });
   }
   if (s.hasLender && !s.exchange.exchangedAt && asked.some((p) => p.move === 'indemnity')) out.push(lenderApprovalIssue(s, `${kind}:${subject || d.eventId}:indemnity:lender`, `Report to lender: indemnity policy proposed for ${asked.filter((p) => p.move === 'indemnity').map((p) => p.title.charAt(0).toLowerCase() + p.title.slice(1)).join('; ')}`, null, null));
   const lender = points.filter((p) => p.move === 'lender' && !p.issueIds.some((id) => keep.has(id)));
@@ -4424,9 +4480,9 @@ function pofConsequences(s: MatterState, d: DecisionState, option: DecisionOptio
           pend.push(e); out.push(e);
         }
       }
-      if (facts && facts.giftedPennies > 0 && s.hasLender && !s.exchange.exchangedAt) {
-        const donors = facts.sources.filter((x) => x.kind === 'gift' && x.gift).flatMap((x) => [x.gift!.donorName, ...(x.gift!.jointDonorName?.trim() ? [`${x.gift!.jointDonorName.trim()} (joint account)`] : [])]).join(', ');
-        out.push(lenderApprovalIssue(s, `pof:${facts.requestId}:gift:lender`, `Report to lender: gifted deposit ${gbp(facts.giftedPennies)}${donors ? ` from ${donors}` : ''}`, d.sourceDocumentId, null));
+      if (facts && s.hasLender && !s.exchange.exchangedAt) {
+        const gift = giftReport(s);
+        out.push(...restateToLender(s, 'gift', `pof:${facts.requestId}:gift:lender`, gift?.title ?? null, gift ? `Report to lender: gifted deposit changed to ${gbp(gift.pennies)}${gift.who ? ` from ${gift.who}` : ''}` : 'Report to lender: no gifted deposit, other funds evidenced', d.sourceDocumentId));
       }
     }
     if (option === 'reject' && !s.manualHandling.required) {
@@ -4489,6 +4545,12 @@ function nextPlainEnquiryId(s: MatterState, issueId: string | null): string {
   return `${stem}${n}`;
 }
 
+/** A question about the offer is for the lender. With no other side (a remortgage, a transfer, a deed) the client answers about their own property. A further one follows the first. */
+function enquiryTo(s: MatterState, kind: string | null, subject?: string | null): { to?: 'lender' | 'client' } {
+  const before = kind === 'enquiry' && subject ? s.enquiries[subject] : null;
+  const to = before ? before.to : kind === 'mortgage' ? 'lender' as const : profile(s).side === 'owner' ? 'client' as const : undefined;
+  return to ? { to } : {};
+}
 function nextEnquiryId(s: MatterState, base: string): string {
   const stem = base.replace(/-F\d+$/i, '');
   let n = 1;

@@ -12,6 +12,7 @@ import { AddressAndSend } from '@/app/shared/engine/AddressAndSend';
 import { SendPreview } from '@/app/shared/engine/SendPreview';
 import { stepActionLabel, STEP_UPLOADS, directStep, uploadForStep, type UploadOutcome } from '@/app/shared/engine/stepUploads';
 import { PILL_CSS, pillGroup } from '@/lib/pills';
+import { DoneMark, NewTasks, STEADY_CSS, useSteadyList } from '@/app/shared/engine/useSteadyList';
 import { type WorkItem , KIND_LABEL , pretty , chipLabel , quickApprovable , sendsMessage } from '@/app/shared/engine/types';
 import { paths } from '@/lib/paths';
 import { useAttention } from '@/app/shared/epa/useAttention';
@@ -140,7 +141,7 @@ export function TaskTools({ sort, setSort, q, setQ }: { sort: TaskSort; setSort:
 export default function TaskList({ who, sort, q }: { who: string; sort: TaskSort; q: string }) {
   // Issues open in place: have their catalogue ready before the first one is opened.
   useEffect(() => { const t = setTimeout(() => void loadIssueCatalogue(api), 800); return () => clearTimeout(t); }, []);
-  const [data, setData] = useState<{ do: WorkItem[]; waiting: WorkItem[]; escalate: WorkItem[]; viewerRole?: string } | null>(null);
+  const [data, setData] = useState<{ do: WorkItem[]; waiting: WorkItem[]; escalate: WorkItem[]; viewerRole?: string; who: string } | null>(null);
   // An assistant sees every task on their cases; the ones that are a conveyancer's call say so instead of offering Approve.
   const forConveyancer = (i: WorkItem): boolean => data?.viewerRole === 'ASSISTANT' && !i.assistantCan;
   const [checkedAt, setCheckedAt] = useState<Date | null>(null);
@@ -154,16 +155,13 @@ export default function TaskList({ who, sort, q }: { who: string; sort: TaskSort
   const loadDismissed = useCallback(() => { api<{ dismissed: typeof dismissed }>('/tasks/dismissed').then((r) => setDismissed(r.dismissed)).catch(() => {}); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { loadDismissed(); }, [loadDismissed]);
   const dismiss = async (i: WorkItem) => {
-    const key = i.ref?.id ? rowOf(i) : null;
-    if (!key) return;
-    markDone(key);
-    try { await api('/tasks/dismissed', { method: 'POST', body: JSON.stringify({ matterId: i.matterId, ref: `${i.ref.type}:${i.ref.id}`, title: sentence(i.what) }) }); loadDismissed(); window.dispatchEvent(new Event('conveyi:counts')); }
-    catch (e: unknown) { setDone((cur) => { const n = new Map(cur); n.delete(key); return n; }); setQuickErr({ id: key, text: e instanceof Error ? e.message : 'Could not dismiss it.' }); }
+    if (!i.ref?.id) return;
+    if (await act(i, ['Deleting…', 'Deleted'], () => api('/tasks/dismissed', { method: 'POST', body: JSON.stringify({ matterId: i.matterId, ref: `${i.ref.type}:${i.ref.id}`, title: sentence(i.what) }) }))) loadDismissed();
   };
   const restore = async (id: string) => {
     setDismissed((cur) => cur.filter((d) => d.id !== id));
     await api('/tasks/dismissed', { method: 'POST', body: JSON.stringify({ restore: id }) }).catch(() => {});
-    void load(); loadDismissed(); window.dispatchEvent(new Event('conveyi:counts'));
+    await load(); steady.show(); loadDismissed(); window.dispatchEvent(new Event('conveyi:counts'));
   };
   // Dismissed: the search above narrows it too; newest first unless sorted otherwise.
   const dismissedShown = useMemo(() => {
@@ -246,25 +244,38 @@ export default function TaskList({ who, sort, q }: { who: string; sort: TaskSort
     void api('/tasks/seen', { method: 'POST', body: JSON.stringify({ matterId: i.matterId, ref: `${i.ref.type}:${i.ref.id}` }) }).catch(() => {});
   };
   const toggleFold = (id: string) => setFolded((cur) => { const n = new Set(cur); if (n.has(id)) n.delete(id); else n.add(id); try { localStorage.setItem('tl-folded', JSON.stringify([...n])); } catch { /* storage blocked */ } return n; });
-  // Several approvals can be in flight at once; each row tracks its own.
-  const [approving, setApproving] = useState<Set<string>>(new Set());
-  const busyOn = (id: string, on: boolean) => setApproving((cur) => { const n = new Set(cur); if (on) n.add(id); else n.delete(id); return n; });
-  /** Tasks dealt with here: hidden at once, and kept hidden until a fresh list no longer has them (a slow reload cannot bring one back). */
-  const [done, setDone] = useState<Map<string, number>>(new Map());
   /** A row is its case and its step or issue: the same step ("client_terms") is on many cases at once. */
   const rowOf = (i: { matterId: string; id: string; ref?: { id: string } | null }) => `${i.matterId}:${i.ref?.id ?? i.id}`;
-  const markDone = (id: string) => setDone((cur) => new Map(cur).set(id, Date.now()));
+  /** What a task is: another of the same kind on the same case can take its place on the list. */
+  const likeOf = (i: WorkItem) => `${i.matterId}:${i.chip ?? i.kind ?? ''}`;
+  /** Each row's height when it was dealt with: its line stays exactly that tall. */
+  const heights = useRef<Map<string, number>>(new Map());
+  const tall = (i: WorkItem) => { const h = (rowEl(`${i.matterId}:${i.id}`)?.querySelector('.tl-task') as HTMLElement | null)?.offsetHeight; if (h) heights.current.set(rowOf(i), h); };
+  /** Dealt with: its panel closes and its line says so, where it is. */
+  const markDone = (i: WorkItem, word: string, busy = false) => { tall(i); openFor(`${i.matterId}:${i.id}`, null); steady.mark(rowOf(i), word, busy); };
+  const after = () => { void load(); window.dispatchEvent(new Event('conveyi:counts')); };
+  /** Do it: the line says so at once and stays put; a refusal gives the buttons back, with why. */
+  const act = async (i: WorkItem, words: [string, string], run: () => Promise<unknown>, back: string | null = null): Promise<boolean> => {
+    setQuickErr(null);
+    markDone(i, words[0], true);
+    try { await run(); }
+    catch (e: unknown) {
+      // Already dealt with elsewhere: it goes the same way.
+      if ((e as { status?: number }).status !== 409 || i.ref.type !== 'decision') {
+        steady.unmark(rowOf(i));
+        setQuickErr({ id: rowOf(i), text: e instanceof Error ? e.message : 'It was unsuccessful.' });
+        if (back) openFor(`${i.matterId}:${i.id}`, back);
+        return false;
+      }
+    }
+    steady.mark(rowOf(i), words[1]);
+    after();
+    return true;
+  };
   const loadSeq = useRef(0);
   const [quickErr, setQuickErr] = useState<{ id: string; text: string } | null>(null);
-  /** Send a failed message again: the button says Sent, then the task leaves; a refusal stays on the row with why. */
-  const retry = async (matterId: string, issueId: string): Promise<boolean> => {
-    setQuickErr(null);
-    try {
-      await api(`/matters/${matterId}/engine`, { method: 'POST', body: JSON.stringify({ type: 'retry_issue', issueId }) });
-      setTimeout(() => { markDone(`${matterId}:${issueId}`); void load(); window.dispatchEvent(new Event('conveyi:counts')); }, 2000);
-      return true;
-    } catch (e: unknown) { setQuickErr({ id: `${matterId}:${issueId}`, text: e instanceof Error ? e.message : 'Could not send it again.' }); return false; }
-  };
+  /** Send a failed message again. */
+  const retry = (i: WorkItem) => act(i, ['Sending…', 'Sent'], () => api(`/matters/${i.matterId}/engine`, { method: 'POST', body: JSON.stringify({ type: 'retry_issue', issueId: i.ref.id }) }));
   const [unlockingId, setUnlockingId] = useState<string | null>(null);
   const [pwd, setPwd] = useState('');
   /** What the last unlock did, said plainly for a few seconds. */
@@ -276,51 +287,22 @@ export default function TaskList({ who, sort, q }: { who: string; sort: TaskSort
     try {
       const r = await api<{ note: string | null; warning: string | null }>(`/documents/${i.documentId}/unlock`, { method: 'POST', body: JSON.stringify({ password: pwd, from: 'task' }) });
       setOutcome({ ok: !r.warning, text: r.warning ?? r.note ?? 'Unlocked.' });
-      setTimeout(() => { setUnlockingId(null); setPwd(''); void load(); window.dispatchEvent(new Event('conveyi:counts')); }, 1800);
+      setUnlockingId(null); setPwd(''); markDone(i, 'Unlocked'); after();
       return true;
     }
     catch (e: unknown) { setQuickErr({ id: rowOf(i), text: e instanceof Error ? e.message : 'That password does not open the file.' }); return false; }
   };
-  /** Approve from the row: the button spins, says Approved, then the task leaves; a refusal stays on the row with why. */
-  const quickApprove = async (row: string, eventId: string): Promise<boolean> => {
-    busyOn(eventId, true);
-    setQuickErr(null);
-    const gone = () => setTimeout(() => { markDone(row); void load(); window.dispatchEvent(new Event('conveyi:counts')); }, 1500);
-    try { await api(`/decisions/${eventId}/resolve`, { method: 'POST', body: JSON.stringify({ option: 'approve' }) }); gone(); return true; }
-    catch (e: unknown) {
-      // Already dealt with elsewhere: it goes the same way.
-      if ((e as { status?: number }).status === 409) { gone(); return true; }
-      setQuickErr({ id: row, text: e instanceof Error ? e.message : 'Could not approve.' });
-      return false;
-    }
-    finally { busyOn(eventId, false); }
-  };
-  /** A previewed send, sent from its preview: the button says Sent, then the task leaves; a refusal stays in the preview with why. */
-  const sendPreviewed = async (i: WorkItem, to?: string): Promise<boolean> => {
-    const gone = () => setTimeout(() => { markDone(rowOf(i)); openFor(`${i.matterId}:${i.id}`, null); void load(); window.dispatchEvent(new Event('conveyi:counts')); }, 1500);
-    if (i.ref.type === 'decision') {
-      try { await api(`/decisions/${i.ref.id}/resolve`, { method: 'POST', body: JSON.stringify({ option: 'approve', ...(to ? { edited: { to } } : {}) }) }); }
-      catch (e: unknown) { if ((e as { status?: number }).status !== 409) throw e; }
-      gone(); return true;
-    }
+  /** Approve from the row. */
+  const quickApprove = (i: WorkItem, word: string) => act(i, [word === 'Sent' ? 'Sending…' : 'Saving…', word], () => api(`/decisions/${i.ref.id}/resolve`, { method: 'POST', body: JSON.stringify({ option: 'approve' }) }));
+  /** Send, from the row or from its preview (which comes back, with why, if it is refused). */
+  const send = (i: WorkItem, to?: string, fromPreview = false) => act(i, ['Sending…', 'Sent'], () => {
+    if (i.ref.type === 'decision') return api(`/decisions/${i.ref.id}/resolve`, { method: 'POST', body: JSON.stringify({ option: 'approve', ...(to ? { edited: { to } } : {}) }) });
     const ds = directStep(i.ref.id);
     if (!ds) throw new Error('This step has no send.');
-    await api(`/matters/${i.matterId}/engine`, { method: 'POST', body: JSON.stringify(ds.body) });
-    gone(); return true;
-  };
-  /** Not to be sent: the proposal is declined, as its decision view does, and the task leaves. */
-  const declinePreviewed = async (i: WorkItem): Promise<boolean> => {
-    try { await api(`/decisions/${i.ref.id}/resolve`, { method: 'POST', body: JSON.stringify({ option: 'reject' }) }); }
-    catch (e: unknown) { if ((e as { status?: number }).status !== 409) throw e; }
-    setTimeout(() => { markDone(rowOf(i)); openFor(`${i.matterId}:${i.id}`, null); void load(); window.dispatchEvent(new Event('conveyi:counts')); }, 1500);
-    return true;
-  };
-  /** Send without opening the preview: the same send; a refusal shows under the task. */
-  const sendNow = async (i: WorkItem): Promise<boolean> => {
-    setQuickErr(null);
-    try { return await sendPreviewed(i); }
-    catch (e: unknown) { setQuickErr({ id: rowOf(i), text: e instanceof Error ? e.message : 'It was unsuccessful.' }); return false; }
-  };
+    return api(`/matters/${i.matterId}/engine`, { method: 'POST', body: JSON.stringify(ds.body) });
+  }, fromPreview ? `${i.matterId}:${i.id}:send` : null);
+  /** Not to be sent: the proposal is declined, as its decision view does. */
+  const decline = (i: WorkItem) => act(i, ['Declining…', 'Declined'], () => api(`/decisions/${i.ref.id}/resolve`, { method: 'POST', body: JSON.stringify({ option: 'reject' }) }), `${i.matterId}:${i.id}:send`);
   const load = useCallback(async () => {
     // Only the newest reload is applied: an older, slower one landing after it cannot put things back.
     const mine = ++loadSeq.current;
@@ -328,17 +310,14 @@ export default function TaskList({ who, sort, q }: { who: string; sort: TaskSort
       const fresh = await api<{ do: WorkItem[]; waiting: WorkItem[]; escalate: WorkItem[]; viewerRole?: string }>(who ? `/engine/my-work?user=${who}` : '/engine/my-work?all=1');
       if (mine !== loadSeq.current) return;
       keep(openRow.current);
-      setData(fresh); setCheckedAt(new Date());
-      // Forget what the server no longer lists (or after two minutes, whatever it says).
-      const ids = new Set([...fresh.do, ...fresh.escalate].filter((i) => i.ref?.id).map(rowOf));
-      setDone((cur) => { const n = new Map([...cur].filter(([id, at]) => ids.has(id) && Date.now() - at < 120_000)); return n.size === cur.size ? cur : n; });
+      setData({ ...fresh, who }); setCheckedAt(new Date());
     } catch { /* a failed reload keeps the list as it was */ }
   }, [who]);
   useEffect(() => { void load(); }, [load]);
   // The list keeps itself current: every 30 seconds while it is on screen, and on coming back to the tab.
   // Not while a task is open or being dealt with in place, so nothing moves under someone's hand.
   const quiet = useRef(true);
-  quiet.current = !open && !unlockingId && approving.size === 0;
+  quiet.current = !open && !unlockingId;
   useEffect(() => {
     const tick = () => { if (document.visibilityState === 'visible' && quiet.current) { void load(); window.dispatchEvent(new Event('conveyi:counts')); } };
     const t = setInterval(tick, 30_000);
@@ -353,40 +332,35 @@ export default function TaskList({ who, sort, q }: { who: string; sort: TaskSort
   }, [load]);
   // The Refresh beside the heading asks the list to reload in place; it says when it is done.
   useEffect(() => {
-    const on = (e: Event) => { void load().finally(() => (e as CustomEvent<{ done?: () => void }>).detail?.done?.()); };
+    const on = (e: Event) => { void load().then(() => steady.show()).finally(() => (e as CustomEvent<{ done?: () => void }>).detail?.done?.()); };
     window.addEventListener('conveyi:refresh-tasks', on);
     return () => window.removeEventListener('conveyi:refresh-tasks', on);
   }, [load]);
 
   const now = Date.now();
-  const order = useRef<Map<string, number>>(new Map());
-  const tasks = useMemo(() => {
-    if (!data) return [];
-    const all = [...data.do, ...data.escalate].filter((i) => !(i.ref?.id && done.has(rowOf(i))));
-    const filtered = all.filter(matches);
+  const wanted = useMemo(() => {
+    if (!data) return null;
+    const filtered = [...data.do, ...data.escalate].filter(matches);
     const by: Record<Sort, (a: WorkItem, b: WorkItem) => number> = {
       urgency: (a, b) => (RANK[a.urgency] ?? 9) - (RANK[b.urgency] ?? 9) || (ageDays(b, now) ?? 0) - (ageDays(a, now) ?? 0),
       due: (a, b) => (dueIn(a, now) ?? ageDays(a, now) == null ? 9999 : -(ageDays(a, now) ?? 0)) - (dueIn(b, now) ?? ageDays(b, now) == null ? 9999 : -(ageDays(b, now) ?? 0)),
       case: (a, b) => (a.propertyAddress ?? a.matterRef ?? '').localeCompare(b.propertyAddress ?? b.matterRef ?? '') || (RANK[a.urgency] ?? 9) - (RANK[b.urgency] ?? 9),
     };
-    const sorted = filtered.slice().sort(by[sort]);
-    // While one is open the rest keep the order they had; new tasks join at the end.
-    if (open && order.current.size) {
-      const at = (i: WorkItem) => order.current.get(`${i.matterId}:${i.id}`) ?? 1e6;
-      sorted.sort((a, b) => at(a) - at(b));
-    }
-    order.current = new Map(sorted.map((i, n) => [`${i.matterId}:${i.id}`, n]));
-    return sorted;
-  }, [data, matches, sort, done, open]); // eslint-disable-line react-hooks/exhaustive-deps
+    return filtered.slice().sort(by[sort]);
+  }, [data, matches, sort]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Nothing moves: what is done stays in its place, and what is new waits, until the person scrolls or changes what they are looking at.
+  const steady = useSteadyList<WorkItem>({ fresh: wanted, view: `${data?.who ?? ''}|${sort}|${q.trim()}`, keyOf: rowOf, likeOf, frozen: !!open || !!unlockingId });
+  const tasks = steady.rows;
 
   // Grouped by case, in the order the sort puts their first task.
   // Emails filed and still being read: under their case if it is listed, else in Pending (below Waiting).
   const pending = usePending(() => void load());
   const groups = useMemo(() => {
-    const m = new Map<string, { matterId: string; address: string; ref: string | null; clients: string[]; band: string; items: WorkItem[] }>();
-    for (const i of tasks) {
-      const g = m.get(i.matterId) ?? { matterId: i.matterId, address: i.propertyAddress ?? i.matterRef ?? 'Case', ref: i.matterRef, clients: i.clients ?? [], band: i.caseBand ?? i.urgency, items: [] };
-      g.items.push(i);
+    const m = new Map<string, { matterId: string; address: string; ref: string | null; clients: string[]; band: string; items: Array<{ i: WorkItem; gone: { word: string; busy: boolean } | null }>; live: number }>();
+    for (const { item: i, gone } of tasks) {
+      const g = m.get(i.matterId) ?? { matterId: i.matterId, address: i.propertyAddress ?? i.matterRef ?? 'Case', ref: i.matterRef, clients: i.clients ?? [], band: i.caseBand ?? i.urgency, items: [], live: 0 };
+      g.items.push({ i, gone });
+      if (!gone) g.live += 1;
       if (!i.caseBand && (RANK[i.urgency] ?? 9) < (RANK[g.band] ?? 9)) g.band = i.urgency;
       m.set(i.matterId, g);
     }
@@ -396,7 +370,8 @@ export default function TaskList({ who, sort, q }: { who: string; sort: TaskSort
   if (!data) return null;
   return (
     <div ref={list} style={slack ? { paddingBottom: slack } : undefined}>
-      <style>{WORK_CSS + CSS}</style>
+      <style>{WORK_CSS + CSS + STEADY_CSS}</style>
+      <NewTasks n={steady.held} onShow={steady.show} />
       {outcome && <div className={`tl-out${outcome.ok ? '' : ' warn'}`} role="status">{outcome.text}</div>}
       {tasks.length === 0 && checkedAt && q.trim() && <div className="tl-clear" style={{ color: "#64748b" }}><Search size={16} /><span>Nothing Matches</span></div>}
       {tasks.length === 0 && checkedAt && !q.trim() && (
@@ -410,12 +385,12 @@ export default function TaskList({ who, sort, q }: { who: string; sort: TaskSort
             <House band={g.band as never} size={18} />
             <a href={paths.matter(g.matterId)} data-tour="task-case" onClick={(e) => e.stopPropagation()}><b>{g.address}</b></a>
             {g.ref && <span className="ref">{g.ref}</span>}
-            <span className="cnt">{g.items.length}</span>
+            <span className="cnt" style={g.live ? undefined : { visibility: 'hidden' }}>{g.live}</span>
             {g.clients.length > 0 && <span className="who">{g.clients.join(' & ')}</span>}
             <span className="qa" onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}><CaseQuickActions api={api} matterId={g.matterId} lazy onChanged={() => void load()} /></span>
           </div>
           {!folded.has(g.matterId) && pending.filter((p) => p.matterId === g.matterId).map((p) => <PendingRow key={p.messageId} i={p} />)}
-          {!folded.has(g.matterId) && g.items.map((i) => {
+          {!folded.has(g.matterId) && g.items.map(({ i, gone }) => {
             const isDecision = i.ref?.type === 'decision';
             const isStep = i.ref?.type === 'step';
             const isIssue = i.ref?.type === 'issue';
@@ -426,6 +401,14 @@ export default function TaskList({ who, sort, q }: { who: string; sort: TaskSort
             const isOpen = open === key;
             const isPreview = open === `${key}:send`;
             const due = dueIn(i, now);
+            if (gone) return (
+              <div key={key} className="tl-item st-gone" data-key={key}>
+                <div className="tl-task" style={{ boxSizing: 'border-box', height: heights.current.get(rowOf(i)) }}>
+                  <div className="what tl-hang">{i.kind && <span className={`pill ${pillGroup(i.chip ?? chipLabel(i.kind))}`}>{i.chip ?? chipLabel(i.kind)}</span>}<span>{sentence(i.what)}</span></div>
+                  <span className="age" /><DoneMark gone={gone} />
+                </div>
+              </div>
+            );
             return (
               <div key={key} className={`tl-item${isOpen ? ' open' : ''}${(i as { seen?: boolean }).seen === false && !clicked.has(key) ? ' new' : ''}`} data-key={key} data-tour="task-row" onClickCapture={() => markSeen(key, i)}>
                 <div className="tl-task">
@@ -437,10 +420,10 @@ export default function TaskList({ who, sort, q }: { who: string; sort: TaskSort
                   <span className={`age${due != null && due < 0 ? ' over' : due != null && due <= 2 ? ' soon' : ''}`}>{due != null ? (due < 0 ? `${-due}d overdue` : due === 0 ? 'due today' : `due in ${due}d`) : i.since ? stamp(i.since) : ''}</span>
                   <span className="tl-acts">
                   {isDecision && forConveyancer(i) && <span className="tl-for">For A Conveyancer</span>}
-                  {isDecision && !forConveyancer(i) && i.preview && !isOpen && <><button type="button" className={`tl-btn tl-pv${isPreview ? ' on' : ''}`} aria-expanded={isPreview} onClick={() => setOpen(isPreview ? null : `${key}:send`)}>{isPreview ? 'Close' : 'Preview'}</button>{<BusyButton className={`tl-btn go${isPreview ? ' tl-hid' : ''}`} busyLabel="Sending…" doneLabel="Sent" onClick={() => sendNow(i)}>Send</BusyButton>}</>}
-                  {isDecision && !forConveyancer(i) && !i.preview && quickApprovable(i.kind) && !isOpen && <BusyButton className="tl-btn go" busyLabel={sendsMessage(i.kind) ? 'Sending…' : 'Saving…'} doneLabel={sendsMessage(i.kind) ? 'Sent' : i.kind === 'note_actions:ack' ? 'Dismissed' : 'Approved'} onClick={() => quickApprove(rowOf(i), i.ref.id)}>{sendsMessage(i.kind) ? 'Send' : i.kind === 'note_actions:ack' ? 'Dismiss' : 'Approve'}</BusyButton>}
+                  {isDecision && !forConveyancer(i) && i.preview && !isOpen && <><button type="button" className={`tl-btn tl-pv${isPreview ? ' on' : ''}`} aria-expanded={isPreview} onClick={() => setOpen(isPreview ? null : `${key}:send`)}>{isPreview ? 'Close' : 'Preview'}</button>{<BusyButton className={`tl-btn go${isPreview ? ' tl-hid' : ''}`} busyLabel="Sending…" doneLabel="Sent" onClick={() => send(i)}>Send</BusyButton>}</>}
+                  {isDecision && !forConveyancer(i) && !i.preview && quickApprovable(i.kind) && !isOpen && <BusyButton className="tl-btn go" busyLabel={sendsMessage(i.kind) ? 'Sending…' : 'Saving…'} doneLabel={sendsMessage(i.kind) ? 'Sent' : i.kind === 'note_actions:ack' ? 'Dismissed' : 'Approved'} onClick={() => quickApprove(i, sendsMessage(i.kind) ? 'Sent' : i.kind === 'note_actions:ack' ? 'Dismissed' : 'Approved')}>{sendsMessage(i.kind) ? 'Send' : i.kind === 'note_actions:ack' ? 'Dismiss' : 'Approve'}</BusyButton>}
                   {isStep && i.preview && directStep(i.ref.id)
-                    ? <><button type="button" className={`tl-btn tl-pv${isPreview ? ' on' : ''}`} aria-expanded={isPreview} onClick={() => setOpen(isPreview ? null : `${key}:send`)}>{isPreview ? 'Close' : 'Preview'}</button>{<BusyButton className={`tl-btn go${isPreview ? ' tl-hid' : ''}`} busyLabel="Sending…" doneLabel="Sent" onClick={() => sendNow(i)}>{directStep(i.ref.id)!.label}</BusyButton>}{['client_terms', 'contract_pack', 'draft_transfer'].includes(i.ref.id) && <button type="button" className={`tl-btn${isOpen ? ' on' : ''}${isPreview ? ' tl-hid' : ''}`} aria-expanded={isOpen} onClick={() => setOpen(isOpen ? null : key)}>{i.ref.id === 'client_terms' ? 'Already Agreed' : 'Already Sent'}</button>}</>
+                    ? <><button type="button" className={`tl-btn tl-pv${isPreview ? ' on' : ''}`} aria-expanded={isPreview} onClick={() => setOpen(isPreview ? null : `${key}:send`)}>{isPreview ? 'Close' : 'Preview'}</button>{<BusyButton className={`tl-btn go${isPreview ? ' tl-hid' : ''}`} busyLabel="Sending…" doneLabel="Sent" onClick={() => send(i)}>{directStep(i.ref.id)!.label}</BusyButton>}{['client_terms', 'contract_pack', 'draft_transfer'].includes(i.ref.id) && <button type="button" className={`tl-btn${isOpen ? ' on' : ''}${isPreview ? ' tl-hid' : ''}`} aria-expanded={isOpen} onClick={() => setOpen(isOpen ? null : key)}>{i.ref.id === 'client_terms' ? 'Already Agreed' : 'Already Sent'}</button>}</>
                     : isStep && STEP_UPLOADS[i.ref.id]
                     ? <UploadButton label={STEP_UPLOADS[i.ref.id].label} className="tl-btn go" onFiles={async (files, progress) => {
                         setStepMsg((m) => { const n = { ...m }; delete n[key]; return n; });
@@ -448,18 +431,14 @@ export default function TaskList({ who, sort, q }: { who: string; sort: TaskSort
                           const out = await uploadForStep(api, i.matterId, i.ref.id, files, progress);
                           setStepMsg((m) => ({ ...m, [key]: out }));
                           window.dispatchEvent(new Event('conveyi:counts'));
-                          // Done: the row says so, then leaves; not done: it stays and says why.
-                          if (out.ok) setTimeout(() => { markDone(rowOf(i)); void load(); }, 2500);
+                          // Done: the row says so; not done: it stays and says why.
+                          if (out.ok) { setStepMsg((m) => { const n = { ...m }; delete n[key]; return n; }); markDone(i, 'Uploaded'); after(); }
                           // The tick only when the step is done; a file read as something else leaves the button as it was, with the reason under the task.
                           return out.ok;
                         } catch (e: unknown) { setStepMsg((m) => ({ ...m, [key]: { ok: false, text: e instanceof Error ? e.message : 'The upload failed.' } })); return false; }
                       }} />
                     : isStep && directStep(i.ref.id)
-                    ? (() => { const ds = directStep(i.ref.id)!; return <BusyButton className="tl-btn go" busyLabel={ds.busy} doneLabel={ds.done} onClick={async () => {
-                        setQuickErr(null);
-                        try { await api(`/matters/${i.matterId}/engine`, { method: 'POST', body: JSON.stringify(ds.body) }); setTimeout(() => { markDone(rowOf(i)); void load(); window.dispatchEvent(new Event('conveyi:counts')); }, 1500); return true; }
-                        catch (e: unknown) { setQuickErr({ id: rowOf(i), text: e instanceof Error ? e.message : 'It was unsuccessful.' }); return false; }
-                      }}>{ds.label}</BusyButton>; })()
+                    ? (() => { const ds = directStep(i.ref.id)!; return <BusyButton className="tl-btn go" busyLabel={ds.busy} doneLabel={ds.done} onClick={() => act(i, [ds.busy, ds.done], () => api(`/matters/${i.matterId}/engine`, { method: 'POST', body: JSON.stringify(ds.body) }))}>{ds.label}</BusyButton>; })()
                     : isDecision && i.preview && !forConveyancer(i) && !isOpen
                     ? null // Preview is the review: what goes, with Send, Edit and Decline under it.
                     : isDecision || isStep
@@ -467,15 +446,15 @@ export default function TaskList({ who, sort, q }: { who: string; sort: TaskSort
                     : <>
                       {isIssue && !!i.emails?.length && <button type="button" className={`tl-btn${open === `${key}:email` ? ' on' : ''}`} onClick={() => setOpen((cur) => (cur === `${key}:email` ? null : `${key}:email`))}>{i.emails.length === 1 ? 'Email' : `Emails (${i.emails.length})`}</button>}
                       {i.kind === 'aml_hold' && <>
-                        <BusyButton className="tl-btn go" busyLabel="Recording…" doneLabel="Recorded" onClick={async () => { try { await api(`/matters/${i.matterId}/engine`, { method: 'POST', body: JSON.stringify({ type: 'daml_response', decision: 'granted' }) }); void load(); window.dispatchEvent(new Event('conveyi:counts')); return true; } catch { return false; } }}>Consent Received</BusyButton>
-                        <BusyButton className="tl-btn" busyLabel="Recording…" doneLabel="Recorded" onClick={async () => { try { await api(`/matters/${i.matterId}/engine`, { method: 'POST', body: JSON.stringify({ type: 'daml_response', decision: 'refused' }) }); void load(); window.dispatchEvent(new Event('conveyi:counts')); return true; } catch { return false; } }}>Consent Refused</BusyButton>
+                        <BusyButton className="tl-btn go" busyLabel="Recording…" doneLabel="Recorded" onClick={() => act(i, ['Recording…', 'Recorded'], () => api(`/matters/${i.matterId}/engine`, { method: 'POST', body: JSON.stringify({ type: 'daml_response', decision: 'granted' }) }))}>Consent Received</BusyButton>
+                        <BusyButton className="tl-btn" busyLabel="Recording…" doneLabel="Recorded" onClick={() => act(i, ['Recording…', 'Recorded'], () => api(`/matters/${i.matterId}/engine`, { method: 'POST', body: JSON.stringify({ type: 'daml_response', decision: 'refused' }) }))}>Consent Refused</BusyButton>
                       </>}
                       {i.kind === 'issue:file_locked' && i.documentId && (unlockingId === i.id
                         ? <span className="tl-pw"><PasswordInput autoFocus value={pwd} onChange={setPwd} onEnter={() => void unlock(i)} onEscape={() => setUnlockingId(null)} style={{ width: 190 }} /><BusyButton className="tl-btn go" disabled={!pwd} busyLabel="Unlocking…" doneLabel="Unlocked" onClick={() => unlock(i)}>Unlock</BusyButton></span>
                         : <button type="button" className="tl-btn go" onClick={() => { setUnlockingId(i.id); setPwd(''); }}>Enter Password</button>)}
                       {i.needsAddress
-                        ? <AddressAndSend api={api} matterId={i.matterId} issueId={i.ref.id} need={i.needsAddress} buttonClass="tl-btn go" inputClass="tl-in" onError={(text) => setQuickErr({ id: rowOf(i), text })} onDone={() => { markDone(rowOf(i)); void load(); window.dispatchEvent(new Event('conveyi:counts')); }} />
-                        : i.kind === 'issue:send_failed:retry' && <BusyButton className="tl-btn go" busyLabel="Sending…" doneLabel="Sent" onClick={() => retry(i.matterId, i.ref.id)}>Try Again</BusyButton>}
+                        ? <AddressAndSend api={api} matterId={i.matterId} issueId={i.ref.id} need={i.needsAddress} buttonClass="tl-btn go" inputClass="tl-in" onError={(text) => setQuickErr({ id: rowOf(i), text })} onDone={() => { markDone(i, 'Sent'); after(); }} />
+                        : i.kind === 'issue:send_failed:retry' && <BusyButton className="tl-btn go" busyLabel="Sending…" doneLabel="Sent" onClick={() => retry(i)}>Try Again</BusyButton>}
                       {(isIssue && (i.kind === 'issue' || i.kind?.startsWith('issue:send_failed'))) || isDeadline
                         ? <button type="button" className={`tl-btn${isOpen ? ' on' : isIssue && i.kind === 'issue' ? ' go' : ''}`} aria-label={isOpen ? 'Collapse' : i.kind?.startsWith('issue:send_failed') ? 'Sent Another Way' : isIssue ? 'Resolve' : sendsMessage(i.kind) ? 'Preview' : 'Review'} onClick={() => { setOpen(isOpen ? null : key); if (isOpen) void load(); }}>{i.kind?.startsWith('issue:send_failed') ? 'Sent Another Way ' : isIssue ? 'Resolve ' : sendsMessage(i.kind) ? 'Preview ' : 'Review '}<ChevronRight size={14} style={{ transform: isOpen ? 'rotate(90deg)' : undefined }} /></button>
                         : isIssue || i.kind?.startsWith('aml_hold') ? null
@@ -487,17 +466,17 @@ export default function TaskList({ who, sort, q }: { who: string; sort: TaskSort
                 </div>
                 {isPreview && (
                   <div data-tour="task-panel" className="tl-open">
-                    <SendPreview api={api} matterId={i.matterId} target={isDecision ? { decision: i.ref.id } : { step: i.ref.id }} sendLabel={isDecision ? 'Send' : directStep(i.ref.id)?.label ?? 'Send'} onSend={(to) => sendPreviewed(i, to)} {...(isDecision ? { onEdit: () => setOpen(key), onDecline: () => declinePreviewed(i) } : {})} />
+                    <SendPreview api={api} matterId={i.matterId} target={isDecision ? { decision: i.ref.id } : { step: i.ref.id }} sendLabel={isDecision ? 'Send' : directStep(i.ref.id)?.label ?? 'Send'} onSend={(to) => send(i, to, true)} {...(isDecision ? { onEdit: () => setOpen(key), onDecline: () => decline(i) } : {})} />
                   </div>
                 )}
                 {isOpen && isDecision && (
                   <div data-tour="task-panel" className="tl-open">
-                    <DecisionPanel eventId={i.ref.id} inline waitHeight={sendsMessage(i.kind) || i.kind === 'proposal:enquiry_draft' ? 330 : undefined} onResolved={() => { markDone(rowOf(i)); setOpen((cur) => (cur === key ? null : cur)); void load(); }} />
+                    <DecisionPanel eventId={i.ref.id} inline waitHeight={sendsMessage(i.kind) || i.kind === 'proposal:enquiry_draft' ? 330 : undefined} onResolved={(word) => { markDone(i, word ?? (sendsMessage(i.kind) ? 'Sent' : 'Done')); void load(); }} />
                   </div>
                 )}
                 {isOpen && isIssue && (
                   <div data-tour="task-panel" className="tl-open tl-step">
-                    <IssueReview api={api} matterId={i.matterId} issueId={i.ref.id} onCancel={() => setOpen((cur) => (cur === key ? null : cur))} onDone={() => { markDone(rowOf(i)); setOpen((cur) => (cur === key ? null : cur)); void load(); }} />
+                    <IssueReview api={api} matterId={i.matterId} issueId={i.ref.id} onCancel={() => setOpen((cur) => (cur === key ? null : cur))} onDone={() => { markDone(i, 'Done'); void load(); }} />
                   </div>
                 )}
                 {open === `${key}:email` && i.emails?.[0] && (
@@ -512,7 +491,7 @@ export default function TaskList({ who, sort, q }: { who: string; sort: TaskSort
                 )}
                 {isOpen && isStep && (
                   <div data-tour="task-panel" className="tl-open tl-step">
-                    <StepReview api={api} matterId={i.matterId} stepKey={i.ref.id} onDone={() => { markDone(rowOf(i)); setOpen((cur) => (cur === key ? null : cur)); void load(); }} />
+                    <StepReview api={api} matterId={i.matterId} stepKey={i.ref.id} onDone={() => { markDone(i, 'Done'); void load(); }} />
                   </div>
                 )}
               </div>

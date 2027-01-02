@@ -1,6 +1,7 @@
 import { assertEntitled } from '@/lib/server/plan';
 import { engineView } from '@/lib/server/engine/open-case';
 import { NextRequest, after } from 'next/server';
+import { STEP_SENDS, assertCanSend } from '@/lib/server/comms/can-send';
 import { personAction } from '@/lib/server/engine/person-action';
 import { commandTitle } from '@/lib/server/engine/action-title';
 import { z } from 'zod';
@@ -64,8 +65,11 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ mat
     // Addendum: the audit trail records whether the other side is walled-off internal or external.
     if (input.type === 'enrol' && input.counterpartyType == null) input.counterpartyType = await counterpartyTypeOf(user.tenantId, matterId);
     const svc = engine();
+    // A step that sends is refused now if its message cannot go; recorded by hand, it was sent some other way.
+    if (STEP_SENDS[input.type] && !completion) await assertCanSend(user.tenantId, matterId, STEP_SENDS[input.type]);
+    const named = await svc.getState(user.tenantId, matterId).catch(() => null);
     // Answer once the command is recorded; what it sets off (drafting, sending, acknowledging) runs after the response.
-    const result = await personAction({ tenantId: user.tenantId, matterId, userId: user.userId, title: commandTitle(input) }, (work) => after(work), async () => {
+    const result = await personAction({ tenantId: user.tenantId, matterId, userId: user.userId, title: commandTitle(input, named) }, (work) => after(work), async () => {
       if (input.type === 'request_id_check') return await svc.requestIdCheck(user.tenantId, matterId, user.userId, input.party ?? null, input.email ?? null);
       else if (input.type === 'request_deposit') return await svc.requestDeposit(user.tenantId, matterId, user.userId);
       else if (input.type === 'send_contract_pack') return await svc.sendContractPack(user.tenantId, matterId, user.userId);

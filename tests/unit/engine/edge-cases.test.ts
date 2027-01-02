@@ -33,7 +33,7 @@ test('the title read again after exchange is an issue holding completion, not a 
   const h = harness();
   await h.svc.run(TENANT, MATTER, { type: 'enrol', actor: USER, hasLender: true, requiredSearches: [] });
   const s = await h.svc.getState(TENANT, MATTER);
-  const exchanged = { ...s, stage: 'pre_completion' as const, exchange: { ...s.exchange, exchangedAt: '2026-09-20T10:00:00Z', completionDate: '2026-10-20' }, reportOnTitle: { ...s.reportOnTitle, status: 'sent' as const } };
+  const exchanged = { ...s, stage: 'pre_completion' as const, title: { ...s.title, documentId: 'doc-1' }, exchange: { ...s.exchange, exchangedAt: '2026-09-20T10:00:00Z', completionDate: '2026-10-20' }, reportOnTitle: { ...s.reportOnTitle, status: 'sent' as const } };
   const { events } = decide(exchanged, { type: 'title_extracted', actor: USER, documentId: 'doc-2', facts: title({ restrictions: [{ code: 'RX1', text: 'A new restriction', register: 'B' }] }), extractor: 'mock' }, { now: new Date('2026-10-01T10:00:00Z') });
   const raised = events.find((e) => e.type === 'issue_raised')!.payload as { gate: string; event: string; sourceDocumentId: string };
   assert.equal(raised.gate, 'completion');
@@ -46,7 +46,7 @@ test('recorded deal and property events raise issues with their own steps, side 
   const h = harness();
   await h.svc.run(TENANT, MATTER, { type: 'enrol', actor: USER, hasLender: true, requiredSearches: [] });
   const cases: Array<[Record<string, unknown>, string, RegExp]> = [
-    [{ type: 'record_deal_event', event: 'sitting_tenant', detail: 'An AST runs to March' }, 'sitting_tenant', /Confirmed Property Vacant/],
+    [{ type: 'record_deal_event', event: 'sitting_tenant', detail: 'An AST runs to March' }, 'sitting_tenant', /Record Property Vacant/],
     [{ type: 'record_deal_event', event: 'contract_race', detail: 'Seller sent contracts to two buyers' }, 'contract_race', /Race Terms/],
     [{ type: 'record_deal_event', event: 'separate_lender_solicitor', detail: 'Not on the Barclays panel' }, 'separate_lender_solicitor', /Lender's Solicitor/],
     [{ type: 'record_property_event', event: 'spray_foam', detail: 'Survey found foam in the loft' }, 'spray_foam', /Installation Details/],

@@ -11,7 +11,8 @@ import { chargeableConsideration } from './sdlt-facts';
 import { computeSdlt } from './sdlt';
 import { k16Stale } from './machine';
 import { certificateOfTitleUnmet } from './machine';
-import { closeProblem, stageBlockers } from './machine';
+import { closeProblem, lenderChecksUnmet, moneyHeld, stageBlockers } from './machine';
+import { issuesGating } from './types';
 import { notLand, priorityForm, profileFor } from './transactions';
 import { SHAPE_SPEC } from './shapes';
 import { soldAtHammer, transferIn, isResolved, jobMoney, ownerTax, signedLabel, isUnregistered, newLending, sameDayCompletion, SIGNED_DOCUMENT_LABEL, type MatterState } from './types';
@@ -81,11 +82,14 @@ export function dueSteps(s: MatterState, now: Date = new Date()): DueStep[] {
   const add = (x: DueStep) => out.push(x);
   // Money short of what was asked for: ask the client for the difference (a lender's deduction is theirs to make up too).
   const short = (buyer || remo) && !completed ? position(s).shortfallPennies : 0;
-  if (short > 0 && !s.waits.some((w) => w.key === 'funds' && w.subject === 'client' && w.closedAt === null))
+  if (short > 0 && !moneyHeld(s, now) && (s.stage === 'pre_completion' || sameDayCompletion(s)) && !s.waits.some((w) => w.key === 'funds' && w.subject === 'client' && w.closedAt === null))
     add({ key: `shortfall_request:${short}`, lane: 'completion', title: `Request shortfall from client: ${poundsShort(short)}`, dueDate: completionDate });
   // A step is offered only once the machine accepts it (a sale acts on the pack and the management pack once the ID check has cleared).
   const STAGE_ORDER = ['instruction', 'pre_contract', 'contract_review', 'pre_exchange', 'exchanged', 'pre_completion', 'completed', 'post_completion'];
   const atLeast = (st: string) => STAGE_ORDER.indexOf(s.stage) >= STAGE_ORDER.indexOf(st);
+
+  // What holds it (an issue on the list, a sanctions match) is the task: exchanging is offered once that is dealt with.
+  const moneyStopped = moneyHeld(s, now), held1 = moneyStopped || issuesGating(s, 'exchange').length > 0 || (buyer && s.hasLender && !isResolved(s.mortgage.status));
 
   // ── A person said no to sending something the case cannot do without (the ID check, the signing pack, a search order,
   // the deposit request…): refusing the message is not refusing the step. Until it is done another way, it is a task. ──
@@ -102,7 +106,7 @@ export function dueSteps(s: MatterState, now: Date = new Date()): DueStep[] {
       : false;
     if (!still) continue;
     // Asked again since (pending or approved): that one is the task.
-    if (Object.values(s.proposals).some((q) => q.eventId !== pr.eventId && q.status !== 'rejected' && q.proposedAt > pr.proposedAt && q.action === pr.action && JSON.stringify(q.detail.kind ?? q.detail.template ?? q.detail.searchType) === JSON.stringify(d.kind ?? d.template ?? d.searchType))) continue;
+    if (Object.values(s.proposals).some((q) => q.eventId !== pr.eventId && q.status !== 'rejected' && (q.status === 'pending' || q.proposedAt > pr.proposedAt) && q.action === pr.action && JSON.stringify(q.detail.kind ?? q.detail.template ?? q.detail.searchType) === JSON.stringify(d.kind ?? d.template ?? d.searchType))) continue;
     // A newer signing pack waiting to go: one pack at a time on the list (what this one held comes back once that goes, if still unsent).
     if (what === 'signing_pack' && Object.values(s.proposals).some((q) => q.status === 'pending' && (q.detail as { kind?: string }).kind === 'signing_pack')) continue;
     add({ key: `resend:${pr.eventId}`, lane: RESEND_LANE[what] ?? 'case', title: RESEND_TITLE[what] ? RESEND_TITLE[what](d) : 'Send held message' });
@@ -150,9 +154,9 @@ export function dueSteps(s: MatterState, now: Date = new Date()): DueStep[] {
   // A new build exchanged with completion on notice: the developer's notice gives the date, and the last steps are timed from it.
   if (exchanged && s.exchange.onNotice && !s.exchange.completionDate && !completed)
     add({ key: 'completion_notice', lane: 'completion', title: "Record completion date: developer's notice" });
-  if (buyer && p.hasExchange && s.stage === 'pre_exchange' && s.exchange.conditionsMet && !exchanged)
+  if (buyer && p.hasExchange && s.stage === 'pre_exchange' && s.exchange.conditionsMet && !exchanged && !held1)
     add({ key: 'exchange', lane: 'exchange', title: 'Exchange contracts' });
-  if (seller && p.hasExchange && s.stage === 'pre_exchange' && s.exchange.conditionsMet && !exchanged)
+  if (seller && p.hasExchange && s.stage === 'pre_exchange' && s.exchange.conditionsMet && !exchanged && !held1)
     add({ key: 'exchange', lane: 'exchange', title: 'Exchange contracts' });
 
   // A deed back signed: a person checks it (every signatory, witnessed, the original with us) and records it.
@@ -169,7 +173,7 @@ export function dueSteps(s: MatterState, now: Date = new Date()): DueStep[] {
     add({ key: 'transfer_approve', lane: 'exchange', title: "Approve draft transfer (TR1)" });
   // Exchanged: the deposit goes over the same day, unless we hold it ourselves.
   // In the auction room it was paid to the auctioneer on the day.
-  if (buyer && exchanged && !soldAtHammer(s) && !completed && s.deposit.received && s.exchange.depositRoute !== 'held_by_us' && !paid('seller_solicitor', 'deposit'))
+  if (buyer && exchanged && !soldAtHammer(s) && !completed && s.deposit.received && s.exchange.depositRoute !== 'held_by_us' && !moneyStopped && !paid('seller_solicitor', 'deposit'))
     add({ key: 'deposit_payment', lane: 'exchange', title: "Authorise deposit payment to seller's solicitor", dueDate: day(new Date(s.exchange.exchangedAt!)) });
   // A flat with a lender: the landlord insures the building, and the policy is in the management pack.
   if (buyer && tt === 'leasehold_purchase' && s.hasLender && exchanged && !completed && !s.preCompletion.insuranceConfirmedAt)
@@ -196,24 +200,25 @@ export function dueSteps(s: MatterState, now: Date = new Date()): DueStep[] {
   const asked = (role: string) => s.waits.some((w) => w.key === 'funds' && w.subject === role);
   const received = (role: string) => (s.completion.receivedFrom ?? []).includes(role as never);
   const clientRoles = deedOnly && !premium ? [] : fundsFrom.filter((f) => f === 'client' || f === 'isa_provider');
-  if ((s.stage === 'pre_completion' || (sameDay && s.completion.statementGeneratedAt)) && clientRoles.some((r) => !asked(r) && !received(r)))
+  // No money is asked for while the case is held (a sanctions match, a report to the NCA): the machine refuses it too.
+  if (!moneyStopped && (s.stage === 'pre_completion' || (sameDay && s.completion.statementGeneratedAt)) && clientRoles.some((r) => !asked(r) && !received(r)))
     add({ key: 'funds_request', lane: 'completion', title: 'Request completion money from client' });
   if (s.stage === 'pre_completion' && fundsFrom.includes('buyer_solicitor') && !s.completion.fundsReceivedAt)
     add({ key: 'completion_monies', lane: 'completion', title: "Record completion money from buyer's solicitor", dueDate: completionDate });
   if (s.stage === 'pre_completion' && fundsFrom.includes('incoming_owner') && (s.considerationPennies ?? 0) > 0 && !s.completion.fundsReceivedAt && !(s.completion.receivedFrom ?? []).includes('incoming_owner'))
     add({ key: 'consideration', lane: 'completion', title: 'Record consideration from incoming owner', dueDate: completionDate });
-  if ((buyer || premium > 0) && s.stage === 'pre_completion' && s.completion.fundsReceivedAt && !short && !moneyOf(s).uncleared.length && !paid('seller_solicitor', 'completion_monies'))
+  if ((buyer || premium > 0) && s.stage === 'pre_completion' && s.completion.fundsReceivedAt && !short && !moneyOf(s).uncleared.length && !moneyStopped && !paid('seller_solicitor', 'completion_monies'))
     add({ key: 'completion_payment', lane: 'completion', title: job ? `Authorise payment to ${job.otherWord.replace(/^the /, '')}` : "Authorise completion payment to seller's solicitor", dueDate: completionDate });
-  if ((buyer || premium > 0) && s.stage === 'pre_completion' && paid('seller_solicitor', 'completion_monies') && !s.completion.paymentSent)
+  if ((buyer || premium > 0) && s.stage === 'pre_completion' && paid('seller_solicitor', 'completion_monies') && !s.completion.paymentSent && !moneyStopped)
     add({ key: 'completion_payment_sent', lane: 'completion', title: 'Record CHAPS payment: completion money', dueDate: completionDate });
   // Paid out of the money that came in for it: offered once it has all arrived (before, it is another client's money, and refused).
   // A sale pays its lender the day it completes, out of the completion money; a remortgage pays the old lender to complete.
-  if (s.redemption.status === 'received' && !paid('lender') && ((seller && completed) || (remo && s.stage === 'pre_completion' && !!s.completion.fundsReceivedAt)))
+  if (s.redemption.status === 'received' && !moneyStopped && !paid('lender') && ((seller && completed) || (remo && s.stage === 'pre_completion' && !!s.completion.fundsReceivedAt)))
     add({ key: 'redemption_payment', lane: 'redemption', title: 'Authorise redemption payment to lender', dueDate: completed ? day(new Date(s.completion.confirmedAt!)) : completionDate });
   // Confirm completion only when that is the one thing left (the signed TR1 in, the money in and paid): offered before, it is refused.
   // No money moves on some transfers (a court order, a gift of a share): then completion needs no funds in.
   const fundsExpected = deedOnly ? premium > 0 : fundsFrom.some((f) => (f === 'lender' && s.hasLender) || f === 'client' || f === 'buyer_solicitor' || f === 'isa_provider' || (f === 'incoming_owner' && (s.considerationPennies ?? 0) > 0));
-  if (s.stage === 'pre_completion' && !completed && (s.completion.fundsReceivedAt || !fundsExpected) && ((!buyer && !premium) || (paid('seller_solicitor', 'completion_monies') && !!s.completion.paymentSent)) && stageBlockers(s).every((b) => b === 'completion not confirmed'))
+  if (s.stage === 'pre_completion' && !completed && (s.completion.fundsReceivedAt || !fundsExpected) && ((!buyer && !premium) || (paid('seller_solicitor', 'completion_monies') && !!s.completion.paymentSent)) && stageBlockers(s).every((b) => b === 'completion not confirmed') && !moneyStopped && (!lenderChecks || lenderChecksUnmet(s, now).length === 0))
     add({ key: 'completion', lane: 'completion', title: job && !job.form ? `Confirm completion: ${job.word}` : job && !job.deed ? 'Confirm ready to lodge' : 'Confirm completion', dueDate: completionDate });
 
   // The tax answers the basis is worked out from (sdlt-facts.ts): the buyers' before exchange, the seller's two CGT questions.

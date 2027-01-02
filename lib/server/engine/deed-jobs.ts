@@ -38,7 +38,38 @@ const slug = (x: string) => x.toLowerCase().replace(/[^a-z0-9]+/g, '_');
 const write = (to: MessageParty, label: string, purpose: string, sentence: string): IssueStep => ({ id: `msg:${to}:${slug(label)}`, kind: 'message', to, label, purpose, sentence });
 const client = (label: string, purpose: string, sentence: string) => write('client', label, purpose, sentence);
 const other = (label: string, purpose: string, sentence: string) => write('seller_solicitor', label, purpose, sentence);
-const did = (label: string, field: string): IssueStep => ({ id: `done:${slug(label)}`, kind: 'action', label, icon: 'check', command: 'update_issue', args: { issueId: '$issue', status: '$status' }, fields: [{ key: 'note', label: field, type: 'note', required: true }] });
+/** What these steps were called before: their ids stay, so a case part-way through keeps what it has recorded. */
+const WAS: Record<string, string> = {
+  "Record Advice Given Alone": "Gave Advice Alone",
+  "Record Agreed Terms": "Agreed Terms",
+  "Record Approval Of Transfer Or Lease": "Obtained Approval Of Transfer Or Lease",
+  "Record Check Of Tenant's Notice": "Checked Tenant's Notice",
+  "Record Claim Notice Served": "Served Claim Notice",
+  "Record Claim Submitted": "Submitted Claim",
+  "Record Client's Eligibility": "Confirmed Client Qualifies",
+  "Record Competent Landlord": "Identified Competent Landlord",
+  "Record Counter-Notice Served": "Served Counter-Notice",
+  "Record Deposit Paid To Landlord": "Paid Deposit To Landlord",
+  "Record Estate Plan Approval": "Obtained Estate Plan Approval",
+  "Record First Purchase Return": "Found First Purchase Return",
+  "Record Grant And Debts Check": "Confirmed Grant And Debts Cleared",
+  "Record Invitations Sent": "Sent Invitations",
+  "Record Management Company Set Up": "Set Up Management Company",
+  "Record New Rent": "Agreed New Rent",
+  "Record Notice Of Claim Served": "Served Notice Of Claim",
+  "Record Notice On Landlord's Title": "Registered Notice On Landlord's Title",
+  "Record Notices Served": "Served Notices",
+  "Record Owner": "Identified Owner",
+  "Record Participation Agreement Signed": "Signed Participation Agreement",
+  "Record Planning Agreement And Levy Check": "Confirmed Planning Agreement And Levy",
+  "Record Report To HM Land Registry": "Reported To HM Land Registry",
+  "Record Reporting Check": "Checked Reporting Requirement",
+  "Record Root Of Title And Searches": "Completed Root Of Title And Searches",
+  "Record Surveyor's Plan": "Received Surveyor's Plan",
+  "Record Tribunal Application": "Applied To Tribunal",
+  "Record Valuer's Figure And Basis": "Obtained Valuer's Figure And Basis",
+};
+const did = (label: string, field: string): IssueStep => ({ id: `done:${slug(WAS[label] ?? label)}`, kind: 'action', label, icon: 'check', command: 'update_issue', args: { issueId: '$issue', status: '$status' }, fields: [{ key: 'note', label: field, type: 'note', required: true }] });
 /** A date the notice, the lease or the law fixes: typed from the document, watched until it is dealt with. */
 const by = (label: string): IssueStep => ({ id: `deadline:${slug(label)}`, kind: 'action', label, icon: 'calendar', command: 'update_issue', args: { issueId: '$issue', status: '$status', dateLabel: label }, fields: [{ key: 'resolveBy', label: 'Date', type: 'date', required: true }, { key: 'note', label: 'Note', type: 'note' }] });
 const agreed = (label: string): IssueStep => ({ id: 'out:evidence_provided:agreed', kind: 'outcome', label, icon: 'doc', resolution: 'evidence_provided' });
@@ -50,14 +81,14 @@ export const DEED_JOBS = {
     detail: "Two routes: statutory (Leasehold Reform, Housing and Urban Development Act 1993 s.42 notice, with a counter-notice and the tribunal) or by agreement (not binding until signed). Check the statutory term and ground rent on the day the notice is served, and that no other term becomes less favourable. The landlord's lender must consent and any superior landlord must join in or be bound. A lender on the flat must agree, because the old lease is surrendered. Serve the notice on the competent landlord (the first up the chain with a long enough lease), copied to every other landlord, and register it against the landlord's title so that a buyer of the freehold is bound. The landlord has at least two months to answer, can require title within 21 days and a deposit (10% of the price offered, or £250 if more). If terms are not agreed, apply to the tribunal between two and six months after the counter-notice, or the claim ends.",
     steps: [
       client("Request Instructions On Route", "Explain the statutory and agreed routes; request a valuation and any offer from the landlord", "You can extend the lease in one of two ways. A formal notice fixes the procedure and allows an application to the tribunal if the price is not agreed. An agreement with the landlord is quicker but is not guaranteed. Please send us any offer you have received and any valuation, and confirm which route you prefer."),
-      did("Identified Competent Landlord", "Name, And Every Other Landlord To Copy"),
-      did("Served Notice Of Claim", "Date And Method"),
-      did("Registered Notice On Landlord's Title", "Agreed Or Unilateral Notice, And Date"),
-      by("Response Due To Landlord's Title Request"), did("Paid Deposit To Landlord", 'Amount And Date'),
+      did("Record Competent Landlord", "Name, And Every Other Landlord To Copy"),
+      did("Record Notice Of Claim Served", "Date And Method"),
+      did("Record Notice On Landlord's Title", "Agreed Or Unilateral Notice, And Date"),
+      by("Response Due To Landlord's Title Request"), did("Record Deposit Paid To Landlord", 'Amount And Date'),
       by('Counter-Notice Due'),
       other("Negotiate Premium", "Put the client's figure to the landlord with the valuer's reasons", "We have received your client's counter-notice. Our client's valuer has advised a lower premium. Please ask your client's valuer to contact ours, and confirm whether the other terms are agreed."),
-      by("Last Day To Apply To Tribunal"), did("Applied To Tribunal", 'Reference And Date'), by("Last Day To Complete Or Apply To Court"),
-      did("Agreed Terms", 'Premium, Term And Ground Rent'),
+      by("Last Day To Apply To Tribunal"), did("Record Tribunal Application", 'Reference And Date'), by("Last Day To Complete Or Apply To Court"),
+      did("Record Agreed Terms", 'Premium, Term And Ground Rent'),
       other("Request Draft Lease", "Request the draft lease, evidence of the landlord's title and the landlord's lender's consent", "Please send us the draft lease and evidence of your client's title, and confirm that your client's lender and any superior landlord consent."),
       agreed("Upload Agreed Lease"),
     ],
@@ -80,8 +111,8 @@ export const DEED_JOBS = {
       client("Request Valuation And Funding Details", "Request the valuation, the share to be bought and how it is funded", "Please send us the valuation, and confirm the share you wish to buy and whether the money is from savings or a mortgage. The valuation is valid for a few months only and we must complete before it expires."),
       other("Request Draft Memorandum", "Request the draft memorandum or transfer, the amount payable and the rent after completion", 'Our client is buying a further share. Please send us the draft memorandum or transfer, the amount payable, the rent from completion, and the date the valuation expires.'),
       by("Valuation Expires"),
-      did("Found First Purchase Return", "Whether Tax Was Paid On Full Value, And New Share"),
-      did("Agreed New Rent", "Yearly Figure And Start Date"),
+      did("Record First Purchase Return", "Whether Tax Was Paid On Full Value, And New Share"),
+      did("Record New Rent", "Yearly Figure And Start Date"),
       agreed("Upload Agreed Document"),
     ],
   },  staircasing_part: {
@@ -92,8 +123,8 @@ export const DEED_JOBS = {
       client("Request Valuation And Funding Details", "Request the valuation, the share to be bought and how it is funded", "Please send us the valuation, and confirm the share you wish to buy and whether the money is from savings or a mortgage. The valuation is valid for a few months only and we must complete before it expires."),
       other("Request Draft Memorandum", "Request the draft memorandum, the amount payable and the rent after completion", 'Our client is buying a further share. Please send us the draft memorandum, the amount payable, the rent from completion, and the date the valuation expires.'),
       by("Valuation Expires"),
-      did("Found First Purchase Return", "Whether Tax Was Paid On Full Value, And New Share"),
-      did("Agreed New Rent", "Yearly Figure And Start Date"),
+      did("Record First Purchase Return", "Whether Tax Was Paid On Full Value, And New Share"),
+      did("Record New Rent", "Yearly Figure And Start Date"),
       agreed("Upload Agreed Document"),
     ],
   },
@@ -104,8 +135,8 @@ export const DEED_JOBS = {
     steps: [
       other("Request Title And Draft Transfer", "Request the title, the draft transfer, and details of any restriction or charge to be released", "Our client is buying the freehold. Please send us evidence of your client's title and the draft transfer, and confirm that any charge over it will be released on completion."),
       client("Advise On Freehold Purchase", "Explain the effect of owning the freehold, the price and the costs", "We are reviewing the freehold title. Before you sign, we will report to you on any duties, rights or charges you would take on, and the total cost."),
-      did("Confirmed Client Qualifies", "Lease, Term And Whole House"), did("Obtained Valuer's Figure And Basis", "Amount And Basis"),
-      did("Served Notice Of Claim", "Date And Method"), did("Registered Notice On Landlord's Title", 'Date And Reference'), by("Landlord's Response Due"), did("Applied To Tribunal", 'Reference And Date'),
+      did("Record Client's Eligibility", "Lease, Term And Whole House"), did("Record Valuer's Figure And Basis", "Amount And Basis"),
+      did("Record Notice Of Claim Served", "Date And Method"), did("Record Notice On Landlord's Title", 'Date And Reference'), by("Landlord's Response Due"), did("Record Tribunal Application", 'Reference And Date'),
       agreed("Upload Agreed Transfer"),
     ],
   },
@@ -115,7 +146,7 @@ export const DEED_JOBS = {
     detail: "The personal representatives transfer the property to the person entitled under the will or on intestacy. Required: the grant of probate or letters of administration, signature by every proving executor or administrator, and the estate's debts and inheritance tax dealt with first. A mortgage remains on the property unless repaid. Joint beneficiaries must state how they hold. No tax return is needed where no consideration is given.",
     steps: [
       client("Request Grant And Will", "Request the grant, the will, and who is to receive the property and how they will hold it", "Please send us the grant of probate or letters of administration, a copy of any will, and the full names and addresses of everyone who is to own the property. If there is more than one owner, please confirm whether they will own it jointly or in shares."),
-      did("Confirmed Grant And Debts Cleared", "Date Of Grant, And Who Confirmed Debts And Tax"),
+      did("Record Grant And Debts Check", "Date Of Grant, And Who Confirmed Debts And Tax"),
       agreed("Upload Agreed Assent"),
     ],
   },
@@ -125,7 +156,7 @@ export const DEED_JOBS = {
     detail: "Required: form FR1 with a list of documents (DL), the original deeds, a good root of title at least 15 years old and every link since, land charges searches against each owner, and a plan suitable for mapping. Missing deeds need a statement of truth and may result in possessory title. Voluntary registration attracts a lower fee than compulsory first registration.",
     steps: [
       client("Request Original Deeds", "Ask where the deeds are, and for any evidence of ownership and boundaries", "Please send us the original deeds and any other documents about the ownership and boundaries of the property. Use tracked delivery, as they cannot be replaced. If you do not have them, please tell us who last held them."),
-      did("Completed Root Of Title And Searches", "Root Deed And Names Searched"),
+      did("Record Root Of Title And Searches", "Root Deed And Names Searched"),
       agreed("Upload Epitome Of Title"),
     ],
   },
@@ -201,7 +232,7 @@ export const DEED_JOBS = {
     detail: "Either a written agreement noted on both titles (AP1), or the exact line fixed by HM Land Registry (form DB). A determined boundary needs a plan accurate to 10mm, preferably certified by a surveyor, with lettered points, and signed by the neighbour or supported by evidence. An agreement intended to move land from one title to the other, beyond a trivial strip, needs a transfer.",
     steps: [
       client("Request Boundary Evidence", "Request photographs, old plans, correspondence with the neighbour, and the line the client believes is correct", "Please send us any photographs, old plans and letters about the boundary, and mark on a plan the line you believe is correct. Do not move any fence until the boundary is agreed."),
-      did("Received Surveyor's Plan", "Surveyor And Date"),
+      did("Record Surveyor's Plan", "Surveyor And Date"),
       other("Send Draft Agreement", "Send the draft agreement and plan", "We enclose the draft boundary agreement and plan. Please confirm that they are agreed, or send us your client's amendments."),
       agreed("Upload Agreed Document And Plan"),
     ],
@@ -212,7 +243,7 @@ export const DEED_JOBS = {
     detail: "Registered land: ten years' possession, form ADV1 with a statement of truth (ST1) and a plan. HM Land Registry notifies the owner, who has 65 working days to object or serve counter-notice (form NAP). If they do, the claim normally fails unless one of three narrow exceptions applies, such as a reasonable mistake about the boundary. A claimant refused but still in possession two years later can apply again. Unregistered land: twelve years, and first registration (FR1). Warn the client that the application alerts the owner.",
     steps: [
       client("Request Evidence Of Use", "Ask since when the land has been used, how it was fenced and who else used it; state that the owner will be notified", "Please tell us when you began using the land, how it was fenced or maintained, and whether anyone else used it or gave you permission, and send us dated photographs. HM Land Registry will notify the owner of your claim, and they can object."),
-      did("Identified Owner", "Title Number, Or Unregistered"),
+      did("Record Owner", "Title Number, Or Unregistered"),
       agreed("Upload Signed Statement And Plan"),
     ],
   },
@@ -243,7 +274,7 @@ export const DEED_JOBS = {
     steps: [
       client("Request Agreed Terms", "Request the land, the trigger, the price or formula, the period and any fee", "Please confirm the terms agreed: the land, the event that triggers the right, the price or how it is calculated, how long the right lasts, and any fee."),
       other("Send Draft Agreement", "Send the draft agreement and plan", "We enclose the draft agreement and plan. Please confirm that they are agreed, or send us your client's amendments."),
-      did("Checked Reporting Requirement", "Type, Length And Any Exemption"), by("Report It To HM Land Registry By (60 Days)"), did("Reported To HM Land Registry", 'Reference And Date'), by("Option Or Right Expires"),
+      did("Record Reporting Check", "Type, Length And Any Exemption"), by("Report It To HM Land Registry By (60 Days)"), did("Record Report To HM Land Registry", 'Reference And Date'), by("Option Or Right Expires"),
       agreed("Upload Agreed Document"),
     ],
   },
@@ -264,11 +295,11 @@ export const DEED_JOBS = {
     detail: "The landlord's counter-notice must be served by the date in the tenant's notice (at least two months after it). If it is missed, the tenant can have the lease on the terms claimed. Request title within 21 days of receiving the notice (the tenant then has 21 days to answer), and the deposit. Obtain a valuer's figure. Notify the landlord's lender and any superior landlord. The leaseholder registers the new lease.",
     steps: [
       client("Request Notice Today", "Request the notice and its envelope, the title, and whether a valuer has been instructed", "Please send us today the notice you received and its envelope, and confirm the date it arrived. There is a fixed deadline for a response, and missing it could result in a lease on the tenant's terms. Please also instruct a valuer, or ask us to recommend one."),
-      did("Checked Tenant's Notice", "Validity: Landlord, Lease, Price, Terms, Signature And Dates"),
+      did("Record Check Of Tenant's Notice", "Validity: Landlord, Lease, Price, Terms, Signature And Dates"),
       by("Title Request Due (21 Days From Notice)"),
       by("Counter-Notice Due"),
       other("Request Title And Deposit", "Request evidence of the leaseholder's title and payment of the deposit", "We act for the landlord. Please send us evidence of your client's title to the lease and pay the deposit required by the regulations."),
-      did("Served Counter-Notice", "Date, Method And Proposals"),
+      did("Record Counter-Notice Served", "Date, Method And Proposals"),
       agreed("Upload Agreed Lease Or Transfer"),
     ],
   },
@@ -278,7 +309,7 @@ export const DEED_JOBS = {
     detail: "A landlord selling a building of flats must normally first offer it to the qualifying tenants (Landlord and Tenant Act 1987 Part I). They have at least two months to accept, then at least two more to nominate a buyer. Selling without doing so is an offence, and the tenants can acquire the building from the buyer. For tenants: more than half must accept, and each step has a deadline.",
     steps: [
       client("Request List Of Flats", "Request every flat, its leaseholder, and the price and terms offered", "Please send us a list of every flat in the building, the leaseholder of each, and the price and terms of the sale."),
-      did("Served Notices", "Recipients And Date"),
+      did("Record Notices Served", "Recipients And Date"),
       by("Tenants' Acceptance Due"), by("Tenants' Nomination Of Buyer Due"),
       agreed("Upload Acceptance Or Proof Of No Acceptance"),
     ],
@@ -289,8 +320,8 @@ export const DEED_JOBS = {
     detail: "The leaseholders form an RTM company with the prescribed articles, invite every qualifying tenant to join, and serve the claim once those owning at least half the flats are members. The landlord has at least a month to object by counter-notice, and the company takes over three months after that. Minor errors in the notices can defeat the claim. Check that the building qualifies.",
     steps: [
       client("Request List Of Flats", "Request every flat, its leaseholder and who wishes to join", "Please send us a list of every flat, the leaseholder of each, and who wishes to take part. At least half the flats must join."),
-      did("Sent Invitations", "Date And Flats"),
-      did("Served Claim Notice", "Date And Method"), by('Counter-Notice Due'), by("Last Day To Apply To Tribunal"), by("Company Takes Over"),
+      did("Record Invitations Sent", "Date And Flats"),
+      did("Record Claim Notice Served", "Date And Method"), by('Counter-Notice Due'), by("Last Day To Apply To Tribunal"), by("Company Takes Over"),
       other("Request Management Records", "Request the contracts, accounts and money held", "The RTM company is to take over management. Please send us the contracts, insurance and accounts, and details of the money held."),
       agreed("Upload Notice And Proof Of Service"),
     ],
@@ -301,8 +332,8 @@ export const DEED_JOBS = {
     detail: "At least half the flats must take part, through a nominee purchaser, usually a company they own. Each signs a participation agreement first, covering who pays what and what happens if a participant withdraws. The notice fixes the valuation date. The landlord's counter-notice is due by the date stated. If terms are not agreed the tribunal application must be made within six months of the counter-notice. Extended leases follow.",
     steps: [
       client("Request Participants", "Request the list of participating flats, the valuation and who will own the company", "Please send us a list of the flats taking part and any valuation, and confirm who will own and run the company that buys the freehold. Each participant must first sign an agreement about costs."),
-      did("Signed Participation Agreement", "Flats And Date"),
-      did("Served Notice Of Claim", "Date And Method"),
+      did("Record Participation Agreement Signed", "Flats And Date"),
+      did("Record Notice Of Claim Served", "Date And Method"),
       by('Counter-Notice Due'), by("Last Day To Apply To Tribunal"), by("Last Day To Apply To Court (Terms Agreed, Not Completed)"),
       other("Request Title And Draft Transfer", "Request evidence of title and the draft transfer", "The leaseholders are buying the freehold. Please send us evidence of your client's title and the draft transfer."),
       agreed("Upload Agreed Transfer"),
@@ -314,10 +345,10 @@ export const DEED_JOBS = {
     detail: "Completed once, before the first sale: HM Land Registry approves the estate plan and the form of transfer or lease, so that every plot is registered in the same way. The pack contains the title, planning permission and its conditions, section 106 agreement, community infrastructure levy, roads and sewers with their bonds, warranty, consumer code and management company. The builder's lender agrees how each plot is released (DS3). Each plot is then a separate sale case.",
     steps: [
       client("Request Site Documents", "Request the title, planning, section 106, levy, roads, sewers, warranty and management documents", "We need one set of documents for the whole site before the plots are sold. Please send us the planning permission and conditions, the section 106 agreement, the levy notices and receipts, the road and sewer agreements and bonds and the warranty registration, and confirm who will run the management company."),
-      did("Obtained Estate Plan Approval", 'HM Land Registry Reference And Date'),
-      did("Obtained Approval Of Transfer Or Lease", 'HM Land Registry Reference And Date'),
-      did("Set Up Management Company", 'Name, Number And Articles'),
-      did("Confirmed Planning Agreement And Levy", "Amount, Due Date And Payer"),
+      did("Record Estate Plan Approval", 'HM Land Registry Reference And Date'),
+      did("Record Approval Of Transfer Or Lease", 'HM Land Registry Reference And Date'),
+      did("Record Management Company Set Up", 'Name, Number And Articles'),
+      did("Record Planning Agreement And Levy Check", "Amount, Due Date And Payer"),
       write('lender', "Agree Release Of Plots", "Ask how each plot is released and the amount required", "Our client is selling the plots individually. Please confirm the amount you require for each, and that you will release each plot (DS3) on completion."),
       agreed("Upload Completed Pack"),
     ],
@@ -329,7 +360,7 @@ export const DEED_JOBS = {
     steps: [
       other("Request Documents", "Request the document, the background, the figures and the form of certificate", "We have been asked to give independent legal advice to the person signing this document. Please send us the document, the facility letter or background with the figures, and the form of certificate you require."),
       client("Arrange Meeting Alone", "Request a time to meet the client alone, with identification", "Before you sign, we must meet you alone to explain the effect of the document. You do not have to sign it. Please confirm when you are available, and bring your passport or driving licence."),
-      did("Gave Advice Alone", "Date, Method And Client's Decision"),
+      did("Record Advice Given Alone", "Date, Method And Client's Decision"),
       agreed("Upload Signed Certificate"),
     ],
   },
@@ -340,7 +371,7 @@ export const DEED_JOBS = {
     steps: [
       client("Request Return And Sale Documents", "Request the return, the receipt and the evidence the claim requires", "Please send us the Stamp Duty return and receipt for your purchase, and evidence that the refund is due: for a home you sold, its completion statement and proof that you lived there; for the non-resident surcharge, proof of the days you spent in the UK. The refund is paid to you."),
       by('Last Day To Claim'),
-      did("Submitted Claim", 'Reference And Date'),
+      did("Record Claim Submitted", 'Reference And Date'),
       agreed("Upload Refund Confirmation"),
     ],
   },

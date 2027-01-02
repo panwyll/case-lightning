@@ -81,7 +81,8 @@ export function buildMatterVars(
     exchange_date: fmt(matter.exchange_target_date),
     completion_date: fmt(matter.completion_target_date),
     counterparty_solicitor: matter.counterparty_solicitor ?? '',
-    counterparty_agent: matter.counterparty_agent ?? '',
+    counterparty_agent: matter.counterparty_agent ?? 'the estate agent',
+    agent: matter.counterparty_agent ?? 'the estate agent', // the older name, still in firms' own copies of the completion letter
     lender: matter.lender ?? '',
     track: fmtTrack(matter.track),
     stage: fmtStage(matter.stage),
@@ -602,7 +603,7 @@ export const EXAMPLE_TEMPLATES: ExampleTemplate[] = [
     paragraphs: [
       '{{firm_name}}', '', '{{today}}', '', 'Dear {{client_names}},', '',
       'RE: {{property_address}}   Our ref: {{matter_ref}}', '',
-      'We are pleased to confirm that contracts were exchanged today. Completion is fixed for {{completion_date}}.',
+      'We are pleased to confirm that contracts have been exchanged. Completion is fixed for {{completion_date}}.',
       '', 'From today you are legally bound to complete and the property is at your risk: please make sure buildings insurance is in place from now.',
       '', 'Before completion we will send you a completion statement showing the balance due. Funds must reach our client account by 12:00 noon on the working day before completion.',
       '', 'Yours sincerely,', '', '{{assigned_to}}', '{{firm_name}}',
@@ -616,7 +617,7 @@ export const EXAMPLE_TEMPLATES: ExampleTemplate[] = [
     paragraphs: [
       '{{firm_name}}', '', '{{today}}', '', 'Dear {{client_names}},', '',
       'RE: {{property_address}}   Our ref: {{matter_ref}}', '',
-      'Congratulations: your purchase completed today. The keys can be collected from {{agent}}.',
+      'Congratulations: your purchase has completed. The keys can be collected from {{counterparty_agent}}.',
       '', 'We will now pay the Stamp Duty Land Tax and apply to HM Land Registry to register you as the owner. Registration can take several weeks; we will send you the updated title when it arrives.',
       '', 'Yours sincerely,', '', '{{assigned_to}}', '{{firm_name}}',
     ],
@@ -683,7 +684,7 @@ export const EXAMPLE_TEMPLATES: ExampleTemplate[] = [
     paragraphs: [
       '{{firm_name}}', '', '{{today}}', '', 'Dear {{client_names}},', '',
       'RE: Sale of {{property_address}}   Our ref: {{matter_ref}}', '',
-      'We are pleased to confirm that contracts were exchanged today. Completion is fixed for {{completion_date}}, and from today you are legally bound to sell.',
+      'We are pleased to confirm that contracts have been exchanged. Completion is fixed for {{completion_date}}, and from today you are legally bound to sell.',
       '', 'Before completion:',
       '• Arrange your removals so that the property is empty by 1pm on the completion date, leaving everything the Fittings and Contents Form says is included.',
       "• Leave every set of keys with {{counterparty_agent}}; they release them once we confirm the buyer's money has arrived.",
@@ -721,7 +722,7 @@ export const EXAMPLE_TEMPLATES: ExampleTemplate[] = [
     paragraphs: [
       '{{firm_name}}', '', '{{today}}', '', 'Dear {{client_names}},', '',
       'RE: Sale of {{property_address}}   Our ref: {{matter_ref}}', '',
-      "Your sale completed today. The buyer's money has arrived and the estate agent has been told to release the keys.",
+      "Your sale has completed. The buyer's money has arrived and the estate agent has been told to release the keys.",
       '', "We have paid off your mortgage with {{lender}} and will send the lender's confirmation of discharge to HM Land Registry when it arrives. The balance due to you, shown on the enclosed completion statement, has been sent to your account.",
       '', 'This completes our work on your sale. Thank you for instructing us.',
       '', 'Yours sincerely,', '', '{{assigned_to}}', '{{firm_name}}',
@@ -769,7 +770,7 @@ export const EXAMPLE_TEMPLATES: ExampleTemplate[] = [
     paragraphs: [
       '{{firm_name}}', '', '{{today}}', '', 'Dear {{client_names}},', '',
       'RE: Remortgage of {{property_address}}   Our ref: {{matter_ref}}', '',
-      'Your remortgage completed today. Your new lender, {{lender}}, released the advance and we have used it to pay off your previous mortgage, as shown on the enclosed completion statement.',
+      'Your remortgage has completed. Your new lender, {{lender}}, released the advance and we have used it to pay off your previous mortgage, as shown on the enclosed completion statement.',
       '', "We will now register your new lender's charge at HM Land Registry and have the old one removed. We will write when registration is complete.",
       '', 'Yours sincerely,', '', '{{assigned_to}}', '{{firm_name}}',
     ],
@@ -795,7 +796,7 @@ export const EXAMPLE_TEMPLATES: ExampleTemplate[] = [
     paragraphs: [
       '{{firm_name}}', '', '{{today}}', '', 'Dear {{client_names}},', '',
       'RE: Transfer of equity of {{property_address}}   Our ref: {{matter_ref}}', '',
-      'The transfer of the above property completed today.',
+      'The transfer of the above property has completed.',
       '', 'We will now file any Stamp Duty Land Tax return due and apply to HM Land Registry to register the new ownership. We will send you the updated title when registration is complete.',
       '', 'Yours sincerely,', '', '{{assigned_to}}', '{{firm_name}}',
     ],

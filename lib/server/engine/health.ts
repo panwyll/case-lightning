@@ -16,6 +16,7 @@
  * Every reason carries its causal chain (`why`) so the UI can explain the colour rather
  * than just show it, and a suggested next action. Pure: (state, now) → health.
  */
+import { DEADLINE_NAME } from './deadline-names';
 import { dayDate } from './notes';
 import { enquiryName } from './proposal-words';
 import { DEFAULT_SLA, DEADLINE_LEAD, deadlineActions, dueActions, type SlaConfig } from './sla';
@@ -311,11 +312,13 @@ export function caseHealth(s: MatterState, now: Date = new Date(), sla: SlaConfi
     const passed = d.workingDaysLeft < 0;
     const near = d.workingDaysLeft <= Math.ceil(DEADLINE_LEAD[d.kind] / 3);
     if (d.kind === 'stale_issue') continue; // already covered as an issue reason
+    const name = DEADLINE_NAME[d.kind] ?? 'Deadline';
     const headline =
-      d.kind === 'mortgage_offer_expiry' ? (passed ? 'Mortgage offer has expired' : `Mortgage offer expires in ${plural(d.workingDaysLeft, 'working day')}`)
+      d.workingDaysLeft === 0 ? `${d.kind === 'mortgage_offer_expiry' ? 'Mortgage offer expires' : d.kind === 'notice_to_complete' ? 'Notice to complete expires' : `${name} due`} today`
+      : d.kind === 'mortgage_offer_expiry' ? (passed ? 'Mortgage offer has expired' : `Mortgage offer expires in ${plural(d.workingDaysLeft, 'working day')}`)
       : d.kind === 'sdlt_filing' ? (passed ? 'SDLT return is late' : `SDLT return due in ${plural(d.workingDaysLeft, 'working day')}`)
       : d.kind === 'notice_to_complete' ? (passed ? 'Notice to complete has expired' : `Notice to complete expires in ${plural(d.workingDaysLeft, 'working day')}`)
-      : passed ? 'HMLR requisition is overdue' : (d.workingDaysLeft <= 0 ? 'HMLR requisition due today' : `HMLR requisition due in ${plural(d.workingDaysLeft, 'working day')}`);
+      : passed ? `${name} overdue` : `${name} due in ${plural(d.workingDaysLeft, 'working day')}`;
     reasons.push({
       code: passed ? 'deadline_passed' : 'deadline_near',
       band: passed || near ? 'critical' : 'attention',

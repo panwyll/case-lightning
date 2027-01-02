@@ -1,6 +1,6 @@
 'use client';
 import { otherSolicitor } from '@/lib/server/engine/transactions';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { claimsEnclosure } from '@/lib/enclosure';
 import { MAIL_TOOLS_CSS, MailTools, NOT_ATTACHABLE, type CaseDoc } from './MailTools';
 import { createPortal } from 'react-dom';
@@ -8,6 +8,8 @@ import { PasswordInput } from './PasswordInput';
 import { BusyButton } from './BusyButton';
 import { FilePick } from './FilePick';
 import { LenderPicker } from './LenderPicker';
+import { CS_CSS } from './CompletionSheet';
+import { fieldLabel, issueFacts, lenderAwaited, lenderSaid, outcomeChoices, outcomeFacts, outcomeValues, submitLabel, type IssueFact, type OutcomeChoice } from '@/lib/issue-form';
 import { AddressAndSend, addressFor } from './AddressAndSend';
 import { uploadCaseFile } from './uploadCaseFile';
 import { Mail, Calendar, Check, Upload, CheckCircle, CreditCard, User, Shield, Building, Users, Ban, Hand, Search } from '@/app/shared/icons';
@@ -17,9 +19,8 @@ import { HOW_CONTRACT_ENDED, WE_STOP_ACTING, fmtDay, pretty, type Api, type Case
 /**
  * Issues on a case: what has gone wrong, what it stops, and when it should be sorted by.
  * One row each: the problem, one plain line under it, and its action (Resolve; Try Again or
- * the password for the kinds closed by their own act). Resolving asks for what that outcome
- * needs: an indemnity its insurer and premium, an extension its new expiry, evidence its
- * document (picked from the case or uploaded there and then). Everything else is under More,
+ * the password for the kinds closed by their own act). The form is the facts, what has been sent, what to do next and the
+ * outcomes this case can have; an outcome opens its own form, filled in from the case (lib/issue-form.ts). Everything else is under More,
  * each an inline form. Context (who is running late) sits apart: it holds nothing and makes
  * no task. The catalogue comes from /engine/spec, so the panel never offers what the machine refuses.
  */
@@ -107,6 +108,14 @@ const CSS = `
 .is-comp .f{display:flex;gap:8px;justify-content:flex-end}
 .ep-btn.primary.is-red{background:#dc2626;border-color:#dc2626;color:#fff}
 .is-comp .wait{font-size:12.5px;color:#64748b;padding:8px 0}
+.is-form .cs-row{gap:4px 14px}.is-form .cs-row label{display:inline-flex}
+.is-out-f{display:grid;gap:10px;background:#fff;border:1px solid #e6e8ee;border-radius:10px;padding:12px 14px}
+.is-out-f h4{margin:0;font-size:14px;font-weight:700;color:#0f172a}
+.is-out-f .fx{font-size:12.5px;color:#64748b;margin:0}
+.is-letter{white-space:pre-wrap;font-size:13px;line-height:1.55;color:#0f172a;border-top:1px solid #f1f5f9;margin-top:6px;padding-top:8px;max-height:280px;overflow:auto}
+.is-form .cs-facts{background:#fff;border:1px solid #e6e8ee;border-radius:10px;border-collapse:separate;border-spacing:0;overflow:hidden}
+.is-form .cs-facts th{width:150px;padding:8px 14px}.is-form .cs-facts td{padding:8px 14px 8px 0;width:auto}
+.is-form .is-out-f .cs-facts{border:0;border-radius:0}.is-form .is-out-f .cs-facts th{padding-left:0}
 .is-log{display:grid;gap:3px;font-size:12px;color:#475569}
 .is-log div{display:flex;gap:8px}
 .is-log time{color:#94a3b8;flex:none;min-width:48px}
@@ -126,7 +135,7 @@ const CSS = `
 .is-dlg .two{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
 @media (max-width:560px){.is-dlg .two{grid-template-columns:1fr}}
 .is-dlg .f{display:flex;gap:8px;justify-content:flex-end;margin-top:4px}
-` + SEVERITY_CSS;
+` + CS_CSS + SEVERITY_CSS;
 
 /** The More menu's actions: each one an inline form (a note, a date, a reason) and one command. */
 /** Most severe first. */
@@ -166,7 +175,11 @@ export function IssuesPanel({ api, state, busy, cmd, onChanged, only, onCancel, 
   const [confirmFatal, setConfirmFatal] = useState(false);
   const [ground, setGround] = useState('');
   // The resolve form: the outcome, its fields, the note.
-  const [resolution, setResolution] = useState('other');
+  const [chosen, setChosen] = useState<string | null>(null);
+  const [noteOpen, setNoteOpen] = useState(false);
+  const [tried, setTried] = useState(false);
+  const [letters, setLetters] = useState<{ id: string; list: Array<{ to: string; subject: string; body: string | null; at: string }> } | null>(null);
+  const [letterOpen, setLetterOpen] = useState<number | null>(null);
   const [vals, setVals] = useState<Record<string, string>>({});
   const [note, setNote] = useState('');
   const [formErr, setFormErr] = useState<string | null>(null);
@@ -186,8 +199,6 @@ export function IssuesPanel({ api, state, busy, cmd, onChanged, only, onCancel, 
   const [mailDocs, setMailDocs] = useState<CaseDoc[] | null>(null);
   const loadMailDocs = () => { void api<{ documents: CaseDoc[] }>(`/matters/${state.matterId}/documents`).then((r) => setMailDocs(r.documents.filter((x) => !x.superseded_at && !NOT_ATTACHABLE.has(x.doc_type ?? '')))).catch(() => setMailDocs([])); };
   const [sentSteps, setSentSteps] = useState<Set<string>>(new Set());
-  /** The outcome step last picked (it set the outcome below). */
-  const [pickedOutcome, setPickedOutcome] = useState<string | null>(null);
   useEffect(() => { if (!outcome) return; const t = setTimeout(() => setOutcome(null), 8000); return () => clearTimeout(t); }, [outcome]);
 
   const menuRef = useRef<HTMLDivElement | null>(null);
@@ -214,7 +225,32 @@ export function IssuesPanel({ api, state, busy, cmd, onChanged, only, onCancel, 
   const byKind = useMemo(() => Object.fromEntries(kinds.map((k) => [k.kind, k])), [kinds]);
   const resById = useMemo(() => Object.fromEntries((cat?.resolutions ?? []).map((r) => [r.id, r])), [cat]);
   const formless = useMemo(() => new Set(cat?.formless ?? ['send_failed', 'file_locked']), [cat]);
+  /** The next steps for an issue, from whichever side we act for. */
+  const stepsOf = (i: IssueRow): IssueStepView[] => {
+    const tt = state.transactionType ?? '';
+    const [mine, byEvent] = /_sale$/.test(tt) ? [cat?.sellerSteps, cat?.sellerEventSteps] : /_purchase$/.test(tt) || !tt ? [undefined, undefined] : [cat?.ownerSteps, cat?.ownerEventSteps];
+    return (i.event && (byEvent?.[i.event] ?? cat?.eventSteps?.[i.event])) || mine?.[i.kind] || cat?.steps?.[i.kind] || [];
+  };
+  const choicesOf = (i: IssueRow): OutcomeChoice[] => (cat ? outcomeChoices(state, i, stepsOf(i), cat) : []);
+  const inForm = form?.mode === 'resolve' ? (state.issues as Record<string, IssueRow>)[form.id] : undefined;
+  const picked = inForm ? choicesOf(inForm).find((c) => c.key === chosen) ?? null : null;
+  const resolution = picked?.resolution ?? '';
   const fields: ResolutionField[] = resById[resolution]?.fields ?? [];
+  const pick = (c: OutcomeChoice) => {
+    setFormErr(null); setStep(null); setTried(false); setNoteOpen(false); setNote('');
+    if (chosen === c.key) { setChosen(null); return; }
+    setVals(outcomeValues(state, resById[c.resolution]?.fields ?? [], todayIso()));
+    setChosen(c.key);
+  };
+  // What has been sent about it: a reply is read against it.
+  const wrote = inForm ? Object.values(inForm.writtenTo ?? {}).sort().join() : '';
+  const inFormId = inForm?.id;
+  useEffect(() => {
+    if (!inFormId || !wrote) { setLetters(null); return; }
+    let on = true;
+    api<{ letters: Array<{ to: string; subject: string; body: string | null; at: string }> }>(`/matters/${state.matterId}/issues/${encodeURIComponent(inFormId)}/letters`).then((r) => { if (on) setLetters({ id: inFormId, list: r.letters }); }).catch(() => {});
+    return () => { on = false; };
+  }, [api, state.matterId, inFormId, wrote]);
   // A document field needs the case's files to pick from; they are read when a form first needs them.
   const wantsDocs = form?.mode === 'resolve' && fields.some((f) => f.type === 'document');
   useEffect(() => {
@@ -229,7 +265,7 @@ export function IssuesPanel({ api, state, busy, cmd, onChanged, only, onCancel, 
     const i = (Object.values(state.issues ?? {}) as IssueRow[]).find((x) => x.id === only);
     if (!i || cat.formless?.includes(i.kind)) return;
     opened.current = true;
-    setResolution(byKind[i.kind]?.resolutions[0] ?? 'other'); setVals({}); setNote('');
+    setVals({}); setNote('');
     setForm({ id: i.id, mode: 'resolve' });
   }, [only, cat, byKind, state.issues]);
   const isContext = (i: IssueRow) => !!byKind[i.kind]?.context || ['seller_delay', 'buyer_delay'].includes(i.kind);
@@ -260,7 +296,7 @@ export function IssuesPanel({ api, state, busy, cmd, onChanged, only, onCancel, 
     setMenu(null); setFormErr(null); setText(''); setConfirmFatal(false); setGround(''); setPw('');
     if (mode === 'date') setText(i.resolveBy ?? '');
     if (mode === 'severity') setSev(i.severity === 'critical' ? 'warning' : 'critical');
-    if (mode === 'resolve') { setResolution(byKind[i.kind]?.resolutions[0] ?? 'other'); setVals({}); setNote(''); }
+    if (mode === 'resolve') { setChosen(null); setVals({}); setNote(''); setNoteOpen(false); setTried(false); }
     setForm({ id: i.id, mode });
   };
   // On the Tasks list a side form (a note, a date) goes back to the resolve form; closing that closes the task.
@@ -290,17 +326,20 @@ export function IssuesPanel({ api, state, busy, cmd, onChanged, only, onCancel, 
     return ok;
   };
 
-  const resolveReady = () => {
-    const res = resById[resolution];
-    if (!res) return false;
-    if (res.noteRequired && !note.trim()) return false;
-    for (const f of res.fields ?? []) if (f.required && !(vals[f.key] ?? '').trim()) return false;
-    if (resolution === 'dates_replanned' && !vals.targetExchangeDate && !vals.targetCompletionDate) return false;
+  /** What the chosen outcome still needs, by field. */
+  const lacking = (): Set<string> => {
+    const res = resById[resolution], out = new Set<string>();
+    if (!res) return out;
+    if (res.noteRequired && !note.trim()) out.add('$note');
+    for (const f of res.fields ?? []) if (f.required && !(vals[f.key] ?? '').trim()) out.add(f.key);
+    for (const f of res.fields ?? []) if (f.type === 'money' && (vals[f.key] ?? '').trim() && !(pennies(vals[f.key]) >= 0)) out.add(f.key);
+    if (resolution === 'dates_replanned' && !vals.targetExchangeDate && !vals.targetCompletionDate) { out.add('targetExchangeDate'); out.add('targetCompletionDate'); }
     // A cost someone paid needs who paid it.
-    if (vals.cost && pennies(vals.cost) > 0 && (res.fields ?? []).some((f) => f.key === 'paidBy') && !vals.paidBy) return false;
-    return true;
+    if (vals.cost && pennies(vals.cost) > 0 && (res.fields ?? []).some((f) => f.key === 'paidBy') && !vals.paidBy) out.add('paidBy');
+    return out;
   };
   const submitResolve = async (i: IssueRow): Promise<boolean> => {
+    if (lacking().size) { setTried(true); return false; }
     const res = resById[resolution];
     const body: Record<string, unknown> = { type: 'resolve_issue', issueId: i.id, resolution, note: note.trim() || null };
     const details: Record<string, string | number | boolean> = {};
@@ -344,27 +383,28 @@ export function IssuesPanel({ api, state, busy, cmd, onChanged, only, onCancel, 
     return <div className="is-s">{!ctx && i.severity && <i className={`sev ${i.severity}`} title="Severity">{SEVERITY_LABEL[i.severity]}</i>}{parts.map((p, n) => <span key={n} className={p.cls}>{p.text}</span>)}</div>;
   };
 
-  const fieldInput = (f: ResolutionField) => {
+  const line = (key: string, label: string, control: ReactNode, top = false, missing = false) => <div key={key} className={`cs-row${top ? ' top' : ''}${missing ? ' missing' : ''}`}><div className="cs-k">{label}</div><div className="cs-v">{control}</div></div>;
+  const fieldInput = (f: ResolutionField, missing: boolean) => {
     const v = vals[f.key] ?? '';
     const set = (x: string) => setVals((cur) => ({ ...cur, [f.key]: x }));
-    const label = `${f.label}${f.required ? '' : ' (Optional)'}`;
+    const label = fieldLabel(f, picked?.label ?? '');
+    const choose = (options: Array<[string, string]>) => <select className="ep-input" aria-label={label} value={v} onChange={(e) => set(e.target.value)}><option value="">{f.required ? 'Choose' : 'None'}</option>{options.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>;
     switch (f.type) {
-      case 'money': return <label key={f.key}>{label}<input className="ep-input" inputMode="decimal" placeholder="£" value={v} onChange={(e) => set(e.target.value)} /></label>;
-      case 'date': return <label key={f.key}>{label}<input className="ep-input" type="date" value={v} onChange={(e) => set(e.target.value)} /></label>;
-      case 'lender': return <label key={f.key}>{label}<LenderPicker api={api} value={v} onChange={set} className="ep-input" /></label>;
-      case 'channel': return <label key={f.key}>{label}<select className="ep-input" value={v} onChange={(e) => set(e.target.value)}><option value="">Choose…</option>{[['post', 'By Post'], ['by_hand', 'By Hand'], ['own_email', 'From My Own Email'], ['other', 'Another Way']].map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></label>;
-      case 'payer': return <label key={f.key}>{label}<select className="ep-input" value={v} onChange={(e) => set(e.target.value)}><option value="">Choose…</option>{PAYERS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></label>;
-      case 'confirm': return <label key={f.key} className="chk" style={{ gridColumn: '1 / -1' }}><input type="checkbox" checked={v === 'yes'} onChange={(e) => set(e.target.checked ? 'yes' : '')} />{f.label}</label>;
-      case 'document': return (
-        // A div, not a label: a label would pass the drop zone's click on to its own controls (or swallow the file input's).
-        <div key={f.key} className="is-field" style={{ gridColumn: '1 / -1' }}>{label}
-          <FilePick docs={docs ? docs.filter((d) => !OWN_PAPERS.has((d.docType ?? '').toUpperCase())) : docs} value={v} onChange={set} since={form ? (state.issues as Record<string, IssueRow>)[form.id]?.raisedAt ?? null : null} upload={async (file) => {
-            const r = await uploadCaseFile<{ documentId: string }>(api, state.matterId, file, { role: 'evidence' });
-            return { id: r.documentId, fileName: file.name, docType: null, webUrl: null, createdAt: new Date().toISOString() };
-          }} />
-        </div>
-      );
-      default: return <label key={f.key}>{label}<input className="ep-input" value={v} onChange={(e) => set(e.target.value)} /></label>;
+      case 'money': return line(f.key, label, <span className="cs-money"><input className="ep-input" inputMode="decimal" aria-label={label} value={v} onChange={(e) => set(e.target.value)} /></span>, false, missing);
+      case 'date': return line(f.key, label, <input className="ep-input" type="date" aria-label={label} value={v} onChange={(e) => set(e.target.value)} />, false, missing);
+      case 'lender': return line(f.key, label, <LenderPicker api={api} value={v} onChange={set} className="ep-input" />, false, missing);
+      case 'channel': return line(f.key, label, choose([['post', 'By Post'], ['by_hand', 'By Hand'], ['own_email', 'From My Own Email'], ['other', 'Another Way']]), false, missing);
+      case 'payer': return line(f.key, label, choose(PAYERS), false, missing);
+      case 'choice': return line(f.key, label, choose(f.options ?? []), false, missing);
+      case 'confirm': return line(f.key, '', <label className="cs-tick"><input type="checkbox" checked={v === 'yes'} onChange={(e) => set(e.target.checked ? 'yes' : '')} />{f.label}</label>, false, missing);
+      case 'note': return line(f.key, label, <textarea className="ep-input wide" rows={3} aria-label={label} value={v} onChange={(e) => set(e.target.value)} />, true, missing);
+      case 'document': return line(f.key, label, (
+        <FilePick docs={docs ? docs.filter((d) => !OWN_PAPERS.has((d.docType ?? '').toUpperCase())) : docs} value={v} onChange={set} since={inForm?.raisedAt ?? null} upload={async (file) => {
+          const r = await uploadCaseFile<{ documentId: string }>(api, state.matterId, file, { role: 'evidence' });
+          return { id: r.documentId, fileName: file.name, docType: null, webUrl: null, createdAt: new Date().toISOString() };
+        }} />
+      ), true, missing);
+      default: return line(f.key, label, <input className="ep-input wide" aria-label={label} value={v} onChange={(e) => set(e.target.value)} />, false, missing);
     }
   };
 
@@ -372,8 +412,7 @@ export function IssuesPanel({ api, state, busy, cmd, onChanged, only, onCancel, 
   const openStep = async (i: IssueRow, x: IssueStepView) => {
     setFormErr(null);
     if (step?.id === x.id) { setStep(null); return; }
-    // Recording what settles it: the outcome below, with what it asks for (the grant, the consent).
-    if (x.kind === 'outcome') { setStep(null); if (form?.mode !== 'resolve' || form.id !== i.id) openForm(i, 'resolve'); setResolution(x.resolution); setVals({}); setPickedOutcome(`${i.id}:${x.id}`); return; }
+    setChosen(null);
     if (x.kind === 'action') {
       const init: Record<string, string> = {};
       for (const f of x.fields ?? []) init[`act:${f.key}`] = (f.key === 'resolveBy' && i.dates?.find((d) => !d.met && d.label === x.label)?.on) || (f.type === 'date' && f.inWorkingDays ? inWorkingDays(f.inWorkingDays) : '');
@@ -462,28 +501,27 @@ export function IssuesPanel({ api, state, busy, cmd, onChanged, only, onCancel, 
   const actionGround = (x: Extract<IssueStepView, { kind: 'action' }>) => x.command === 'abandon_matter' && needsGround(x.args?.reason);
   const groundField = <label>How The Contract Ended<select className="ep-input" value={ground} onChange={(e) => setGround(e.target.value)} style={{ maxWidth: 360 }}><option value="">Choose</option>{HOW_CONTRACT_ENDED.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></label>;
   const actionReady = (x: Extract<IssueStepView, { kind: 'action' }>) => (!actionGround(x) || !!ground) && (x.fields ?? []).every((f) => !f.required || !!(vals[`act:${f.key}`] ?? '').trim());
-  /** What to do about it: write to someone (drafted from the case), agree new dates, mark it negotiating, or say it has fallen through. */
-  const stepsOf = (i: IssueRow): IssueStepView[] => {
-    const tt = state.transactionType ?? '';
-    const [byKind, byEvent] = /_sale$/.test(tt) ? [cat?.sellerSteps, cat?.sellerEventSteps] : /_purchase$/.test(tt) || !tt ? [undefined, undefined] : [cat?.ownerSteps, cat?.ownerEventSteps];
-    return (i.event && (byEvent?.[i.event] ?? cat?.eventSteps?.[i.event])) || byKind?.[i.kind] || cat?.steps?.[i.kind] || [];
-  };
   const nextSteps = (i: IssueRow) => {
-    const all = stepsOf(i).filter((x) => !(x.kind === 'negotiating' && i.status === 'negotiating') && stepPossible(x, i));
-    if (!all.length) return null;
+    const isReply = (x: IssueStepView) => x.kind === 'action' && x.id.startsWith('reply:');
+    const possible = stepsOf(i).filter((x) => x.kind !== 'outcome' && !(x.kind === 'negotiating' && i.status === 'negotiating') && stepPossible(x, i));
+    const declined = i.kind === 'lender_approval' && lenderSaid(i) === 'declined';
+    const all = possible.filter((x) => !isReply(x) && (i.kind !== 'lender_approval' || i.event || (x.kind === 'message' && x.to === 'client' ? declined : x.kind === 'fatal' ? declined : !declined)));
+    const reply = possible.find((x) => isReply(x) && x.id === step?.id);
     const log = (i.history ?? []).slice(1).slice(-4);
     // Said beside the button that failed, not at the foot of the form; a missing address is given right there.
     const stepErr = formErr ? <div className="bad" role="alert">{formErr === 'It did not save.' && err ? err : formErr}</div> : null;
     const NEED: Record<string, string> = { client: 'the client', lender: 'the lender', estate_agent: 'the estate agent', managing_agent: 'the managing agent', family: "the client's family", seller_solicitor: otherSolicitor(state) };
     const noAddress = step?.kind === 'message' && /no email address|no client channel/i.test(formErr ?? '') ? addressFor(NEED[step.to ?? ''] ?? '') : null;
+    if (reply && step?.kind === 'action') all.push(reply);
+    if (!all.length && !i.dates?.some((d) => !d.met) && !log.length) return null;
     return (
       <>
-        <div className="is-sec">Next Steps</div>
+        {all.some((x) => x !== reply) && <div className="is-sec">Next Steps</div>}
         <div className="is-steps">
-          {all.map((x) => {
+          {all.filter((x) => x !== reply).map((x) => {
             const sent = sentSteps.has(`${i.id}:${x.id}`);
-            const Icon = sent ? Check : x.kind === 'message' ? Mail : x.kind === 'dates' ? Calendar : x.kind === 'outcome' || x.kind === 'action' ? STEP_ICON[x.icon] ?? null : null;
-            const on = step?.id === x.id || (x.kind === 'outcome' && pickedOutcome === `${i.id}:${x.id}` && resolution === x.resolution);
+            const Icon = sent ? Check : x.kind === 'message' ? Mail : x.kind === 'dates' ? Calendar : x.kind === 'action' ? STEP_ICON[x.icon] ?? null : null;
+            const on = step?.id === x.id;
             return <button key={x.id} type="button" className={`ep-btn${x.kind === 'fatal' || (x.kind === 'action' && x.danger) ? ' bad' : ''}${on ? ' on' : ''}${sent ? ' sent' : ''}`} disabled={busy} onClick={() => void openStep(i, x)}>{Icon && <Icon size={16} />}{x.label}</button>;
           })}
         </div>
@@ -510,7 +548,7 @@ export function IssuesPanel({ api, state, busy, cmd, onChanged, only, onCancel, 
               {stepErr}
               <div className="f">
                 <button type="button" className="ep-btn" style={{ margin: 0 }} onClick={() => setStep(null)}>Cancel</button>
-                <BusyButton className={x.danger ? 'ep-btn primary is-red' : undefined} disabled={busy || !actionReady(x)} busyLabel="Working…" doneLabel="Done" onClick={() => runAction(i, x)}>{x.label}</BusyButton>
+                <BusyButton className={x.danger ? 'ep-btn primary is-red' : undefined} disabled={busy || !actionReady(x)} busyLabel="Working…" doneLabel="Done" onClick={() => runAction(i, x)}>{x.id.startsWith('reply:') ? 'Record Reply' : x.label}</BusyButton>
               </div>
             </div>
           );
@@ -548,29 +586,55 @@ export function IssuesPanel({ api, state, busy, cmd, onChanged, only, onCancel, 
           </div>
         )}
         {log.length > 0 && <div className="is-log">{log.map((h, n) => <div key={n}><time>{fmtDay(h.at)}</time><span>{h.what.replace(/^(open|negotiating): /, '').replace(/^(open|negotiating) \((.)([^()]*)\)/, (_, __, a: string, b: string) => a.toUpperCase() + b)}</span></div>)}</div>}
-        <hr className="is-hr" />
       </>
     );
   };
 
+  const factTable = (rows: IssueFact[], more: ReactNode = null) => (rows.length || more ? <table className="cs-facts"><tbody>{rows.map((r) => <tr key={r.label} className={r.flag ? 'flag' : undefined}><th scope="row">{r.label}</th><td>{r.value}</td></tr>)}{more}</tbody></table> : null);
+  const sentRows = (i: IssueRow) => (letters?.id === i.id ? letters.list : []).map((l, n) => (
+    <tr key={`${l.at}:${n}`}><th scope="row">Sent To {l.to.replace(/^The /, '')}</th><td>{fmtDay(l.at)}: {l.subject}{l.body && <> <button type="button" className="cs-link" aria-expanded={letterOpen === n} onClick={() => setLetterOpen((cur) => (cur === n ? null : n))}>{letterOpen === n ? 'Hide Email' : 'View Email'}</button></>}{letterOpen === n && l.body && <div className="is-letter">{l.body}</div>}</td></tr>
+  ));
+  const noteName = (c: OutcomeChoice) => (!resById[c.resolution]?.noteRequired ? 'Note' : c.resolution !== 'other' || c.key.startsWith('res:') ? resById[c.resolution]?.noteLabel ?? 'Note' : /^Confirm/.test(c.label) ? 'How Confirmed' : 'Details');
+  const outcomes = (i: IssueRow) => {
+    const choices = choicesOf(i), missing = tried ? lacking() : new Set<string>(), res = resById[resolution];
+    if (!choices.length) return null;
+    return (
+      <>
+        <div className="is-sec">{i.kind === 'lender_approval' && lenderAwaited(i) ? "Lender's Reply" : 'Outcome'}</div>
+        <div className="is-steps">
+          {choices.map((c) => <button key={c.key} type="button" className={`ep-btn${chosen === c.key || (c.action && step?.id === c.key) ? ' on' : ''}`} aria-pressed={chosen === c.key} disabled={busy} onClick={() => (c.action ? void openStep(i, c.action) : pick(c))}>{c.label}</button>)}
+        </div>
+        {picked && res && (
+          <div className="is-out-f" role="group" aria-label={picked.label}>
+            <h4>{picked.label}</h4>
+            {factTable(outcomeFacts(state, resolution, vals))}
+            {fields.map((f) => fieldInput(f, missing.has(f.key)))}
+            {(res.noteRequired || noteOpen) && line('$note', noteName(picked), <textarea className="ep-input wide" rows={3} aria-label={noteName(picked)} value={note} onChange={(e) => setNote(e.target.value)} autoFocus={noteOpen} />, true, missing.has('$note'))}
+            {res.effect && (state.hasLender || !/lender/i.test(res.effect)) && <p className="fx">{res.effect}</p>}
+            {formErr && !step && <div className="bad" role="alert">{formErr === 'It did not save.' && err ? err : formErr}</div>}
+            <div className="cs-a">
+              <BusyButton disabled={busy} busyLabel="Recording…" doneLabel="Recorded" onClick={() => submitResolve(i)}>{submitLabel(picked, i)}</BusyButton>
+              <button type="button" className="ep-btn" onClick={() => setChosen(null)}>Cancel</button>
+              {!res.noteRequired && !noteOpen && <button type="button" className="cs-link" onClick={() => setNoteOpen(true)}>Add Note</button>}
+              {tried && missing.size > 0 && <span className="cs-err" role="alert">Complete what is marked</span>}
+            </div>
+          </div>
+        )}
+      </>
+    );
+  };
   const resolveForm = (i: IssueRow, bare = false) => {
-    const res = resById[resolution];
-    const options = byKind[i.kind]?.resolutions ?? ['other'];
+    // Once it has been written about, the reply comes first; until then, the letter does.
+    const first = i.kind === 'lender_approval' ? lenderAwaited(i) : false;
+    const sent = sentRows(i);
     return (
       <div className="is-form">
+        {factTable(issueFacts(state, i), sent.length ? sent : null)}
+        {first && outcomes(i)}
         {nextSteps(i)}
-        <div className="g">
-          <label>Outcome<select className="ep-input" value={resolution} onChange={(e) => { setResolution(e.target.value); setVals({}); setFormErr(null); }}>{options.map((r) => <option key={r} value={r}>{resTitle(r)}</option>)}</select></label>
-          {fields.map(fieldInput)}
-        </div>
-        <label>{res?.noteRequired ? (resolution === 'accepted_as_is' ? 'The Advice Given' : 'How It Was Resolved') : 'Note (Optional)'}<textarea className="ep-input" rows={2} value={note} onChange={(e) => setNote(e.target.value)} /></label>
-        {formErr && !step && <div className="bad">{formErr === 'It did not save.' && err ? err : formErr}</div>}
-        <div className="f">
-          {bare && <span ref={menu === i.id ? menuRef : undefined} style={{ display: 'inline-flex', marginRight: 'auto' }}>{moreButton(i, isContext(i))}</span>}
-          {res?.effect && (state.hasLender || !/lender/i.test(res.effect)) && <span className="fx">{res.effect}</span>}
-          <button type="button" className="ep-btn" style={{ margin: 0 }} onClick={closeForm}>Cancel</button>
-          <BusyButton disabled={busy || !resolveReady()} busyLabel="Resolving…" doneLabel="Resolved" onClick={() => submitResolve(i)}>Resolve</BusyButton>
-        </div>
+        {!first && outcomes(i)}
+        {formErr && !step && !picked && <div className="bad">{formErr === 'It did not save.' && err ? err : formErr}</div>}
+        {bare && <div className="f"><span ref={menu === i.id ? menuRef : undefined} style={{ display: 'inline-flex', marginRight: 'auto' }}>{moreButton(i, isContext(i))}</span><button type="button" className="ep-btn" style={{ margin: 0 }} onClick={closeForm}>Close</button></div>}
       </div>
     );
   };

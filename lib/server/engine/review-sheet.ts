@@ -349,7 +349,7 @@ export function reviewSheet(input: SheetInput): ReviewSheet | null {
     const gift = pc?.role === 'donor' ? s.proofOfFunds.facts?.sources.find((x) => x.gift && (x.gift.donorName === person || x.gift.jointDonorName === person)) : null;
     row('Person', person, pc ? (gift ? `Giving ${gbp(gift.amountPennies)}` : cap(pc.role)) : 'Our client');
     if (!r) return;
-    const has = new Set(r.flags.map((x) => x.code.split(':')[0]));
+    const has = new Set((r.flags ?? []).map((x) => x.code.split(':')[0]));
     if (r.source === 'document') {
       const i = r.identity; if (!i) return;
       row('Document', i.documentType.replace(/_/g, ' '), i.expiryDate ? `Expires ${day(i.expiryDate)}` : null); row('Name On It', i.fullName, r.nameCheck?.matches ? 'Matches' : null); row('Born', day(i.dateOfBirth));

@@ -78,7 +78,7 @@ export function CompletionSheet({ api, matterId, command, contract, docs, busy, 
   const chosen = files.find((d) => d.id === documentId) ?? null;
 
   // Filled in at once from the case; a document nobody has read yet is read behind it, and its values land when they come.
-  const subject = ['subject', 'fromRole', 'searchType', 'chargeId'].map((k) => initial?.[k]).find((x): x is string => typeof x === 'string');
+  const subject = ['subject', 'fromRole', 'searchType', 'chargeId', 'refundId', 'requisitionEventId', 'what'].map((k) => initial?.[k]).find((x): x is string => typeof x === 'string');
   const run = useRef(0);
   useEffect(() => {
     const mine = ++run.current;

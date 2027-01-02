@@ -16,7 +16,7 @@ import { fundsFromFor } from './shapes';
 import { computeSdlt, sdltLabel } from './sdlt';
 import { stageBlockers } from './machine';
 import { pendingDecisions, openWaits, askedWaits, waitUnasked, waitFromBefore, surfacedDecisions, type MatterState } from './types';
-import { COMPLETION_CONTRACTS } from './completion';
+import { contractsFor } from './completion';
 import { profileOf } from './transactions';
 import { caseGraph, gate, gatesFor, lifecycle, lifecycleFor, nextActions, requirements, whyNot, workstreams, LIFECYCLE_LABEL } from './graph';
 import { caseHealth } from './health';
@@ -95,7 +95,7 @@ export async function engineView(svc: EngineService, tenantId: string, matterId:
     // … and what a person may act on (addendum 3 §2).
     surfacedDecisions: kept(surfacedDecisions(state)),
     levels: subflows,
-    contracts: COMPLETION_CONTRACTS,
+    contracts: contractsFor(state),
     matter: matter ? { matterRef: matter.matter_ref, propertyAddress: matter.property_address, legacyStage: matter.stage, shadowMode: !!matter.shadow_mode, assignedTo: matter.assigned_to, handler: matter.handler, sandbox: !!matter.sandbox, sandboxScenario: matter.sandbox_scenario, sandboxStep: matter.sandbox_step } : null,
   };
 }

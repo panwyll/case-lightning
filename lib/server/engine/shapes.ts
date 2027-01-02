@@ -206,7 +206,7 @@ export const SHAPE_SPEC: Record<CaseShape, ShapeSpec> = {
   court_order_transfer: {
     id: 'court_order_transfer', label: 'Transfer Under A Court Order', sides: ['owner'],
     summary: "A transfer of equity on divorce, dissolution or separation under a court order: sealed order, no consideration, SDLT exemption, outgoing owner released by the lender.",
-    issue: { kind: 'court_order_transfer', title: "Court order transfer: sealed order, lender's release and SDLT exemption", detail: "Obtain a sealed copy of the order (or the consent order / financial remedy order) and draw the transfer to give effect to it. The lender must release the outgoing owner from the mortgage covenant and consent to the transfer; if it will not, a remortgage in the remaining owner's name is needed. Transfers in connection with divorce or dissolution are exempt from SDLT (FA 2003 Sch 3 para 3): record sdlt_not_required with that reason. The outgoing owner should take independent legal advice.", gate: 'completion' },
+    issue: { kind: 'court_order_transfer', title: "Court order transfer: sealed order, lender's release and SDLT exemption", detail: "Obtain a sealed copy of the order (or the consent order / financial remedy order) and draw the transfer to give effect to it. The lender must release the outgoing owner from the mortgage covenant and consent to the transfer; if it will not, a remortgage in the remaining owner's name is needed. Transfers in connection with divorce or dissolution are exempt from SDLT (FA 2003 Sch 3 para 3): record that no return is due, with that reason. The outgoing owner should take independent legal advice.", gate: 'completion' },
   },
   right_to_buy: {
     id: 'right_to_buy', label: 'Right To Buy', sides: ['buyer', 'seller'],

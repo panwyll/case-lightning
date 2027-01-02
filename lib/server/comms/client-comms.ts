@@ -340,7 +340,8 @@ export class ProductionClientComms implements ClientComms {
     // No email for them: the update template went, and the message waits for their reply on WhatsApp.
     if (nudged && phone) return { channel: 'whatsapp', messageId: nudged.messageId, address: phone };
     if (onWhatsApp && phone) return { channel: 'whatsapp', messageId: onWhatsApp.messageId, address: phone };
-    throw new Error('No client channel available (no opted-in WhatsApp number, no email address, or no sender configured).');
+    if (to.length) throw new Error('No email sender configured.');
+    throw new Error('No client channel available (no opted-in WhatsApp number and no email address).');
   }
 
   /** The status update exactly as sendStatusUpdate would send it. */
@@ -443,7 +444,8 @@ export class ProductionChaser implements ThirdPartyChaser {
       orderedDate: typeof ctx.openedAt === 'string' ? ctx.openedAt.slice(0, 10) : '', // a date-only value: render() writes it as a date
       ageWorkingDays: String(ctx.ageWorkingDays ?? ''),
       priorChaseNote: prior > 0 ? `, despite ${prior} previous reminder${prior === 1 ? '' : 's'}` : '',
-      completionDate: info.completionDate ?? '',
+      // The contract date as the case has it now, else the date agreed: never a gap in the sentence.
+      completionDate: (typeof ctx.completionDate === 'string' && ctx.completionDate) || info.completionDate || 'the agreed date',
       transaction: info.transaction === 'deed' || info.transaction === 'transfer' ? dealWord(info) : info.transaction ?? (typeof ctx.transaction === 'string' ? ctx.transaction : 'purchase'),
       // "Your purchase of 14 Oak Street", "Your transfer of equity in 14 Oak Street".
       dealOf: info.transaction === 'transfer' ? 'transfer of equity in' : info.transaction === 'deed' ? `${dealWord(info)} at` : `${info.transaction ?? 'purchase'} of`,

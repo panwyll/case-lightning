@@ -220,7 +220,7 @@ export function taskContext(input: { state: MatterState; matter: MatterFacts; ev
     const ctx = taskContextOf(input);
     const base = { ...ctx, headline: iso(target.decision.summary.split('\n')[0]), task: ctx.task.map((t) => ({ ...t, v: iso(t.v) })).filter((t) => t.k !== 'Why'), checklist: [], checks: [] };
     // An issue nobody has moved: the least a senior needs to decide on it without opening the case.
-    const issueId = /^issue:([^:]+):stale:/.exec(target.decision.subject ?? '')?.[1];
+    const issueId = /^issue:(.+?):stale:/.exec(target.decision.subject ?? '')?.[1];
     const iss = issueId ? s.issues[issueId] : null;
     if (iss) {
       const last = iss.history?.length ? iss.history[iss.history.length - 1] : null;

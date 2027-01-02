@@ -102,7 +102,7 @@ export function FilePick({ docs, value, onChange, upload, fits, since, shown = 4
       {err && <div className="fp-err">{err}</div>}
       {docs === null ? <div className="fp-none">Loading…</div> : all.length > 0 && (
         <>
-          {all.length > shown && <label className="fp-find"><Search size={16} /><input className="ep-input" placeholder="Search the case files" value={q} onChange={(e) => setQ(e.target.value)} /></label>}
+          {all.length > shown && <label className="fp-find"><Search size={16} /><input className="ep-input" placeholder="Search the case files" aria-label="Search the case files" value={q} onChange={(e) => setQ(e.target.value)} /></label>}
           <div className="fp-list">
             {matches.slice(0, shown).map((d) => (
               <button key={d.id} type="button" className="fp-item" onClick={() => onChange(d.id)}>

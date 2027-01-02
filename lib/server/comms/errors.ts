@@ -15,7 +15,8 @@ export function explainSendError(err: unknown): SendFailure {
   if (m(/mailbox is not connected|Graph account not connected|Refresh token missing|reconnect required|InvalidAuthenticationToken|token.*(expired|invalid)|AADSTS|\b401\b|Unauthori[sz]ed|consent/i)) {
     return { reason: 'Your Microsoft 365 connection has expired or been revoked, so the mailbox could not send.', steps: reconnect, raw };
   }
-  if (m(/No fee-earner mailbox|No email sender configured|no sender configured|mailbox not connected/i)) {
+  // "No client channel" lists every way there was; the one to fix is the address, unless there was one.
+  if (!m(/^No client channel/i) && m(/No fee-earner mailbox|No email sender configured|no sender configured|mailbox not connected/i)) {
     return { reason: 'No sending mailbox is connected for the fee earner on this case.', steps: reconnect, raw };
   }
   if (m(/No client channel|no email address|No .* email address|no address on the (case|matter)|add the contact/i)) {

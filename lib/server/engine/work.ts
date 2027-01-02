@@ -20,6 +20,9 @@
  *   actionOwner         — who is expected to do the thing (may be outside the firm).
  *   responsibilityOwner — the fee-earner accountable for it happening. Never null.
  */
+import { lenderAwaited, lenderSaid } from '../../issue-form';
+import { inSentence, lenderReportText } from './lender-report';
+import { currentDetail } from './waiting-message';
 import type { Pill, PillParty } from '@/lib/pills';
 import { thirdPartyOf } from './id-request';
 import { noteDecisionGroups } from './note-topics';
@@ -32,6 +35,7 @@ import { ISSUE_KIND_SPEC } from './issues';
 import { nextActions } from './graph';
 import { caseHealth, summariseHealth, type HealthBand, type HealthSummary } from './health';
 import { dueSteps } from './due';
+import { escalationTarget, escalationTitle } from './escalation';
 import { sendPlan } from './send-preview';
 import { ENGINE_ACTION_LABEL, ENGINE_ACTION_SUBJECTS, openIssues, openWaits, pendingDecisions, unaskedWaits, waitFromBefore, waitUnasked, surfacedDecisions, type MatterState, type LevelConfig, type DecisionState } from './types';
 import { EW_CALENDAR, addWorkingDays, workingDaysBetween, type WorkingCalendar } from './working-days';
@@ -271,6 +275,8 @@ export function proposalChip(action: string, det: Record<string, unknown>, side?
   // A letter written for an event (a death): a letter, not a routine update or a chase.
   if (det.letter) return `${action === 'counterparty_update' ? (det.to === 'estate_agent' ? 'Agent' : 'Solicitor') : who} Letter`;
   if (action === 'counterparty_update') return det.to === 'estate_agent' ? 'Agent Update' : 'Solicitor Update';
+  // A report to the lender, or a message a person wrote: a letter, never a chaser.
+  if (action === 'chase' && det.kind === 'party_message') return `${who} Letter`;
   if (action === 'chase' && det.kind === 'request') return det.template === 'exchanged_agent' || det.template === 'completed_agent' ? 'Agent Update' : `${who} Request`;
   if (action === 'chase') return `${who} Chaser`;
   if (action === 'client_update') {
@@ -295,6 +301,8 @@ export function decisionTask(s: MatterState, d: DecisionState): { kind: string; 
     const chip = typeof det.party === 'string' && thirdPartyOf(s, det.party) ? (pr?.action === 'chase' && det.kind !== 'request' ? 'Third Party Chaser' : 'Third Party Request') : proposalChip(pr?.action ?? 'proposal', det, profileOf(s.transactionType).side);
     return { kind: `proposal:${sub}`, chip };
   }
+  // A timer's: a date of ours, an issue to move, or someone late.
+  if (d.kind === 'escalation' && !d.origin) return { kind: 'escalation', chip: d.subject?.startsWith('deadline:') || d.subject?.startsWith('notice:') ? 'Deadline' : d.subject?.startsWith('issue:') ? 'Resolve Issue' : DECISION_CHIP.escalation ?? 'Escalation' };
   if (d.kind === 'note_actions') {
     const note = Object.values(s.notes).find((n) => n.decisionEventId === d.eventId);
     // An acknowledgement both checks agreed on: one click confirms no reply is needed.
@@ -335,7 +343,7 @@ export function decisionSentence(s: MatterState, d: DecisionState): string {
   const pr = s.proposals[d.eventId];
   const proposalLine = (): string => {
     if (!pr) return 'Approve the proposal';
-    const det = pr.detail as Record<string, unknown>;
+    const det = currentDetail(s, new Date(), pr);
     const to = typeof det.recipientRole === 'string' ? det.recipientRole.replace(/_/g, ' ') : det.kind === 'id_check_request' && typeof det.label === 'string' && det.label && !/^the client$/i.test(det.label) ? det.label : det.kind === 'id_check_request' || det.kind === 'proof_of_funds_request' ? 'the client' : pr.action === 'client_update' ? 'the client' : 'the other side';
     const cap = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
     // Every task is the action it approves, in words: "Send the client the ID check", "Ask the lender for a redemption statement".
@@ -378,6 +386,7 @@ export function decisionSentence(s: MatterState, d: DecisionState): string {
         if (det.kind === 'survey_advice') return 'Send survey advice to client';
         const tpl = typeof det.template === 'string' ? det.template : '';
         const ctx = (det.context ?? {}) as Record<string, unknown>;
+        if (typeof det.title === 'string' && det.title) return det.title;
         if (tpl === 'progress_update' && typeof ctx.done === 'string') return `Update client: ${low(ctx.done)}`;
         if (tpl === 'file_copy') return `Send copy to client: ${typeof ctx.what === 'string' ? bare(ctx.what) : 'file'}`;
         const asks: Record<string, string> = { property_forms_request: 'Send property forms to client', deposit_request: 'Request deposit from client', exchange_authority_request: 'Request authority to exchange from client', balance_request: 'Request balance of completion money from client', ownership_basis_request: 'Request ownership decision from client', buildings_insurance_request: 'Request buildings insurance schedule from client', terms_request: 'Send terms of engagement to client', request_survey_report: 'Request survey report from client', mortgage_change_query: 'Request mortgage update from client', tax_questions_request: 'Send Stamp Duty questions to client', tax_questions_request_cgt: 'Send Capital Gains Tax questions to client', completion_statement: 'Send completion statement to client', confirm_with_client: 'Request confirmation from client', mortgage_status_client: 'Update client: mortgage offer', access_conditions: 'Update client: specialist access' };
@@ -397,6 +406,9 @@ export function decisionSentence(s: MatterState, d: DecisionState): string {
   return (
     d.kind === 'bank_details' ? `Verify bank details by phone: ${BANK_WHOSE[bankPayee(s, d.subject ?? cleanSubject)] ?? 'new account'}`
     : d.kind === 'escalation' ? (() => {
+      // A timer's: the job itself.
+      const job = escalationTitle(s, d);
+      if (job) return job;
       // A person's escalation says what was escalated, not only the note they wrote ("Escalated by handler: …").
       const orig = /Original decision \(([a-z_]+)(?: ([^\n]*?))?\):?\n/.exec(d.summary ?? '') ?? /Original decision \(([a-z_]+)(?: ([^)]*))?\)/.exec(d.summary ?? '');
       const mine = /^Escalated (by handler|again)(?::\s*(.+?))?\.?$/.exec(firstLine);
@@ -405,7 +417,7 @@ export function decisionSentence(s: MatterState, d: DecisionState): string {
         return `Review escalation: ${bare(what).replace(/^whether (?:the )?/, '').replace(/ (?:is|are) clear$/, '')}${mine[2] ? ` (${mine[2].replace(/\.$/, '')})` : mine[1] === 'again' ? ' (again)' : ''}`;
       }
       // An issue nobody has moved, escalated again: name the issue, not the act.
-      const stale = /^issue:([^:]+):stale:/.exec(d.subject ?? '')?.[1];
+      const stale = /^issue:(.+?):stale:/.exec(d.subject ?? '')?.[1];
       if (mine && stale && s.issues[stale]) return `Review escalated issue${mine[1] === 'again' ? ' (escalated again)' : ''}: ${s.issues[stale].title.replace(/\s*\[[a-z-]+:[^\]]*\]/g, '').trim()}`;
       // What was escalated is not on record: the note says it, once.
       if (mine) return `Review escalation${mine[1] === 'again' ? ' (again)' : ''}${mine[2] ? `: ${mine[2].replace(/\.$/, '')}` : ''}`;
@@ -501,6 +513,7 @@ export function matterWork(s: MatterState, now: Date = new Date(), ctx: WorkCont
     // Every open issue is a task: one that waits on someone else is ours to chase, never off the list (a hidden issue holding a gate is a silent stall).
     // What a person recorded (Something Happened, Raise Issue) is theirs to drive, whatever the kind's usual owner.
     const ours = spec.responsible === 'conveyancer' || spec.responsible === 'mlro' || (spec.responsible === 'seller_side' && acting === 'seller') || isUserActor(i.raisedBy);
+    const lenderAt = lenderSaid(i) ?? (lenderAwaited(i) ? 'awaited' as const : null);
     if (i.enquiryIds.some((q) => s.enquiries[q] && s.enquiries[q].status !== 'cleared' && s.enquiries[q].status !== 'reviewed')) continue; // tracked by a live enquiry → it is a WAITING, not a DO
     out.push({
       ...base,
@@ -511,9 +524,9 @@ export function matterWork(s: MatterState, now: Date = new Date(), ctx: WorkCont
       documentId: i.kind === 'file_locked' ? (/\[doc:([0-9a-f-]{36})\]/.exec(i.detail ?? '')?.[1] ?? null) : null,
       // The chip says what kind of problem; the line is the problem itself, as it was raised.
       // The kind of work: sort out the problem (the title says which), send it again, unlock the file.
-      chip: i.kind === 'send_failed' ? 'Unsuccessful Send' : i.kind === 'file_locked' ? 'Unlock File' : i.referredTo ? `With ${({ mlro: 'The MLRO', partner: 'A Partner', colp: 'The COLP' } as const)[i.referredTo]}` : ours ? 'Resolve Issue' : `${WHO_FIXES[spec.responsible] ?? 'Solicitor'} Chaser`,
+      chip: i.kind === 'send_failed' ? 'Unsuccessful Send' : i.kind === 'file_locked' ? 'Unlock File' : i.referredTo ? `With ${({ mlro: 'The MLRO', partner: 'A Partner', colp: 'The COLP' } as const)[i.referredTo]}` : i.kind === 'lender_approval' && acting !== 'seller' && lenderReportText(i) !== null ? (lenderAt === 'declined' ? 'Resolve Issue' : lenderAt === 'awaited' ? 'Record Outcome' : 'Lender Letter') : ours ? 'Resolve Issue' : `${WHO_FIXES[spec.responsible] ?? 'Solicitor'} ${Object.keys(i.writtenTo ?? {}).length ? 'Chaser' : 'Letter'}`,
       // Older failures were titled "The chase to seller solicitor did not go: <reason>": read as the current wording.
-      what: (i.kind === 'lender_approval' && Object.values(s.proposals).some((p) => p.status === 'approved' && (p.detail as { issueId?: string } | null)?.issueId === i.id) ? `Record lender's reply: ${readableIssueTitle(i.title, i.detail).replace(/^(?:Tell the lender|Report to lender):\s*/i, '')}` : readableIssueTitle(i.title, i.detail)).replace(/\s*\[[a-z-]+:[^\]]*\]/g, '').trim().replace(/^The (.+?) did not go:.*$/, (_m, w: string) => `${w.charAt(0).toUpperCase()}${w.slice(1).replace(/\bseller solicitor\b/, "the seller's solicitor").replace(/\bbuyer solicitor\b/, "the buyer's solicitor")} unsuccessful`),
+      what: (i.kind === 'lender_approval' && lenderAt ? `${{ awaited: "Record lender's reply", information: 'Reply to lender', declined: 'Lender declined' }[lenderAt]}: ${readableIssueTitle(i.title, i.detail).replace(/^(?:Tell the lender|Report to lender):\s*/i, '').replace(/^[A-Z][^]*$/, inSentence)}` : readableIssueTitle(i.title, i.detail)).replace(/\s*\[[a-z-]+:[^\]]*\]/g, '').trim().replace(/^The (.+?) did not go:.*$/, (_m, w: string) => `${w.charAt(0).toUpperCase()}${w.slice(1).replace(/\bseller solicitor\b/, "the seller's solicitor").replace(/\bbuyer solicitor\b/, "the buyer's solicitor")} unsuccessful`),
       // No address for them: the task takes it and sends (not a trip to the case's contacts).
       needsAddress: i.kind === 'send_failed' && /no email address/i.test(i.detail ?? '') ? addressFor(i.title) : null,
       unblocks: i.gate === 'none' ? null : i.gate === 'exchange' ? 'Exchange' : 'Completion',
@@ -672,6 +685,16 @@ export function matterWork(s: MatterState, now: Date = new Date(), ctx: WorkCont
       chasesSent: 0, mode: null, escalatesInWorkingDays: null, escalated: false, dueBy: until, chaseDue: false,
       ref: { type: 'case', id: 'aml_hold' },
     });
+  }
+
+  // A timer's escalation whose work is on the list already (the issue, the step) is that row, marked late: never a second one.
+  for (const d of surfaced.filter((x) => x.kind === 'escalation' && !x.assignedTo)) {
+    const t = escalationTarget(s, d, now);
+    if (!t || (t.type !== 'issue' && t.type !== 'step')) continue;
+    const row = out.find((x) => x.ref.type === t.type && x.ref.id === t.id), mine = out.findIndex((x) => x.ref.type === 'decision' && x.ref.id === d.eventId);
+    if (!row || mine < 0) continue;
+    if (t.type === 'step') row.urgency = 'critical'; else { row.escalated = true; if (row.urgency === 'attention' || row.urgency === 'normal') row.urgency = 'delayed'; }
+    out.splice(mine, 1);
   }
 
   const rank: Record<HealthBand, number> = { critical: 0, blocked: 1, delayed: 2, attention: 3, normal: 4 };

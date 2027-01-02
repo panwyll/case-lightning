@@ -131,7 +131,7 @@ test('dates: target dates re-planned before exchange; after exchange the contrac
   assert.equal(tick.escalations, 6, "the notice, the certificate of title, the buildings insurance still not evidenced, the mortgage deed (sent when the offer cleared) never returned signed, the seller's signed TR1 (asked for on exchange) not in, and the notice's own issue (served on our client) with no movement");
   assert.deepEqual(await h.svc.tick(TENANT, MATTER), { chases: 0, escalations: 0 }, 'raised once');
   const dl = pendingDecisions(await h.svc.getState(TENANT, MATTER)).find((x) => x.subject === 'deadline:notice_to_complete:2027-01-06')!;
-  assert.match(dl.summary, /expires on 2027-01-06/);
+  assert.match(dl.summary, /expires on Wednesday, 6 January 2027/);
 });
 
 test('deadlines we owe: mortgage offer expiry before exchange and the 14-day SDLT window are raised in time, once each', async () => {
@@ -145,8 +145,12 @@ test('deadlines we owe: mortgage offer expiry before exchange and the 14-day SDL
   const s = await h.svc.getState(TENANT, MATTER);
   const esc = pendingDecisions(s).find((d) => d.subject === 'deadline:mortgage_offer_expiry:2026-10-05')!;
   assert.match(esc.summary, /expires on 5 October 2026 and contracts are not exchanged/);
+  // Its letter to the lender, sent as written, settles it.
+  const letter = (await h.svc.escalationLetter(TENANT, MATTER, esc.eventId))!;
+  assert.equal(letter.to, 'lender');
+  await h.svc.sendEscalationLetter(TENANT, MATTER, esc.eventId, { actor: SENIOR, subject: letter.subject, body: letter.body });
+  assert.ok(!pendingDecisions(await h.svc.getState(TENANT, MATTER)).some((d) => d.eventId === esc.eventId), 'done with its letter');
   // Exchange and complete; the SDLT deadline runs from completion.
-  await resolve(h, esc.eventId, 'approve', SENIOR, 'Extension requested from lender');
   await readyContract(h);
   await h.svc.run(TENANT, MATTER, { type: 'deposit_received', actor: USER });
   await readyContract(h);

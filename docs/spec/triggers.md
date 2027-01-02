@@ -35,6 +35,9 @@
 - **An email's task is a checklist of sub-tasks**: case changes (raise an issue, mark the mortgage offer withdrawn, note "done", re-send a form, record a decision or dates) and messages. Who is written to is a rule table (`recipients.ts RECIPIENT_RULES`): the client always gets a reply (anyone else when they asked something); the client reporting the deal at risk also means the other side's solicitor (ticked) and the agent (offered); a delay or chain problem means the other side; dates the client wants are offered to the other side; a withdrawn offer offers the lender. Each message is drafted from the case (to the other side: formal, nothing confidential), editable, ticked or not; Approve does every ticked part. An issue raised from such a task does not also fire its own automatic follow-up message. New situations are new rows in the table, not new code paths.
 - **Sandboxes never reach a real mailbox** (`sandbox.ts routeEach`): every sender method is routed to the outbox; a real file uploaded to a sandbox is still read.
 
+- **A waiting message is rewritten from the case until it goes** (`waiting-message.ts`). News joins the update already waiting, so acting on two things leaves one email that covers both. If what it was about is settled, or contracts are exchanged, the engine takes it back. Words a person has edited stay as they are.
+- **A person who presses Send is not asked again.** Their click sends, with the usual time to undo it; it never makes a second task asking whether to send.
+
 ## Adding one
 
 A new trigger names: the event, the recipient, the template (in Email Templates), the trust-level key, and what happens if it is rejected (does the case still need it → add to the resend set). If it opens a wait, see [waits.md](waits.md).

@@ -8,6 +8,7 @@ import { actionable } from '@/lib/server/engine/work';
 import { toFileCount } from '@/lib/server/mail/filing-queue';
 import { releaseSoon } from '@/lib/server/comms/outbound-hold';
 import { after } from 'next/server';
+import { sendingCount } from '@/lib/server/activity';
 import { ok, fail } from '@/lib/server/http';
 
 export const runtime = 'nodejs';
@@ -24,7 +25,7 @@ export async function GET() {
     assertFeature('auth');
     const user = await requireUser();
     after(() => releaseSoon(user.tenantId));
-    const [tasks, email] = await Promise.all([
+    const [tasks, email, sending] = await Promise.all([
       // The badge counts the person's own tasks: cases assigned to them (an assistant, who is on no case, counts what they may do anywhere). Dismissed tasks are out.
       Promise.all([workItems(user, { all: user.role === 'ASSISTANT', who: user.userId }), dismissedRefs(user.tenantId)])
         .then(([{ items }, gone]) => actionable(withoutDeleted(items, gone)).filter((i) => (user.role !== 'ASSISTANT' || assistantMay(i.kind))).length)
@@ -37,8 +38,9 @@ export async function GET() {
             return 0;
           })
         : Promise.resolve(0),
+      sendingCount(user),
     ]);
-    return ok({ tasks, email });
+    return ok({ tasks, email, sending });
   } catch (error) {
     return fail(error);
   }

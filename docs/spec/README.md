@@ -27,5 +27,6 @@ Short, testable rules. A change — core or a client's variant — is done when 
 ## Checks (run before shipping)
 
 - `npm run test:unit` — includes the stall detector: every case type, shape and deed job × 6 answer policies must each reach a closed file doing only what the Tasks list offers. At every step it also reads the Tasks list (titles, chips, opened briefs) and, at the close, renders every email the case sent with the real templates; it fails on internal keys, raw dates, template leftovers, titles nested in titles and words for the wrong side (a sale told about 'your purchase', a remortgage told about exchange). `MSG_OUT=file`, `TITLE_OUT=file`, `CONTEXT_OUT=file` and `BRIEF_OUT=file` write what it read, for reading by eye.
+- `tests/unit/engine/walk.test.ts`: the same cases with their steps taken in a shuffled order, answers early, late, chased and lapsed. At each state it reads every task, form and message. `WALK_FROM` picks the order and `WALK_OUT` writes out the screens met, for opening in a browser.
 - `/dev/harness` (local only) — the real Tasks list, case task tab and flowchart over an in-memory case. Click the change through at 1280–1400px before shipping UI.
 - A new wait key, due step, decision kind or gate is not done until the simulator answers/does it (see each file's **Adding one** line).

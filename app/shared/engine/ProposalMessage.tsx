@@ -15,7 +15,7 @@ export const PROPOSAL_MESSAGE_CSS = `
 `;
 
 /** Who a message goes to, mid-sentence: "The other side's solicitor" reads "the other side's solicitor"; a name stays as it is. */
-export const lowerTo = (to: string | null | undefined): string => (to ?? '').replace(/^The /, 'the ');
+export const lowerTo = (to: string | null | undefined): string => (to ?? '').replace(/^The /, 'the ').replace(/ · no address on the case$/, '');
 
 /**
  * A link made only when the message goes (the ID check, a secure file link, a form) shows as the link the client taps,

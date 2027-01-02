@@ -19,6 +19,7 @@ import { IssuesPanel } from './IssuesPanel';
 import { AddNote, RaiseEnquiry } from './NotesPanel';
 import { createPortal } from 'react-dom';
 import { DecisionFeed } from './DecisionFeed';
+import { DoneMark, NewTasks, STEADY_CSS, useSteadyList } from './useSteadyList';
 import { paths } from '@/lib/paths';
 import { DismissButton, DismissedTasks, dismissTask } from './Dismissed';
 import { UploadButton, BusyButton } from './BusyButton';
@@ -670,6 +671,8 @@ export function WorkPanel(props: WorkPanelProps) { return <WorkPanelBody key={pr
 function WorkPanelBody({ matterId, api, view, busy, err, cmd, onChanged, notice, section = 'flow', stepKey }: WorkPanelProps) {
   // Tasks dismissed here: hidden at once, listed under Dismissed (restorable).
   const [goneSteps, setGoneSteps] = useState<Set<string>>(new Set());
+  // The steps to do, kept still: one that is done says so where it was (docs/spec/ui.md).
+  const dues = useSteadyList({ fresh: (view.due ?? []).filter((d) => d.stillNeeded || !goneSteps.has(d.key)), view: matterId, keyOf: (d) => d.key, likeOf: (d) => d.key });
   const [disTick, setDisTick] = useState(0);
   const [restoreTick, setRestoreTick] = useState(0);
   const [disErr, setDisErr] = useState<string | null>(null);
@@ -733,9 +736,11 @@ function WorkPanelBody({ matterId, api, view, busy, err, cmd, onChanged, notice,
   const tic = (s.clientDecisions?.ownership_basis?.decision ?? '').startsWith('tenants_in_common');
   const verified = (kind: string) => Object.values(s.bankDetails).filter((b) => b.payeeKind === kind && b.status === 'verified');
   const paidTo = (kind: string, purpose?: string) => s.payments.some((x) => x.payeeKind === kind && (!purpose || x.purpose === purpose));
+  // On a deed of its own the other solicitor is the landlord's, the housing provider's, the neighbour's.
+  const payeeOwner = (kind: string): string => ({ lender: "Lender's", seller_solicitor: `${s.deedJob && deedJob(s.deedJob) ? asHeading(deedJob(s.deedJob)!.otherWord) : "Seller's Solicitor"}'s`, hmrc: 'HMRC', client: "Client's", estate_agent: "Estate Agent's" } as Record<string, string>)[kind] ?? titleCase(pretty(kind));
   const authorise = (kind: string, purpose: 'completion_monies' | 'deposit' | 'other', label: string, amountPennies?: number | null) => {
     const list = verified(kind);
-    if (!list.length) return <InlineBankDetails kind={kind} label={kind === 'lender' ? "Lender's Bank Details" : kind === 'seller_solicitor' ? "Seller's Solicitor's Bank Details" : `${pretty(kind)} Bank Details`} details={s.bankDetails} busy={busy} cmd={cmd} />;
+    if (!list.length) return <InlineBankDetails kind={kind} label={`${payeeOwner(kind)} Bank Details`} details={s.bankDetails} busy={busy} cmd={cmd} />;
     const known = amountPennies ?? (buyer && purpose === 'deposit' ? s.deposit?.contractPennies : buyer && purpose === 'completion_monies' ? completionBalance(s) : null) ?? null;
     const typed = payAmount[`${kind}:${purpose}`] ?? (known != null ? (known / 100).toFixed(2) : '');
     const due = kind === 'hmrc' ? (s.completion.confirmedAt ? fmtDay(new Date(Date.parse(s.completion.confirmedAt) + 14 * 86_400_000).toISOString()) : null)
@@ -854,7 +859,6 @@ function WorkPanelBody({ matterId, api, view, busy, err, cmd, onChanged, notice,
     </div>
   ) : null;
   // What a step waiting on us records, and the form it opens: the same as the flowchart's own.
-  const [closing, setClosing] = useState(false);
   // The figure to ask for, from what the file already says: the client's balance from the statement, the advance from the offer.
   const askFor = (role: string): number | undefined => (role === 'lender' ? (s.mortgage.facts as { amountPennies?: number } | null)?.amountPennies : role === 'client' ? (s.money?.statementBalancePennies != null ? Math.abs(s.money.statementBalancePennies) : undefined) : undefined) ?? undefined;
   // Joint clients each authorise exchange themselves (parties.md 2.7): one button per client still to say so.
@@ -941,9 +945,7 @@ function WorkPanelBody({ matterId, api, view, busy, err, cmd, onChanged, notice,
       case 'sdlt': { const why = noReturnReason(s as never); return <>{act('registration', 'sdlt_submitted', 'Record Filed', {}, { primary: !why })}{act('registration', 'sdlt_not_required', 'No Return Due', why ? { reason: why } : {}, { primary: !!why })}</>; }
       case 'ap1': return act('registration', 'ap1_submitted', 'Record Lodged', {}, { primary: true });
       case 'notice_of_assignment': return act('leasehold', 'notice_of_assignment_served', 'Record Served', {}, { primary: true });
-      case 'close_file': return closing
-        ? <><button className="ep-btn primary" style={{ margin: 0 }} disabled={busy} onClick={() => { setClosing(false); void cmd({ type: 'close_matter' }); }}>Confirm Close</button><button className="ep-btn" style={{ margin: 0 }} onClick={() => setClosing(false)}>Cancel</button></>
-        : <button className="ep-btn primary" style={{ margin: 0 }} disabled={busy} onClick={() => setClosing(true)}>Close File</button>;
+      case 'close_file': return act('registration', 'close_matter', 'Close File', {}, { primary: true });
       default:
         // Something a person held back that the case still needs: send it after all.
         if (key.startsWith('resend:')) return <BusyButton busyLabel="Sending…" doneLabel="Sent" disabled={busy} onClick={() => cmd({ type: 'retry_action', proposalEventId: key.slice('resend:'.length) })}>Send It</BusyButton>;
@@ -1534,9 +1536,13 @@ function WorkPanelBody({ matterId, api, view, busy, err, cmd, onChanged, notice,
       {section === 'tasks' && (<>
       <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}><div className="ep-sec" style={{ marginRight: 'auto' }}>To Do ({view.pendingDecisions.length + (view.due?.length ?? 0)})</div>{buyer && !exchanged && <RaiseEnquiry busy={busy} cmd={cmd} nextId={`E${Object.values(s.enquiries ?? {}).reduce((m, q) => Math.max(m, Number(/^E(\d+)$/i.exec(q.enquiryId)?.[1] ?? 0)), 0) + 1}`} />}<AddNote busy={busy} cmd={cmd} /></div>
       {disErr && <div className="eg-err">{disErr}</div>}
-      {(view.due?.length ?? 0) > 0 && (
+      <style>{STEADY_CSS}</style>
+      <NewTasks n={dues.held} onShow={dues.show} />
+      {dues.rows.length > 0 && (
         <div className="ep-dues">
-          {view.due!.filter((d) => d.stillNeeded || !goneSteps.has(d.key)).map((d) => (
+          {dues.rows.map(({ item: d, gone }) => gone ? (
+            <div key={d.key} className="ep-due st-gone"><div className="ep-due-h"><b style={{ color: '#64748b' }}>{d.title}</b><DoneMark gone={{ ...gone, word: goneSteps.has(d.key) ? 'Deleted' : 'Done' }} /></div>{d.detail && <span className="d">{d.detail}</span>}</div>
+          ) : (
             <div key={d.key} className="ep-due">
               <div className="ep-due-h">
                 <b>{d.title}</b>

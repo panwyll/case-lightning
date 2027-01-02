@@ -3,13 +3,16 @@
  * the facts it is checked against, the ones that do not match first. Pure: the route loads, this works it out. It fills
  * in and compares; a person records.
  */
+import { asHeading, deedJob } from './deed-jobs';
 import { completionBalance } from './completion-balance';
 import { nameMatches } from './id-document';
 import { keptReading, type PaperReading } from './paper-reading';
 import { computeSdlt, sdltLabel } from './sdlt';
 import { chargeableConsideration } from './sdlt-facts';
 import type { MatterState } from './types';
-import { COMPLETION_CONTRACTS } from './completion';
+import { COMPLETION_CONTRACTS, contractFor } from './completion';
+import { position } from './money';
+import { retentionDates } from './machine';
 
 export interface PrepRow { label: string; value: string; /** What the case says, where the two are compared. */ against?: string | null; state?: 'ok' | 'flag' }
 export interface PrepDoc { id: string; docType: string | null; createdAt: string; facts: unknown }
@@ -69,7 +72,7 @@ function pick(command: string, i: PrepInput): PrepDoc | null {
 
 export function prepareForm(command: string, i: PrepInput): PreparedForm {
   const s = i.state;
-  const c = COMPLETION_CONTRACTS[command as keyof typeof COMPLETION_CONTRACTS];
+  const c = contractFor(command, s);
   const doc = pick(command, i);
   const r: PaperReading | null = doc ? keptReading(doc.facts) : null;
   const clients = s.partyNames?.length ? s.partyNames : i.matter.clients;
@@ -106,18 +109,39 @@ export function prepareForm(command: string, i: PrepInput): PreparedForm {
     }
   }
 
+  /** The contract as read against the case: names, title, price. */
+  const contractChecks = () => {
+    const k = (doc?.facts ?? null) as { sellers?: string[]; buyers?: string[]; titleNumber?: string | null; pricePennies?: number | null; depositPennies?: number | null } | null;
+    const all = (xs: string[], ys: string[]) => !ys.length || ys.every((y) => xs.some((x) => nameMatches(x, y)));
+    if (!k?.pricePennies && !k?.titleNumber && !k?.sellers?.length) { row('Seller', sellers.join(', ')); if (buying) row('Buyer', clients.join(', ')); row('Title Number', title?.titleNumber); row('Price', gbp(price)); return; }
+    check('Seller', (k.sellers ?? []).join(', '), sellers.join(', '), all(k.sellers ?? [], sellers));
+    if (buying) check('Buyer', (k.buyers ?? []).join(', '), clients.join(', '), all(k.buyers ?? [], clients));
+    check('Title Number', k.titleNumber, title?.titleNumber, same(k.titleNumber, title?.titleNumber));
+    check('Price', gbp(k.pricePennies), gbp(price), k.pricePennies === price);
+    row('Deposit', gbp(k.depositPennies));
+  };
   const insured = s.preCompletion.insuranceConfirmedAt;
   const names = (key: string, list: string[], ticked = list) => { out.people[key] = list; v(key, ticked); };
+  // What a buyer must send on the price, the tax and the lending alone: a statement or a request below this leaves completion or the tax unpaid.
+  const owed = () => {
+    if (!/_purchase$/.test(s.transactionType ?? '') || price == null) return;
+    const wales = !!s.sdltBasis?.wales, cons = chargeableConsideration(s) ?? price;
+    const tax = wales || s.sdltNotRequiredAt ? 0 : computeSdlt(cons, { ...(s.sdltBasis ?? { firstTimeBuyer: false, additionalProperty: false, nonUkResident: false }) }).totalPennies;
+    const held = s.deposit.received ? s.deposit.amountPennies ?? s.deposit.contractPennies ?? 0 : 0, loan = s.hasLender ? s.mortgage.facts?.amountPennies ?? 0 : 0;
+    row('Price', gbp(price)); if (tax) row('Stamp Duty', gbp(tax)); if (held) row('Less Deposit', gbp(held)); if (loan) row('Less Mortgage Advance', gbp(loan));
+    row(wales ? 'Balance Before Land Transaction Tax And Our Costs' : 'Balance Before Our Costs', gbp(Math.max(0, price + tax - held - loan)));
+  };
   switch (command) {
     case 'contracts_exchanged': {
       const offer = s.mortgage.facts?.expiryDate ?? null;
       const auth = s.clientDecisions.exchange_authority;
       const deposit = s.deposit.amountPennies ?? null, due = s.deposit.contractPennies ?? null;
-      v('completionDate', iso(s.targetCompletionDate)); v('exchangedAt', i.now.toISOString()); v('formula', 'B'); v('spokeWith', i.otherSolicitor); v('depositRoute', 'sent_to_seller_solicitor');
+      v('completionDate', iso(s.targetCompletionDate)); v('exchangedAt', i.now.toISOString()); v('formula', 'B'); v('spokeWith', i.otherSolicitor); if (buying) v('depositRoute', 'sent_to_seller_solicitor');
       row('Price', gbp(price));
       if (s.deposit.received) { row('Deposit', `${gbp(deposit ?? due)} Held`, due != null ? `${gbp(due)} in the contract` : null, due != null && deposit != null && deposit < due ? 'flag' : 'ok'); out.settled.push('deposit_held'); }
-      else row('Deposit', 'Not Received', due != null ? `${gbp(due)} in the contract` : null, 'flag');
-      row('Client Authority', auth?.decision === 'authorised' ? `Given ${day(auth.at)}` : 'Not Given', null, auth?.decision === 'authorised' ? 'ok' : s.requireExchangeAuthority ? 'flag' : undefined);
+      // On a sale it comes on exchange, from the buyer's solicitor: nothing is late yet.
+      else row('Deposit', buying ? 'Not Received' : "Due From Buyer's Solicitor", due != null ? `${gbp(due)} in the contract` : null, buying ? 'flag' : undefined);
+      if (auth || s.requireExchangeAuthority || buying) row('Client Authority', auth?.decision === 'authorised' ? `Given ${day(auth.at)}` : 'Not Given', null, auth?.decision === 'authorised' ? 'ok' : s.requireExchangeAuthority ? 'flag' : undefined);
       row('Our Signed Contract', s.readiness.signedContractHeldAt ? `Held Since ${day(s.readiness.signedContractHeldAt)}` : 'Not Held', null, s.readiness.signedContractHeldAt ? 'ok' : 'flag');
       if (buying && s.hasLender && offer) row('Mortgage Offer', `Expires ${day(offer)}`, completionDay ? `Completion ${day(completionDay)}` : null, completionDay && offer < completionDay.slice(0, 10) ? 'flag' : 'ok');
       if (buying) row('Buildings Insurance', insured ? `${s.preCompletion.insurer ?? 'Confirmed'}, Confirmed ${day(insured)}` : 'Not Confirmed', insured ? null : 'Needed from exchange', insured ? 'ok' : 'flag');
@@ -198,7 +222,12 @@ export function prepareForm(command: string, i: PrepInput): PreparedForm {
       break;
     }
     case 'buildings_insurance_confirmed':
-      v('insurer', r?.insurer); v('fromDate', r?.coverFrom ? iso(r.coverFrom) : iso(s.exchange.exchangedAt)); names('insuredNames', clients, r ? clients.filter((n) => r.insured.some((x) => nameMatches(x, n))) : clients);
+      v('insurer', r?.insurer); v('fromDate', r?.coverFrom ? iso(r.coverFrom) : iso(s.exchange.exchangedAt)); {
+        // A flat: the landlord insures the building; the lender's interest is what is checked.
+        const block = s.transactionType === 'leasehold_purchase', who = block ? [...new Set([...(r?.insured ?? []), 'Landlord'])] : clients;
+        names('insuredNames', who, block ? [who[0]] : r ? clients.filter((n) => r.insured.some((x) => nameMatches(x, n))) : clients);
+        if (block) { row('Insured By', 'Landlord'); row('Policy', s.managementPack.status === 'not_started' ? null : 'In The Management Pack'); if (s.hasLender) row('Interest To Be Noted', lender); }
+      }
       if (r && s.exchange.exchangedAt) check('Cover From', day(r.coverFrom), `Exchanged ${day(s.exchange.exchangedAt)}`, !!r.coverFrom && iso(r.coverFrom)! <= iso(s.exchange.exchangedAt)!);
       row('Sum Insured', gbp(r?.sumInsuredPennies));
       break;
@@ -213,27 +242,114 @@ export function prepareForm(command: string, i: PrepInput): PreparedForm {
     }
     case 'certificate_of_title_sent': v('completionDate', iso(completionDay)); row('Lender', lender); row('Advance', gbp(s.mortgage.facts?.amountPennies)); break;
     case 'deposit_received': { const left = s.deposit.contractPennies != null ? s.deposit.contractPennies - (s.deposit.amountPennies ?? 0) : null; v('amountPennies', left && left > 0 ? left : undefined); row('Contract Deposit', gbp(s.deposit.contractPennies)); break; }
+    case 'close_matter': {
+      const job = deedJob(s.deedJob), b = s.finalBill, keep = retentionDates(s, i.now);
+      row('Client', clients.join(', ')); row(job ? 'Completed' : 'Completion', day(s.completion.confirmedAt));
+      if (s.postCompletion.ap1ConfirmedAt) row('Registered', day(s.postCompletion.ap1ConfirmedAt));
+      if (s.redemption?.status === 'discharged') row('Mortgage Discharged', s.redemption.lender ?? 'Yes');
+      if (b) row('Final Bill', gbp(b.amountPennies), `delivered ${day(b.deliveredAt)}`);
+      row('File Kept Until', day(keep.destroyAfter));
+      break;
+    }
     case 'funds_received': {
       const from = i.subject ?? '';
-      const asked = (s.money.requested as Record<string, number | undefined>)[from] ?? (from === 'lender' ? s.mortgage.facts?.amountPennies : from === 'buyer_solicitor' ? completionBalance(s) ?? undefined : from === 'incoming_owner' ? s.considerationPennies ?? undefined : undefined);
+      const asked = (s.money.requested as Record<string, number | undefined>)[from] ?? (from === 'lender' ? s.mortgage.facts?.amountPennies : from === 'buyer_solicitor' ? completionBalance(s) ?? (price != null ? price - (s.deposit.received ? s.deposit.amountPennies ?? s.deposit.contractPennies ?? 0 : 0) : undefined) : from === 'incoming_owner' ? s.considerationPennies ?? undefined : undefined);
       const got = (s.money.received as Record<string, number | undefined>)[from] ?? 0;
-      if (asked != null) { v('amountPennies', Math.max(0, asked - got) || undefined); row('Expected', gbp(asked), got ? `${gbp(got)} already in` : null); }
+      // Paid in full as first asked, and asked again: what is wanted now is the shortfall.
+      const short = asked != null && got >= asked ? position(s).shortfallPennies : 0;
+      if (short > 0) { v('amountPennies', short); row('Shortfall Requested', gbp(short), `${gbp(got)} already in`); }
+      else if (asked != null) { v('amountPennies', Math.max(0, asked - got) || undefined); row('Expected', gbp(asked), got ? `${gbp(got)} already in` : null); }
       v('remitter', from === 'client' ? clients[0] : from === 'lender' ? lender : undefined);
       break;
     }
-    case 'funds_requested': if (i.subject === 'client') row('Statement Balance', gbp(s.money.statementBalancePennies == null ? null : Math.abs(s.money.statementBalancePennies))); break;
-    case 'completion_statement_generated': v('balancePennies', s.money.statementBalancePennies == null ? undefined : Math.abs(s.money.statementBalancePennies)); row('Price', gbp(price)); break;
+    case 'funds_requested': if (i.subject === 'client') {
+      // A shortfall: what was asked for, what has come, and the difference this request is for.
+      const asked = s.money.requested?.client, in_ = position(s);
+      if (asked != null && in_.shortfallPennies > 0) { row('Requested', gbp(in_.expectedPennies)); row('Received', gbp(in_.receivedPennies) || '£0'); row('Shortfall', gbp(in_.shortfallPennies), null, 'flag'); break; }
+      if (s.deedJob || !/_purchase$/.test(s.transactionType ?? '')) { const job = deedJob(s.deedJob); row('For', job ? asHeading(job.word) : s.transactionType === 'remortgage' ? 'Remortgage' : 'Transfer Of Equity'); if (job?.pays) row('Paid On To', asHeading(job.otherWord)); row('Completion', day(completionDay)); row('Redemption Figure', gbp(s.redemption?.redemptionPennies)); }
+      owed(); row('Statement Balance', gbp(s.money.statementBalancePennies == null ? null : Math.abs(s.money.statementBalancePennies))); } break;
+    case 'completion_statement_generated': owed(); v('balancePennies', s.money.statementBalancePennies == null ? undefined : Math.abs(s.money.statementBalancePennies)); if (!/_purchase$/.test(s.transactionType ?? '')) row('Price', gbp(price)); break;
     case 'mortgage_redeemed': v('amountPennies', s.redemption?.redemptionPennies); row('Redemption Figure', gbp(s.redemption?.redemptionPennies), s.redemption?.validUntil ? `Valid until ${day(s.redemption.validUntil)}` : null); break;
     case 'redemption_statement_received': row('Lender', s.redemption?.lender ?? lender); row('Completion', day(completionDay)); break;
     case 'record_sdlt_facts': for (const [k, x] of Object.entries(s.sdltFacts ?? {})) v(k, x); break;
     case 'record_cgt_facts': for (const [k, x] of Object.entries(s.cgtFacts ?? {})) v(k, x); break;
     case 'terms_agreed': v('agreedOn', iso(i.now)); break;
-    case 'final_bill_delivered': row('Completed', day(s.completion.confirmedAt)); break;
+    case 'final_bill_delivered': {
+      const got = Object.values(s.money.received ?? {}).reduce((a: number, x) => a + (x ?? 0), 0), out_ = s.payments.reduce((a, p) => a + (p.amountPennies ?? 0), 0);
+      row('Client', clients.join(', ')); row('Completed', day(s.completion.confirmedAt)); row('Price', gbp(price)); row('Received On Client Account', got ? gbp(got) : null); row('Paid Out', out_ ? gbp(out_) : null);
+      break;
+    }
     case 'notice_of_assignment_served': row('New Owner', clients.join(', ')); row('Title Number', title?.titleNumber); if (s.hasLender) row('Lender', lender); break;
     case 'formula_c_release_given': { const t = new Date(i.now); t.setHours(17, 0, 0, 0); v('until', t.toISOString()); v('givenTo', i.otherSolicitor); break; }
-    case 'undertaking_given': row('Charges To Redeem', (title?.charges ?? []).map((x) => chargee(x.text)).join(', ')); break;
+    case 'undertaking_given': row('Charges To Redeem', (title?.charges ?? []).map((x) => chargee(x.text)).join(', ') || (s.hasExistingMortgage ? s.redemption?.lender ?? 'Existing Mortgage' : 'None On The Register')); break;
     case 'draft_transfer_approved': row('Registered Owner', (title?.proprietors ?? []).join(', ')); row('Title Number', title?.titleNumber); row('Price', gbp(price)); break;
     case 'longstop_date_recorded': v('date', iso(s.longStopDate)); break;
+    case 'contract_pack_sent': {
+      row('To', i.otherSolicitor); row('Title Number', title?.titleNumber);
+      const forms = s.propertyForms.forms;
+      row('Property Forms', s.propertyForms.status === 'received' ? `Received${forms.length ? `: ${forms.join(', ')}` : ''}` : 'Not Received', null, s.propertyForms.status === 'received' ? 'ok' : 'flag');
+      row('Official Copies', s.title.documentId ? 'Held' : 'Not Held', null, s.title.documentId ? 'ok' : 'flag');
+      if (s.transactionType === 'leasehold_sale') row('Management Pack', ['not_started', 'requested'].includes(s.managementPack.status) ? 'Not Received' : 'Held', null, ['not_started', 'requested'].includes(s.managementPack.status) ? 'flag' : 'ok');
+      contractChecks(); break;
+    }
+    case 'contract_approved': contractChecks(); if (s.targetCompletionDate) row('Target Completion', day(s.targetCompletionDate)); break;
+    case 'auction_result': v('on', iso(s.targetExchangeDate && s.targetExchangeDate.slice(0, 10) <= i.now.toISOString().slice(0, 10) ? s.targetExchangeDate : i.now)); row('Price', gbp(price)); if (price) row('10% Deposit', gbp(Math.round(price / 10))); break;
+    case 'charge_statement_received': case 'charge_redeemed': {
+      const ch = s.otherCharges.find((x) => x.id === i.subject);
+      if (!ch) break;
+      row('Charge', ch.chargee);
+      if (command === 'charge_redeemed') { v('amountPennies', ch.redemptionPennies); row('Redemption Figure', gbp(ch.redemptionPennies), ch.validUntil ? `Valid until ${day(ch.validUntil)}` : null, ch.validUntil && ch.validUntil.slice(0, 10) < i.now.toISOString().slice(0, 10) ? 'flag' : undefined); }
+      else row('Completion', day(completionDay));
+      break;
+    }
+    case 'completion_information_replied': {
+      const ours = Object.values(s.bankDetails).filter((b) => b.payeeKind === 'firm_client_account'), ok = ours.find((b) => b.status === 'verified');
+      row('Completion', day(completionDay));
+      row('Our Client Account', ok ? `${ok.details.accountName}, ending ${ok.details.accountNumber.slice(-4)}` : ours.length ? 'Not Verified' : 'Not Recorded', null, ok ? 'ok' : 'flag');
+      if ((title?.charges ?? []).length) row('Undertaking To Redeem', (title?.charges ?? []).map((x) => chargee(x.text)).join(', '));
+      break;
+    }
+    case 'draft_transfer_sent': row('To', i.otherSolicitor); row('Title Number', title?.titleNumber); row('Transferor', (title?.proprietors ?? []).join(', ') || sellers.join(', ')); row('Transferee', clients.join(', ')); row('Price', gbp(price)); break;
+    case 'retention_released': {
+      const kept = Object.values(s.issues).filter((x) => x.kind === 'retention_held' || x.resolution === 'retention_agreed').find((x) => x.costPennies || x.status === 'open');
+      if (kept) { v('amountPennies', kept.costPennies); row('Retention', kept.title, gbp(kept.costPennies)); if (kept.details?.releasedWhen) row('Released When', String(kept.details.releasedWhen)); }
+      row('Lender', lender); break;
+    }
+    case 'formula_c_release_lapsed': { const rel = s.exchange.release; if (rel) { row('Released To', rel.givenTo); row('Until', at(rel.until)); v('reason', `No call before the release ended at ${new Date(rel.until).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/London' })}`); } break; }
+    case 'client_money_reviewed': {
+      for (const [from, got] of Object.entries(s.money.received)) if (got) row(`Received From ${{ lender: 'Lender', client: 'Client', buyer_solicitor: "Buyer's Solicitor", incoming_owner: 'Incoming Owner', isa_provider: 'ISA Provider' }[from] ?? from}`, gbp(got));
+      for (const x of s.money.refunds.filter((y) => !y.paidAt)) row('To Be Returned', gbp(x.amountPennies) || 'Amount To Confirm', x.reason);
+      if (s.moneyReview) { row('Last Reviewed', day(s.moneyReview.at), s.moneyReview.reason); v('reason', s.moneyReview.reason); }
+      v('reviewOn', iso(plus(i.now.toISOString(), 30))); break;
+    }
+    case 'records_destroyed': case 'records_kept_longer': {
+      const cdd = i.subject === 'cdd', due = cdd ? s.retention?.cddUntil : s.retention?.destroyAfter;
+      row('Records', cdd ? 'Identity And Source Of Funds Records' : 'The Whole File'); row('Client', clients.join(', ')); row('Completed', day(s.completion.confirmedAt)); row('Keep Until', day(due));
+      const live = Object.values(s.issues).filter((x) => (x.status === 'open' || x.status === 'negotiating') && x.gate !== 'none' || (x.kind === 'complaint' && x.status === 'open'));
+      if (live.length) row('Open Issues', live.map((x) => x.title).join('; '), null, 'flag');
+      if (command === 'records_kept_longer' && due) { const t = new Date(due); t.setUTCFullYear(t.getUTCFullYear() + 1); v('until', iso(t)); }
+      break;
+    }
+    case 'requisition_extended': {
+      const q = s.postCompletion.requisitions.find((x) => x.eventId === i.subject) ?? s.postCompletion.requisitions.find((x) => !x.respondedAt);
+      if (q) { row('Requisition Received', day(q.receivedAt)); row('Reply Date', day(q.deadline), null, q.deadline && q.deadline.slice(0, 10) < i.now.toISOString().slice(0, 10) ? 'flag' : undefined); }
+      if (s.preCompletion.prioritySearchExpiresAt) row('Priority Ends', day(s.preCompletion.prioritySearchExpiresAt));
+      break;
+    }
+    case 'refund_paid': {
+      const x = s.money.refunds.find((y) => y.id === i.subject);
+      if (!x) break;
+      row('Amount', gbp(x.amountPennies) || 'To Be Confirmed'); row('To', x.to ?? ({ lender: lender ?? 'Lender', client: clients.join(', '), buyer_solicitor: i.otherSolicitor ?? "Buyer's Solicitor", incoming_owner: 'Incoming Owner', isa_provider: 'ISA Provider' } as Record<string, string>)[x.toRole]);
+      row('Reason', x.reason); row('Return By', day(x.dueAt), null, x.dueAt.slice(0, 10) < i.now.toISOString().slice(0, 10) ? 'flag' : undefined);
+      break;
+    }
+    case 'property_forms_received': {
+      const f = s.propertyForms.forms; row('Client', clients.join(', ')); row('Property', i.matter.address);
+      row('Requested', s.propertyForms.status === 'requested' ? f.join(', ') || 'TA6, TA10' : null);
+      break;
+    }
+    case 'enquiry_replies_sent': { const open = Object.values(s.inboundEnquiries).filter((q) => !q.repliedAt); row('To', i.otherSolicitor); row('Enquiries', open.length ? `${open.length} To Answer` : null); open.slice(0, 12).forEach((q, n) => row(`${n + 1}`, q.question)); break; }
+    case 'lender_consent_received': row('Lender', s.lenderConsent.lender ?? lender); row('Property', i.matter.address); row('Owners After The Transfer', (s.partyNames ?? []).join(', ')); break;
     case 'management_pack_requested': break;
     default: break;
   }

@@ -1,3 +1,4 @@
+import { currentDetail } from '@/lib/server/engine/waiting-message';
 import { effectText, effectChanges, noteTaskTitle, nothingToActTitle, acknowledgementTitle, replyTitle } from '@/lib/server/engine/notes';
 import { getPolicy } from '@/lib/server/policy';
 import { NextRequest } from 'next/server';
@@ -10,6 +11,8 @@ import { ok, fail } from '@/lib/server/http';
 import { engine } from '@/lib/server/engine/adapters';
 import { query, queryOne } from '@/lib/server/db';
 import { SUBFLOW_OF_KIND, openPofQueries, type DecisionKind, type NoteAction, type Payloads } from '@/lib/server/engine/types';
+import { matterWork } from '@/lib/server/engine/work';
+import { escalationTarget } from '@/lib/server/engine/escalation';
 import { ISSUE_KIND_SPEC } from '@/lib/server/engine/issues';
 import { loadDecisionContext, type DecisionMatterRow } from '@/lib/server/engine/decision-context';
 import { offeredOptions } from '@/lib/server/engine/rules';
@@ -96,7 +99,7 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ eve
     let message = null as Awaited<ReturnType<typeof previewProposal>>;
     if (d.kind === 'proposal') {
       const pr = Object.values(stateForContext.proposals).find((x) => x.eventId === eventId) ?? null;
-      if (pr) message = await previewProposal(user.tenantId, d.matterId, pr.action, (pr.detail ?? {}) as Record<string, unknown>, { overview: clientOverview(stateForContext, new Date(), { reminderHours: await getPolicy(user.tenantId, 'clientReminderHours').catch(() => undefined) }).text }).catch(() => null);
+      if (pr) message = await previewProposal(user.tenantId, d.matterId, pr.action, currentDetail(stateForContext, new Date(), pr), { overview: clientOverview(stateForContext, new Date(), { reminderHours: await getPolicy(user.tenantId, 'clientReminderHours').catch(() => undefined) }).text }).catch(() => null);
     }
     // The client's copy of a document that goes (the report on title; the completion statement with its message): the
     // reviewer sees the marked-up draft as the source, and edits this, the words the client gets.
@@ -118,8 +121,14 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ eve
         if (draft) copy = { kind: 'completion_statement', text: approved ?? det.clientCopy ?? clientCopy(draft), edited: !!(approved ?? det.clientCopy) };
       }
     }
+    // A timer's escalation opens its work: the chase, the issue, the step, the letter (escalation.ts).
+    const aim = d.status === 'pending' && stateForContext.decisions[eventId] ? escalationTarget(stateForContext, stateForContext.decisions[eventId], new Date()) : null;
+    const target = aim?.type === 'letter' ? { type: 'letter' as const, ...(await svc.escalationLetter(user.tenantId, d.matterId, eventId)) } : aim?.type === 'dates' || aim?.type === 'review'
+      // What is left, as the Tasks list and the waiting list name it.
+      ? { ...aim, outstanding: [...new Set(matterWork(stateForContext, new Date()).items.filter((i) => i.ref.id !== eventId && i.kind !== 'escalation').map((i) => i.what.charAt(0).toUpperCase() + i.what.slice(1)))].slice(0, 12) } : aim;
     return ok({
       context,
+      target,
       noteActions,
       message,
       clientCopy: copy,

@@ -27,7 +27,7 @@ export async function workItems(user: SessionUser, opts: { all?: boolean; who?: 
   const svc = engine();
   // One person's list is their cases, plus anything escalated to them on someone else's: so every case is read, then narrowed.
   const [states, subflows] = await Promise.all([
-    svc.eventStore.listStates(user.tenantId, { assignedTo: null, limit: all ? opts.limit ?? 300 : 1000, recordsDue: new Date().toISOString().slice(0, 10) }),
+    svc.eventStore.listStates(user.tenantId, { assignedTo: null, limit: all ? opts.limit ?? 1000 : 1000, recordsDue: new Date().toISOString().slice(0, 10) }),
     svc.eventStore.loadLevels(user.tenantId),
   ]);
   const now = new Date();

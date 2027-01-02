@@ -2,13 +2,12 @@
 import Link from 'next/link';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import Tour, { type TourStep } from '@/app/shared/assist/Tour';
-import { ActivitySidebar } from './ActivitySidebar';
 import { DevEmailSidebar } from '@/app/shared/DevEmailSidebar';
 import { HelpChat } from '@/app/shared/HelpChat';
 import { Suspense, useEffect, useState } from 'react';
 import { paths, APP_BASE } from '@/lib/paths';
 import type { ComponentType } from 'react';
-import { Mail, ClipboardList, Home, MailPlus, FileText, Users, Building, Scale, Wrench, CreditCard, LifeBuoy, BarChart } from '@/app/shared/icons';
+import { Mail, ClipboardList, Home, MailPlus, FileText, Users, Building, Scale, Wrench, CreditCard, LifeBuoy, BarChart, History } from '@/app/shared/icons';
 
 /**
  * The CONVEYi app shell: a top bar and a full-height sidebar, one piece, on every page.
@@ -33,7 +32,7 @@ interface NavItem {
   adminOnly?: boolean;
   match?: (path: string) => boolean;
   /** Which count sits on the item as a badge. */
-  count?: 'tasks' | 'email';
+  count?: 'tasks' | 'email' | 'sending';
 }
 
 const GROUPS: ReadonlyArray<{ label: string; items: NavItem[] }> = [
@@ -42,6 +41,7 @@ const GROUPS: ReadonlyArray<{ label: string; items: NavItem[] }> = [
     items: [
       { key: 'mywork', label: 'Tasks', icon: ClipboardList, href: paths.tasks, adminTab: 'mywork', match: (p) => p.startsWith(`${paths.product}/decisions/`), count: 'tasks' },
       { key: 'email', label: 'Email', icon: Mail, href: paths.email, match: (p) => p.startsWith(paths.email), count: 'email' },
+      { key: 'activity', label: 'Activity', icon: History, href: paths.activity, match: (p) => p.startsWith(paths.activity), count: 'sending' },
     ],
   },
   {
@@ -120,11 +120,11 @@ export const SHELL_CSS = `
 `;
 
 /** What needs the person: decisions on Tasks, email to file. Read once the shell is up; never holds the nav. */
-function useCounts(): { tasks: number; email: number } {
-  const [c, setC] = useState({ tasks: 0, email: 0 });
+function useCounts(): { tasks: number; email: number; sending: number } {
+  const [c, setC] = useState({ tasks: 0, email: 0, sending: 0 });
   useEffect(() => {
     let live = true;
-    const read = () => fetch('/api/v1/nav/counts', { credentials: 'include' }).then((r) => (r.ok ? r.json() : null)).then((j) => { if (live && j) setC({ tasks: j.tasks ?? 0, email: j.email ?? 0 }); }).catch(() => {});
+    const read = () => fetch('/api/v1/nav/counts', { credentials: 'include' }).then((r) => (r.ok ? r.json() : null)).then((j) => { if (live && j) setC({ tasks: j.tasks ?? 0, email: j.email ?? 0, sending: j.sending ?? 0 }); }).catch(() => {});
     read();
     const t = setInterval(read, 60_000);
     // Anything that changes the numbers (a decision taken, an email filed) asks for a re-read; so does coming back to the tab.
@@ -160,7 +160,7 @@ function Items({ isAdmin, assistant }: { isAdmin: boolean; assistant: boolean })
               <Link key={i.key} href={i.href} className={`sh-item adm-nav${active(i) ? ' on' : ''}`} aria-current={active(i) ? 'page' : undefined} data-tour={`nav-${i.key}`}>
                 <span className="sh-ico"><i.icon size={16} /></span>
                 <span>{i.label}</span>
-                {i.count && counts[i.count] > 0 && <span className={`sh-badge${i.count === 'email' ? ' soft' : ''}`} aria-label={`${counts[i.count]} ${i.count === 'email' ? 'to file' : 'need you'}`}>{counts[i.count] > 99 ? '99+' : counts[i.count]}</span>}
+                {i.count && counts[i.count] > 0 && <span className={`sh-badge${i.count === 'tasks' ? '' : ' soft'}`} aria-label={`${counts[i.count]} ${i.count === 'email' ? 'to file' : i.count === 'sending' ? 'sending' : 'need you'}`}>{counts[i.count] > 99 ? '99+' : counts[i.count]}</span>}
               </Link>
             ))}
           </div>
@@ -186,6 +186,7 @@ export function Brand() {
 const TOUR: Array<{ key: string; title: string; body: string; href: string }> = [
   { key: 'mywork', title: 'Tasks', body: 'Everything that needs you, in one list. Approve, reply or upload right on the row.', href: paths.tasks },
   { key: 'email', title: 'Email', body: 'Mail CONVEYi has matched to a case, ready to file in one click.', href: paths.email },
+  { key: 'activity', title: 'Activity', body: 'What has been done on every case, by whom, with Undo while it can still be taken back.', href: paths.activity },
   { key: 'matters', title: 'Case View', body: 'Every case: where it is, what it is waiting on, and its files.', href: paths.matters },
   { key: 'analytics', title: 'Analytics', body: 'How the firm is pacing, where cases wait, fees, and each person against their target.', href: paths.analytics },
   { key: 'firm', title: 'Firm', body: 'Your details, fees, targets, and how CONVEYi runs alongside your other systems.', href: `${paths.admin}?tab=firm` },
@@ -250,7 +251,7 @@ function Reseed() {
 }
 
 /** An assistant's app is filing email and the cases they have been granted. */
-const ASSISTANT_KEYS = new Set(['mywork', 'email', 'matters', 'firm', 'help']);
+const ASSISTANT_KEYS = new Set(['mywork', 'email', 'activity', 'matters', 'firm', 'help']);
 
 /** "Peter Anwyll" → PA; "peter@firm.co.uk" → PE. */
 export const initials = (name: string): string => {
@@ -294,7 +295,6 @@ export function AppShell({ me, children }: { me: Me | null; children: React.Reac
       </div>
       {/* Demo servers only: every email sent and filed on the case, as one conversation. */}
       {me?.demo && <DevEmailSidebar />}
-      {me && <Suspense fallback={null}><ActivitySidebar demo={!!me.demo} /></Suspense>}
       {/* The helper: how CONVEYi works, from its guides (lib/server/help). */}
       {me && <HelpChat />}
     </div>

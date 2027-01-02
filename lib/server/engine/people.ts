@@ -114,7 +114,8 @@ export interface PlaybookMessage { key: string; to: PlaybookParty; subject: stri
 export function deathCase(s: MatterState, party: string, side: 'buyer' | 'seller' | 'owner'): 'close' | 'await_grant' | 'survivor' | 'other_side' {
   const names = (s.partyNames ?? []).map((n) => n.trim().toLowerCase());
   const ours = names.includes(party.trim().toLowerCase());
-  if (!ours) return 'other_side';
+  // A remortgage has no other side: whoever has died is the client, however the name was typed.
+  if (!ours && !(side === 'owner' && s.transactionType === 'remortgage')) return 'other_side';
   if (names.length > 1) return 'survivor';
   return side === 'buyer' && !s.exchange.exchangedAt ? 'close' : 'await_grant';
 }
@@ -128,11 +129,12 @@ export function deathCase(s: MatterState, party: string, side: 'buyer' | 'seller
 export function deathPlaybook(s: MatterState, party: string, side: 'buyer' | 'seller' | 'owner', property: string): PlaybookMessage[] {
   const how = deathCase(s, party, side);
   const exchanged = !!s.exchange.exchangedAt;
-  const deal = side === 'seller' ? 'sale' : side === 'owner' ? 'transaction' : 'purchase';
+  const remo = s.transactionType === 'remortgage';
+  const deal = side === 'seller' ? 'sale' : remo ? 'remortgage' : side === 'owner' ? 'transaction' : 'purchase';
   const out: PlaybookMessage[] = [];
   const subject = `${property}: ${how === 'other_side' ? `the death of ${party}` : `our client, ${party}`}`;
   if (how === 'other_side') {
-    out.push({ key: 'client', to: 'client', subject: `${property}: death of the other party`, body: `We are sorry to inform you that ${party} has died. ${exchanged ? `The contract remains binding on the estate. Completion will be delayed, as the personal representatives cannot sign until the grant of probate (or letters of administration) is issued. We will agree a new date with the other side and report to you.` : `Nothing can be signed on their side until the personal representatives have the grant of probate (or letters of administration), which usually takes some months. We are asking the other side's solicitor for the expected timing and will then take your instructions on whether to wait.`}` });
+    out.push({ key: 'client', to: 'client', subject: `${property}: death of ${party}`, body: `We are sorry to inform you that ${party} has died. ${exchanged ? `The contract remains binding on the estate. Completion will be delayed, as the personal representatives cannot sign until the grant of probate (or letters of administration) is issued. We will agree a new date with the other side and report to you.` : `Nothing can be signed on their side until the personal representatives have the grant of probate (or letters of administration), which usually takes some months. We are asking the other side's solicitor for the expected timing and will then take your instructions on whether to wait.`}` });
     return out;
   }
   if (how === 'close') {
@@ -144,15 +146,21 @@ export function deathPlaybook(s: MatterState, party: string, side: 'buyer' | 'se
   }
   if (how === 'survivor') {
     const left = (s.partyNames ?? []).filter((n) => n.trim().toLowerCase() !== party.trim().toLowerCase());
-    out.push({ key: 'seller_solicitor', to: 'seller_solicitor', subject, body: `We are sorry to inform you that our client, ${party}, has died. ${exchanged ? `The contract binds their estate with ${left.join(' and ')}. We will write to you about completion, which may need to be postponed.` : `We are taking ${left.join(' and ')}'s instructions on whether to proceed and will write to you once we have them.`}` });
+    if (!remo) out.push({ key: 'seller_solicitor', to: 'seller_solicitor', subject, body: `We are sorry to inform you that our client, ${party}, has died. ${exchanged ? `The contract binds their estate with ${left.join(' and ')}. We will write to you about completion, which may need to be postponed.` : `We are taking ${left.join(' and ')}'s instructions on whether to proceed and will write to you once we have them.`}` });
     if (s.hasLender && side !== 'seller') out.push({ key: 'lender', to: 'lender', subject, body: `One of your borrowers, ${party}, has died. Please confirm whether the offer can stand in the sole name of ${left.join(' and ')}, or what you require. We will not draw down funds until we hear from you.` });
     out.push({ key: 'family', to: 'family', subject: `${party}`, body: `We were sorry to learn of ${party}'s death and send our condolences.\n\nWe will need instructions from ${left.join(' and ')} on whether to proceed with the ${deal} of ${property}. Please contact us when you are ready and we will explain what each option involves.` });
     return out;
   }
+  // A sole client remortgaging: nobody is left to borrow, so the new loan ends. The mortgage being repaid is the estate's.
+  if (remo) {
+    if (s.hasLender) out.push({ key: 'lender', to: 'lender', subject, body: `Your applicant, ${party}, has died. The remortgage of ${property} will not proceed. Please do not release any funds, and confirm whether you require anything from us to close your file.` });
+    out.push({ key: 'family', to: 'family', subject: `${party}`, body: `We were sorry to learn of ${party}'s death and send our condolences.\n\nThe remortgage of ${property} will not proceed. The existing mortgage remains on the property and its lender should be informed of the death. When you are ready, please confirm who the personal representatives are.\n\nIf you have any questions, please telephone us.` });
+    return out;
+  }
   // A sole client, but the transaction goes on: a sale (the estate sells), or a purchase already exchanged (the estate is bound).
   out.push({ key: 'seller_solicitor', to: 'seller_solicitor', subject, body: `We are sorry to inform you that our client, ${party}, has died. ${exchanged ? `The contract binds their estate, and the personal representatives will complete once they have the grant of probate (or letters of administration).` : `The ${deal} can proceed once the personal representatives have the grant of probate (or letters of administration).`} We will confirm the expected timing when we have it. Please inform your client.` });
-  out.push({ key: 'estate_agent', to: 'estate_agent', subject, body: `We are sorry to inform you that our client, ${party}, has died. The ${deal} of ${property} will be delayed until the grant is issued. We will confirm the expected timing when we have it.` });
-  if (s.hasLender && side !== 'seller') out.push({ key: 'lender', to: 'lender', subject, body: `Your borrower, ${party}, has died after exchange of contracts on ${property}. Please confirm your requirements. We will not draw down funds without your written instructions.` });
+  if (side !== 'owner') out.push({ key: 'estate_agent', to: 'estate_agent', subject, body: `We are sorry to inform you that our client, ${party}, has died. The ${deal} of ${property} will be delayed until the grant is issued. We will confirm the expected timing when we have it.` });
+  if (s.hasLender && side !== 'seller') out.push({ key: 'lender', to: 'lender', subject, body: `Your borrower, ${party}, has died${exchanged ? ' after exchange of contracts' : ''}. The property is ${property}. Please confirm your requirements. We will not draw down funds without your written instructions.` });
   out.push({ key: 'family', to: 'family', subject: `${party}`, body: `We were sorry to learn of ${party}'s death and send our condolences.\n\nThe ${deal} of ${property} ${exchanged ? 'is contractually binding and will proceed' : 'can still proceed'} through the personal representatives (the executors named in the will, or the next of kin if there is no will). No immediate action is required. When you are ready, please confirm who the personal representatives are, and send us the grant of probate (or letters of administration) once it is issued.` });
   return out;
 }

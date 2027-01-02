@@ -100,7 +100,7 @@ test('a company is asked only for what is not public', () => {
 test('the lender hears about incentives and letting terms only after the papers are checked', () => {
   for (const k of ['new_build_pack', 'buy_to_let_conditions'] as const) {
     const steps = issueSteps(k, 'buyer');
-    const checked = steps.findIndex((x) => x.kind === 'action' && /Compared|Checked/.test(x.label)), told = steps.findIndex((x) => x.kind === 'message' && x.to === 'lender');
+    const checked = steps.findIndex((x) => x.kind === 'action' && /Compared|Check$/.test(x.label)), told = steps.findIndex((x) => x.kind === 'message' && x.to === 'lender');
     assert.ok(checked >= 0 && checked < told, k);
   }
   assert.equal(messages(issueSteps('new_build_pack', 'buyer'))[0].to, 'seller_solicitor', 'the developer completes the form');

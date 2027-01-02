@@ -9,6 +9,9 @@
  * fills the command directly; `completion` on the command carries the rest.
  */
 import type { CommandType } from './machine';
+import { asHeading, deedJob } from './deed-jobs';
+import { profileOf } from './transactions';
+import { isUnregistered, type MatterState } from './types';
 
 export type FieldKind = 'money' | 'date' | 'datetime' | 'text' | 'names' | 'flag' | 'number' | 'choice';
 export interface Field {
@@ -135,6 +138,7 @@ export const COMPLETION_CONTRACTS: Partial<Record<CommandType, CompletionContrac
   priority_search_made: { label: 'Priority Search (OS1)', submit: 'Record Priority Search', documentRoles: ['OS1', 'OS2', 'PRIORITY_SEARCH'], documentLabel: 'Search Result (OS1)', documentRequired: false, fields: [date('expiresAt', 'Priority Ends'), text('titleNumber', 'Title Number', false), { ...names('applicants', 'Applicants'), required: false }, text('newEntries', 'New Entries Since The Official Copies', false)], effect: 'The registration application must be lodged before priority ends.' },
   buildings_insurance_confirmed: { label: 'Buildings Insurance', submit: 'Record Insurance', documentRoles: ['INSURANCE', 'insurance'], documentLabel: 'Policy Schedule', documentRequired: false, fields: [text('insurer', 'Insurer'), date('fromDate', 'Cover From', false), { ...names('insuredNames', 'Insured'), required: false }], effect: 'The property is insured from exchange, as the lender requires.' },
   management_pack_requested: { label: 'Management Pack', submit: 'Request Management Pack', fields: [text('from', 'Managing Agent Or Landlord'), text('reference', 'Their Reference', false)], effect: 'Emails the managing agent for the pack, and chases until it arrives.' },
+  close_matter: { label: 'Close File', submit: 'Close File', effect: 'The file is closed and kept until its destruction date.' },
   sdlt_not_required: { label: 'No SDLT Return Due', submit: 'Record No Return Due', fields: [text('reason', 'Reason')], effect: 'The registration application can go without an SDLT certificate.' },
   sdlt_submitted: { label: 'SDLT Return', submit: 'Record Return Filed', documentRoles: ['SDLT5', 'SDLT', 'sdlt'], documentLabel: 'SDLT Certificate (SDLT5)', documentRequired: true, fields: [{ ...text('reference', 'Return Reference (UTRN)'), pattern: '^(\\d{9}[A-Za-z]{2}|\\d{12})$', patternSays: '9 digits and 2 letters, or 12 digits in Wales.' }, money('amountPennies', 'Tax Filed', false), date('paidOn', 'Paid To HMRC On', false)], effect: 'The certificate is held for HM Land Registry.' },
   ap1_submitted: { label: 'Registration Application (AP1)', submit: 'Record Application Lodged', documentLabel: 'Application Receipt', fields: [text('reference', 'HM Land Registry Reference')], effect: 'Registration is applied for within the priority period.' },
@@ -142,6 +146,39 @@ export const COMPLETION_CONTRACTS: Partial<Record<CommandType, CompletionContrac
   notice_of_assignment_served: { label: 'Notice Of Assignment', submit: 'Record Notice Served', documentRoles: ['NOTICE_OF_ASSIGNMENT', 'notice'], documentLabel: 'Notice As Served', fields: [text('servedOn', 'Served On'), text('reference', 'Reference', false)], checklist: [{ key: 'notice_of_charge', label: "Notice Of The Lender's Charge Served With It", lender: true }], effect: 'The landlord or managing agent has notice of the new owner.' },
   client_decision_recorded: { label: 'Client Decision', submit: 'Record Decision', documentLabel: 'Email Or Signed Instruction', party: { label: 'Confirmed By' }, effect: "The client's own decision, in their words." },
 };
+
+type Case = Pick<MatterState, 'transactionType' | 'deedJob' | 'title'>;
+/**
+ * The same form as this case needs it. The list above is written for a purchase: on a sale the money comes in to us, a
+ * remortgage has no keys, and a deed on its own is completed by dating it and lodged on its own form. Read by the screen,
+ * the filled-in values and the check alike, so nobody is asked to tick what has not happened on their kind of case.
+ */
+export function contractFor(type: string, s: Case | null | undefined): CompletionContract | undefined {
+  const c = COMPLETION_CONTRACTS[type as CommandType];
+  if (!c || !s) return c;
+  const side = profileOf(s.transactionType).side, job = deedJob(s.deedJob);
+  const sale = side === 'seller';
+  switch (type) {
+    case 'completion_confirmed': {
+      if (sale) return { ...c, checklist: [{ key: 'monies_in', label: "Completion Money Received From Buyer's Solicitor" }, { key: 'keys', label: 'Keys Released' }], effect: 'The mortgage is redeemed and the balance paid out from here.' };
+      if (job) return { ...c, checklist: [...(job.deed ? [{ key: 'dated', label: `${asHeading(job.deed)} Signed And Dated` }] : []), ...(job.pays ? [{ key: 'paid', label: `Payment Received By ${asHeading(job.otherWord)}` }] : [])], effect: job.form ? 'The registration deadline runs from this date.' : 'The work is done. The file can be billed and closed.' };
+      if (s.transactionType === 'remortgage') return { ...c, checklist: [{ key: 'advance', label: 'Mortgage Advance Received' }], effect: 'The old mortgage is redeemed and the new charge registered from here.' };
+      if (side === 'owner') return { ...c, checklist: [{ key: 'dated', label: 'Transfer Signed And Dated' }], effect: 'The registration deadline runs from this date.' };
+      return c;
+    }
+    case 'contracts_exchanged':
+      // The deposit comes to the seller's side: where it goes next is the buyer's question.
+      return sale ? { ...c, fields: c.fields?.filter((f) => f.key !== 'depositRoute'), checklist: [{ key: 'deposit_held', label: 'Deposit Received, Or Held To Our Order' }] } : c;
+    case 'ap1_submitted': {
+      const form = isUnregistered(s as MatterState) || s.deedJob === 'first_registration' ? 'FR1' : job?.form ?? 'AP1';
+      return form === 'AP1' ? c : { ...c, label: form === 'FR1' ? 'First Registration Application (FR1)' : `Registration Application (${form.replace(' or ', ' Or ')})`, effect: 'The application is with HM Land Registry.' };
+    }
+    case 'lender_consent_received': return s.transactionType === 'transfer_of_equity' ? c : { ...c, effect: "The lender's consent is on file." };
+    default: return c;
+  }
+}
+/** Every form, as this case needs it. */
+export const contractsFor = (s: Case): Partial<Record<CommandType, CompletionContract>> => Object.fromEntries(Object.keys(COMPLETION_CONTRACTS).map((k) => [k, contractFor(k, s)!]));
 
 /** A label inside a sentence: lowered, except names and initials ("HM Land Registry reference", "SDLT certificate (SDLT5)"). */
 const NAMES = /^(Land|Registry|Registry's|Wales|England)$/;
@@ -155,8 +192,8 @@ export class CompletionError extends Error {
 }
 
 /** Refuse a contracted command that lacks what its contract asks for. Lists everything missing. */
-export function assertCompletion(type: string, cmd: Record<string, unknown>, shapes: readonly string[] = [], hasLender = false): void {
-  const c = COMPLETION_CONTRACTS[type as CommandType];
+export function assertCompletion(type: string, cmd: Record<string, unknown>, shapes: readonly string[] = [], hasLender = false, state: Case | null = null): void {
+  const c = contractFor(type, state);
   if (!c) return;
   const completion = (cmd.completion ?? {}) as Completion;
   const missing: string[] = [];

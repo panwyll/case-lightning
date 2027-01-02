@@ -351,8 +351,8 @@ const REPORT: OutboundRule[] = [
     const a = c.record?.propertyAddress;
     if (!a) return null;
     const pc = a.toUpperCase().match(new RegExp(CLAIM_RE.postcode.source))?.[0];
-    const first = a.split(',')[0].trim().toLowerCase();
-    const missing = [!t.toLowerCase().includes(first) ? first : null, pc && !t.toUpperCase().replace(/\s/g, '').includes(pc.replace(/\s/g, '')) ? pc : null].filter(Boolean);
+    const first = a.split(',')[0].trim();
+    const missing = [!t.toLowerCase().includes(first.toLowerCase()) ? first : null, pc && !t.toUpperCase().replace(/\s/g, '').includes(pc.replace(/\s/g, '')) ? pc : null].filter(Boolean);
     return missing.length ? fail(`It does not give ${listOf(missing as string[])}`) : ok({ text: a });
   }),
   reportCovers('rot_title_numbers', 'Gives every title number', 'Each title the client buys is reported on by number.', (s, t) => {
@@ -383,7 +383,7 @@ const REPORT: OutboundRule[] = [
     if (!want.length) return null;
     const there = new Set(datesIn(t));
     const missing = want.filter((d) => !there.has(d));
-    return missing.length ? fail(`It does not give the target date${missing.length > 1 ? 's' : ''} ${listOf(missing)}`) : ok(...want.map((d) => ({ text: d })));
+    return missing.length ? fail(`It does not give the target date${missing.length > 1 ? 's' : ''} ${listOf(missing.map((d) => new Date(`${d.slice(0, 10)}T12:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })))}`) : ok(...want.map((d) => ({ text: d })));
   }),
   reportCovers('rot_searches', 'Covers every search returned, by type', 'Each search result is the client\'s to know (property.md 9.4).', (s, t) => {
     const back = Object.values(s.searches).filter((x) => x.status !== 'ordered');

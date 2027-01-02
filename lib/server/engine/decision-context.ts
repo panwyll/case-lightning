@@ -2,6 +2,7 @@
  * A decision's brief as the panel shows it (checklist, narrative, files), built the same way for showing it
  * (GET /decisions/:id) and for checking an approval against its warnings (POST /decisions/:id/resolve).
  */
+import { currentDetail } from './waiting-message';
 import { concise } from './concise';
 import { engine, productionPorts } from './adapters';
 import { query, queryOne } from '../db';
@@ -51,7 +52,7 @@ export async function loadDecisionContext(tenantId: string, matterId: string, ev
         if (draft) context.checklist.push(...notOnFileClaims(draft).map((c) => ({ text: c.line, status: 'flag' as const, evidence: [{ text: c.sentence, documentId: sourceDocumentId, quote: c.claim, warn: true }] })));
       } else {
         const pr = Object.values(state.proposals).find((x) => x.eventId === eventId) ?? null;
-        const pv = pr ? await previewProposal(tenantId, matterId, pr.action, (pr.detail ?? {}) as Record<string, unknown>).catch(() => null) : null;
+        const pv = pr ? await previewProposal(tenantId, matterId, pr.action, currentDetail(state, new Date(), pr)).catch(() => null) : null;
         if (pv && pv.kind !== 'action') message = { subject: pv.subject, body: pv.body };
       }
       if (content || message) {

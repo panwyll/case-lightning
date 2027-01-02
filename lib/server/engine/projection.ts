@@ -1,9 +1,10 @@
 import { deedJob } from './deed-jobs';
+import { escalationSettled } from './escalation';
 import { undoneIds } from './undone';
 import { addWorkingDays, subtractWorkingDays } from './working-days';
 import { SHAPE_SPEC, type CaseShape } from './shapes';
 import { resolveWithinWorkingDays, type IssueGate, type IssueKind } from './issues';
-import { moneyOf, payersExpected } from './money';
+import { moneyOf, payersExpected, position } from './money';
 import { isFinancialCharge } from './charges';
 import { profileOf } from './transactions';
 /**
@@ -17,7 +18,8 @@ import { profileOf } from './transactions';
  * Keep the reducer dumb: it records what happened. Deciding what happens NEXT is the
  * machine's job (machine.ts).
  */
-import { newLending, INTOUCH_PROVIDER, deedSigned, isResolved, partyId, type SearchType } from './types';
+import { PARTY_LABEL } from './recipients';
+import { MESSAGE_PARTIES, newLending, INTOUCH_PROVIDER, deedSigned, isResolved, partyId, type SearchType } from './types';
 import {
   DECISION_EVENT_TYPES,
   initialState,
@@ -50,7 +52,7 @@ export function project(tenantId: string, matterId: string, events: EngineEvent[
   // A completion undone as an error is read as never having happened (the undo stays on the log).
   const undone = undoneEvents(log);
   const state = initialState(tenantId, matterId);
-  for (const e of log) if (!undone.has(e.id)) applyInPlace(state, e);
+  for (const e of log) if (!undone.has(e.id)) settleEscalations(applyInPlace(state, e), e);
   return state;
 }
 
@@ -105,6 +107,16 @@ function addDecision(state: MatterState, e: EngineEvent, spec: DecisionSpec, sub
   };
 }
 
+/** A letter about an issue that went (or, with no date, did not go after all). */
+function wroteAbout(s: MatterState, pr: { detail: Record<string, unknown> }, at: string | null): void {
+  const i = typeof pr.detail.issueId === 'string' ? s.issues[pr.detail.issueId] : undefined;
+  const to = typeof pr.detail.recipientRole === 'string' ? pr.detail.recipientRole : null;
+  if (!i || !to) return;
+  const rest = { ...i.writtenTo };
+  if (at) rest[to] = at; else delete rest[to];
+  i.writtenTo = rest;
+}
+
 function resolveDecision(state: MatterState, decisionEventId: string, option: DecisionOption, note: string | null | undefined, e: EngineEvent): void {
   const d = state.decisions[decisionEventId];
   if (!d) return; // tolerate a dangling reference in a hand-edited log rather than throw mid-replay
@@ -124,7 +136,17 @@ const decisionOf = <T extends EventType>(e: EngineEvent<T>): DecisionSpec | null
 /** Apply one event. Returns a new state; never mutates the input. */
 /** One event onto a state, without touching the state passed in. */
 export function applyEvent(prev: MatterState, e: EngineEvent): MatterState {
-  return applyInPlace(clone(prev), clone(e));
+  return settleEscalations(applyInPlace(clone(prev), clone(e)), e);
+}
+
+/** A timer's escalation is over once what it was raised for has happened (escalation.ts): it leaves the list with the work itself. */
+function settleEscalations(s: MatterState, e: EngineEvent): MatterState {
+  for (const d of Object.values(s.decisions)) {
+    if (d.kind !== 'escalation' || d.status !== 'pending' || d.eventId === e.id || !escalationSettled(s, d)) continue;
+    d.status = 'actioned'; d.resolvedBy = e.actor; d.resolvedAt = e.createdAt; d.resolutionEventId = e.id;
+    for (const w of s.waits) for (const x of w.escalations) if (x.eventId === d.eventId && !x.resolvedAt) x.resolvedAt = e.createdAt;
+  }
+  return s;
 }
 
 /** One event onto this state, in place (the fold's own copy; see project). */
@@ -321,6 +343,7 @@ function applyInPlace(s: MatterState, e: EngineEvent): MatterState {
         decisionEventId: null,
         resolution: null,
         origin: p.origin ?? null,
+        ...(p.to ? { to: p.to } : {}),
       };
       openWait(s, 'enquiry', p.enquiryId, e);
       break;
@@ -531,6 +554,8 @@ function applyInPlace(s: MatterState, e: EngineEvent): MatterState {
         received: p.amountPennies != null ? { ...m.received, [p.fromRole]: (m.received[p.fromRole] ?? 0) + p.amountPennies } : m.received,
         uncleared: p.uncleared ? [...m.uncleared, { id: p.receiptId ?? `REC-${e.seq}`, fromRole: p.fromRole, amountPennies: p.amountPennies ?? null, at: e.createdAt }] : m.uncleared,
       };
+      // The rest we had asked the client for came from elsewhere (an ISA bonus): nothing is missing, so they are not chased for it.
+      if (s.completion.receivedFrom.includes('client') && s.waits.some((w) => w.key === 'funds' && w.subject === 'client' && w.closedAt === null) && payersExpected(s).every((r) => s.completion.receivedFrom.includes(r)) && position(s).shortfallPennies === 0) closeWait(s, 'funds', 'client', e);
       // All in only when every payer the case expects has paid (the client's money in is not the lender's advance).
       if (!s.waits.some((w) => w.key === 'funds' && w.closedAt === null) && payersExpected(s).every((r) => s.completion.receivedFrom.includes(r))) s.completion.fundsReceivedAt = s.completion.fundsReceivedAt ?? e.createdAt;
       break;
@@ -853,7 +878,7 @@ function applyInPlace(s: MatterState, e: EngineEvent): MatterState {
     case 'client_update_sent': {
       s.clientUpdatesSent += 1;
       const p = e.payload as Payloads['client_update_sent'];
-      if (p.template) s.clientUpdateLastSentAt[p.template] = e.createdAt;
+      for (const t of [p.template, ...(p.covers ?? [])]) if (t) s.clientUpdateLastSentAt[t] = e.createdAt;
       for (const k of p.mentioned ?? []) s.clientToldAt[k] = e.createdAt;
       // Asking the client for something opens a wait for it, chased until it is recorded.
       if (p.template === 'deposit_request' && !s.deposit.received) openWait(s, 'deposit', '', e);
@@ -1125,7 +1150,7 @@ function applyInPlace(s: MatterState, e: EngineEvent): MatterState {
         resolveBy: p.resolveBy ?? defaultResolveBy(s, p.kind, p.gate, e.createdAt),
         // Raised from an email whose approved reply went to the client: they were told in that reply.
         clientToldAt: p.sourceDocumentId && Object.values(s.notes).some((n) => n.documentId === p.sourceDocumentId && (n.messagesSentTo ?? []).includes('client')) ? e.createdAt : null,
-        history: [{ at: e.createdAt, by: e.actor, what: `raised (${p.kind.replace(/_/g, ' ')}, ${p.severity ?? 'warning'}, holds ${gate === 'none' ? 'nothing' : gate}${p.party ? `, re ${p.party}` : ''}${p.causedBy ? `, discovered while dealing with ${p.causedBy}` : ''})` }],
+        history: [{ at: e.createdAt, by: e.actor, what: `Raised (${p.severity ?? 'warning'}, holds ${gate === 'none' ? 'nothing' : gate}${p.party ? `, re ${p.party}` : ''}${p.causedBy ? `, discovered while dealing with ${p.causedBy}` : ''})` }],
       };
       break;
     }
@@ -1146,6 +1171,9 @@ function applyInPlace(s: MatterState, e: EngineEvent): MatterState {
       }
       if (p.referredTo) i.referredTo = p.referredTo;
       if (p.note && /^Emailed the client\b/.test(p.note)) i.clientToldAt = e.createdAt;
+      const wrote = p.note ? /^Emailed (.+?): /.exec(p.note)?.[1].toLowerCase() : null;
+      if (wrote) i.writtenTo = { ...i.writtenTo, [MESSAGE_PARTIES.find((r) => PARTY_LABEL[r].toLowerCase() === wrote) ?? (/lender/.test(wrote) ? 'lender' : wrote)]: e.createdAt };
+      if (p.lenderReply) i.lenderReply = { answer: p.lenderReply, note: p.note ?? '', at: e.createdAt };
       i.updatedAt = e.createdAt;
       i.history.push({ at: e.createdAt, by: e.actor, what: `${p.status}${p.referredTo ? ` (referred to ${({ mlro: 'the MLRO', partner: 'a partner', colp: 'the COLP' } as const)[p.referredTo]})` : ''}${p.gate ? ` (now holds ${p.gate === 'none' ? 'nothing' : p.gate})` : ''}${p.resolveBy ? ` (${p.dateLabel ? `${p.dateLabel}: ` : 'resolve by '}${new Date(`${p.resolveBy}T12:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' })})` : ''}${p.dateMet ? ` (dealt with: ${p.dateMet})` : ''}${p.note ? `: ${p.note}` : ''}` });
       break;
@@ -1324,7 +1352,7 @@ function applyInPlace(s: MatterState, e: EngineEvent): MatterState {
       if (rank[p.severity] > rank[i.severity]) i.clientToldAt = null;
       i.severity = p.severity;
       // Not "movement": the stale clock measures people's and third parties' activity, not the timer's.
-      i.history.push({ at: e.createdAt, by: e.actor, what: `severity → ${p.severity}: ${p.reason}` });
+      i.history.push({ at: e.createdAt, by: e.actor, what: `Marked ${p.severity}: ${p.reason.replace(/\s*\(escalates after \d+\)/i, '')}` });
       break;
     }
     // ── case model ──
@@ -1660,18 +1688,19 @@ function applyInPlace(s: MatterState, e: EngineEvent): MatterState {
       const pr = s.proposals[p.proposalEventId];
       if (pr) { pr.status = e.type === 'action_approved' ? 'approved' : 'rejected'; pr.resolvedAt = e.createdAt; pr.resolvedBy = e.actor; }
       resolveDecision(s, p.proposalEventId, e.type === 'action_approved' ? 'approve' : 'reject', p.note, e);
+      if (pr && e.type === 'action_approved') wroteAbout(s, pr, e.createdAt);
       break;
     }
     case 'action_failed': {
       const p = e.payload as Payloads['action_failed'];
       const pr = s.proposals[p.proposalEventId];
-      if (pr) { pr.status = 'failed'; pr.failure = p.reason; }
+      if (pr) { pr.status = 'failed'; pr.failure = p.reason; wroteAbout(s, pr, null); }
       break;
     }
     case 'action_retried': {
       const p = e.payload as Payloads['action_retried'];
       const pr = s.proposals[p.proposalEventId];
-      if (pr) { pr.status = 'approved'; pr.failure = null; }
+      if (pr) { pr.status = 'approved'; pr.failure = null; wroteAbout(s, pr, e.createdAt); }
       break;
     }
     case 'auto_clear_confirmed': {

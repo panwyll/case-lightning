@@ -55,7 +55,7 @@ test('in the machine: recorded answers set the basis with reasons; a changed ans
   assert.ok(s.sdltFacts?.reasons?.length);
   run({ type: 'record_sdlt_facts', mainResidence: true, anyEverOwned: true });
   const changed = Object.values(s.issues).find((i) => i.title.startsWith('SDLT basis changed'))!;
-  assert.match(changed.title, /£5,000\.00 → £10,000\.00/);
+  assert.match(changed.title, /estimate now £10,000, previously £5,000/);
 });
 
 test("the seller's CGT answers: a flag, never advice", () => {

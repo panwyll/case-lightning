@@ -201,7 +201,8 @@ test('full lifecycle: instruction → post_completion, with every decision cited
   for (const d of Object.values(replayed.decisions)) {
     assert.ok(d.sourceDocumentId, `${d.kind} decision has a source`);
     assert.ok(d.citations.length > 0);
-    if (d.resolvedBy) assert.ok(d.openedBy.includes(d.resolvedBy), `${d.kind} ${d.subject} resolved by someone who opened the source`);
+    // The engine takes back a message the case has overtaken: nobody read it, and it never went.
+    if (d.resolvedBy && isUserActor(d.resolvedBy)) assert.ok(d.openedBy.includes(d.resolvedBy), `${d.kind} ${d.subject} resolved by someone who opened the source`);
   }
   // Addendum 2: every fraud-risk moment is queryable, and no payment used unverified details.
   const audit = (await import('../../../lib/server/engine/audit')).buildAuditReport(TENANT, MATTER, log, null);

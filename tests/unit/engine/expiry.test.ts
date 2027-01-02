@@ -64,7 +64,7 @@ test('a redemption statement that runs out before completion asks for a fresh on
   s.redemption = { ...s.redemption, status: 'received', lender: 'Halifax', validUntil: '2026-10-20' };
   s.targetCompletionDate = '2026-11-05';
   const r = raised(s).find((x) => x.issueKind === 'redemption_statement_expired')!;
-  assert.match(r.title, /expires before completion: valid until 2026-10-20, completion 2026-11-05/);
+  assert.match(r.title, /expires before completion: valid until 20 October 2026, completion 5 November 2026/);
   assert.equal(r.severity, 'warning');
   const fresh = withIssues(s);
   fresh.redemption.validUntil = '2026-11-30';
@@ -91,7 +91,7 @@ test('a completion day that passes without completion is a completion failure, c
   (s.mortgage.facts as { expiryDate?: string | null }).expiryDate = '2027-06-01';
   s.exchange = { ...s.exchange, exchangedAt: '2026-09-10T10:00:00Z', completionDate: '2026-09-30' };
   const r = raised(s).find((x) => x.issueKind === 'completion_failure')!;
-  assert.match(r.title, /Completion not recorded: due 2026-09-30/);
+  assert.match(r.title, /Completion not recorded: due 30 September 2026/);
   const done = withIssues(s);
   done.completion = { ...done.completion, confirmedAt: '2026-10-01T12:00:00Z' };
   assert.ok(timedIssueActions(done, NOW).some((a) => a.kind === 'resolve'));

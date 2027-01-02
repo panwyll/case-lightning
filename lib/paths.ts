@@ -23,6 +23,8 @@ export const paths = {
   /** The onboarding measurement: two months of inbox and InTouch as a typical week (docs/epa-categories.md). */
   measure: `${APP_BASE}/integrations/measure`,
   email: `${APP_BASE}/email`,
+  /** What people have done, with Undo (docs/spec/undo.md). */
+  activity: `${APP_BASE}/activity`,
   decision: (eventId: string) => `${APP_BASE}/decisions/${eventId}`,
   /** Every open case as a list, to pick one from. */
   matters: `${APP_BASE}/matters`,
@@ -71,7 +73,7 @@ export const paths = {
  * these — so the list is explicit rather than a prefix match, and a new marketing page
  * can never accidentally end up behind the sign-in wall.
  */
-export const PROTECTED_SEGMENTS = ['cases', 'email', 'matters', 'decisions', 'engine', 'account', 'admin', 'integrations'] as const;
+export const PROTECTED_SEGMENTS = ['cases', 'email', 'activity', 'matters', 'decisions', 'engine', 'account', 'admin', 'integrations'] as const;
 
 export function isProtectedPath(pathname: string): boolean {
   if (!pathname.startsWith(`${APP_BASE}/`)) return false;

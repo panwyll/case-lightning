@@ -88,7 +88,10 @@ export type ProposalPreview =
   | { kind: 'form'; to: string; address: string | null; channel: 'whatsapp' | 'email' | 'draft' | 'none'; subject: string; body: string; note: string | null }
   | { kind: 'action'; title: string; lines: string[] };
 
+/** What a timer's escalation opens (lib/server/engine/escalation.ts). */
+export type EscalationWork = { type: 'issue' | 'wait' | 'step'; id: string } | { type: 'letter'; to?: string; subject?: string; body?: string } | { type: 'dates' | 'review'; outstanding?: string[] };
 export interface DecisionDetail {
+  target?: EscalationWork | null;
   /** For a proposal: what it would actually send or do, exactly. */
   message?: ProposalPreview | null;
   /** Proof of funds: queries to the client still open. Signing off with any needs a reason, which withdraws them. */
@@ -207,8 +210,12 @@ export interface IssueRow {
   dates?: Array<{ label: string; on: string; met: boolean }>;
   details?: Record<string, string | number | boolean | null> | null;
   evidenceDocumentId?: string | null;
+  /** When each party was last written to about it. */
+  writtenTo?: Record<string, string>;
+  /** What the lender last said, where that did not settle it. */
+  lenderReply?: { answer: 'information' | 'declined'; note: string; at: string } | null;
 }
-export interface ResolutionField { key: string; label: string; type: 'money' | 'date' | 'text' | 'lender' | 'document' | 'confirm' | 'payer' | 'channel'; required: boolean }
+export interface ResolutionField { key: string; label: string; type: 'money' | 'date' | 'text' | 'lender' | 'document' | 'confirm' | 'payer' | 'channel' | 'choice' | 'note'; required: boolean; options?: Array<[string, string]> }
 
 /** A next step on an issue (issues.ts IssueStep), as the catalogue publishes it. */
 export type IssueStepView =
@@ -220,7 +227,7 @@ export type IssueStepView =
 export interface IssueCatalogue {
   groups: Array<{ id: string; label: string }>;
   kinds: Array<{ kind: string; group: string; label: string; severity?: 'info' | 'warning' | 'critical'; arisesFrom?: string; gate: 'exchange' | 'completion' | 'none'; stages?: string[]; resolutions: string[]; note?: string; overlaps?: string; context?: boolean; escalateAfterWorkingDays?: number | null; responsible?: string }>;
-  resolutions: Array<{ id: string; label: string; title?: string; fields?: ResolutionField[]; noteRequired?: boolean; effect?: string | null; effects: string[] }>;
+  resolutions: Array<{ id: string; label: string; title?: string; fields?: ResolutionField[]; noteRequired?: boolean; noteLabel?: string | null; effect?: string | null; effects: string[] }>;
   staleAfterWorkingDays: number;
   formless?: string[];
   chips?: Record<string, string>;

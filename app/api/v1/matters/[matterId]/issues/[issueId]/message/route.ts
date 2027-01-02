@@ -1,4 +1,5 @@
 import { NextRequest, after } from 'next/server';
+import { assertCanSend } from '@/lib/server/comms/can-send';
 import { personAction } from '@/lib/server/engine/person-action';
 import { z } from 'zod';
 import { assertFeature } from '@/lib/server/config';
@@ -41,6 +42,7 @@ export async function POST(req: NextRequest, { params }: Ctx) {
     const { matterId, issueId } = Params.parse(await params);
     await assertMatterAccess(user, matterId);
     const body = z.object({ to: z.enum(MESSAGE_PARTIES), subject: z.string().min(1).max(300), body: z.string().min(1).max(20000), attach: z.array(z.string().uuid()).max(20).optional() }).parse(await req.json());
+    await assertCanSend(user.tenantId, matterId, body.to);
     const res = await personAction({ tenantId: user.tenantId, matterId, userId: user.userId, title: `Send: ${body.subject}` }, (work) => after(work), () => engine().sendIssueMessage(user.tenantId, matterId, issueId, { actor: user.userId, ...body }));
     return ok({ events: res.events.length });
   } catch (error) {

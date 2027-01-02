@@ -4,6 +4,7 @@
  * and the form or documents that go with it. The route turns this into the preview a person sees
  * before Send; nothing here reads a database or sends anything.
  */
+import { currentDetail } from './waiting-message';
 import { profileOf } from './transactions';
 import { signedLabel, deedSigned, deedsToSign, type MatterState, type SignedDocument } from './types';
 
@@ -64,16 +65,18 @@ export function sendPlan(s: MatterState, target: SendTarget): SendPlan | null {
   if ('decision' in target) {
     const pr = s.proposals[target.decision];
     if (!pr || pr.status !== 'pending') return null;
-    return planOf(s, pr.action, (pr.detail ?? {}) as Record<string, unknown>);
+    return planOf(s, pr.action, currentDetail(s, new Date(), pr));
   }
   const key = target.step;
   if (key.startsWith('resend:')) {
     const pr = s.proposals[key.slice('resend:'.length)];
-    return pr ? planOf(s, pr.action, (pr.detail ?? {}) as Record<string, unknown>) : null;
+    return pr ? planOf(s, pr.action, currentDetail(s, new Date(), pr)) : null;
   }
   if (key === 'tax_questions') return planOf(s, 'client_update', { kind: 'tax_questions', side: profileOf(s.transactionType ?? 'freehold_purchase').side === 'seller' ? 'cgt' : 'sdlt' });
   if (key === 'client_terms') return { action: 'client_update', detail: { kind: 'terms', template: 'terms_request' }, items: [{ kind: 'client_copy', label: 'Client Care Letter', documentId: null, text: null }] };
   if (key === 'contract_pack') return { action: 'chase', detail: { kind: 'request', recipientRole: 'seller_solicitor', template: 'send_contract_pack', context: { transaction: 'sale' } }, items: [{ kind: 'contract_pack', label: 'Contract Pack' }] };
+  // The confirmation that our undertaking is met: the letter itself, before it goes.
+  if (key === 'undertaking_discharge') return { action: 'chase', detail: { kind: 'request', recipientRole: 'seller_solicitor', template: 'undertaking_discharged', context: { transaction: 'sale' } }, items: [] };
   if (key === 'draft_transfer') return { action: 'chase', detail: { kind: 'request', recipientRole: 'seller_solicitor', template: 'draft_transfer', context: { transaction: 'purchase' } }, items: [{ kind: 'client_copy', label: 'Draft Transfer (TR1)', documentId: null, text: null }] };
   if (key === 'proof_of_funds_request') return planOf(s, 'client_update', { kind: 'proof_of_funds_request' });
   if (key === 'proof_of_funds_followup') return planOf(s, 'client_update', { kind: 'proof_of_funds_request', followUpOf: s.proofOfFunds.requestId ?? 'previous' });

@@ -16,8 +16,8 @@ const tasksChanged = () => window.dispatchEvent(new Event('conveyi:tasks-changed
 export function StepReview({ api, matterId, stepKey, onDone }: { api: Api; matterId: string; stepKey: string; onDone: () => void }) {
   const eng = useEngine(matterId, api, tasksChanged);
   const due = eng.view ? (eng.view.due ?? []).some((d) => d.key === stepKey) : true;
-  // Done: the confirmation stays on screen a moment, then the task leaves the list.
-  useEffect(() => { if (!eng.view || due) return; const t = setTimeout(onDone, 2500); return () => clearTimeout(t); }, [eng.view, due]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Done: its line on the list says so, where it is.
+  useEffect(() => { if (!eng.view || due) return; onDone(); }, [eng.view, due]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!eng.view) return <div style={{ fontSize: 13, color: eng.err ? '#b91c1c' : '#94a3b8', padding: 4 }}>{eng.err ?? 'Loading…'}</div>;
   return (
     <div>
@@ -35,8 +35,8 @@ export function IssueReview({ api, matterId, issueId, onDone, onCancel }: { api:
   const eng = useEngine(matterId, api, tasksChanged, { events: false });
   const st = eng.view?.state.issues?.[issueId]?.status;
   const live = st === 'open' || st === 'negotiating';
-  // Resolved: the confirmation stays on screen a moment, then the task leaves the list.
-  useEffect(() => { if (!eng.view || live) return; const t = setTimeout(onDone, 2500); return () => clearTimeout(t); }, [eng.view, live]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Resolved: its line on the list says so, where it is.
+  useEffect(() => { if (!eng.view || live) return; onDone(); }, [eng.view, live]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!eng.view) return <div style={{ fontSize: 13, color: eng.err ? '#b91c1c' : '#94a3b8', padding: 4 }}>{eng.err ?? 'Loading…'}</div>;
   return (
     <div>
@@ -64,7 +64,7 @@ export function WaitReview({ api, matterId, wait, onDone }: { api: Api; matterId
   const at = wait.indexOf(':');
   const key = at < 0 ? wait : wait.slice(0, at), subject = at < 0 ? '' : wait.slice(at + 1);
   const open = eng.view ? eng.view.state.waits.some((w) => w.key === key && w.subject === subject && !w.closedAt) : true;
-  useEffect(() => { if (!eng.view || open) return; const t = setTimeout(onDone, 2500); return () => clearTimeout(t); }, [eng.view, open]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (!eng.view || open) return; onDone(); }, [eng.view, open]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!eng.view) return <div style={{ fontSize: 13, color: eng.err ? '#b91c1c' : '#94a3b8', padding: 4 }}>{eng.err ?? 'Loading…'}</div>;
   return (
     <div>

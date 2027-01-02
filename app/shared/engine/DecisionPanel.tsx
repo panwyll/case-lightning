@@ -1,4 +1,5 @@
 'use client';
+import { EscalationPanel } from './EscalationPanel';
 import { noEmDash } from '@/lib/server/text';
 import { lowerTo } from './ProposalMessage';
 import { CaseAttach } from './CaseAttach';
@@ -259,7 +260,10 @@ function WarningAction({ action, onDone }: { action: { label: string; decisionEv
   );
 }
 
-export function DecisionPanel({ eventId, inline = false, waitHeight, onResolved }: { eventId: string; inline?: boolean; /** the room kept while it loads, so the list below moves once */ waitHeight?: number; onResolved?: () => void }) {
+/** What the row says once it is answered, when the answer was not the plain yes. */
+const ROW_WORD: Record<string, string> = { reject: 'Rejected', refer_to_client: 'Referred To Client', request_further: 'More Requested', escalate: 'Escalated', verify: 'Verified', indemnity: 'Indemnity' };
+
+export function DecisionPanel({ eventId, inline = false, waitHeight, onResolved }: { eventId: string; inline?: boolean; /** the room kept while it loads, so the list below moves once */ waitHeight?: number; onResolved?: (/** What was done, when it was not the plain yes. */ word?: string) => void }) {
   const [detail, setDetail] = useState<DecisionDetail | null>(null);
   const [source, setSource] = useState<SourceDoc | null>(null);
   const [err, setErr] = useState<string | null>(null);
@@ -515,7 +519,7 @@ export function DecisionPanel({ eventId, inline = false, waitHeight, onResolved 
       if (option === 'request_further' && asksClient(d.kind)) {
         await api(`/decisions/${eventId}/ask-client`, { method: 'POST', body: JSON.stringify({ subject: ask?.subject ?? '', body: ask?.body ?? '' }) });
         window.dispatchEvent(new Event('conveyi:counts'));
-        onResolved?.();
+        onResolved?.('More Requested');
         void load().catch(() => {});
         return true;
       }
@@ -532,13 +536,13 @@ export function DecisionPanel({ eventId, inline = false, waitHeight, onResolved 
       setEditing(false);
       setDone(option);
       // The list moves on at once; the panel's own refresh happens behind it.
-      onResolved?.();
+      onResolved?.(outlook ? 'Opened In Outlook' : option === 'approve' ? undefined : option === 'reject' && d.kind === 'proposal' ? 'Declined' : ROW_WORD[option] ?? 'Done');
       window.dispatchEvent(new Event('conveyi:counts'));
       void load().catch(() => {});
       return true;
     } catch (e: unknown) {
       // Already dealt with (another tab, a double click): nothing is wrong, the item just goes.
-      if ((e as { status?: number }).status === 409) { onResolved?.(); window.dispatchEvent(new Event('conveyi:counts')); return false; }
+      if ((e as { status?: number }).status === 409) { onResolved?.('Done'); window.dispatchEvent(new Event('conveyi:counts')); return false; }
       setErr(e instanceof Error ? e.message : 'Could not record the decision.');
       return false;
     } finally {
@@ -553,6 +557,13 @@ export function DecisionPanel({ eventId, inline = false, waitHeight, onResolved 
       </div>
     );
   }
+  // A timer's escalation: the work that answers it, not a question to approve.
+  if (pending && detail.target) return (
+    <div className={`eg dp solo${inline ? ' inline' : ''}`}>
+      <style>{ENGINE_CSS + CSS}</style>
+      <EscalationPanel api={api} detail={detail} target={detail.target} onDone={(word) => { setDone('approve'); onResolved?.(word); void load().catch(() => {}); }} />
+    </div>
+  );
   const who = (id: string | null | undefined) => (id ? detail.people[id] ?? (id === 'system' ? 'engine' : id === 'ai' ? 'AI' : id.slice(0, 8)) : '-');
   const res = detail.resolution;
   const pdfSrc = source?.rawUrl ? `${source.rawUrl}#page=${page ?? 1}&view=FitH` : null;

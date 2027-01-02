@@ -140,7 +140,8 @@ test('missing building regs → indemnity: on a lender-funded purchase the lende
   const r = await h.svc.run(TENANT, MATTER, { type: 'raise_issue', actor: USER, kind: 'building_regs_missing', title: 'Loft conversion 2016, no completion certificate' });
   const id = (r.events[0].payload as { issueId: string }).issueId;
   const res = await h.svc.run(TENANT, MATTER, { type: 'resolve_issue', actor: USER, issueId: id, resolution: 'indemnity_policy', details: { insurer: 'CLS' }, costPennies: 18_000, paidBy: 'seller', note: 'Seller paying for a £180 policy' });
-  assert.deepEqual(res.events.map((e) => e.type), ['issue_resolved', 'issue_raised']);
+  // (the agent's "mortgage offer received", still waiting, is taken back: the lender has to look again)
+  assert.deepEqual(res.events.map((e) => e.type), ['issue_resolved', 'issue_raised', 'action_rejected']);
   assert.equal(openIssues(res.state)[0].kind, 'lender_approval');
   assert.match(openIssues(res.state)[0].title, /indemnity policy obtained/);
 
@@ -266,7 +267,7 @@ test('readiness milestones and a price change on a lender-funded purchase: advis
   await toPreExchange(h);
   await h.svc.run(TENANT, MATTER, { type: 'record_price_change', actor: USER, toPennies: 30_000_000, reason: 'Agreed price' });
   const pc = await h.svc.run(TENANT, MATTER, { type: 'record_price_change', actor: USER, toPennies: 29_500_000, reason: 'Seller agreed £5k off for the boiler' });
-  assert.deepEqual(pc.events.filter((e) => !String((e.payload as { title?: string }).title ?? '').startsWith('SDLT basis changed')).map((e) => e.type), ['price_changed', 'issue_raised']);
+  assert.deepEqual(pc.events.filter((e) => !String((e.payload as { title?: string }).title ?? '').startsWith('SDLT basis changed')).map((e) => e.type), ['price_changed', 'issue_raised', 'action_rejected']);
   const li = openIssues(pc.state).find((i) => i.kind === 'lender_approval')!;
   assert.equal(li.kind, 'lender_approval');
   assert.match(li.title, /£295,000/);

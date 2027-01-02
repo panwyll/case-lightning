@@ -4,6 +4,7 @@ import { DecisionCard, DECISION_CSS } from './DecisionCard';
 import { DecisionPanel } from './DecisionPanel';
 import { PreviewSend } from './SendPreview';
 import { ChevronRight } from '@/app/shared/icons';
+import { DoneMark, NewTasks, STEADY_CSS, useSteadyList } from './useSteadyList';
 import { DismissButton, dismissTask } from './Dismissed';
 import { PILL_CSS, pillGroup } from '@/lib/pills';
 import { KIND_LABEL, pretty, type Api, type DecisionRow , chipLabel , quickApprovable } from './types';
@@ -41,81 +42,74 @@ export function DecisionFeed({ api, matterId, compact = false, limit = 200, onCo
   const [kind, setKind] = useState<string>('all');
   const [open, setOpen] = useState<string | null>(null);
   const [quickErr, setQuickErr] = useState<{ id: string; text: string } | null>(null);
-  // Rows acted on are hidden at once and stay hidden until the server stops listing them, so a
-  // load that started before an approval landed cannot bring a row back. Only the newest load applies.
-  const [done, setDone] = useState<Set<string>>(() => new Set());
+  // Only the newest load applies: an older, slower one landing after it cannot put things back.
   const loadSeq = useRef(0);
-  const hide = (id: string, on: boolean) => setDone((prev) => { const n = new Set(prev); if (on) n.add(id); else n.delete(id); return n; });
-
   const load = useCallback(async () => {
     const seq = ++loadSeq.current;
     try {
       const d = await api<{ decisions: DecisionRow[] }>(`/decisions?limit=${limit}${matterId ? `&matterId=${matterId}` : ''}`);
       if (seq !== loadSeq.current) return;
       setRows(d.decisions);
-      setDone((prev) => { const listed = new Set(d.decisions.map((x) => x.eventId)); const n = new Set([...prev].filter((id) => listed.has(id))); return n.size === prev.size ? prev : n; });
       setErr(null);
     } catch (e: unknown) {
       if (seq === loadSeq.current) setErr(e instanceof Error ? e.message : 'Could not load decisions.');
     }
   }, [api, matterId, limit]);
 
-  const resolved = (eventId: string) => {
-    hide(eventId, true);
+  // Nothing moves (docs/spec/ui.md): a task dealt with says so in its place until the person scrolls or leaves.
+  const wanted = useMemo(() => (rows === null ? null : rows.filter((r) => kind === 'all' || r.kind === kind)), [rows, kind]);
+  const steady = useSteadyList<DecisionRow>({ fresh: wanted, view: `${matterId ?? ''}|${kind}|${reloadKey}`, keyOf: (r) => r.eventId, likeOf: (r) => `${r.matterId}:${r.chip ?? chipLabel(r.kind)}`, frozen: !!open });
+  const settled = () => { onResolved?.(); void load(); };
+  const resolved = (eventId: string, word = 'Done') => {
+    steady.mark(eventId, word);
     setOpen((o) => (o === eventId ? null : o));
-    onResolved?.();
-    void load();
+    settled();
   };
-  const quickApprove = async (eventId: string) => {
-    hide(eventId, true);
-    setQuickErr((q) => (q?.id === eventId ? null : q));
-    try { await api(`/decisions/${eventId}/resolve`, { method: 'POST', body: JSON.stringify({ option: 'approve' }) }); onResolved?.(); void load(); }
+  /** Do it: the line says so at once and stays put; a refusal gives the buttons back, with why. */
+  const act = async (eventId: string, words: [string, string], run: () => Promise<unknown>): Promise<boolean> => {
+    setQuickErr(null);
+    steady.mark(eventId, words[0], true);
+    try { await run(); }
     catch (e: unknown) {
-      const status = (e as { status?: number })?.status;
-      if (status === 409) { onResolved?.(); void load(); return; }
-      hide(eventId, false);
-      setQuickErr({ id: eventId, text: e instanceof Error ? e.message : 'Could not approve.' });
+      if ((e as { status?: number })?.status !== 409) { steady.unmark(eventId); setQuickErr({ id: eventId, text: e instanceof Error ? e.message : 'It was unsuccessful.' }); return false; }
     }
-  };
-
-  /** Sent (or declined) from its preview: the button says so, then the row leaves; a refusal stays in the preview with why. */
-  const previewed = async (eventId: string, option: 'approve' | 'reject', to?: string) => {
-    try { await api(`/decisions/${eventId}/resolve`, { method: 'POST', body: JSON.stringify({ option, ...(to ? { edited: { to } } : {}) }) }); }
-    catch (e: unknown) { if ((e as { status?: number })?.status !== 409) { setQuickErr({ id: eventId, text: e instanceof Error ? e.message : 'It was unsuccessful.' }); throw e; } }
-    setTimeout(() => resolved(eventId), 1600);
+    steady.mark(eventId, words[1]);
     return true;
+  };
+  const answer = async (eventId: string, words: [string, string], option: 'approve' | 'reject', to?: string) => {
+    const ok = await act(eventId, words, () => api(`/decisions/${eventId}/resolve`, { method: 'POST', body: JSON.stringify({ option, ...(to ? { edited: { to } } : {}) }) }));
+    if (ok) settled();
+    return ok;
   };
 
   useEffect(() => {
     void load();
   }, [load, reloadKey]);
   const dismiss = async (d: DecisionRow) => {
-    hide(d.eventId, true);
-    try { await dismissTask(api, d.matterId, `decision:${d.eventId}`, d.what ?? KIND_LABEL[d.kind] ?? pretty(d.kind)); onDismissed?.(); }
-    catch (e: unknown) { hide(d.eventId, false); setQuickErr({ id: d.eventId, text: e instanceof Error ? e.message : 'Could not dismiss it.' }); }
+    if (await act(d.eventId, ['Deleting…', 'Deleted'], () => dismissTask(api, d.matterId, `decision:${d.eventId}`, d.what ?? KIND_LABEL[d.kind] ?? pretty(d.kind)))) onDismissed?.();
   };
 
-  const live = useMemo(() => (rows === null ? null : rows.filter((r) => !done.has(r.eventId))), [rows, done]);
+  const live = rows;
   useEffect(() => { if (live) onCount?.(live.length); }, [live, onCount]);
   const kinds = useMemo(() => Array.from(new Set((live ?? []).map((r) => r.kind))), [live]);
-  const visible = useMemo(() => (live ?? []).filter((r) => kind === 'all' || r.kind === kind), [live, kind]);
   const groups = useMemo(() => {
-    const m = new Map<string, DecisionRow[]>();
-    for (const r of visible) {
-      const k = r.matterId;
+    const m = new Map<string, typeof steady.rows>();
+    for (const r of steady.rows) {
+      const k = r.item.matterId;
       if (!m.has(k)) m.set(k, []);
       m.get(k)!.push(r);
     }
     return [...m.entries()];
-  }, [visible]);
+  }, [steady.rows]);
 
-  if (hideWhenEmpty && (live === null || live.length === 0)) return null;
+  if (hideWhenEmpty && (live === null || live.length === 0) && !steady.rows.length) return null;
   return (
     <div>
-      <style>{DECISION_CSS + ROW_CSS}</style>
+      <style>{DECISION_CSS + ROW_CSS + STEADY_CSS}</style>
+      <NewTasks n={steady.held} onShow={steady.show} />
       {err && <div className="dc-err">{err}</div>}
       {live === null && !err && <div style={{ color: '#94a3b8', fontSize: 13, padding: 12 }}>Loading…</div>}
-      {live && live.length === 0 && <div style={{ color: '#64748b', fontSize: 14, padding: compact ? 12 : 30, textAlign: 'center', border: '1px dashed #e2e8f0', borderRadius: 12 }}>Nothing waiting on you{matterId ? ' for this case' : ''}.</div>}
+      {live && live.length === 0 && !steady.rows.length && <div style={{ color: '#64748b', fontSize: 14, padding: compact ? 12 : 30, textAlign: 'center', border: '1px dashed #e2e8f0', borderRadius: 12 }}>Nothing waiting on you{matterId ? ' for this case' : ''}.</div>}
       {live && live.length > 0 && kinds.length > 1 && !compact && (
         <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 12 }}>
           {['all', ...kinds].map((k) => (
@@ -129,18 +123,23 @@ export function DecisionFeed({ api, matterId, compact = false, limit = 200, onCo
         <div key={mid} style={{ marginBottom: compact ? 8 : 18 }}>
           {!matterId && !compact && (
             <div style={{ fontSize: 12, fontWeight: 800, textTransform: 'uppercase', letterSpacing: '.04em', color: '#64748b', margin: '0 0 6px' }}>
-              {list[0].matterRef ?? mid}{list[0].propertyAddress ? `: ${list[0].propertyAddress}` : ''} · {list.length} decision{list.length === 1 ? '' : 's'}
+              {list[0].item.matterRef ?? mid}{list[0].item.propertyAddress ? `: ${list[0].item.propertyAddress}` : ''}
             </div>
           )}
-          {list.map((d) => compact ? (
+          {list.map(({ item: d, gone }) => gone ? (
+            <div key={d.eventId} className="df-item st-gone"><div className="df-row">
+              <div className="what"><span className={`pill ${pillGroup(d.chip ?? chipLabel(d.kind))}`}>{d.chip ?? chipLabel(d.kind)}</span>{d.what ?? KIND_LABEL[d.kind] ?? pretty(d.kind)}</div>
+              <DoneMark gone={gone} />
+            </div></div>
+          ) : compact ? (
             <DecisionCard key={d.eventId} decision={d} api={api} compact showMatter={!matterId} onResolved={() => resolved(d.eventId)} />
           ) : (
             <div key={d.eventId} className={`df-item${open === d.eventId ? ' open' : ''}`}>
               <div className="df-row">
                 <div className="what">{quickErr?.id === d.eventId && <div style={{ color: '#b91c1c', fontSize: 12, fontWeight: 500 }}>{quickErr.text}</div>}<span className={`pill ${pillGroup(d.chip ?? chipLabel(d.kind))}`}>{d.chip ?? chipLabel(d.kind)}</span>{d.what ?? `${KIND_LABEL[d.kind] ?? pretty(d.kind)}${subjectLabel(d.subject) ? ` · ${subjectLabel(d.subject)}` : ''}`}</div>
                 <span className="df-acts">
-                {d.preview && open !== d.eventId ? <PreviewSend api={api} matterId={d.matterId} target={{ decision: d.eventId }} sendLabel="Send" onSend={(to) => previewed(d.eventId, 'approve', to)} onEdit={() => setOpen(d.eventId)} onDecline={() => previewed(d.eventId, 'reject')} /> : <>
-                {quickApprovable(d.taskKind) && open !== d.eventId && <button type="button" className="df-btn go" onClick={() => void quickApprove(d.eventId)}>Approve</button>}
+                {d.preview && open !== d.eventId ? <PreviewSend api={api} matterId={d.matterId} target={{ decision: d.eventId }} sendLabel="Send" onSend={(to) => answer(d.eventId, ['Sending…', 'Sent'], 'approve', to)} onEdit={() => setOpen(d.eventId)} onDecline={() => answer(d.eventId, ['Declining…', 'Declined'], 'reject')} /> : <>
+                {quickApprovable(d.taskKind) && open !== d.eventId && <button type="button" className="df-btn go" onClick={() => void answer(d.eventId, ['Saving…', 'Approved'], 'approve')}>Approve</button>}
                 <button type="button" className={`df-btn${open === d.eventId ? ' on' : ''}`} aria-label={open === d.eventId ? 'Collapse' : 'Review'} onClick={() => setOpen(open === d.eventId ? null : d.eventId)}>{open === d.eventId ? null : 'Review '}<ChevronRight size={14} style={{ transform: open === d.eventId ? 'rotate(90deg)' : undefined }} /></button>
                 </>}
                 {onDismissed && <DismissButton onClick={() => void dismiss(d)} />}

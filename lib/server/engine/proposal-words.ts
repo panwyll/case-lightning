@@ -99,7 +99,7 @@ export function chaseFor(key: string, subject: string | null | undefined, s: Mat
     case 'id_check': return 'their ID';
     case 'search': return `the ${sub ? `${SEARCH_NAME[sub] ?? sub.replace(/_/g, ' ').toLowerCase()} ` : ''}search result`;
     case 'enquiry': return sub ? `their reply to ${enquiryName(sub, s)}` : 'replies to our enquiries';
-    case 'funds': return sub === 'lender' ? 'the mortgage advance' : 'the completion money';
+    case 'funds': return sub === 'lender' ? 'the mortgage advance' : sub === 'isa_provider' ? 'the ISA funds' : 'the completion money';
     case 'registration': return 'the registration';
     case 'proof_of_funds': return 'the proof-of-funds form';
     case 'management_pack': return 'the management pack';
