@@ -36,13 +36,17 @@ import { SHAPE_SPEC, fundsFromFor, type CaseShape } from './shapes';
 import { buildDecision, leaseFlags, offeredOptions, evaluateEnquiryReply, evaluateIdCheck, evaluateLease, evaluateMortgageOffer, evaluateSearch, evaluateTitle, OPTIONS_FOR, optionLabel, type Verdict } from './rules';
 import { propertyFormsIssues } from './property-forms';
 import { contributionsFrom, declarationQueries, evaluateProofOfFunds, FUND_SOURCE_LABEL, gbp, holderNames, riskRating, samePerson, templateBriefing, type PofQuery, type ProofOfFundsFacts, type StatementTransaction, type TransactionReview } from './proof-of-funds';
+export { priorityForm } from './transactions';
 import { notLand, priorityForm, profileFor, profileOf, type TransactionProfile } from './transactions';
 import { accessGap, conditionalLongStop, offerFindings, contractFindings, leaseFindings, searchFindings, titleFindings, type Finding, type FindingContext } from './findings';
 import { computeSdlt } from './sdlt';
 import { chaseFor, enquiryName, searchName } from './proposal-words';
 import { numbered, optionFor, partyOf, reportStillToGo, settledNote, sheetKindOf, type SettledPoint } from './review-sheet';
 import { count } from '../../plural';
-import { sharesAtPurchase, sharesText, unequal } from './co-owners';
+import { sharesText, unequal } from './co-owners';
+import type { MortgageTreatment } from './co-ownership';
+import { trustShares } from './trust-deed';
+import { contractMismatches } from './contract-terms';
 import { amlHoldActive, damlNoticeEnds, damlMoratoriumEnds, partyEventConsequences, sanctionsHold, SANCTIONS_PREFIX, type PartyEvent } from './people';
 import { cgtFlags, chargeableConsideration, deriveSdltBasis, type CgtFacts, type SdltFacts } from './sdlt-facts';
 import { completionDateProblem, staleAtCompletion } from './dates';
@@ -137,7 +141,7 @@ import {
   jobMoney,
   ownerTax,
   signedLabel,
-  deedSigned,
+  deedSigned, contractQueries, contractAmended, type CertificateVia, type CompletionSearch, type RegistryOrderKind, type SearchVia, type StatementLineRecord,
   type AvailabilityParty,
   AVAILABILITY_PARTIES,
   type ExpectationKey,
@@ -248,7 +252,7 @@ type CommandBody =
   | { type: 'record_report_on_title_sent'; actor: Actor; draftId: string; channel: string; messageId?: string | null; /** The client's copy as it went (the approved clean text, filed). */ clientCopyDocumentId?: string | null }
   | { type: 'deposit_received'; actor: Actor; amountPennies?: number | null; /** Filled by the service from the contract read. */ contractDepositPennies?: number | null }
   | { type: 'contracts_exchanged'; actor: Actor; completionDate?: string | null; onNotice?: boolean | null; exchangedAt?: string | null; formula?: string | null; spokeWith?: string | null; depositRoute?: 'held_by_us' | 'sent_to_seller_solicitor' | 'up_the_chain' | null }
-  | { type: 'completion_statement_generated'; actor: Actor; documentId?: string | null; balancePennies?: number | null }
+  | { type: 'completion_statement_generated'; actor: Actor; documentId?: string | null; balancePennies?: number | null; lines?: StatementLineRecord[] | null }
   | { type: 'funds_requested'; actor: Actor; fromRole: 'lender' | 'client' | 'isa_provider'; amountPennies?: number | null; bankDetailsId?: string | null }
   | { type: 'funds_received'; actor: Actor; fromRole: 'lender' | 'client' | 'buyer_solicitor' | 'incoming_owner' | 'isa_provider'; amountPennies?: number | null; remitter?: string | null; uncleared?: boolean; /** Filled by the service from the contract read (a sale's expected money). */ contractPricePennies?: number | null; contractDepositPennies?: number | null }
   | { type: 'funds_cleared'; actor: Actor; receiptId: string }
@@ -271,7 +275,7 @@ type CommandBody =
   | { type: 'reopen_case'; actor: Actor; reason: string }
   | { type: 'record_property_event'; actor: Actor; event: 'damaged' | 'not_vacant' | 'early_access' | 'seller_stays' | 'boundary_mismatch' | 'adverse_possession' | 'deeds_lost' | 'land_charge_entry' | 'searches_declined' | 'landlord_missing' | 'spray_foam' | 'non_standard_construction' | 'rights_of_light' | 'proprietor_dissolved' | 'separate_title' | 'party_wall' | 'ransom_strip' | 'cross_border' | 'lease_extension_notice' | 'freeholder_dissolved' | 'lease_breach' | 'enfranchisement_in_progress' | 'lease_plan_mismatch' | 'bsa_non_qualifying' | 'bsa_landlord_certificate' | 'bsa_remediation' | 'bsa_higher_risk' | 'ews1' | 'raac_hac' | 'mundic' | 'knotweed' | 'subsidence' | 'green_deal' | 'failed_insulation' | 'oil_tank' | 'septic_discharge' | 'care_charge' | 'short_sale'; detail: string }
   | { type: 'retention_released'; actor: Actor; amountPennies?: number | null }
-  | { type: 'record_contributions'; actor: Actor; model: 'FIXED' | 'RING_FENCE' | 'CONTRIBUTION' | 'FLOATING'; contributions: Array<{ party: string; pennies: number }>; ratioPercent?: Record<string, number> | null }
+  | { type: 'record_contributions'; actor: Actor; mortgageTreatment?: MortgageTreatment | null; model: 'FIXED' | 'RING_FENCE' | 'CONTRIBUTION' | 'FLOATING'; contributions: Array<{ party: string; pennies: number }>; ratioPercent?: Record<string, number> | null }
   | { type: 'ap1_cancelled'; actor: Actor; reason: string }
   | { type: 'requisition_extended'; actor: Actor; requisitionEventId: string; deadline: string; note: string }
   | { type: 'register_checked'; actor: Actor; wrong?: boolean | null; note?: string | null; lenderTold?: boolean | null }
@@ -307,7 +311,7 @@ type CommandBody =
   | { type: 'mortgage_redeemed'; actor: Actor; lender?: string | null; amountPennies?: number | null }
   | { type: 'discharge_confirmed'; actor: Actor; lender?: string | null; reference?: string | null }
   | { type: 'mortgage_deed_executed'; actor: Actor; lender?: string | null; witnessed?: boolean }
-  | { type: 'certificate_of_title_sent'; actor: Actor; lender?: string | null; completionDate?: string | null }
+  | { type: 'certificate_of_title_sent'; actor: Actor; via?: CertificateVia | null; reference?: string | null; lender?: string | null; completionDate?: string | null }
   | { type: 'add_party'; actor: Actor; name: string; role: IdPartyCheck['role']; email?: string | null }
   | { type: 'seller_forms_received'; actor: Actor; documentId: string; forms?: string[] | null; facts: PropertyFormsFacts | null }
   | { type: 'link_related_matter'; actor: Actor; relatedMatterId: string; relation: 'sale' | 'purchase'; note?: string | null }
@@ -315,10 +319,21 @@ type CommandBody =
   | { type: 'complete_step_manually'; actor: Actor; step: string; note: string; documentIds?: string[]; facts?: ManualStepFacts | null; skipReason?: string | null }
   | { type: 'undo_manual_step'; actor: Actor; step: string; reason: string }
   | { type: 'reopen_step'; actor: Actor; step: string; reason: string }
-  | { type: 'record_lender_requirements'; actor: Actor; minUnexpiredYears?: number | null; maxSearchAgeMonths?: number | null; acceptsNonFamilyGift?: boolean | null; acceptsLoanDeposit?: boolean | null; acceptsDonorAbroad?: boolean | null; requiresEws1?: boolean | null; note?: string | null }
+  | { type: 'record_lender_requirements'; actor: Actor; minUnexpiredYears?: number | null; maxSearchAgeMonths?: number | null; acceptsNonFamilyGift?: boolean | null; acceptsLoanDeposit?: boolean | null; acceptsDonorAbroad?: boolean | null; requiresEws1?: boolean | null; note?: string | null; dealing?: import('./lender-route').LenderDealing | null }
   | { type: 'name_change_evidenced'; actor: Actor; party?: string | null; from: string; to: string; reason: string; documentId?: string | null }
   | { type: 'client_account_receipt'; actor: Actor; remitter: string; amountPennies?: number | null; purpose: 'fees' | 'deposit' | 'completion' | 'other'; reference?: string | null }
   | { type: 'buildings_insurance_confirmed'; actor: Actor; insurer?: string | null; fromDate?: string | null; documentId?: string | null; insuredNames?: string[] | null; lenderNoted?: boolean | null }
+  | { type: 'lender_instructions_received'; actor: Actor; documentId?: string | null; accountNumber?: string | null; noticeDays?: number | null; certificateVia?: CertificateVia | null }
+  | { type: 'order_completion_search'; actor: Actor; search: CompletionSearch; via?: SearchVia | null; reference?: string | null }
+  | { type: 'signed_contract_sent'; actor: Actor; documentId?: string | null }
+  | { type: 'transfer_sent'; actor: Actor; documentId?: string | null }
+  | { type: 'lender_submission'; actor: Actor; id: string; title: string; via: CertificateVia | null; lender?: string | null; portalUrl?: string | null; panelNumber?: string | null; phone?: string | null; subject: string; body: string }
+  | { type: 'lender_submission_made'; actor: Actor; id: string; via?: CertificateVia | null; reference?: string | null }
+  | { type: 'advance_returned'; actor: Actor; amountPennies?: number | null; reference?: string | null; returnedOn?: string | null }
+  | { type: 'advance_held'; actor: Actor; until: string }
+  | { type: 'registry_order'; actor: Actor; kind: RegistryOrderKind; messageId: string; reference?: string | null; feePennies: number; names?: string[] | null }
+  | { type: 'registry_result'; actor: Actor; kind: RegistryOrderKind; messageId: string; documentId?: string | null; refused?: string | null }
+  | { type: 'record_trust_deed'; actor: Actor; documentId: string; reportToLender?: boolean | null }
   | { type: 'priority_search_made'; actor: Actor; expiresAt: string; documentId?: string | null; titleNumber?: string | null; applicants?: string[] | null; newEntries?: string | null }
   | { type: 'bankruptcy_search_clear'; actor: Actor; subjects?: string[] | null; documentId?: string | null }
   | { type: 'bankruptcy_search_entry'; actor: Actor; subject: string; entry: string; documentId?: string | null }
@@ -392,6 +407,15 @@ export const USER_COMMANDS: ReadonlyArray<CommandType> = [
   'sdlt_amended',
   'record_completion_event',
   'bankruptcy_search_entry',
+  'lender_instructions_received',
+  'order_completion_search',
+  'signed_contract_sent',
+  'transfer_sent',
+  'lender_submission_made',
+  'advance_returned',
+  'advance_held',
+  'registry_order',
+  'record_trust_deed',
   'record_chain_link',
   'retention_released',
   'ap1_cancelled',
@@ -590,6 +614,13 @@ export function assertDecisionSpec(d: DecisionSpec): void {
 
 /** Why the matter cannot leave its current stage yet (empty = it can). Exported for the dashboard. */
 /** Nobody exchanges without an approved contract and our own client's signed part on file. */
+/** A contract that gives a different title number, price or party is not approved without saying how that was settled. */
+function refuseMismatch(s: MatterState, note: string | null): void {
+  const off = contractMismatches(s);
+  if (off.length && !note?.trim()) reject(`${off.map((m) => `The contract gives the ${m.term.toLowerCase()} as ${m.contract}; the case has ${m.held}`).join('. ')}. Send an enquiry for an amended contract, or record how it was settled.`, 409);
+}
+/** The amended contract is approved: the points put to the seller's solicitor about the earlier draft are answered by it. */
+const settledByAmendment = (s: MatterState, actor: Actor): NewEvent[] => contractAmended(s) ? contractQueries(s).filter((q) => s.decisions[q.origin!.decisionEventId!]?.sourceDocumentId !== s.readiness.contractDocumentId).map((q): NewEvent => ({ type: 'enquiry_withdrawn', actor, payload: { enquiryId: q.enquiryId, reason: 'Answered by the amended contract, now approved' } })) : [];
 const contractReady = (s: MatterState): boolean => !!s.readiness.contractApprovedAt && !!s.readiness.signedContractHeldAt;
 
 /** The lender's pre-completion checks (Lenders' Handbook Part 1): a clear bankruptcy search against every borrower, a live priority search, buildings insurance. */
@@ -1238,6 +1269,87 @@ function decideCore(s: MatterState, cmd: Command, ctx: DecideContext): NewEvent[
       if (wrong.length) insOut.push(withEvent('insurance_terms', issue(s, issueIds(s)(), s.hasLender ? 'lender_approval' : 'other', `Buildings insurance on the wrong terms: ${wrong.join('; ')}`, 'Ask the client (or their broker) for the policy to be corrected: every buyer insured, the lender\'s interest noted, cover from completion at the latest (from exchange is better where the buyer bears the risk). Leasehold: the block policy from the management pack, with the lender\'s interest noted.', 'completion')));
       return insOut;
     }
+    case 'lender_instructions_received': {
+      requireEnrolled(s);
+      requireType(s, ['freehold_purchase', 'leasehold_purchase', 'remortgage', 'transfer_of_equity'], 'A mortgage deed');
+      if (!s.hasLender) reject('No lender on this matter; there is no mortgage deed.');
+      if (s.completion.confirmedAt) reject('The matter has completed.');
+      if (s.deeds.mortgageDeedAt) reject('The mortgage deed is already signed.');
+      const documentId = cmd.documentId ?? cmd.completion?.documentId ?? null;
+      if (!documentId) reject('Add the mortgage deed.', 400);
+      if (cmd.noticeDays != null && (!Number.isInteger(cmd.noticeDays) || cmd.noticeDays < 0 || cmd.noticeDays > 30)) reject('The notice is a number of working days, up to 30.', 400);
+      return [{ type: 'lender_instructions_received', actor: cmd.actor, payload: { documentId, accountNumber: cmd.accountNumber?.trim() || null, noticeDays: cmd.noticeDays ?? null, certificateVia: cmd.certificateVia ?? null }, sourceDocumentId: documentId }];
+    }
+    case 'order_completion_search': {
+      requireEnrolled(s);
+      requireType(s, ['freehold_purchase', 'leasehold_purchase', 'remortgage', 'transfer_of_equity'], cmd.search === 'k16' ? 'A bankruptcy search' : 'A priority search');
+      if (cmd.search === 'k16' && !s.hasLender) reject('The bankruptcy search is made for the lender; there is no lender on this matter.');
+      if (s.completion.confirmedAt) reject('The matter has completed.');
+      return [{ type: 'completion_search_ordered', actor: cmd.actor, payload: { search: cmd.search, via: cmd.via ?? null, reference: cmd.reference?.trim() || null } }];
+    }
+    case 'signed_contract_sent': {
+      requireEnrolled(s);
+      if (!s.exchange.exchangedAt) reject('Contracts are not exchanged.');
+      if (s.signedContractSentAt) reject('The signed contract has already been sent.');
+      return [{ type: 'signed_contract_sent', actor: cmd.actor, payload: { documentId: cmd.documentId ?? null } }];
+    }
+    case 'transfer_sent': {
+      requireEnrolled(s);
+      requireSide(s, ['seller'], 'Sending the dated transfer');
+      if (!s.completion.confirmedAt) reject('The transfer is dated and released on completion.');
+      if (s.transferSentAt) reject('The dated transfer has already been sent.');
+      return [{ type: 'transfer_sent', actor: cmd.actor, payload: { documentId: cmd.documentId ?? null } }];
+    }
+    case 'lender_submission': {
+      requireEnrolled(s);
+      // The same thing still to be entered: one task, in the latest words.
+      const same = Object.values(s.lenderSubmissions ?? {}).find((x) => !x.doneAt && x.title === cmd.title);
+      if (same && same.body === cmd.body) return [];
+      return [{ type: 'lender_submission_due', actor: cmd.actor, payload: { id: same?.id ?? cmd.id, title: cmd.title, via: cmd.via, lender: cmd.lender ?? null, portalUrl: cmd.portalUrl ?? null, panelNumber: cmd.panelNumber ?? null, phone: cmd.phone ?? null, subject: cmd.subject, body: cmd.body } }];
+    }
+    case 'lender_submission_made': {
+      const x = s.lenderSubmissions?.[cmd.id];
+      if (!x) reject('That is not on this case.', 404);
+      if (x!.doneAt) reject('Already submitted.');
+      return [{ type: 'lender_submission_made', actor: cmd.actor, payload: { id: cmd.id, via: cmd.via ?? x!.via, reference: cmd.reference?.trim() || null } }];
+    }
+    case 'advance_returned':
+    case 'advance_held': {
+      requireEnrolled(s);
+      if (!(s.completion.receivedFrom ?? []).includes('lender')) reject("The lender's advance is not held.");
+      if (s.completion.confirmedAt || s.completion.paymentSent) reject('The advance has been used to complete.');
+      if (cmd.type === 'advance_held') {
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(cmd.until) || cmd.until < ctx.now.toISOString().slice(0, 10)) reject('Enter the date the lender allows the money to be held until.', 400);
+        return [{ type: 'advance_held', actor: cmd.actor, payload: { until: cmd.until } }];
+      }
+      return [{ type: 'advance_returned', actor: cmd.actor, payload: { amountPennies: cmd.amountPennies ?? null, reference: cmd.reference?.trim() || null, returnedOn: cmd.returnedOn ?? null } }];
+    }
+    case 'registry_order': {
+      requireEnrolled(s);
+      if (s.registry?.[cmd.kind]?.status === 'waiting') reject('Already ordered from HM Land Registry. The result is awaited.');
+      if (cmd.kind !== 'official_copies') {
+        requireType(s, ['freehold_purchase', 'leasehold_purchase', 'remortgage', 'transfer_of_equity'], cmd.kind === 'k16' ? 'A bankruptcy search' : 'A priority search');
+        if (cmd.kind === 'k16' && !s.hasLender) reject('The bankruptcy search is made for the lender; there is no lender on this matter.');
+        if (cmd.kind === 'os1' && (isUnregistered(s) || priorityForm(s) !== 'OS1')) reject('Only a search of the whole of a registered title is ordered here.');
+        if (s.completion.confirmedAt) reject('The matter has completed.');
+      }
+      return [{ type: 'registry_order_placed', actor: cmd.actor, payload: { kind: cmd.kind, messageId: cmd.messageId, reference: cmd.reference ?? null, feePennies: cmd.feePennies, names: cmd.names ?? null } }];
+    }
+    case 'registry_result': {
+      const open = s.registry?.[cmd.kind];
+      if (!open || open.messageId !== cmd.messageId || open.status !== 'waiting') return [];
+      return [cmd.refused
+        ? { type: 'registry_order_refused', actor: cmd.actor, payload: { kind: cmd.kind, messageId: cmd.messageId, reason: cmd.refused } }
+        : { type: 'registry_order_returned', actor: cmd.actor, payload: { kind: cmd.kind, messageId: cmd.messageId, documentId: cmd.documentId ?? null }, sourceDocumentId: cmd.documentId ?? null }];
+    }
+    case 'record_trust_deed': {
+      requireEnrolled(s);
+      if (!deedOfTrustApplies(s) && s.deedJob !== 'trust_deed') reject('A declaration of trust is for clients who hold as tenants in common.');
+      if (s.deeds.deedOfTrustAt) reject('The declaration of trust is already executed.');
+      const out: NewEvent[] = [{ type: 'trust_deed_prepared', actor: cmd.actor, payload: { documentId: cmd.documentId, pricePennies: s.purchasePricePennies ?? null }, sourceDocumentId: cmd.documentId }];
+      if (cmd.reportToLender && s.hasLender && !openOf(s, 'lender_approval', 'Report to lender: declaration of trust')) out.push(issue(s, issueIds(s)(), 'lender_approval', 'Report to lender: declaration of trust', `The borrowers will hold as tenants in common under a declaration of trust${s.coOwnership?.shares?.length ? ` (${sharesText(s.coOwnership.shares)} at the date of purchase)` : ''}. The mortgage is for all of them and ranks ahead of the declaration. Confirm whether the lender has any requirement about it.`, 'completion'));
+      return out;
+    }
     case 'priority_search_made': {
       requireEnrolled(s);
       requireType(s, ['freehold_purchase', 'leasehold_purchase', 'remortgage', 'transfer_of_equity'], 'A priority search');
@@ -1249,8 +1361,12 @@ function decideCore(s: MatterState, cmd: Command, ctx: DecideContext): NewEvent[
       const tn = cmd.titleNumber?.trim().toUpperCase().replace(/\s+/g, '');
       const want = s.title.facts?.titleNumber?.toUpperCase().replace(/\s+/g, '');
       const applicants = (cmd.applicants ?? []).map((a) => a.trim()).filter(Boolean);
-      const missing = applicants.length ? (s.partyNames ?? []).filter((n) => !applicants.some((a) => samePerson(a, [n]))) : [];
-      if ((tn && want && tn !== want) || missing.length) out.push(withEvent('os1_again', issue(s, next(), 'title_defect', `Priority search made wrongly: ${tn && want && tn !== want ? `title ${tn}, not ${want}` : `not in the name of ${missing.join(', ')}`}`, 'A priority search protects only the title and the applicants named on it (and the lender, on a mortgage). Make a fresh OS1 against the right title for every buyer and the lender before completion.', 'completion')));
+      // With a mortgage the search is made in the lender's name, and protects the transfer to our client as well as the charge.
+      const lender = s.hasLender ? s.mortgage.facts?.lender ?? null : null;
+      const firm = (x: string) => x.toLowerCase().replace(/\b(plc|limited|ltd|building society|bank|the|uk)\b|[^a-z ]/g, ' ').replace(/\s+/g, ' ').trim();
+      const forLender = !!lender && applicants.some((a) => firm(a).includes(firm(lender)) || firm(lender).includes(firm(a)));
+      const missing = !applicants.length || forLender ? [] : lender ? [lender] : (s.partyNames ?? []).filter((n) => !applicants.some((a) => samePerson(a, [n])));
+      if ((tn && want && tn !== want) || missing.length) out.push(withEvent('os1_again', issue(s, next(), 'title_defect', `Priority search made wrongly: ${tn && want && tn !== want ? `title ${tn}, not ${want}` : `not in the name of ${missing.join(', ')}`}`, 'A priority search protects only the title and the applicant named on it. With a mortgage it is made in the lender\'s name, which also protects the transfer to the buyer; without one, in the name of every buyer. Make a fresh search before completion.', 'completion')));
       // Something registered since the official copies (completion.md 1.6).
       if (cmd.newEntries?.trim()) out.push(withEvent('os1_new_entry', issue(s, next(), 'title_defect', `Priority search, new entry: ${cmd.newEntries.trim().slice(0, 80)}`, `"${cmd.newEntries.trim().slice(0, 400)}". It was not on the official copies. Raise it with the seller's solicitor as a requisition on title (it must be removed or explained at completion), and report it to the lender and the client.`, 'completion')));
       return out;
@@ -1669,7 +1785,7 @@ function decideCore(s: MatterState, cmd: Command, ctx: DecideContext): NewEvent[
     case 'completion_statement_generated': {
       requireEnrolled(s);
       if (s.stage !== 'exchanged' && !sameDayCompletion(s) && !soldAtHammer(s) && !(s.stage === 'pre_completion' && (profile(s).side === 'owner' || s.completion.statementGeneratedAt))) requireStage(s, 'exchanged', 'Generating the completion statement');
-      const st: NewEvent[] = [{ type: 'completion_statement_generated', actor: cmd.actor, payload: { documentId: cmd.documentId ?? null, balancePennies: cmd.balancePennies ?? null }, sourceDocumentId: cmd.documentId ?? null }];
+      const st: NewEvent[] = [{ type: 'completion_statement_generated', actor: cmd.actor, payload: { documentId: cmd.documentId ?? null, balancePennies: cmd.balancePennies ?? null, ...(cmd.lines?.length ? { lines: cmd.lines } : {}) }, sourceDocumentId: cmd.documentId ?? null }];
       // A statement re-issued with a different balance after the client was asked for money (completion.md 2.3): tell them the new figure.
       const was = moneyOf(s).statementBalancePennies;
       if (was != null && cmd.balancePennies != null && was !== cmd.balancePennies && profile(s).side === 'buyer') {
@@ -2600,7 +2716,9 @@ function decideCore(s: MatterState, cmd: Command, ctx: DecideContext): NewEvent[
       requireStageAtLeast(s, 'contract_review', 'Approving the contract');
       if (s.exchange.exchangedAt) reject('Contracts are already exchanged.');
       if (s.readiness.contractApprovedAt) reject('The contract is already approved.');
-      return [{ type: 'contract_approved', actor: cmd.actor, payload: { note: cmd.note ?? null } }];
+      if (profile(s).side === 'buyer' && contractQueries(s).length && !contractAmended(s)) reject("The points raised on the contract are still with the seller's solicitor. Approve it once they have been settled.");
+      refuseMismatch(s, cmd.note ?? null);
+      return [{ type: 'contract_approved', actor: cmd.actor, payload: { note: cmd.note ?? null } }, ...settledByAmendment(s, cmd.actor)];
     }
     case 'signed_contract_held': {
       requireEnrolled(s);
@@ -2914,8 +3032,8 @@ function decideCore(s: MatterState, cmd: Command, ctx: DecideContext): NewEvent[
     case 'record_lender_requirements': {
       requireEnrolled(s);
       if (!s.hasLender) reject('No lender on this matter.');
-      if (cmd.minUnexpiredYears == null && cmd.maxSearchAgeMonths == null && cmd.acceptsNonFamilyGift == null && cmd.acceptsLoanDeposit == null && cmd.acceptsDonorAbroad == null && cmd.requiresEws1 == null && !cmd.note?.trim()) reject('Nothing to record.', 400);
-      return [{ type: 'lender_requirements_recorded', actor: cmd.actor, payload: { minUnexpiredYears: cmd.minUnexpiredYears ?? null, maxSearchAgeMonths: cmd.maxSearchAgeMonths ?? null, acceptsNonFamilyGift: cmd.acceptsNonFamilyGift ?? null, acceptsLoanDeposit: cmd.acceptsLoanDeposit ?? null, acceptsDonorAbroad: cmd.acceptsDonorAbroad ?? null, requiresEws1: cmd.requiresEws1 ?? null, note: cmd.note?.trim() || null } }];
+      if (cmd.minUnexpiredYears == null && cmd.maxSearchAgeMonths == null && cmd.acceptsNonFamilyGift == null && cmd.acceptsLoanDeposit == null && cmd.acceptsDonorAbroad == null && cmd.requiresEws1 == null && !cmd.note?.trim() && !cmd.dealing) reject('Nothing to record.', 400);
+      return [{ type: 'lender_requirements_recorded', actor: cmd.actor, payload: { minUnexpiredYears: cmd.minUnexpiredYears ?? null, maxSearchAgeMonths: cmd.maxSearchAgeMonths ?? null, acceptsNonFamilyGift: cmd.acceptsNonFamilyGift ?? null, acceptsLoanDeposit: cmd.acceptsLoanDeposit ?? null, acceptsDonorAbroad: cmd.acceptsDonorAbroad ?? null, requiresEws1: cmd.requiresEws1 ?? null, note: cmd.note?.trim() || null, ...(cmd.dealing ? { dealing: cmd.dealing } : {}) } }];
     }
     case 'client_account_receipt': {
       requireEnrolled(s);
@@ -3280,8 +3398,10 @@ function decideCore(s: MatterState, cmd: Command, ctx: DecideContext): NewEvent[
       if (names.length && cs.some((c) => !names.includes(c.party.toLowerCase()))) reject(`Each name must be one of the clients (${s.partyNames.join(', ')}).`, 400);
       const ratio = cmd.ratioPercent ?? null;
       if ((cmd.model === 'FIXED' || cmd.model === 'RING_FENCE') && ratio && Math.abs(Object.values(ratio).reduce((a, b) => a + b, 0) - 100) > 0.01) reject('The shares must add up to 100%.', 400);
-      const shares = sharesAtPurchase(s, cmd.model, cs, ratio, ctx.now.toISOString().slice(0, 10));
-      const out: NewEvent[] = [{ type: 'contributions_recorded', actor: cmd.actor, payload: { model: cmd.model, contributions: cs, ratioPercent: ratio, shares } }];
+      const mortgageTreatment = cmd.mortgageTreatment ?? 'EQUAL';
+      if (mortgageTreatment === 'RATIO' && cmd.model !== 'FIXED' && cmd.model !== 'RING_FENCE' && Math.abs(Object.values(ratio ?? {}).reduce((a, b) => a + b, 0) - 100) > 0.01) reject('The parts of the mortgage must add up to 100%.', 400);
+      const shares = trustShares(s, { model: cmd.model, contributions: cs, ratioPercent: ratio ?? Object.fromEntries(cs.map((c) => [c.party, 100 / cs.length])), mortgageTreatment });
+      const out: NewEvent[] = [{ type: 'contributions_recorded', actor: cmd.actor, payload: { model: cmd.model, contributions: cs, ratioPercent: ratio, shares, mortgageTreatment } }];
       // Unequal money held as joint tenants: the classic trap, raised for advice before exchange.
       if (s.clientDecisions.ownership_basis?.decision === 'joint_tenants' && unequal(cs) && !openOf(s, 'co_ownership_advice', 'Unequal contributions')) out.push(issue(s, issueIds(s)(), 'co_ownership_advice', 'Unequal contributions, but holding as joint tenants', `${cs.map((c) => `${c.party} ${pounds(c.pennies)}`).join(', ')}. As joint tenants the survivor takes everything on a death, and on a split each is presumed to own half whatever they put in. Advise tenants in common with a declaration of trust (${sharesText(shares)} on these figures), or record that they choose joint tenancy knowing this.`, s.exchange.exchangedAt ? 'completion' : 'exchange'));
       return out;
@@ -3533,7 +3653,7 @@ function decideCore(s: MatterState, cmd: Command, ctx: DecideContext): NewEvent[
       // The certificate is unqualified (Lenders' Handbook Part 1 s.10): everything the lender relies on is in place before it goes, and the advance is released against it.
       const unmet = certificateOfTitleUnmet(s, ctx.now);
       if (unmet.length) reject(`The certificate of title can only be given unqualified: ${unmet.join('; ')}.`);
-      return [{ type: 'certificate_of_title_sent', actor: cmd.actor, payload: { lender: cmd.lender ?? s.mortgage.facts?.lender ?? null, completionDate: cmd.completionDate ?? s.exchange.completionDate ?? s.targetCompletionDate ?? null } }];
+      return [{ type: 'certificate_of_title_sent', actor: cmd.actor, payload: { lender: cmd.lender ?? s.mortgage.facts?.lender ?? null, completionDate: cmd.completionDate ?? s.exchange.completionDate ?? s.targetCompletionDate ?? null, via: cmd.via ?? null, reference: cmd.reference?.trim() || null } }];
     }
     case 'request_lender_consent': {
       requireEnrolled(s);
@@ -4313,7 +4433,9 @@ function resolveEvents(s: MatterState, d: DecisionState, option: DecisionOption,
       // Approving the task is approving the contract: the same event as the button, so the deposit request and the signing pack follow.
       if (option === 'approve') {
         requireStageAtLeast(s, 'contract_review', 'Approving the contract');
+        refuseMismatch(s, note ?? null);
         out.push({ type: 'contract_approved', actor: userId, payload: { note, decisionEventId: d.eventId }, sourceDocumentId: d.sourceDocumentId });
+        out.push(...settledByAmendment(s, userId));
         out.push(...closeReviewedPoints(s, d, note, userId, subject));
         return out;
       }

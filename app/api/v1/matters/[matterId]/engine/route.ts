@@ -1,7 +1,7 @@
 import { assertEntitled } from '@/lib/server/plan';
 import { engineView } from '@/lib/server/engine/open-case';
 import { NextRequest, after } from 'next/server';
-import { STEP_SENDS, assertCanSend } from '@/lib/server/comms/can-send';
+import { SEND_STEP, STEP_SENDS, assertCanSend, assertSendReady } from '@/lib/server/comms/can-send';
 import { personAction } from '@/lib/server/engine/person-action';
 import { commandTitle } from '@/lib/server/engine/action-title';
 import { z } from 'zod';
@@ -14,6 +14,7 @@ import { stageBlockers } from '@/lib/server/engine/machine';
 import { pendingDecisions, openWaits, surfacedDecisions } from '@/lib/server/engine/types';
 import { requireWriter, requireDecider, toCommand, userCommandSchema, completionSchema } from '@/lib/server/engine/http';
 import { COMPLETION_CONTRACTS, type CompletionContract } from '@/lib/server/engine/completion';
+import { LETTER_TO } from '@/lib/server/engine/letters';
 import { writeAudit } from '@/lib/server/audit';
 import { counterpartyTypeOf } from '@/lib/server/engine/counterparty';
 
@@ -67,6 +68,9 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ mat
     const svc = engine();
     // A step that sends is refused now if its message cannot go; recorded by hand, it was sent some other way.
     if (STEP_SENDS[input.type] && !completion) await assertCanSend(user.tenantId, matterId, STEP_SENDS[input.type]);
+    const sends = input.type === 'retry_action' ? `resend:${input.proposalEventId}` : SEND_STEP[input.type];
+    if (sends && !completion) await assertSendReady(user.tenantId, matterId, { step: sends });
+    if (input.type === 'send_letter') { requireDecider(user); await assertCanSend(user.tenantId, matterId, LETTER_TO[input.step], { byEmail: true }); }
     const named = await svc.getState(user.tenantId, matterId).catch(() => null);
     // Answer once the command is recorded; what it sets off (drafting, sending, acknowledging) runs after the response.
     const result = await personAction({ tenantId: user.tenantId, matterId, userId: user.userId, title: commandTitle(input, named) }, (work) => after(work), async () => {
@@ -101,6 +105,12 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ mat
         await writeAudit({ tenantId: user.tenantId, matterId, actorUserId: user.userId, actionType: 'ENGINE_DRAFT', actionStatus: 'SUCCESS', payload: { kind: 'completion_statement', documentId: (drafted as unknown as { documentId: string }).documentId } }).catch(() => {});
         return drafted;
       }
+      else if (input.type === 'draft_trust_deed') {
+        requireDecider(user);
+        return await svc.draftTrustDeed(user.tenantId, matterId, user.userId, { model: input.model, contributions: input.contributions, ratioPercent: input.ratioPercent ?? null, mortgageTreatment: input.mortgageTreatment ?? 'EQUAL', otherTerms: input.otherTerms ?? null, reportToLender: input.reportToLender ?? null });
+      }
+      else if (input.type === 'send_letter') return await svc.sendLetter(user.tenantId, matterId, user.userId, input);
+      else if (input.type === 'send_completion_statement') return await svc.sendCompletionStatement(user.tenantId, matterId, user.userId, { figures: input.figures, extra: input.extra ?? null });
       else if (input.type === 'send_report_on_title') {
         requireDecider(user);
         return await svc.sendReportOnTitle(user.tenantId, matterId, user.userId);

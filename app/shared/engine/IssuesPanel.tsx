@@ -1,4 +1,5 @@
 'use client';
+import { ownPaper } from '@/lib/server/engine/own-papers';
 import { otherSolicitor } from '@/lib/server/engine/transactions';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { claimsEnclosure } from '@/lib/enclosure';
@@ -6,6 +7,7 @@ import { MAIL_TOOLS_CSS, MailTools, NOT_ATTACHABLE, type CaseDoc } from './MailT
 import { createPortal } from 'react-dom';
 import { PasswordInput } from './PasswordInput';
 import { BusyButton } from './BusyButton';
+import { DoneMark, STEADY_CSS, useSteadyList } from './useSteadyList';
 import { FilePick } from './FilePick';
 import { LenderPicker } from './LenderPicker';
 import { CS_CSS } from './CompletionSheet';
@@ -39,7 +41,6 @@ export function loadIssueCatalogue(api: Api): Promise<IssueCatalogue | null> {
   return cataloguePromise;
 }
 /** What the firm itself wrote (proposals, notes, dossiers, its own emails): never someone's evidence. */
-const OWN_PAPERS = new Set(['PROPOSAL', 'FILE_NOTE', 'ESCALATION_DOSSIER', 'DEADLINE_DOSSIER', 'BANK_DETAILS_NOTE', 'SANDBOX_EMAIL', 'REPORT_ON_TITLE', 'COMPLETION_STATEMENT', 'SIGNING_PACK', 'CLIENT_UPDATE']);
 const gbp = (p: number) => `£${(p / 100).toLocaleString('en-GB')}`;
 const pennies = (v: string) => Math.round(Number(v.replace(/[^0-9.]/g, '')) * 100);
 const clean = (s: string | null | undefined) => (s ?? '').replace(/\n?\[(proposal|retry):[^\]]*\]/g, '').replace(/\s*\[[a-z-]+:[^\]]*\]/g, '').trim();
@@ -273,6 +274,7 @@ export function IssuesPanel({ api, state, busy, cmd, onChanged, only, onCancel, 
   // Soonest due first; then newest.
   const live = all.filter((i) => i.status === 'open' || i.status === 'negotiating').sort((a, b) => SEV_RANK[b.severity ?? 'warning'] - SEV_RANK[a.severity ?? 'warning'] || (a.resolveBy ?? '9').localeCompare(b.resolveBy ?? '9') || b.raisedAt.localeCompare(a.raisedAt));
   const open = live.filter((i) => !isContext(i));
+  const shown = useSteadyList<IssueRow>({ fresh: open, view: state.matterId, keyOf: (i) => i.id, said: () => 'Resolved' });
   const context = live.filter(isContext);
   const closed = all.filter((i) => i.status === 'resolved' || i.status === 'fatal').sort((a, b) => (b.resolvedAt ?? '').localeCompare(a.resolvedAt ?? ''));
   const exchanged = !!state.exchange.exchangedAt;
@@ -399,7 +401,7 @@ export function IssuesPanel({ api, state, busy, cmd, onChanged, only, onCancel, 
       case 'confirm': return line(f.key, '', <label className="cs-tick"><input type="checkbox" checked={v === 'yes'} onChange={(e) => set(e.target.checked ? 'yes' : '')} />{f.label}</label>, false, missing);
       case 'note': return line(f.key, label, <textarea className="ep-input wide" rows={3} aria-label={label} value={v} onChange={(e) => set(e.target.value)} />, true, missing);
       case 'document': return line(f.key, label, (
-        <FilePick docs={docs ? docs.filter((d) => !OWN_PAPERS.has((d.docType ?? '').toUpperCase())) : docs} value={v} onChange={set} since={inForm?.raisedAt ?? null} upload={async (file) => {
+        <FilePick docs={docs ? docs.filter((d) => !ownPaper(d.docType)) : docs} value={v} onChange={set} since={inForm?.raisedAt ?? null} upload={async (file) => {
           const r = await uploadCaseFile<{ documentId: string }>(api, state.matterId, file, { role: 'evidence' });
           return { id: r.documentId, fileName: file.name, docType: null, webUrl: null, createdAt: new Date().toISOString() };
         }} />
@@ -616,7 +618,7 @@ export function IssuesPanel({ api, state, busy, cmd, onChanged, only, onCancel, 
               <BusyButton disabled={busy} busyLabel="Recording…" doneLabel="Recorded" onClick={() => submitResolve(i)}>{submitLabel(picked, i)}</BusyButton>
               <button type="button" className="ep-btn" onClick={() => setChosen(null)}>Cancel</button>
               {!res.noteRequired && !noteOpen && <button type="button" className="cs-link" onClick={() => setNoteOpen(true)}>Add Note</button>}
-              {tried && missing.size > 0 && <span className="cs-err" role="alert">Complete what is marked</span>}
+              {tried && missing.size > 0 && <span className="cs-err" role="alert">Still Needed: {[...missing].map((k) => (k === '$note' ? noteName(picked) : fields.find((f) => f.key === k)?.label ?? 'Details')).join(', ')}</span>}
             </div>
           </div>
         )}
@@ -818,7 +820,8 @@ export function IssuesPanel({ api, state, busy, cmd, onChanged, only, onCancel, 
         {!done && raiseButton && <button className="ep-btn sp" style={{ margin: '0 0 0 auto' }} disabled={busy} onClick={() => { setRaising(true); setFormErr(null); pickKind(draft.kind); }}>Raise Issue</button>}
       </div>
       {outcome && <div className={`is-out${outcome.ok ? '' : ' warn'}`} role="status">{outcome.text}</div>}
-      <div className="is-list">{open.length ? open.map((i) => row(i, false)) : <div className="is-empty">Nothing is wrong on this case.</div>}</div>
+      <style>{STEADY_CSS}</style>
+      <div className="is-list">{shown.rows.length ? shown.rows.map(({ item: i, gone }) => gone ? <div key={i.id} className="is-row st-gone"><div className="is-t" style={{ color: '#64748b', fontWeight: 500 }}>{clean(i.title)}</div><DoneMark gone={gone} /></div> : row(i, false)) : <div className="is-empty">Nothing is wrong on this case.</div>}</div>
 
       {context.length > 0 && (
         <>

@@ -35,6 +35,7 @@ export default function ToolsPage() {
   useEffect(() => { api('/platform/firms').then(() => setPlatform(true)).catch(() => setPlatform(false)); }, []);
   const [intouch, setIntouch] = useState<Status | null | undefined>(undefined);
   const [infotrack, setInfotrack] = useState<Status | null | undefined>(undefined);
+  const [registry, setRegistry] = useState<Status | null | undefined>(undefined);
   const [whatsapp, setWhatsapp] = useState<Status | null | undefined>(undefined);
   const [clio, setClio] = useState<Status | null | undefined>(undefined);
   const [actionstep, setActionstep] = useState<Status | null | undefined>(undefined);
@@ -42,6 +43,7 @@ export default function ToolsPage() {
     api<Status>('/integrations/pms/clio/status').then(setClio).catch(() => setClio(null));
     api<Status>('/integrations/pms/actionstep/status').then(setActionstep).catch(() => setActionstep(null));
     api<Status>('/integrations/infotrack/status').then(setInfotrack).catch(() => setInfotrack(null));
+    api<Status>('/integrations/land-registry/status').then(setRegistry).catch(() => setRegistry(null));
     api<Status>('/integrations/leap/status').then(setLeap).catch(() => setLeap(null));
     api<Status>('/integrations/intouch/status').then(setIntouch).catch(() => setIntouch(null));
     api<{ connection: { status: string } | null }>('/integrations/whatsapp').then((r) => setWhatsapp({ connection: r.connection } as unknown as Status)).catch(() => setWhatsapp(null));
@@ -52,6 +54,7 @@ export default function ToolsPage() {
     { name: 'Clio', href: `${paths.integrations}/clio`, s: clio, firmOwned: false },
     { name: 'Actionstep', href: `${paths.integrations}/actionstep`, s: actionstep, firmOwned: false },
     { name: 'InfoTrack', href: `${paths.integrations}/infotrack`, s: infotrack, firmOwned: true },
+    { name: 'HM Land Registry', href: `${paths.integrations}/land-registry`, s: registry, firmOwned: true },
     { name: 'WhatsApp', href: paths.whatsapp, s: whatsapp, firmOwned: true },
   ];
   return (

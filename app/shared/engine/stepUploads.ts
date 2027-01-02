@@ -44,14 +44,13 @@ export async function uploadFor(api: Api, matterId: string, spec: { wants: strin
 /** The button a step shows on the Tasks list: its own action (the same words as on the case), which opens its form in place. A key with an id after a colon (refund:RF-1) takes its kind's label. */
 export const stepActionLabel = (key: string): string | undefined => STEP_ACTION_LABEL[key] ?? STEP_ACTION_LABEL[key.split(':')[0]];
 export const STEP_ACTION_LABEL: Record<string, string> = {
-  confirm_placement: 'Confirm',
-  report_on_title_send: 'Send To Client', contract_pack: 'Send Pack', management_pack_sale: 'Request Pack', contract_approved_sale: 'Record Approved', contract_approve: 'Approve Contract', proof_of_funds_request: 'Send Form', proof_of_funds_followup: 'Send Form', report_on_title_redraft: 'Draft Again', buyer_enquiries: 'Record Replies Sent',
-  exchange: 'Contracts Exchanged', completion_statement: 'Send To Client', certificate_of_title: 'Record Sent', bankruptcy_search: 'Record Result',
-  priority_search: 'Record Result', funds_request: 'Request Funds', draft_transfer: 'Send Draft', transfer_approve: 'Approve Draft', deposit_payment: 'Authorise', block_insurance: 'Record Checked', completion_monies: 'Record Received', consideration: 'Record Received',
+  confirm_placement: 'Confirm', signed_contract_out: 'Send Contract', transfer_out: 'Send Transfer', undertaking: 'Send Undertaking', completion_information_reply: 'Send Replies', buyer_enquiries: 'Send Replies', lender_submission: 'Submit To Lender', advance_return: 'Record Returned',
+  report_on_title_send: 'Send To Client', contract_pack: 'Send Pack', management_pack_sale: 'Request Pack', contract_approved_sale: 'Record Approved', contract_approve: 'Approve Contract', proof_of_funds_request: 'Send Form', proof_of_funds_followup: 'Send Form', report_on_title_redraft: 'Draft Again',   exchange: 'Contracts Exchanged', completion_statement: 'Send To Client', certificate_of_title: 'Submit Certificate', bankruptcy_search: 'Order Search', bankruptcy_search_result: 'Record Result', priority_search_result: 'Record Result', lender_instructions: 'File Deed', trust_deed: 'Draft Deed',
+  priority_search: 'Order Search', funds_request: 'Request Funds', draft_transfer: 'Send Draft', transfer_approve: 'Send Approval', deposit_payment: 'Authorise', block_insurance: 'Record Checked', completion_monies: 'Record Received', consideration: 'Record Received',
   completion_payment: 'Authorise', redemption_payment: 'Authorise', completion: 'Confirm Completion', balance_to_client: 'Authorise', death_close: 'Close Case', agent_commission: 'Authorise', sdlt_payment: 'Authorise',
   refund: 'Record Sent', client_terms: 'Send Terms', abortive_bill: 'Record Bill', held_money: 'Record Why', destroy_records: 'Record Destroyed', shortfall_request: 'Ask Client', funds_cleared: 'Record Cleared',
-  deposit_in: 'Record Received', final_bill: 'Record Sent', completion_payment_sent: 'Record Sent', contributions: 'Record Contributions', register_check: 'Record Checked', requisition_extend: 'Record More Time', sdlt_facts: 'Record Answers', cgt_facts: 'Record Answers', tax_questions: 'Send Questions', longstop_date: 'Record Date', auction_result: 'Record Result', completion_notice: 'Record Date', charge_statement: 'Record Figure', charge_redeemed: 'Record Paid Off', undertaking: 'Give Undertaking', completion_information: 'Record Replies', undertaking_discharge: 'Record Sent',
-  signed_deed: 'Check And Record',   mortgage_redeemed: 'Record Redeemed', sdlt: 'Record Filed', ap1: 'Record Lodged', notice_of_assignment: 'Record Served', close_file: 'Close File',
+  deposit_in: 'Record Received', final_bill: 'Record Sent', completion_payment_sent: 'Record Sent', register_check: 'Record Checked', requisition_extend: 'Record More Time', sdlt_facts: 'Record Answers', cgt_facts: 'Record Answers', tax_questions: 'Send Questions', longstop_date: 'Record Date', auction_result: 'Record Result', completion_notice: 'Record Date', charge_statement: 'Record Figure', charge_redeemed: 'Record Paid Off', completion_information: 'Record Replies', undertaking_discharge: 'Record Sent',
+  signed_deed: 'Check And Record',   mortgage_redeemed: 'Record Redeemed', sdlt: 'Record Filed', ap1: 'Record Lodged', notice_of_assignment: 'Serve Notice', close_file: 'Close File',
 };
 
 /**
@@ -102,3 +101,7 @@ export function directStep(key: string): { label: string; busy: string; done: st
   if (key === 'undertaking_discharge') return { label: 'Send', busy: 'Sending…', done: 'Sent', body: { type: 'undertaking_discharged' } };
   return null;
 }
+
+/** What a finished step's row says: what happened, not only that it is done. */
+const SENT = new Set(['signed_contract_out', 'transfer_out', 'transfer_approve', 'undertaking', 'completion_information_reply', 'buyer_enquiries', 'notice_of_assignment', 'completion_statement']);
+export const stepDoneWord = (key: string): string => (SENT.has(key) ? 'Sent' : key.startsWith('lender_submission:') || key === 'certificate_of_title' ? 'Submitted' : key === 'bankruptcy_search' || key === 'priority_search' ? 'Ordered' : 'Done');

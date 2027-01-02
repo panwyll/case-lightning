@@ -56,5 +56,5 @@ test('every form opens without a document, and its labels are short, in Title Ca
   }
 });
 test('the server still refuses a deed without its evidence', () => {
-  assert.throws(() => assertCompletion('transfer_deed_executed', { completion: {} }), /signed transfer \(TR1\), signed by, confirm: witnessed, confirm: original held/);
+  assert.throws(() => assertCompletion('transfer_deed_executed', { completion: {} }), /signed transfer \(TR1\), signed by, confirm: witnessed, confirm: signed original received/);
 });

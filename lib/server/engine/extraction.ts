@@ -153,7 +153,8 @@ export const TitleExtractionSchema = z.object({
   tenure: z.enum(['freehold', 'leasehold', 'unknown']),
   planOnly: z.boolean().describe('True if this document is only a title plan (a map with a title number and edging) with no register entries at all; then leave the register fields empty.'),
   unregistered: z.boolean().describe('True if the document is an epitome of title / abstract / deeds bundle for UNREGISTERED land rather than an official copy of a registered title.'),
-  editionDate: z.string().describe('Edition/official copy date, ISO or empty.'),
+  editionDate: z.string().describe('The edition date of the register, ISO or empty.'),
+  copyDate: z.string().describe('The date in the sentence "This official copy shows the entries on the register of title on ...", ISO or empty. This is not the edition date.'),
   registeredProprietors: z.array(z.string()),
   titleClass: z.enum(['absolute', 'possessory', 'qualified', 'good_leasehold', 'unknown']).describe('The class of title from the proprietorship register heading ("Title absolute", "Possessory title"...).'),
   proprietorAddresses: z.array(z.string()).describe('The address(es) for service given for the proprietors in the B register, as printed.'),
@@ -534,6 +535,7 @@ export function toTitleFacts(out: z.infer<typeof TitleExtractionSchema>): TitleF
     pricePaidPennies: out.pricePaidPennies > 0 ? out.pricePaidPennies : null,
     titleClass: out.titleClass ?? 'unknown',
     propertyDescription: out.propertyDescription?.trim() || null,
+    copyDate: /^\d{4}-\d{2}-\d{2}/.test(out.copyDate ?? '') ? out.copyDate.slice(0, 10) : null,
     editionDate: /^\d{4}-\d{2}-\d{2}/.test(out.editionDate ?? '') ? out.editionDate.slice(0, 10) : null,
     confidence: overallConfidence(out.confidence, all.map((e) => e.confidence), out.scanQuality),
   };

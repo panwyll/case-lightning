@@ -12,8 +12,9 @@ import type { MatterState } from './types';
 import { deedJob } from './deed-jobs';
 import { jobMoney, ownerTax } from './types';
 import { computeSdlt, sdltLabel } from './sdlt';
+import { registryFee } from './land-registry-fee';
 
-export interface StatementLine { label: string; pennies: number | null; sign: 1 | -1 | 0; factId: string | null; note?: string }
+export interface StatementLine { /** What a figure a person enters is kept under. */ key?: string; /** What the engine works the line out as, for the person to confirm: not on the draft until they do. */ suggested?: number | null; suggestedBasis?: string | null; label: string; pennies: number | null; sign: 1 | -1 | 0; factId: string | null; note?: string }
 export interface CompletionStatement { title: string; lines: StatementLine[]; balancePennies: number | null; toConfirm: string[]; text: string; allowed: string[] }
 
 const pounds = (p: number) => `£${(Math.abs(p) / 100).toLocaleString('en-GB', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
@@ -47,7 +48,7 @@ export function parsePeriod(s: string | null | undefined): { from: string; to: s
  * the fees to confirm, balance from the client. Seller side: price less redemption and
  * the fees to confirm, balance to the client.
  */
-export function buildCompletionStatement(input: { state: MatterState; side: 'buyer' | 'seller' | 'owner'; register: RegisterFact[]; record: { propertyAddress: string | null; purchasePricePennies: number | null; buyerNames: string[]; sellerNames: string[] } }): CompletionStatement {
+export function buildCompletionStatement(input: { state: MatterState; side: 'buyer' | 'seller' | 'owner'; register: RegisterFact[]; record: { propertyAddress: string | null; purchasePricePennies: number | null; buyerNames: string[]; sellerNames: string[] }; /** A person's figures, by line: the statement is then the one that goes, with nothing left to confirm. */ final?: StatementFigures | null }): CompletionStatement {
   const { state, side, register, record } = input;
   const lines: StatementLine[] = [];
   const toConfirm: string[] = [];
@@ -55,7 +56,7 @@ export function buildCompletionStatement(input: { state: MatterState; side: 'buy
   const completionDate = state.exchange.completionDate ?? null;
 
   // A remortgage or a transfer of equity (completion.md 5.5): the new advance less what it pays off, the surplus to the client or the top-up from them.
-  if (side === 'owner') return ownerStatement(state, register, record.propertyAddress, record.buyerNames, completionDate ?? state.targetCompletionDate ?? null);
+  if (side === 'owner') return ownerStatement(state, register, record.propertyAddress, record.buyerNames, completionDate ?? state.targetCompletionDate ?? null, input.final ?? null);
 
   const priceFact = factOf(register, /^contract\.price_pennies$/, /^offer\.purchase_price_pennies$/);
   const pricePennies = priceFact ? Number(priceFact.value) : record.purchasePricePennies ?? state.purchasePricePennies ?? null;
@@ -145,11 +146,15 @@ export function buildCompletionStatement(input: { state: MatterState; side: 'buy
     lines.push({ label: l, pennies: null, sign: sale ? -1 : 1, factId: null });
   }
 
+  const fee = sale ? null : registryFee(state, pricePennies);
+  settle(lines, input.final ?? null, fee, (!sale && state.deposit.received && !lines.some((l) => /^Less deposit/.test(l.label))) ? ['Less deposit paid on exchange'] : [], [...(!sale && state.hasLender && !lines.some((l) => /^Less mortgage advance/.test(l.label)) ? ['Less mortgage advance'] : []), ...(sale && state.redemption.status !== 'not_required' && state.redemption.redemptionPennies == null ? ['Less redemption of mortgage'] : []), ...(sale ? (state.otherCharges ?? []).filter((c) => c.redemptionPennies == null).map((c) => `Less redemption of charge (${c.chargee})`) : []), ...(sale ? ["Estate agent's commission"] : [])]);
+  if (input.final) { toConfirm.length = 0; for (const l of lines) if (l.pennies != null) allowed.push(pounds(l.pennies)); }
   const known = lines.filter((l) => l.pennies != null && l.sign !== 0);
-  const balancePennies = pricePennies == null ? null : known.reduce((acc, l) => acc + l.sign * (l.pennies as number), 0);
+  const balancePennies = pricePennies == null && !input.final ? null : known.reduce((acc, l) => acc + l.sign * (l.pennies as number), 0);
   if (balancePennies != null) allowed.push(pounds(balancePennies));
 
-  const title = `COMPLETION STATEMENT (DRAFT: requires conveyancer approval before sending)`;
+  const title = input.final ? 'COMPLETION STATEMENT' : 'COMPLETION STATEMENT (DRAFT: requires conveyancer approval before sending)';
+  const before = input.final ? '' : ' (before the items to confirm)';
   const width = 52;
   const row = (label: string, value: string) => `${label.padEnd(width)}${value.padStart(16)}`;
   const text = [
@@ -162,15 +167,30 @@ export function buildCompletionStatement(input: { state: MatterState; side: 'buy
     sale ? 'SALE' : 'PURCHASE',
     ...lines.map((l) => row(l.label, l.pennies == null ? '[TO CONFIRM]' : money(l.pennies, l.sign)) + (l.note ? `  ${l.note}` : '')),
     '',
-    row(sale ? 'BALANCE DUE TO YOU (before the items to confirm)' : 'BALANCE REQUIRED FROM YOU (before the items to confirm)', balancePennies == null ? '[TO CONFIRM]' : pounds(balancePennies)),
+    row(sale || (balancePennies ?? 0) < 0 && !!input.final ? `BALANCE DUE TO YOU${before}` : `BALANCE REQUIRED FROM YOU${before}`, balancePennies == null ? '[TO CONFIRM]' : pounds(balancePennies)),
     '',
     ...(toConfirm.length ? ['POINTS FOR THE CONVEYANCER TO CONFIRM', ...toConfirm.map((t) => `- ${t}`), ''] : []),
-    'Every figure above is taken from a document on the file or computed from one; the sources are listed below. The balance changes once the items to confirm are filled in.',
+    ...(input.final ? [] : ['Every figure above is taken from a document on the file or computed from one; the sources are listed below. The balance changes once the items to confirm are filled in.']),
   ].join('\n');
   return { title, lines, balancePennies, toConfirm, text, allowed };
 }
 
-function ownerStatement(state: MatterState, register: RegisterFact[], address: string | null, owners: string[], completionDate: string | null): CompletionStatement {
+/** Figures a person entered: by line key, and lines of their own. */
+export interface StatementFigures { figures: Record<string, number>; extra?: Array<{ label: string; pennies: number; sign: 1 | -1 }> | null }
+const keyOf = (label: string) => label.replace(/\([^)]*\)/g, '').toLowerCase().replace(/[^a-z]+/g, '_').replace(/^_|_$/g, '');
+/** Names every line, puts in the ones the file could not fill, and on the one that goes, the person's figures. */
+function settle(lines: StatementLine[], final: StatementFigures | null, fee: { pennies: number; basis: string } | null, credits: string[], owed: string[]): void {
+  const blank = [...credits, ...owed].map((label): StatementLine => ({ label: /^(Less|New)/.test(label) ? label : `Less ${label.replace(/^E/, 'e')}`, pennies: null, sign: /^New/.test(label) ? 1 : -1, factId: null }));
+  // After the price (and its chattels), where money already paid sits.
+  lines.splice(1, 0, ...blank);
+  const used = new Set<string>();
+  for (const l of lines) { let k = keyOf(l.label), n = 2; while (used.has(k)) k = `${keyOf(l.label)}_${n++}`; used.add(k); l.key = k; if (fee && /land registry/i.test(l.label) && l.pennies == null) { l.suggested = fee.pennies; l.suggestedBasis = fee.basis; } }
+  if (!final) return;
+  for (const l of lines) { const x = final.figures[l.key!]; if (x != null) { if (l.pennies !== x) { l.factId = null; l.note = undefined; } l.pennies = x; l.label = l.label.replace(/\(estimate, ([^)]*)\)/, '($1)'); } }
+  for (const x of final.extra ?? []) lines.push({ key: keyOf(x.label), label: x.sign < 0 ? `Less ${x.label.replace(/^./, (c) => c.toLowerCase())}` : x.label, pennies: x.pennies, sign: x.sign, factId: null });
+}
+
+function ownerStatement(state: MatterState, register: RegisterFact[], address: string | null, owners: string[], completionDate: string | null, final: StatementFigures | null): CompletionStatement {
   const lines: StatementLine[] = [];
   const toConfirm: string[] = [];
   const allowed: string[] = [];
@@ -198,15 +218,18 @@ function ownerStatement(state: MatterState, register: RegisterFact[], address: s
     else toConfirm.push(`Redemption figure for the charge in favour of ${c.chargee}: not yet received`);
   }
   for (const l of ['Our fees', 'Land Registry fee', ...(job ? job.pays ? ['The other side\'s costs'] : [] : ['Lender\'s fees deducted from the advance'])]) lines.push({ label: `Less ${l.toLowerCase()}`, pennies: null, sign: -1, factId: null });
+  settle(lines, final, registryFee(state, null), [], [...(state.hasLender && advancePennies == null ? ['New mortgage advance'] : []), ...(state.redemption.status !== 'not_required' && state.redemption.redemptionPennies == null ? ['Less redemption of the existing mortgage'] : []), ...(state.otherCharges ?? []).filter((c) => c.redemptionPennies == null).map((c) => `Less redemption of charge (${c.chargee})`)]);
+  if (final) { toConfirm.length = 0; for (const l of lines) if (l.pennies != null) allowed.push(pounds(l.pennies)); }
   const known = lines.filter((l) => l.pennies != null && l.sign !== 0);
   const balancePennies = known.length ? known.reduce((acc, l) => acc + l.sign * (l.pennies as number), 0) : null;
   if (balancePennies != null) allowed.push(pounds(Math.abs(balancePennies)));
-  const title = 'STATEMENT OF ACCOUNT (DRAFT: requires conveyancer approval before sending)';
+  const title = final ? 'STATEMENT OF ACCOUNT' : 'STATEMENT OF ACCOUNT (DRAFT: requires conveyancer approval before sending)';
+  const before = final ? '' : ' (before the items to confirm)';
   const row = (label: string, value: string) => `${label.padEnd(52)}${value.padStart(16)}`;
   const text = [
     title, '', `Property: ${address ?? '[CONVEYANCER TO CONFIRM]'}`, `Owner: ${owners.join(' and ') || '[CONVEYANCER TO CONFIRM]'}`, `Completion date: ${completionDate ?? '[CONVEYANCER TO CONFIRM]'}`, '',
     ...lines.map((l) => row(l.label, l.pennies == null ? '[TO CONFIRM]' : money(l.pennies, l.sign))), '',
-    row(balancePennies != null && balancePennies < 0 ? 'BALANCE REQUIRED FROM YOU (before the items to confirm)' : 'BALANCE DUE TO YOU (before the items to confirm)', balancePennies == null ? '[TO CONFIRM]' : pounds(balancePennies)), '',
+    row(balancePennies != null && balancePennies < 0 ? `BALANCE REQUIRED FROM YOU${before}` : `BALANCE DUE TO YOU${before}`, balancePennies == null ? '[TO CONFIRM]' : pounds(balancePennies)), '',
     ...(toConfirm.length ? ['POINTS FOR THE CONVEYANCER TO CONFIRM', ...toConfirm.map((t) => `- ${t}`), ''] : []),
   ].join('\n');
   return { title, lines, balancePennies, toConfirm, text, allowed };

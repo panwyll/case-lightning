@@ -1,6 +1,7 @@
 'use client';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { PreparedForm, PrepRow } from '@/lib/server/engine/form-prep';
+import { ownPaper } from '@/lib/server/engine/own-papers';
 import { FilePick } from './FilePick';
 import { PDF_CSS, PdfView } from './PdfView';
 import { Spin } from './BusyButton';
@@ -78,7 +79,7 @@ export function CompletionSheet({ api, matterId, command, contract, docs, busy, 
   const chosen = files.find((d) => d.id === documentId) ?? null;
 
   // Filled in at once from the case; a document nobody has read yet is read behind it, and its values land when they come.
-  const subject = ['subject', 'fromRole', 'searchType', 'chargeId', 'refundId', 'requisitionEventId', 'what'].map((k) => initial?.[k]).find((x): x is string => typeof x === 'string');
+  const subject = ['subject', 'fromRole', 'searchType', 'search', 'chargeId', 'refundId', 'requisitionEventId', 'what'].map((k) => initial?.[k]).find((x): x is string => typeof x === 'string');
   const run = useRef(0);
   useEffect(() => {
     const mine = ++run.current;
@@ -134,6 +135,9 @@ export function CompletionSheet({ api, matterId, command, contract, docs, busy, 
   if (wrong && !wrongNote.trim()) missing.add('$wrong');
   if (contract.party && !party.who.trim()) missing.add('$party');
 
+  /** What each missing part is called on the form. */
+  const said = (k: string): string => k === '$doc' ? contract.documentLabel ?? 'Document' : k === '$signed' ? `Signature Of ${signatories.filter((n) => !signed.includes(n)).join(', ') || 'Each Signatory'}` : k === '$witness' ? 'Witness' : k === '$wrong' ? 'Discrepancy' : k === '$party' ? contract.party!.label : byKey(k)?.label ?? contract.checklist?.find((c) => c.key === k)?.label ?? 'Completion Date';
+
   const submit = async () => {
     if (missing.size) { setTried(true); return; }
     const body: Record<string, unknown> = {};
@@ -174,7 +178,7 @@ export function CompletionSheet({ api, matterId, command, contract, docs, busy, 
     if (f.kind === 'names') return row(f.label, <People offered={form?.people[f.key] ?? []} value={list(f.key)} onChange={(v) => setPeopleEdits((p) => ({ ...p, [f.key]: v }))} />, f.key, true);
     if (f.kind === 'choice') return row(f.label, (
       <select className="ep-input wide" aria-label={f.label} value={val(f)} onChange={(e) => set(f.key, e.target.value)}>
-        <option value="">{f.required ? 'Choose' : 'None'}</option>
+        <option value="">{f.required ? 'Choose' : 'Not Stated'}</option>
         {(f.options ?? []).map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
       </select>
     ), f.key);
@@ -195,14 +199,14 @@ export function CompletionSheet({ api, matterId, command, contract, docs, busy, 
   const name = chosen?.fileName ?? '';
   const view = !documentId || !chosen ? null : /\.pdf$/i.test(name) ? <div className="dp-srcbody pdf"><PdfView key={documentId} url={url} page={null} quote={null} /></div>
     : /\.(png|jpe?g|gif|webp)$/i.test(name) ? <div className="dp-srcbody"><img src={url} alt={name} style={{ maxWidth: '100%' }} /></div> : null;
-  const title = contract.label;
+  const title = form?.title ?? contract.label;
   const button = wrong && contract.wrong ? contract.wrong.submit : contract.submit ?? (/^Record\b/.test(title) ? 'Record' : `Record ${title}`);
 
   // The paper being checked leads; a receipt for work the form sets out (the return, the application) comes after it.
   const docFirst = !!contract.signatories || ['register_checked', 'ap1_confirmed'].includes(command);
   const docRow = hasDoc && row(contract.documentLabel ?? 'Document', (
           <>
-            <FilePick docs={roles.length && docs ? docs.filter(fits) : docs} value={documentId} onChange={(id) => { setDocumentId(id); setAsked(id); setState(id ? 'loading' : 'ready'); setPeopleEdits((p) => { const { $signed: _s, ...rest } = p; return rest; }); setWitness(null); }} fits={roles.length ? fits : undefined} upload={upload ? async (f) => { const d = await upload(f); setAdded((a) => [d, ...a.filter((x) => x.id !== d.id)]); return d; } : undefined} />
+            <FilePick docs={docs ? docs.filter((d) => (roles.length ? fits(d) : !ownPaper(d.docType))) : docs} value={documentId} onChange={(id) => { setDocumentId(id); setAsked(id); setState(id ? 'loading' : 'ready'); setPeopleEdits((p) => { const { $signed: _s, ...rest } = p; return rest; }); setWitness(null); }} fits={roles.length ? fits : undefined} upload={upload ? async (f) => { const d = await upload(f); setAdded((a) => [d, ...a.filter((x) => x.id !== d.id)]); return d; } : undefined} />
             {documentId && (contract.signatories || READ.has(command)) && state === 'reading' && <div className="cs-read"><Spin>Reading…</Spin></div>}
             {documentId && (contract.signatories || READ.has(command)) && state === 'ready' && form?.reading === 'unread' && <div className="cs-read">Not Read</div>}
           </>
@@ -241,7 +245,7 @@ export function CompletionSheet({ api, matterId, command, contract, docs, busy, 
           {contract.wrong && <button className="ep-btn" disabled={busy} onClick={() => setWrong(!wrong)}>{wrong ? contract.submit : contract.wrong.label}</button>}
           <button className="ep-btn" disabled={busy} onClick={onCancel}>Cancel</button>
           {note === null && <button type="button" className="cs-link" onClick={() => setNote('')}>Add Note</button>}
-          {tried && missing.size > 0 && <span className="cs-err" role="alert">Complete what is marked</span>}
+          {tried && missing.size > 0 && <span className="cs-err" role="alert">Still Needed: {[...missing].map(said).join(', ')}</span>}
         </div>
       </div>
       {view && <div className="cs-doc" aria-label="Document">{view}</div>}
@@ -250,7 +254,7 @@ export function CompletionSheet({ api, matterId, command, contract, docs, busy, 
 }
 
 /** Forms whose document is read to fill them in, beyond the signed ones. */
-const READ = new Set(['sdlt_submitted', 'register_checked', 'ap1_confirmed', 'buildings_insurance_confirmed', 'discharge_confirmed', 'charge_discharged', 'seller_discharge_received']);
+const READ = new Set(['lender_instructions_received', 'bankruptcy_search_clear', 'bankruptcy_search_entry', 'priority_search_made', 'sdlt_submitted', 'register_checked', 'ap1_confirmed', 'buildings_insurance_confirmed', 'discharge_confirmed', 'charge_discharged', 'seller_discharge_received']);
 const LONG = new Set(['terms', 'amendments', 'conditions', 'reason', 'entry', 'note', 'newEntries']);
 
 export const CS_CSS = `

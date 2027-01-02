@@ -261,7 +261,11 @@ export interface EnginePorts {
   /** Optional; only used when a matter's counterparty is internal. */
   linked?: LinkedMatterNotifier | null;
   /** Optional: the firm's lender directory; a mortgage offer naming a lender in it records that lender's requirements on the matter. */
-  lenderDirectory?: { find(tenantId: string, lenderName: string): Promise<{ minUnexpiredYears: number | null; maxSearchAgeMonths: number | null; acceptsNonFamilyGift: boolean | null; acceptsLoanDeposit?: boolean | null; acceptsDonorAbroad?: boolean | null; requiresEws1: boolean | null; note: string | null } | null> } | null;
+  lenderDirectory?: { find(tenantId: string, lenderName: string): Promise<{ minUnexpiredYears: number | null; maxSearchAgeMonths: number | null; acceptsNonFamilyGift: boolean | null; acceptsLoanDeposit?: boolean | null; acceptsDonorAbroad?: boolean | null; requiresEws1: boolean | null; note: string | null; dealing?: import('./lender-route').LenderDealing | null } | null> } | null;
+  /** How this case's lender is written to, for this purpose. Absent: by email. */
+  lenderRoute?(tenantId: string, matterId: string, purpose: import('./lender-route').LenderPurpose, state: MatterState): Promise<import('./lender-route').LenderRoute>;
+  /** The people a letter names (letters.ts). */
+  letterPeople?(tenantId: string, matterId: string, state: MatterState): Promise<import('./letters').LetterPeople>;
   documents: DocumentRepository;
   /** Optional: whether the firm is paid up (or in its grace period). A suspended firm's cases are not swept: nothing is chased or sent until they pay. */
   entitled?(tenantId: string): Promise<boolean>;
@@ -272,6 +276,8 @@ export interface EnginePorts {
   termsLetter?(tenantId: string, matterId: string, userId: string): Promise<{ id: string; fileName: string } | null>;
   /** Optional: the draft transfer (TR1), made into a Word document and filed on the case. */
   draftTransfer?(tenantId: string, matterId: string, userId: string, lines: string[]): Promise<{ id: string; fileName: string }>;
+  /** The declaration of trust, filed as a Word document in place of any earlier draft. */
+  trustDeed?(tenantId: string, matterId: string, userId: string, lines: string[]): Promise<{ id: string; fileName: string }>;
   firmName?(tenantId: string): Promise<string | null>;
   /** Optional: the case's documents, newest first, for the contract pack to pick from (contract-pack.ts). */
   packDocuments?(tenantId: string, matterId: string): Promise<import('./contract-pack').PackDocument[]>;

@@ -283,6 +283,21 @@ export const EVENT_TYPES = [
   'buildings_insurance_confirmed',
   'priority_search_made',
   'bankruptcy_search_clear',
+  // The lender's papers in (its mortgage deed, account number, notice for the advance); a pre-completion search sent for; our declaration of trust drawn up.
+  'lender_instructions_received',
+  'completion_search_ordered',
+  // Ordered from HM Land Registry through the firm's own account: placed, back, or refused.
+  'registry_order_placed',
+  // Papers that change hands at exchange and completion; a lender dealt with through its portal; an advance sent back.
+  'signed_contract_sent',
+  'transfer_sent',
+  'lender_submission_due',
+  'lender_submission_made',
+  'advance_returned',
+  'advance_held',
+  'registry_order_returned',
+  'registry_order_refused',
+  'trust_deed_prepared',
   'lender_consent_requested',
   'lender_consent_received',
   'transfer_deed_executed',
@@ -469,6 +484,8 @@ export interface TitleFacts {
   titleClass?: 'absolute' | 'possessory' | 'qualified' | 'good_leasehold' | 'unknown';
   propertyDescription?: string | null;
   editionDate?: string | null;
+  /** The date the official copy shows the entries on: the "search from" date a priority search must quote (Land Registration Rules 2003, r.131). Not the edition date. */
+  copyDate?: string | null;
   confidence: number;
 }
 
@@ -603,6 +620,16 @@ export const CLIENT_DECISION_OUTCOMES: Record<ClientDecisionSubject, string[]> =
   /** Joint owners decide how they hold: joint tenants, or tenants in common (equal / unequal shares → a declaration of trust). */
   ownership_basis: ['joint_tenants', 'tenants_in_common_equal', 'tenants_in_common_unequal'],
 };
+/** The searches made between exchange and completion: priority (OS1, OS2, or K15 on unregistered land) and bankruptcy (K16). */
+export type CompletionSearch = 'os1' | 'k16';
+/** What is ordered from HM Land Registry itself (integrations/hmlr.ts). */
+export type RegistryOrderKind = CompletionSearch | 'official_copies';
+export const SEARCH_VIA = ['infotrack', 'hmlr_portal', 'search_provider', 'case_system', 'post'] as const;
+export type SearchVia = (typeof SEARCH_VIA)[number];
+/** How a lender takes its certificate of title. */
+export const CERTIFICATE_VIA = ['lender_portal', 'lms', 'lender_exchange', 'email'] as const;
+export type CertificateVia = (typeof CERTIFICATE_VIA)[number];
+export interface StatementLineRecord { key: string; label: string; pennies: number | null; sign: 1 | -1 | 0 }
 export const TENANTS_IN_COMMON = new Set(['tenants_in_common_equal', 'tenants_in_common_unequal']);
 
 // ───────────────────────────── Notes and transcripts (docs/intake.md) ──────────────────
@@ -753,6 +780,8 @@ export interface ClientMoney {
   uncleared: Array<{ id: string; fromRole: FundsRole; amountPennies: number | null; at: string }>;
   /** The balance on the approved completion statement. */
   statementBalancePennies: number | null;
+  /** The statement's lines as sent: later figures (the funds asked for, the final bill) start from them. */
+  statementLines?: StatementLineRecord[] | null;
   /** Money we hold that has to go back: a surplus, or everything on a file that did not proceed. */
   refunds: Array<{ id: string; toRole: FundsRole; to: string | null; amountPennies: number | null; reason: string; dueAt: string; paidAt: string | null; reference: string | null; /** Its money no longer counts as in hand (see moneyWentBack). */ settled?: boolean }>;
 }
@@ -1132,7 +1161,7 @@ export interface Payloads {
   exchange_conditions_met: { conditions: string[] };
   contracts_exchanged: { /** Null when completion is on notice (a new build): the date comes with the developer's notice. */ completionDate: string | null; onNotice?: boolean; /** The hammer made the contract. */ atHammer?: boolean; exchangedAt?: string | null; /** Law Society formula, who we spoke to, and where the deposit went (exchange.md 5.1). */ formula?: 'A' | 'B' | 'C' | null; spokeWith?: string | null; depositRoute?: 'held_by_us' | 'sent_to_seller_solicitor' | 'up_the_chain' | null };
 
-  completion_statement_generated: { documentId?: string | null; /** The balance on the approved statement: due from the client on a purchase, to them on a sale. */ balancePennies?: number | null };
+  completion_statement_generated: { documentId?: string | null; /** The balance on the approved statement: due from the client on a purchase, to them on a sale. */ balancePennies?: number | null; /** Every line as it was sent, with the figures a person filled in. */ lines?: StatementLineRecord[] | null };
   funds_requested: {
     fromRole: 'lender' | 'client' | 'isa_provider';
     amountPennies?: number | null;
@@ -1309,7 +1338,7 @@ export interface Payloads {
   property_event_recorded: { event: 'damaged' | 'not_vacant' | 'early_access' | 'seller_stays' | 'boundary_mismatch' | 'adverse_possession' | 'deeds_lost' | 'land_charge_entry' | 'searches_declined' | 'landlord_missing' | 'spray_foam' | 'non_standard_construction' | 'rights_of_light' | 'proprietor_dissolved' | 'separate_title' | 'party_wall' | 'ransom_strip' | 'cross_border' | 'lease_extension_notice' | 'freeholder_dissolved' | 'lease_breach' | 'enfranchisement_in_progress' | 'lease_plan_mismatch' | 'bsa_non_qualifying' | 'bsa_landlord_certificate' | 'bsa_remediation' | 'bsa_higher_risk' | 'ews1' | 'raac_hac' | 'mundic' | 'knotweed' | 'subsidence' | 'green_deal' | 'failed_insulation' | 'oil_tank' | 'septic_discharge' | 'care_charge' | 'short_sale'; detail: string };
   retention_released: { amountPennies: number | null };
   redemption_figure_adjusted: { redemptionPennies: number; days: number; reason: string };
-  contributions_recorded: { model: 'FIXED' | 'RING_FENCE' | 'CONTRIBUTION' | 'FLOATING'; contributions: Array<{ party: string; pennies: number }>; ratioPercent: Record<string, number> | null; shares: Array<{ party: string; shareBp: number }> };
+  contributions_recorded: { /** How the mortgage is split between them, where the agreement turns on it. */ mortgageTreatment?: 'EQUAL' | 'RATIO' | 'BY_PAYMENTS'; model: 'FIXED' | 'RING_FENCE' | 'CONTRIBUTION' | 'FLOATING'; contributions: Array<{ party: string; pennies: number }>; ratioPercent: Record<string, number> | null; shares: Array<{ party: string; shareBp: number }> };
   ap1_cancelled: { reason: string };
   requisition_extended: { requisitionEventId: string; deadline: string; note: string };
   register_checked: { ok: boolean; note: string | null; lenderTold: boolean };
@@ -1346,7 +1375,7 @@ export interface Payloads {
   action_undone: { actionId: string; title: string; eventIds: string[] };
   step_reopened: { step: string; reason: string };
   /** The lender's Part 2 answers that change a rule on this matter. */
-  lender_requirements_recorded: { minUnexpiredYears?: number | null; maxSearchAgeMonths?: number | null; acceptsNonFamilyGift?: boolean | null; acceptsLoanDeposit?: boolean | null; acceptsDonorAbroad?: boolean | null; requiresEws1?: boolean | null; note?: string | null };
+  lender_requirements_recorded: { minUnexpiredYears?: number | null; maxSearchAgeMonths?: number | null; acceptsNonFamilyGift?: boolean | null; acceptsLoanDeposit?: boolean | null; acceptsDonorAbroad?: boolean | null; requiresEws1?: boolean | null; note?: string | null; dealing?: import('./lender-route').LenderDealing | null };
   /** A credit on client account that is not the completion money: recorded so the sender is checked (LSAG 5.6.3.2, 6.17.2). */
   client_account_receipt_recorded: { remitter: string; amountPennies: number | null; purpose: 'fees' | 'deposit' | 'completion' | 'other'; reference?: string | null };
   /** A person's name differs across documents for a documented reason (marriage, deed poll): the two names are the same person from here on. */
@@ -1375,11 +1404,29 @@ export interface Payloads {
   /** The client signed the mortgage deed (witnessed). */
   mortgage_deed_executed: { lender: string | null; witnessed: boolean };
   /** Certificate of title / report on title to the lender sent; the advance is requested against it. */
-  certificate_of_title_sent: { lender: string | null; completionDate: string | null };
+  certificate_of_title_sent: { lender: string | null; completionDate: string | null; via?: CertificateVia | null; reference?: string | null };
   /** Lenders' Handbook: buildings insurance in place from exchange, on the lender's terms; confirmed before completion. */
   buildings_insurance_confirmed: { insurer: string | null; fromDate: string | null; documentId?: string | null };
   /** The OS1 (or OS2) priority search: registration protected until `expiresAt` (30 working days); completion inside the window. */
   priority_search_made: { expiresAt: string; documentId?: string | null };
+  /** The lender's instructions are in: its mortgage deed is on the case to sign, and how it wants the certificate of title. */
+  lender_instructions_received: { documentId: string | null; accountNumber: string | null; noticeDays: number | null; certificateVia: CertificateVia | null };
+  /** An OS1 (or OS2, K15) or a K16 sent for: the result is recorded when it comes back. */
+  completion_search_ordered: { search: CompletionSearch; via: SearchVia | null; reference: string | null };
+  signed_contract_sent: { documentId: string | null };
+  transfer_sent: { documentId: string | null };
+  /** Something for the lender that does not go by email: entered on its portal by a person, in these words. */
+  lender_submission_due: { id: string; title: string; via: CertificateVia | null; lender: string | null; portalUrl: string | null; panelNumber: string | null; phone: string | null; subject: string; body: string };
+  lender_submission_made: { id: string; via: CertificateVia | null; reference: string | null };
+  /** The mortgage advance sent back because completion did not take place. */
+  advance_returned: { amountPennies: number | null; reference: string | null; returnedOn: string | null };
+  /** The lender agreed the advance may be held until this date. */
+  advance_held: { until: string };
+  registry_order_placed: { kind: RegistryOrderKind; messageId: string; reference: string | null; feePennies: number; names?: string[] | null };
+  registry_order_returned: { kind: RegistryOrderKind; messageId: string; documentId: string | null };
+  registry_order_refused: { kind: RegistryOrderKind; messageId: string; reason: string };
+  /** Our declaration of trust, drawn up from the recorded contributions and filed to sign. */
+  trust_deed_prepared: { documentId: string; pricePennies: number | null };
   /** The K16 bankruptcy search against every borrower (Lenders' Handbook: insolvency): clear, or the hit explained. */
   bankruptcy_search_clear: { subjects: string[]; documentId?: string | null };
   /** Transfer of equity: the existing lender's consent to the transfer asked; the wait opens. */
@@ -1915,7 +1962,7 @@ export interface MatterState {
   /** What each buyer puts in and the declaration of trust's model, with each owner's share at purchase (co-owners.ts). */
   /** What the reviews said the client must be told, for the report on title. */
   clientAdvice?: Array<{ text: string; at: string }>;
-  coOwnership?: { model: 'FIXED' | 'RING_FENCE' | 'CONTRIBUTION' | 'FLOATING'; contributions: Array<{ party: string; pennies: number }>; ratioPercent: Record<string, number> | null; shares: Array<{ party: string; shareBp: number }>; recordedAt: string } | null;
+  coOwnership?: { mortgageTreatment?: 'EQUAL' | 'RATIO' | 'BY_PAYMENTS'; model: 'FIXED' | 'RING_FENCE' | 'CONTRIBUTION' | 'FLOATING'; contributions: Array<{ party: string; pennies: number }>; ratioPercent: Record<string, number> | null; shares: Array<{ party: string; shareBp: number }>; recordedAt: string } | null;
   /** After registration: the new register read against what it should say, and when (theme H). */
   registerCheckedAt?: string | null;
   /** When the file may be destroyed, and the CDD records, stamped on closing. */
@@ -1961,11 +2008,24 @@ export interface MatterState {
   /** Each link further along the chain and whether it is ready (exchange.md 8.6). */
   chainLinks?: Array<{ id: string; label: string; status: 'ready' | 'not_ready' | 'unknown'; note: string | null; at: string }>;
   /** The lender's own (Part 2) requirements recorded on this matter; null = the defaults. */
-  lenderRequirements: { minUnexpiredYears: number | null; maxSearchAgeMonths: number | null; acceptsNonFamilyGift: boolean | null; acceptsLoanDeposit?: boolean | null; acceptsDonorAbroad?: boolean | null; requiresEws1: boolean | null; note: string | null; recordedAt: string } | null;
+  lenderRequirements: { minUnexpiredYears: number | null; maxSearchAgeMonths: number | null; acceptsNonFamilyGift: boolean | null; acceptsLoanDeposit?: boolean | null; acceptsDonorAbroad?: boolean | null; requiresEws1: boolean | null; note: string | null; dealing?: import('./lender-route').LenderDealing | null; recordedAt: string } | null;
   /** Documented name changes: [from, to] pairs the cross-checks treat as one person. */
   nameAliases: Array<{ from: string; to: string; party: string | null }>;
   /** Pre-completion checks the Lenders' Handbook requires on a lender-funded purchase (and good practice on a cash one). */
-  preCompletion: { bankruptcySubjects?: string[] | null; insuranceConfirmedAt: string | null; insurer: string | null; prioritySearchAt: string | null; prioritySearchExpiresAt: string | null; bankruptcySearchAt: string | null };
+  /** The lender's instructions as they came in. */
+  lenderInstructions?: { at: string; documentId: string | null; accountNumber: string | null; noticeDays: number | null; certificateVia: CertificateVia | null } | null;
+  /** The contract on file as it was read: compared with the case before it is approved. */
+  contractTerms?: { documentId: string; titleNumber: string | null; pricePennies: number | null; sellers: string[]; buyers: string[] } | null;
+  /** Our declaration of trust: drawn up at this price. */
+  trustDeed?: { at: string; documentId: string; pricePennies: number | null } | null;
+  signedContractSentAt?: string | null;
+  transferSentAt?: string | null;
+  lenderSubmissions?: Record<string, { id: string; at: string; title: string; via: CertificateVia | null; lender: string | null; portalUrl: string | null; panelNumber: string | null; phone: string | null; subject: string; body: string; doneAt: string | null; reference: string | null }>;
+  /** When the lender's advance arrived, whether it may be held, and when one went back. */
+  advance?: { receivedAt: string | null; movedAt?: string | null; heldUntil?: string | null; returnedAt?: string | null };
+  /** Orders with HM Land Registry, the latest of each kind. */
+  registry?: Partial<Record<RegistryOrderKind, { at: string; messageId: string; feePennies: number; status: 'waiting' | 'returned' | 'refused'; reason?: string | null }>>;
+  preCompletion: { /** Sent for, the result not back. */ ordered?: Partial<Record<CompletionSearch, { at: string; via: SearchVia | null; reference: string | null }>>; bankruptcySubjects?: string[] | null; insuranceConfirmedAt: string | null; insurer: string | null; prioritySearchAt: string | null; prioritySearchExpiresAt: string | null; bankruptcySearchAt: string | null };
   /** The clients by name as enrolled (first = the client on `idCheck`). */
   partyNames: string[];
   /** Adult occupiers named at enrolment who are not buying. */
@@ -2076,7 +2136,7 @@ export interface MatterState {
   /** Who is away when (docs: context awareness). */
   availability: AvailabilityWindow[];
   /** What the client signs and how: the pack sent, wet ink or electronic per deed, envelopes out. */
-  signing: { packSentAt: string | null; documents: SignedDocument[]; methods: Partial<Record<SignedDocument, SigningMethod>>; envelopes: Partial<Record<SignedDocument, { provider: string; envelopeId: string; sentAt: string }>>;
+  signing: { packSentAt: string | null; /** The unsigned deed on the case, once it is there: nothing goes to sign without its file. */ files?: Partial<Record<SignedDocument, { documentId: string; at: string }>>; documents: SignedDocument[]; methods: Partial<Record<SignedDocument, SigningMethod>>; envelopes: Partial<Record<SignedDocument, { provider: string; envelopeId: string; sentAt: string }>>;
     /** Deeds back signed and filed, waiting for a person to check and record them (due.ts signed_deed:<deed>). */
     received?: Partial<Record<SignedDocument, { documentId: string; at: string }>> };
   chasesSent: number;
@@ -2359,9 +2419,9 @@ export function deedsToSign(s: MatterState): SignedDocument[] {
   return out;
 }
 /**
- * The deeds ready to go to the client now: the mortgage deed once the offer is cleared (it does not wait for the contract),
- * the contract once it is approved, a purchase's TR1 once our draft of it has gone to the seller's solicitor, a sale's TR1 once we have approved the buyer's draft of it, a transfer of equity's TR1 once the lender consents, the declaration of trust once the clients chose to hold
- * as tenants in common.
+ * The deeds ready to go to the client now: the mortgage deed once the offer is cleared with nothing on it still queried and the lender's deed is on the case (it does not wait for the contract),
+ * the contract once it is approved, a purchase's TR1 once our draft of it has gone to the seller's solicitor, a sale's TR1 once we have approved the buyer's draft of it, a transfer of equity's TR1 once the lender consents, the declaration of trust once it
+ * has been drawn up.
  */
 /** A purchase has the seller's TR1: the dated one, or (older cases) the one recorded before completion where no buyer signs it. */
 export const transferIn = (s: MatterState): boolean => !!s.deeds.transferDatedAt || (!!s.deeds.transferDeedAt && !deedsToSign(s).includes('transfer'));
@@ -2369,9 +2429,9 @@ export function deedsReadyToSign(s: MatterState): SignedDocument[] {
   const tt = s.transactionType ?? 'freehold_purchase';
   const approved = !!(s.readiness.contractApprovedAt || s.readiness.signedContractHeldAt);
   return deedsToSign(s).filter((d) =>
-    d === 'mortgage_deed' ? s.mortgage.status === 'cleared' || s.mortgage.status === 'reviewed'
+    d === 'mortgage_deed' ? (s.mortgage.status === 'cleared' || s.mortgage.status === 'reviewed') && !!s.signing.files?.mortgage_deed && !openQueries(s, 'mortgage').length
     : d === 'transfer' ? (tt === 'deed_registration' ? jobAgreed(s) && (s.lenderConsent.status === 'received' || s.lenderConsent.status === 'not_required') : tt === 'transfer_of_equity' ? newLending(s) || s.lenderConsent.status === 'received' || s.lenderConsent.status === 'not_required' : tt === 'freehold_sale' || tt === 'leasehold_sale' ? approved && (!!s.deeds.transferApprovedAt || !!s.exchange.exchangedAt) : approved && (!!s.deeds.transferDraftSentAt || !!s.exchange.exchangedAt))
-    : d === 'deed_of_trust' ? true
+    : d === 'deed_of_trust' ? !!s.signing.files?.deed_of_trust
     : approved || soldAtHammer(s));
 }
 /**
@@ -2389,3 +2449,10 @@ export function issueInHand(s: MatterState, i: IssueState): boolean {
 }
 /** Whether a deed on the list has been signed and recorded. */
 export const deedSigned = (s: MatterState, d: SignedDocument): boolean => (d === 'contract' ? !!s.readiness.signedContractHeldAt : d === 'transfer' ? !!s.deeds.transferDeedAt : d === 'mortgage_deed' ? !!s.deeds.mortgageDeedAt : !!s.deeds.deedOfTrustAt);
+
+/** Points raised from a review that nobody has settled yet. */
+export function openQueries(s: MatterState, kind: DecisionKind) { return Object.values(s.enquiries).filter((q) => (q.status === 'raised' || q.status === 'replied' || q.status === 'flagged') && !!q.origin?.decisionEventId && s.decisions[q.origin.decisionEventId]?.kind === kind); }
+/** Points raised on the contract that the seller's solicitor has not settled: it is not offered for approval while one is open. */
+export const contractQueries = (s: MatterState) => openQueries(s, 'contract');
+/** An amended contract came in after the points were raised: it is the one to review. */
+export const contractAmended = (s: MatterState): boolean => contractQueries(s).some((q) => { const d = s.decisions[q.origin!.decisionEventId!]; return !!d?.sourceDocumentId && !!s.readiness.contractDocumentId && d.sourceDocumentId !== s.readiness.contractDocumentId; });

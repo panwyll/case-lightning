@@ -7,6 +7,8 @@ const NEVER: Partial<Record<EngineEvent['type'], string>> = {
   bank_details_verification_failed: 'A bank details check cannot be undone.',
   payment_authorised: 'A payment authorisation cannot be undone.',
   search_ordered: 'The search is already with the provider.',
+  registry_order_placed: 'The order is already with HM Land Registry.',
+  lender_submission_due: 'The lender has still to be told. Record it as submitted.',
   id_check_requested: 'The ID check is already with the provider.',
   signing_envelope_sent: 'The documents are already with the signing provider.',
   matter_created: 'Opening a case cannot be undone.',

@@ -163,6 +163,11 @@ const COMMAND_CHECKS: Record<string, string[]> = {
   funds_received: ['Amount matches the statement', 'From the expected account', 'Cleared, not merely credited'],
   completion_confirmed: ['Completion monies sent to verified details and receipt confirmed', 'Keys released; vacant possession', 'Redemption sent where due', 'The registration clock: SDLT 14 days, AP1 within the priority period'],
   mortgage_deed_executed: ['Every borrower signed; witnessed', 'Names exactly as on the offer', 'Undated until completion'],
+  lender_instructions_received: ['Every borrower named exactly as on the offer and the register', 'Property and title number match the official copies', 'How the lender takes the certificate of title, and the notice it needs for the advance'],
+  order_completion_search: ['Full names of every borrower, with any former names', 'Title number, and the date on the official copy (the search from date, not the edition date)', "The lender as applicant on the priority search where there is a mortgage"],
+  bankruptcy_search_clear: ['Every borrower searched in every name they have used', 'No entries, or any entry certified as not the client', 'Still in date on completion'],
+  priority_search_made: ['No new entries since the official copies', 'Priority lasts past completion, with time to register', 'The title number and applicant searched are right'],
+  record_trust_deed: ['Contributions and the mortgage make up the price', 'Shares add up to 100% and are as both clients instructed', 'Each client advised separately where their interests conflict', 'Lender told where its handbook part requires it'],
   certificate_of_title_sent: ['Completion date matches the contract', 'Every offer condition satisfied or disclosed', 'Advance requested for the working day before completion where the lender needs it'],
   transfer_deed_executed: ['Every party signed; witnessed', 'Consideration and title number match the contract', 'Declaration of trust where tenants in common'],
   deed_of_trust_executed: ['Shares as instructed by both clients', 'Both signed; witnessed', 'Consistent with the TR1 declaration'],
@@ -184,7 +189,7 @@ const COMMAND_CHECKS: Record<string, string[]> = {
 const GATE_FOR: Record<string, GateId> = {
   id_check: 'exchange', search: 'exchange', enquiry: 'exchange', mortgage: 'exchange', title: 'exchange', report_on_title: 'exchange', proof_of_funds: 'exchange', management_pack: 'exchange',
   contract_approved: 'exchange', signed_contract_held: 'exchange', deposit_received: 'exchange', property_forms_received: 'exchange', contract_pack_sent: 'exchange', enquiry_replies_sent: 'exchange', redemption_statement_received: 'exchange',
-  contracts_exchanged: 'completion', completion_statement_generated: 'completion', funds_received: 'completion', mortgage_deed_executed: 'completion', certificate_of_title_sent: 'completion', transfer_deed_executed: 'completion', deed_of_trust_executed: 'completion', lender_consent_received: 'completion', bank_details: 'completion',
+  contracts_exchanged: 'completion', completion_statement_generated: 'completion', funds_received: 'completion', mortgage_deed_executed: 'completion', certificate_of_title_sent: 'completion', lender_instructions_received: 'completion', order_completion_search: 'completion', bankruptcy_search_clear: 'completion', priority_search_made: 'completion', record_trust_deed: 'completion', transfer_deed_executed: 'completion', deed_of_trust_executed: 'completion', lender_consent_received: 'completion', bank_details: 'completion',
   completion_confirmed: 'registration', sdlt_submitted: 'registration', ap1_submitted: 'registration', ap1_confirmed: 'registration', mortgage_redeemed: 'registration', discharge_confirmed: 'registration', requisition: 'registration',
 };
 

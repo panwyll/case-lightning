@@ -45,3 +45,5 @@ An issue title is a noun phrase, never a sentence: "Gift withdrawn: Susan Bennet
 - **A step says what is to be recorded**, never that it was done: Record Notice Of Claim Served, not Served Notice Of Claim.
 
 Title Case, one to four words, verb first for a button. No first person ("I have read it"), no explanation under a heading. A field is filled from the case or the document wherever either holds the answer.
+- **An error names what is missing** ("Still Needed: Price, Witness"), never "complete what is marked".
+- **A tick says one thing** ("Signed Original Received"), never "this, or that"; where the case already shows it does not apply, it is not asked.

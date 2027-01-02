@@ -75,6 +75,8 @@ export const ENDPOINTS = {
   token: '/oauth/token',
   orderSearch: '/v1/orders/searches',
   orderOfficialCopies: '/v1/orders/land-registry/official-copies',
+  orderPrioritySearch: '/v1/orders/land-registry/priority-search',
+  orderBankruptcySearch: '/v1/orders/land-charges/bankruptcy-search',
   orderIdCheck: '/v1/orders/aml-id-checks',
   order: (ref: string) => `/v1/orders/${encodeURIComponent(ref)}`,
   document: (ref: string) => `/v1/orders/${encodeURIComponent(ref)}/document`,
@@ -197,6 +199,12 @@ export class InfoTrackClient {
     return { reference: r.orderId, status: r.status };
   }
 
+  /** Official search of whole with priority (OS1), or a land charges bankruptcy search (K16). */
+  async orderCompletionSearch(input: { matterRef: string; path: 'orderPrioritySearch' | 'orderBankruptcySearch'; body: Record<string, unknown> }): Promise<OrderResult> {
+    const r = await this.request<{ orderId: string; status: string }>('POST', ENDPOINTS[input.path], { clientReference: input.matterRef, ...input.body, callbackUrl: this.cfg.callbackUrl });
+    return { reference: r.orderId, status: r.status };
+  }
+
   async orderIdCheck(input: { matterRef: string; party: { name: string; email?: string | null; phone?: string | null }; orderedBy?: { name: string | null; email: string | null } | null }): Promise<OrderResult> {
     const r = await this.request<{ orderId: string; status: string; link?: string; url?: string; clientUrl?: string; inviteUrl?: string }>('POST', ENDPOINTS.orderIdCheck, {
       clientReference: input.matterRef,
@@ -264,7 +272,7 @@ export interface IntegrationOrder {
   tenantId: string;
   matterId: string;
   provider: string;
-  kind: 'search' | 'official_copies' | 'id_check' | 'ap1';
+  kind: 'search' | 'official_copies' | 'os1' | 'k16' | 'id_check' | 'ap1';
   subject: string | null;
   providerRef: string;
   status: 'ORDERED' | 'RETURNED' | 'FAILED' | 'CANCELLED';
@@ -456,7 +464,7 @@ const PRACTICE = 'PRACTICE:';
 
 export interface ResultFiler {
   /** Store the downloaded bytes as a document on the matter; returns the document id. */
-  file(input: { tenantId: string; matterId: string; fileName: string; mimeType: string; bytes: Buffer; docType: string; providerRef: string }): Promise<string>;
+  file(input: { tenantId: string; matterId: string; fileName: string; mimeType: string; bytes: Buffer; docType: string; providerRef: string; /** Who it came from; InfoTrack when not said. */ source?: string }): Promise<string>;
 }
 
 export interface ResultRouter {
@@ -467,14 +475,14 @@ export interface ResultRouter {
   idCheckResultReceived(tenantId: string, matterId: string, documentId: string): Promise<unknown>;
 }
 
-export type WebhookOutcome = { status: 'PROCESSED'; kind: IntegrationOrder['kind']; documentId: string } | { status: 'IGNORED'; reason: string } | { status: 'FAILED'; reason: string };
+export type WebhookOutcome = { status: 'PROCESSED'; kind: IntegrationOrder['kind']; documentId: string | null } | { status: 'IGNORED'; reason: string } | { status: 'FAILED'; reason: string };
 
 /**
  * The webhook handler proper (route-agnostic so it is unit-testable). Trust model: the
  * body is signed, but the only thing taken from it is the order reference and the
  * document URL — matter, tenant and sub-flow all come from OUR order record.
  */
-export async function handleInfoTrackResult(deps: { client: InfoTrackClient; orders: IntegrationOrderStore; filer: ResultFiler; router: ResultRouter; log?: (m: string, d?: unknown) => void; /** Delivered to a firm's own URL: only that firm's orders are answered. */ tenantId?: string }, event: WebhookEvent): Promise<WebhookOutcome> {
+export async function handleInfoTrackResult(deps: { client: InfoTrackClient; orders: IntegrationOrderStore; filer: ResultFiler; router: ResultRouter; registryResult?: (providerRef: string) => Promise<unknown>; log?: (m: string, d?: unknown) => void; /** Delivered to a firm's own URL: only that firm's orders are answered. */ tenantId?: string }, event: WebhookEvent): Promise<WebhookOutcome> {
   const order = await deps.orders.find('infotrack', event.reference);
   if (!order) return { status: 'IGNORED', reason: `unknown order reference ${event.reference}` };
   if (deps.tenantId && order.tenantId !== deps.tenantId) return { status: 'IGNORED', reason: `order ${event.reference} is not this firm's` };
@@ -484,6 +492,12 @@ export async function handleInfoTrackResult(deps: { client: InfoTrackClient; ord
     return { status: 'FAILED', reason: 'provider reported the order failed: re-order or record manually' };
   }
   if (event.event !== 'order.completed' && event.status !== 'COMPLETED') return { status: 'IGNORED', reason: `not a completion event (${event.event}${event.status ? `/${event.status}` : ''})` };
+
+  // Land Registry orders placed from a case come back the one way, whoever took them (hmlr-orders.ts).
+  if (deps.registryResult && (order.kind === 'os1' || order.kind === 'k16' || order.kind === 'official_copies')) {
+    await deps.registryResult(event.reference);
+    return { status: 'PROCESSED', kind: order.kind, documentId: null };
+  }
 
   // De-duplication: with the firm's InfoTrack account linked to their CRM, InfoTrack files the
   // result into the CRM too, and our CRM mirror hands it to the engine. Whichever copy lands

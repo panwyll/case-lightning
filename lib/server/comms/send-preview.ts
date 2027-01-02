@@ -115,6 +115,7 @@ export async function sendPreview(tenantId: string, matterId: string, target: Se
     }
     const missing = pack.files.filter((f) => !f.id).map((f) => signedLabel(f.deed, s.deedJob).toLowerCase());
     if (missing.length) problem = `The ${missing.join(' and ')} ${missing.length === 1 ? 'is' : 'are'} not on the case yet, so the pack cannot go.`;
+    else if (pack.noAddress) problem = "The firm's postal address is not set (Team page, Firm Details), so the client would not know where to send the signed originals.";
   } else if (detail.kind === 'tax_questions') {
     const cgt = detail.side === 'cgt';
     const m = await comms.previewStatusUpdate({ tenantId, matterId, template: cgt ? 'tax_questions_request_cgt' : 'tax_questions_request', context: { transaction: cgt ? 'sale' : 'purchase' } });

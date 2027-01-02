@@ -5,6 +5,7 @@
  * `state.lenderRequirements` (lease term, search age, gifts) run without anyone typing them again.
  */
 import { query, queryOne } from '../db';
+import type { LenderDealing } from './lender-route';
 
 export interface LenderProfile {
   id: string;
@@ -19,6 +20,8 @@ export interface LenderProfile {
   acceptsLoanDeposit?: boolean | null;
   acceptsDonorAbroad?: boolean | null;
   note: string | null;
+  /** How it is dealt with (migration 160): channel, portal, panel number, notice. */
+  dealing?: LenderDealing | null;
   updatedAt: string;
 }
 export interface LenderDirectory {
@@ -34,8 +37,9 @@ export async function listLenders(tenantId: string): Promise<LenderProfile[]> {
   const rows = await query<Row>(`select id, lender_name, min_unexpired_years, max_search_age_months, accepts_non_family_gift, requires_ews1, accepts_digital_deed, note, updated_at::text from lender_profile where tenant_id = $1 order by lower(lender_name)`, [tenantId]).catch(() => query<Row>(`select id, lender_name, min_unexpired_years, max_search_age_months, accepts_non_family_gift, requires_ews1, null::boolean as accepts_digital_deed, note, updated_at::text from lender_profile where tenant_id = $1 order by lower(lender_name)`, [tenantId]));
   // The deposit rules ride columns added by migration 123; before it, the rest still loads.
   const extra = await query<{ id: string; accepts_loan_deposit: boolean | null; accepts_donor_abroad: boolean | null }>(`select id, accepts_loan_deposit, accepts_donor_abroad from lender_profile where tenant_id = $1`, [tenantId]).catch(() => []);
+  const dealing = new Map((await query<{ id: string; dealing: LenderDealing | null }>(`select id, dealing from lender_profile where tenant_id = $1`, [tenantId]).catch(() => [])).map((x) => [x.id, x.dealing]));
   const by = new Map(extra.map((x) => [x.id, x]));
-  return rows.map(row).map((l) => ({ ...l, acceptsLoanDeposit: by.get(l.id)?.accepts_loan_deposit ?? null, acceptsDonorAbroad: by.get(l.id)?.accepts_donor_abroad ?? null }));
+  return rows.map(row).map((l) => ({ ...l, acceptsLoanDeposit: by.get(l.id)?.accepts_loan_deposit ?? null, acceptsDonorAbroad: by.get(l.id)?.accepts_donor_abroad ?? null, dealing: dealing.get(l.id) ?? null }));
 }
 
 export async function upsertLender(tenantId: string, userId: string, p: Omit<LenderProfile, 'id' | 'updatedAt'>): Promise<LenderProfile> {
@@ -49,7 +53,8 @@ export async function upsertLender(tenantId: string, userId: string, p: Omit<Len
   // The e-signed deed flag rides a column added by migration 102; before it, the rest still saves.
   if (p.acceptsDigitalDeed !== undefined) await query(`update lender_profile set accepts_digital_deed = $3 where tenant_id = $1 and id = $2`, [tenantId, r!.id, p.acceptsDigitalDeed]).catch(() => {});
   if (p.acceptsLoanDeposit !== undefined || p.acceptsDonorAbroad !== undefined) await query(`update lender_profile set accepts_loan_deposit = $3, accepts_donor_abroad = $4 where tenant_id = $1 and id = $2`, [tenantId, r!.id, p.acceptsLoanDeposit ?? null, p.acceptsDonorAbroad ?? null]).catch(() => {});
-  return { ...row(r!), acceptsDigitalDeed: p.acceptsDigitalDeed ?? null, acceptsLoanDeposit: p.acceptsLoanDeposit ?? null, acceptsDonorAbroad: p.acceptsDonorAbroad ?? null };
+  if (p.dealing !== undefined) await query(`update lender_profile set dealing = $3::jsonb where tenant_id = $1 and id = $2`, [tenantId, r!.id, p.dealing ? JSON.stringify(p.dealing) : null]);
+  return { ...row(r!), dealing: p.dealing ?? null, acceptsDigitalDeed: p.acceptsDigitalDeed ?? null, acceptsLoanDeposit: p.acceptsLoanDeposit ?? null, acceptsDonorAbroad: p.acceptsDonorAbroad ?? null };
 }
 
 export async function deleteLender(tenantId: string, id: string): Promise<void> {

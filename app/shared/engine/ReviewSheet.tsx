@@ -131,7 +131,7 @@ export function ReviewSheetView({ sheet, moves, tried, disabled, shown, onChange
                       </div>
                       {p.moves.filter((x) => m.on.includes(x.id)).map((x) => (
                         <label key={x.id} className="rs-words" style={{ display: 'block' }}>
-                          <span>{x.id === 'accept' ? 'Reason' : x.label}</span>
+                          <span>{x.id !== 'accept' ? x.label : x.label === 'Accept' ? 'Reason' : 'Details'}</span>
                           <textarea className={`rs-text${blank(m, x.id) ? ' blank' : ''}`} rows={x.id === 'accept' ? 1 : 2} disabled={disabled} value={m.texts[x.id] ?? ''} aria-label={`${x.label}: ${p.title}`} onChange={(e) => onChange({ ...moves, [p.key]: { ...m, texts: { ...m.texts, [x.id]: e.target.value } } })} />
                         </label>
                       ))}

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { hold, tidy, type Mark } from '@/app/shared/engine/steady';
+import { admit, hold, tidy, type Mark } from '@/app/shared/engine/steady';
 
 type T = { id: string; like: string; what?: string };
 const k = (t: T) => t.id, l = (t: T) => t.like;
@@ -32,4 +32,16 @@ test('one that has gone for another reason says so where it was', () => {
 test('a refused action gives the row back', () => {
   const sending = hold(tidy([a], k, marks(), 1).rows, [a], k, l, marks({ a: ['Sending…', true] }));
   assert.deepEqual(say(hold(sending.rows, [a], k, l, marks())), ['a']);
+});
+test('letting new ones in takes nothing away and moves nothing: a finished task stays as its one line', () => {
+  const first = tidy([a, b, c], k, marks(), 1000), d = { id: 'd', like: '1:Chaser' };
+  const done = marks({ b: ['Sent', false] });
+  const held = hold(first.rows, [a, d, c], k, l, done, 2000);
+  assert.deepEqual(say(admit(held.rows, [a, d, c], k, done)), ['a', 'd', 'b(Sent)', 'c']);
+  assert.equal(admit(held.rows, [a, d, c], k, done).held, 0);
+});
+test('a finished task is not replaced by a different one, and one still asked for long after comes back in its place', () => {
+  const first = tidy([a, b], k, marks(), 1000), other = { id: 'x', like: '1:Sign-Off' };
+  assert.deepEqual(say(hold(first.rows, [a, other], k, () => null, marks())), ['a', 'b(Cleared)']);
+  assert.deepEqual(say(hold(first.rows, [a, b], k, l, marks({ b: ['Done', false] }), 1000 + 200_000)), ['a', 'b']);
 });

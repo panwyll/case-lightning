@@ -33,8 +33,9 @@ import { chargeableConsideration, knownWales } from './sdlt-facts';
 import { clientMessagesStopped } from './people';
 import { computeSdlt } from './sdlt';
 import { workingDaysBetween } from './working-days';
-import { checkDraft, draftCheckLine, pointsNotInReport, renderChecked, type DraftCheck } from './draft-check';
-import { buildCompletionStatement } from './completion-statement';
+import { checkDraft, draftCheckLine, pointsNotInReport, renderChecked, type DraftCheck, type RegisterFact } from './draft-check';
+import { buildCompletionStatement, type CompletionStatement, type StatementFigures } from './completion-statement';
+import { trustDeedProblem, trustDeedText, type TrustDeedFacts, type TrustDeedTerms } from './trust-deed';
 import { createHash } from 'node:crypto';
 import { clientCopy, gapsReason } from './client-copy';
 import { providerName } from './provider-name';
@@ -76,6 +77,7 @@ export const ACKNOWLEDGE: Partial<Record<EventType, { recipient: 'seller_solicit
   property_forms_received: { recipient: 'client', what: 'your completed property forms' },
   proof_of_funds_submitted: { recipient: 'client', what: 'your proof-of-funds form' },
 };
+import { notForOthers } from './own-papers';
 /** One acknowledgement per party per delivery, not one per attachment. */
 const ACK_WINDOW_MS = 4 * 60 * 60 * 1000;
 import type { EventStore } from './store';
@@ -92,7 +94,10 @@ import { newLending, isUserActor, isResolved, openIssues, openPofQueries, openWa
 import { explainSendError } from '../comms/errors';
 import { clientOverview } from './client-overview';
 import { claimText, prettyDate, AVAILABILITY_PARTY_LABEL, isAcknowledgement, documentRequests, attachmentPreference, WAIT_LABEL, DeterministicNoteReader, type NoteActionDraft } from './notes';
+import { randomUUID } from 'node:crypto';
 import { claimsEnclosure } from '@/lib/enclosure';
+import { aboutRedemption, submissionTitle, type LenderRoute } from './lender-route';
+import { draftLetter, finishLetter, letterCommand, type LetterDraft, type LetterPeople, type LetterStep } from './letters';
 import { issueSentence, replyFacts, templateIssueMessage, templateMessage, templateReply } from './reply';
 import { analyseSourceOfFunds } from './source-of-funds';
 import { counterpartyNotice, dueCounterpartyNotices, renderCounterpartyFacts, templateCounterpartyUpdate } from './counterparty-status';
@@ -333,6 +338,8 @@ export class EngineService {
     const state = await this.getState(tenantId, matterId);
     // Being placed from its history: nothing is sent or proposed (the caller does nothing) until a person confirms where it is.
     if (state.placement?.status === 'placing') return true;
+    // A lender not written to by email: nothing would be sent, so there is nothing to approve. It goes straight to the task to submit it.
+    if (action === 'chase' && detail.recipientRole === 'lender' && !detail.byEmail && (await this.lenderRouteFor(tenantId, matterId, detail, state))) return false;
     // Manual handling: whatever would have gone out on its own is proposed instead, for the person who has the case.
     const manual = state.manualHandling.required;
     // No loops: someone whose email is still waiting on a person is sent nothing unasked (loop-guard.ts).
@@ -391,11 +398,65 @@ export class EngineService {
     return true;
   }
 
+  /**
+   * A lender that is not written to by email (its portal, LMS, Lender Exchange), or with no address on the case: what would
+   * have been emailed becomes a task with the words ready to enter there. True when it did.
+   */
+  private async lenderByHand(tenantId: string, matterId: string, detail: Record<string, unknown>): Promise<boolean> {
+    const route = await this.lenderRouteFor(tenantId, matterId, detail, await this.getState(tenantId, matterId));
+    if (!route) return false;
+    const ed = (detail as { edited?: MessageOverride }).edited ?? null, written = detail.kind === 'party_message';
+    const msg = written ? null : await this.ports.messagePreview?.(tenantId, matterId, 'chase', detail).catch(() => null);
+    const words = msg && msg.kind !== 'action' ? msg : null;
+    const body = ed?.body?.trim() || (written ? String(detail.body ?? '') : words?.body ?? '');
+    const title = submissionTitle(detail), subject = ed?.subject?.trim() || (written ? String(detail.subject ?? '') : words?.subject ?? '');
+    const d = route.dealing;
+    await this.run(tenantId, matterId, { type: 'lender_submission', actor: SYSTEM, id: randomUUID(), title, via: route.via, lender: route.lender, portalUrl: d.portalUrl ?? null, panelNumber: d.panelNumber ?? null, phone: d.phone ?? null, subject: subject || title, body: body || title });
+    // A chase put to the person: counted, so its timer runs on from today.
+    if (!detail.kind && typeof detail.waitKey === 'string') await this.run(tenantId, matterId, { type: 'record_chase', chase: { waitKey: detail.waitKey as never, subject: String(detail.subject ?? ''), recipientRole: 'lender' as never, template: String(detail.template ?? ''), channel: 'portal' as never, messageId: null } });
+    return true;
+  }
+
+  /** How this lender takes what it is to be told, when that is not email; null when it is. */
+  private async lenderRouteFor(tenantId: string, matterId: string, detail: Record<string, unknown>, s: MatterState): Promise<LenderRoute | null> {
+    const redeeming = aboutRedemption(detail.template) || (!s.hasLender && s.hasExistingMortgage);
+    const route = await this.ports.lenderRoute?.(tenantId, matterId, redeeming ? 'redemption' : 'report', s);
+    return route && route.via !== 'email' ? route : null;
+  }
+
+  /** A step's letter as it would go now (letters.ts). */
+  async letterFor(tenantId: string, matterId: string, step: LetterStep): Promise<{ draft: LetterDraft; people: LetterPeople; state: MatterState }> {
+    const state = await this.getState(tenantId, matterId);
+    const c = this.ports.letterPeople ? null : await this.caseRecord(tenantId, matterId).catch(() => null);
+    const people = this.ports.letterPeople ? await this.ports.letterPeople(tenantId, matterId, state) : { property: c?.propertyAddress ?? 'the property', buyers: c?.buyerNames ?? [], sellers: c?.sellerNames ?? [], lender: state.mortgage.facts?.lender ?? null, otherSolicitor: null, managingAgent: null };
+    const docs = this.ports.packDocuments ? await this.ports.packDocuments(tenantId, matterId) : [];
+    return { draft: draftLetter(step, state, people, docs), people, state };
+  }
+
+  /** Sends a step's letter as the person finished it, with its documents, and records the step. Nothing is recorded unless it goes. */
+  async sendLetter(tenantId: string, matterId: string, actor: string, x: { step: LetterStep; subject: string; body: string; attach: string[]; answers?: Record<string, string> }): Promise<RunResult> {
+    const { draft, people, state } = await this.letterFor(tenantId, matterId, x.step);
+    const body = finishLetter(draft, x.body, x.answers ?? {});
+    const gone = draft.needs.find((n) => n.required && !x.attach.length);
+    if (gone) throw Object.assign(new Error(`Attach the ${gone.label.replace(/\b[A-Z][a-z]+/g, (w) => w.toLowerCase())} first.`), { status: 409 });
+    if (!x.attach.length && claimsEnclosure(body)) throw Object.assign(new Error('The letter says something is enclosed. Attach it, or change the words.'), { status: 400 });
+    for (const id of x.attach) {
+      const doc = await this.requireDoc(tenantId, matterId, id);
+      if (draft.to !== 'lender' && notForOthers(doc.docType)) throw Object.assign(new Error(`${doc.fileName ?? 'That file'} is a private paper on this case, so it cannot go to the other side.`), { status: 400 });
+    }
+    const command = letterCommand(x.step, state, actor, { body, attach: x.attach, answered: Object.entries(x.answers ?? {}).filter(([, v]) => v.trim()).map(([k]) => k), toName: draft.to === 'managing_agent' ? people.managingAgent : people.otherSolicitor });
+    // The same refusals as recording it, before anything goes.
+    decide(state, command, { now: this.ports.now(), levels: await this.levels(tenantId) });
+    await this.perform(tenantId, matterId, 'chase', { kind: 'party_message', recipientRole: draft.to, subject: x.subject.trim(), body, triggeredByEventId: `letter:${x.step}:${this.ports.now().toISOString()}`, byEmail: true, ...(x.attach.length ? { sendHow: { attach: x.attach, outlook: false } } : {}) });
+    return this.run(tenantId, matterId, command);
+  }
+
   /** Do what a person approved. The same code the assist/auto path runs; only the gate differs. */
   private async perform(tenantId: string, matterId: string, action: EngineAction, detail: Record<string, unknown>): Promise<void> {
     // Attach and Open In Outlook, chosen on the task: the email is made that way (comms/send-how.ts); the engine records
     // the send as it always does.
     const how = sendHowOf(detail);
+    if (action === 'chase' && detail.recipientRole === 'lender' && !detail.byEmail && (await this.lenderByHand(tenantId, matterId, detail))) return;
     if (how && !sendHow()) return withSendHow({ tenantId, ...how }, () => this.perform(tenantId, matterId, action, detail));
     if (action === 'acknowledgement') {
       const d = detail as { forEventId: string; forEventType: EventType; recipientRole: string; what: string };
@@ -680,6 +741,28 @@ export class EngineService {
     return draftTransferText(s ?? (await this.getState(tenantId, matterId)), { propertyAddress: c?.propertyAddress ?? null, buyerNames: c?.buyerNames, sellerNames: c?.sellerNames, purchasePricePennies: c?.purchasePricePennies, firmName: (this.ports.firmName ? await this.ports.firmName(tenantId).catch(() => null) : null) ?? "the buyer's conveyancer" });
   }
 
+  /** What the declaration of trust is drawn up from, beyond the agreement itself. */
+  async trustDeedFacts(tenantId: string, matterId: string, s?: MatterState): Promise<TrustDeedFacts> {
+    const c = await this.caseRecord(tenantId, matterId).catch(() => null);
+    return { property: c?.propertyAddress ?? null, titleNumber: (s ?? (await this.getState(tenantId, matterId))).title.facts?.titleNumber ?? null, firmName: (this.ports.firmName ? await this.ports.firmName(tenantId).catch(() => null) : null) ?? 'the solicitors for the Owners' };
+  }
+
+  /** The declaration of trust: the agreement and its shares recorded, the deed filed, and then it goes to sign. */
+  async draftTrustDeed(tenantId: string, matterId: string, actor: string, t: TrustDeedTerms & { reportToLender?: boolean | null }): Promise<RunResult> {
+    const s = await this.getState(tenantId, matterId);
+    const facts = await this.trustDeedFacts(tenantId, matterId, s);
+    const why = trustDeedProblem(s, t, facts);
+    if (why) throw Object.assign(new Error(why), { status: 409 });
+    if (s.deeds.deedOfTrustAt) throw Object.assign(new Error('The declaration of trust is already signed.'), { status: 409 });
+    const record: Command = { type: 'record_contributions', actor, model: t.model, contributions: t.contributions, ratioPercent: t.ratioPercent, mortgageTreatment: t.mortgageTreatment };
+    // The same refusals as recording it, before anything is filed.
+    decide(s, record, { now: this.ports.now(), levels: await this.levels(tenantId) });
+    const lines = trustDeedText(s, t, facts);
+    const doc = this.ports.trustDeed ? await this.ports.trustDeed(tenantId, matterId, actor, lines) : await this.ports.documents.createGenerated({ tenantId, matterId, docType: 'DEED_OF_TRUST', fileName: 'Declaration of trust.docx', content: lines.join('\n') });
+    await this.run(tenantId, matterId, record);
+    return this.run(tenantId, matterId, { type: 'record_trust_deed', actor, documentId: doc.id, reportToLender: t.reportToLender ?? null });
+  }
+
   /** The deposit asked for again, after it was sent back. The wait opens when the message goes. */
   async requestDeposit(tenantId: string, matterId: string, actor: string): Promise<RunResult> {
     const s = await this.getState(tenantId, matterId);
@@ -913,8 +996,8 @@ export class EngineService {
     // The firm's lender directory: this lender's Part 2 answers go on the matter before the offer is judged, so the rules read them.
     if (this.ports.lenderDirectory && facts.lender && facts.lender !== 'unknown') {
       const profile = await this.ports.lenderDirectory.find(tenantId, facts.lender).catch((err) => { this.ports.log('lender directory lookup failed', err); return null; });
-      if (profile && (profile.minUnexpiredYears != null || profile.maxSearchAgeMonths != null || profile.acceptsNonFamilyGift != null || profile.acceptsLoanDeposit != null || profile.acceptsDonorAbroad != null || profile.requiresEws1 != null || profile.note)) {
-        await this.run(tenantId, matterId, { type: 'record_lender_requirements', actor: SYSTEM, minUnexpiredYears: profile.minUnexpiredYears, maxSearchAgeMonths: profile.maxSearchAgeMonths, acceptsNonFamilyGift: profile.acceptsNonFamilyGift, acceptsLoanDeposit: profile.acceptsLoanDeposit ?? null, acceptsDonorAbroad: profile.acceptsDonorAbroad ?? null, requiresEws1: profile.requiresEws1, note: profile.note ? `${facts.lender} (directory): ${profile.note}` : `${facts.lender} (directory)` }).catch((err) => this.ports.log('lender requirements from the directory not recorded', err));
+      if (profile && (profile.minUnexpiredYears != null || profile.maxSearchAgeMonths != null || profile.acceptsNonFamilyGift != null || profile.acceptsLoanDeposit != null || profile.acceptsDonorAbroad != null || profile.requiresEws1 != null || profile.note || profile.dealing)) {
+        await this.run(tenantId, matterId, { type: 'record_lender_requirements', actor: SYSTEM, minUnexpiredYears: profile.minUnexpiredYears, maxSearchAgeMonths: profile.maxSearchAgeMonths, acceptsNonFamilyGift: profile.acceptsNonFamilyGift, acceptsLoanDeposit: profile.acceptsLoanDeposit ?? null, acceptsDonorAbroad: profile.acceptsDonorAbroad ?? null, requiresEws1: profile.requiresEws1, note: profile.note ? `${facts.lender} (directory): ${profile.note}` : `${facts.lender} (directory)`, dealing: profile.dealing ?? null }).catch((err) => this.ports.log('lender requirements from the directory not recorded', err));
       }
     }
     const state = await this.getState(tenantId, matterId);
@@ -1043,7 +1126,7 @@ export class EngineService {
       const action: EngineAction = toClient ? 'client_update' : 'chase';
       const who = first.to === 'seller_solicitor' ? `the ${side === 'seller' ? 'buyer' : 'seller'}'s solicitor` : first.to === 'estate_agent' ? 'the estate agent' : first.to === 'managing_agent' ? 'the managing agent' : `the ${first.to}`;
       // A person pressed Send or Request themselves: it goes, with the usual time to undo it. Never a second task asking whether to.
-      const pressed = isUserActor(e.actor) && (/_requested$/.test(e.type) || e.type === 'undertaking_discharged');
+      const pressed = isUserActor(e.actor) && (/_requested$/.test(e.type) || e.type === 'undertaking_discharged' || (e.type === 'completion_statement_generated' && !!(e.payload as { lines?: unknown[] }).lines?.length));
       if (pressed || !(await this.proposeUnless(tenantId, matterId, subflows, action, first.template, `first:${first.template}:${e.id}`, detail, `${toClient ? 'CLIENT UPDATE' : 'REQUEST'}\n\nTo: ${who}\nTemplate: ${first.template}`))) {
         try { await this.perform(tenantId, matterId, action, detail); } catch (err) {
           if (first.optional && /no email address/i.test((err as Error).message)) this.ports.log(`${first.template}: nobody to tell`, err);
@@ -1670,6 +1753,31 @@ export class EngineService {
     return { state, events: [], warning, documentId: doc.id };
   }
 
+  /** The completion statement as it stands, line by line, for the person to finish. */
+  async completionStatement(tenantId: string, matterId: string, final: StatementFigures | null = null): Promise<{ built: CompletionStatement; state: MatterState; register: RegisterFact[]; allowed: string[]; side: 'buyer' | 'seller' | 'owner' }> {
+    const state = await this.getState(tenantId, matterId);
+    const register = this.ports.documents.loadRegister ? await this.ports.documents.loadRegister(tenantId, matterId).catch(() => null) : null;
+    const record = await this.caseRecord(tenantId, matterId).catch(() => null);
+    const side = profileOf(state.transactionType).side;
+    const built = buildCompletionStatement({ state, side, register: register?.facts ?? [], record: record ?? { propertyAddress: null, purchasePricePennies: state.purchasePricePennies, buyerNames: [], sellerNames: [] }, final });
+    return { built, state, register: register?.facts ?? [], allowed: [...(register?.allowed ?? []), ...built.allowed, state.exchange.completionDate ?? '', ...(record?.buyerNames ?? []), ...(record?.sellerNames ?? [])], side };
+  }
+
+  /** Finished by a person: filed, recorded with its balance and every line, and sent to the client. */
+  async sendCompletionStatement(tenantId: string, matterId: string, actor: string, final: StatementFigures): Promise<RunResult> {
+    const { built, register, allowed } = await this.completionStatement(tenantId, matterId, final);
+    const blank = built.lines.filter((l) => l.pennies == null).map((l) => l.label.replace(/^Less /, '').replace(/^./, (x) => x.toUpperCase()));
+    if (blank.length) throw Object.assign(new Error(`Enter a figure for: ${blank.join(', ')}. Enter 0 where there is none.`), { status: 400 });
+    if (built.balancePennies == null) throw Object.assign(new Error('The balance cannot be worked out without the price.'), { status: 400 });
+    const lines = built.lines.map((l) => ({ key: l.key ?? l.label, label: l.label, pennies: l.pennies, sign: l.sign }));
+    const command = (documentId: string): Command => ({ type: 'completion_statement_generated', actor, documentId, balancePennies: built.balancePennies, lines });
+    decide(await this.getState(tenantId, matterId), command('check'), { now: this.ports.now(), levels: await this.levels(tenantId) });
+    const check = checkDraft(built.text, register, { allowed });
+    const doc = await this.ports.documents.createGenerated({ tenantId, matterId, docType: 'COMPLETION_STATEMENT', fileName: readableName('Completion statement', this.ports.now()), content: renderChecked(built.text, check) });
+    if (this.ports.documents.writeDraftCheck) await this.ports.documents.writeDraftCheck(tenantId, doc.id, check).catch(() => {});
+    return this.run(tenantId, matterId, command(doc.id));
+  }
+
   /** The case record as the drafters see it: what the matter row says about the parties, the property and the price. */
   /**
    * One client's sale and purchase, linked both ways at once: each holds exchange until the
@@ -1859,6 +1967,13 @@ export class EngineService {
       }
     }
     if (timed) state = await this.getState(tenantId, matterId);
+    // A signing pack proposed before its deed was on the case is taken back: adding the deed is the task, and then it is proposed again.
+    for (const pr of Object.values(state.proposals).filter((x) => x.status === 'pending' && (x.detail as { kind?: string }).kind === 'signing_pack')) {
+      const docs = ((pr.detail as { documents?: SignedDocument[] }).documents ?? []).filter((d) => !deedSigned(state, d));
+      if (docs.every((d) => deedsReadyToSign(state).includes(d))) continue;
+      await this.run(tenantId, matterId, { type: 'withdraw_proposal', proposalEventId: pr.eventId, reason: 'the document to sign is not on the case' }).catch((err) => this.ports.log('signing pack could not be withdrawn', err));
+      state = await this.getState(tenantId, matterId);
+    }
     // A deed ready to sign that has not gone (the case was already past the moment that sends it): it goes now.
     if (deedsReadyToSign(state).some((d) => !deedSigned(state, d) && !state.signing.documents.includes(d))) {
       await this.proposeSigningPack(tenantId, matterId, subflows).catch((err) => this.ports.log('signing pack catch-up failed', err));
@@ -2298,7 +2413,7 @@ export class EngineService {
           await this.ports.mailFolders.archiveCase(tenantId, matterId).catch((err) => this.ports.log('case mail folders could not be archived', err));
         }
         // The deeds are ready to sign once the contract is approved (on a remortgage, the offer is cleared; on a transfer of equity, the lender consents): the pack is proposed.
-        if (e.type === 'contract_approved' || e.type === 'draft_transfer_sent' || e.type === 'mortgage_offer_cleared' || e.type === 'mortgage_condition_reviewed' || e.type === 'lender_consent_received' || (e.type === 'issue_resolved' && !!(await this.getState(tenantId, matterId)).deedJob && deedsReadyToSign(await this.getState(tenantId, matterId)).includes('transfer')) || (e.type === 'client_decision_recorded' && (e.payload as { subject?: string }).subject === 'ownership_basis' && (await this.getState(tenantId, matterId)).signing.packSentAt)) {
+        if (e.type === 'contract_approved' || e.type === 'lender_instructions_received' || e.type === 'trust_deed_prepared' || e.type === 'draft_transfer_sent' || e.type === 'mortgage_offer_cleared' || e.type === 'mortgage_condition_reviewed' || e.type === 'lender_consent_received' || (e.type === 'issue_resolved' && !!(await this.getState(tenantId, matterId)).deedJob && deedsReadyToSign(await this.getState(tenantId, matterId)).includes('transfer')) || (e.type === 'client_decision_recorded' && (e.payload as { subject?: string }).subject === 'ownership_basis' && (await this.getState(tenantId, matterId)).signing.packSentAt)) {
           // (A tenants-in-common decision after the pack went adds the declaration of trust: it goes on its own.)
           await this.proposeSigningPack(tenantId, matterId, subflows);
         }
@@ -2689,6 +2804,8 @@ export class EngineService {
     const ex = explainSendError(err);
     const kind = typeof detail.kind === 'string' ? detail.kind : null;
     const ROLE: Record<string, string> = { seller_solicitor: "the seller's solicitor", buyer_solicitor: "the buyer's solicitor", lender: 'the lender', estate_agent: 'the estate agent', client: 'the client', search_provider: 'the search provider' };
+    // Redemption and discharge go to the lender being paid off: its address is the one to add, never the new lender's.
+    if (aboutRedemption(detail.template)) ROLE.lender = 'the lender being paid off';
     const role = typeof detail.recipientRole === 'string' ? ROLE[detail.recipientRole] ?? `the ${detail.recipientRole.replace(/_/g, ' ')}` : 'the client';
     // The title says what did not go; why, and what to do, are the issue's detail.
     const what = action === 'counterparty_update' ? `Update to ${String(detail.to) === 'estate_agent' ? 'the estate agent' : "the other side's solicitor"}` : kind === 'party_message' ? `Message to ${role}` : kind === 'signing_pack' ? 'Signing pack to the client' : kind === 'proof_of_funds_request' ? 'Proof-of-funds form to the client' : kind === 'id_check_request' ? 'ID check request to the client' : kind === 'request' ? `Request to ${role}` : action === 'chase' ? `Chase to ${role}` : action === 'acknowledgement' ? `Acknowledgement to ${role}` : action === 'search_order' ? 'Search order' : action === 'client_update' ? 'Update to the client' : action.replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase());
@@ -2698,7 +2815,7 @@ export class EngineService {
     try {
       await outside(async () => {
         const state = await this.getState(tenantId, matterId);
-        if (!state.enrolled || state.completion.confirmedAt || Object.values(state.issues).some((i) => i.status === 'open' && i.title === title)) return;
+        if (!state.enrolled || state.closedAt || Object.values(state.issues).some((i) => i.status === 'open' && i.title === title)) return;
         const msg = await this.ports.messagePreview?.(tenantId, matterId, action, detail).catch(() => null);
         const steps = [...ex.steps, 'If it still will not go, send it yourself from your own mailbox using the message below, then resolve this issue'];
         const lines = [ex.reason, '', 'What to do:', ...steps.map((s, i) => `${i + 1}. ${s}`)];
@@ -2863,7 +2980,7 @@ export class EngineService {
     try {
       await outside(async () => {
         const state = await this.getState(tenantId, matterId);
-        if (!state.enrolled || state.completion.confirmedAt || Object.values(state.issues).some((i) => i.status === 'open' && i.title === title)) return;
+        if (!state.enrolled || state.closedAt || Object.values(state.issues).some((i) => i.status === 'open' && i.title === title)) return;
         await this.run(tenantId, matterId, { type: 'raise_issue', actor: SYSTEM, kind: 'other', title, detail: `${reason.replace(/[.!]*$/, '.')} What it would have done (a proposal, an update, an order) has not happened: do it by hand, and report this.`, gate: 'none', severity: 'warning', event: 'automation_blocked' });
       });
     } catch (inner) {

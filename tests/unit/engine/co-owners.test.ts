@@ -9,6 +9,7 @@ import { decide, type Command } from '../../../lib/server/engine/machine';
 import { applyEvent } from '../../../lib/server/engine/projection';
 import { initialState, type EngineEvent, type MatterState } from '../../../lib/server/engine/types';
 import { dueSteps } from '../../../lib/server/engine/due';
+import { deedsReadyToSign } from '../../../lib/server/engine/types';
 import { sharesAtPurchase, sharesText, unequal } from '../../../lib/server/engine/co-owners';
 import { TENANT, MATTER, USER } from './helpers';
 
@@ -41,9 +42,12 @@ test('unequal money held as joint tenants is raised for advice before exchange, 
 
 test('tenants in common in unequal shares: the figures are a task before the declaration, and a stranger\'s name is refused', () => {
   const s = pair('tenants_in_common_unequal');
-  assert.ok(dueSteps(s, NOW).some((d) => d.key === 'contributions'));
+  assert.ok(dueSteps(s, NOW).some((d) => d.key === 'trust_deed'));
   assert.throws(() => fold(s, { type: 'record_contributions', model: 'CONTRIBUTION', contributions: [{ party: 'Asha Patel', pennies: 1 }, { party: 'Someone Else', pennies: 1 }] }), /one of the clients/);
   assert.throws(() => fold(s, { type: 'record_contributions', model: 'FIXED', contributions: [{ party: 'Asha Patel', pennies: 1 }, { party: 'Ben Carter', pennies: 1 }], ratioPercent: { 'Asha Patel': 70, 'Ben Carter': 20 } }), /add up to 100/);
   const done = fold(s, { type: 'record_contributions', model: 'FIXED', contributions: [{ party: 'Asha Patel', pennies: 1 }, { party: 'Ben Carter', pennies: 1 }], ratioPercent: { 'Asha Patel': 70, 'Ben Carter': 30 } });
-  assert.ok(!dueSteps(done, NOW).some((d) => d.key === 'contributions'));
+  assert.ok(dueSteps(done, NOW).some((d) => d.key === 'trust_deed'), 'still to be drawn up');
+  const filed = fold(done, { type: 'record_trust_deed', documentId: 'doc-1' });
+  assert.ok(!dueSteps(filed, NOW).some((d) => d.key === 'trust_deed'));
+  assert.ok(deedsReadyToSign(filed).includes('deed_of_trust'), 'and it goes to sign');
 });

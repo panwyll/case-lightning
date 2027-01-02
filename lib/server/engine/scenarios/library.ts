@@ -169,12 +169,21 @@ async function resolveFindings(c: ScenarioContext, title: RegExp, outcomes: Part
   for (const i of Object.values(after.issues).filter((x) => x.kind === 'lender_approval' && (x.status === 'open' || x.status === 'negotiating'))) await c.run({ type: 'resolve_issue', issueId: i.id, resolution: 'lender_confirmed', note: 'Lender content.' });
 }
 
+/** The lender's mortgage deed comes with its offer: filed then, and sent to sign once the offer is settled. */
+const lenderDeed = new WeakMap<ScenarioContext, string>();
+const fileLenderDeed = async (c: ScenarioContext): Promise<string> => {
+  const at = lenderDeed.get(c) ?? await c.doc({ docType: 'MORTGAGE_DEED', fileName: 'mortgage-deed.txt', facts: { content: 'mortgage deed', paper: paper({ lender: c.cast.lender, titleNumber: c.cast.titleNumber, buyers: [c.cast.buyer], accountNumber: '40-118265-7', noticeDays: 5 }) }, body: F.body('Mortgage deed', [`Lender: ${c.cast.lender}`, `Borrower: ${c.cast.buyer}`, `Title number: ${c.cast.titleNumber}`, 'Account number: 40-118265-7']) });
+  lenderDeed.set(c, at);
+  return at;
+};
 const mortgage = (): ScenarioStep[] => [
   step('offer', 'Mortgage offer received', async (c) => {
     const doc = await c.doc({ docType: 'MORTGAGE_OFFER', fileName: 'mortgage-offer.txt', facts: c.flagged ? F.offerSpecial(c.cast.lender) : F.offerClear(c.cast.lender), body: F.body('Mortgage offer', [`Lender: ${c.cast.lender}`, 'Advance: £250,000.00', 'Offer expires: 1 March 2027', ...(c.flagged ? ['Special condition 4: retention of £5,000 pending roof repairs'] : [])]) });
+    await fileLenderDeed(c);
     await c.svc.mortgageOfferReceived(c.tenantId, c.matterId, doc);
   }),
   step('offer_decision', 'The special condition is decided by a person', async (c) => { await c.resolve('mortgage', 'approve', 'Retention noted; roof quote obtained and reported to the lender.'); }, { flaggedOnly: true, decision: 'mortgage' }),
+  step('lender_instructions', "The lender's mortgage deed filed", async (c) => { await c.run({ type: 'lender_instructions_received', documentId: await fileLenderDeed(c), accountNumber: '40-118265-7', noticeDays: 5, certificateVia: 'lms' }); }),
 ];
 
 const sellerForms = (leasehold: boolean): ScenarioStep[] => [
@@ -370,7 +379,7 @@ const exchangeBuyer = (price: number, deposit: number, advance: number | null): 
   ...contractBuyer(),
   step('deposit', 'Deposit received on client account', async (c) => { await c.run({ type: 'deposit_received', amountPennies: depositOf(c, deposit) }); }),
   step('authority', 'The client authorises exchange', async (c) => { await c.run({ type: 'client_decision_recorded', subject: 'exchange_authority', decision: 'authorised', note: 'Authority given by email after the report on title.' }); }),
-  step('exchange', 'Contracts exchanged', async (c) => { await c.run({ type: 'contracts_exchanged', completionDate: completionOf(c), ...(c.cast.dates ? { exchangedAt: `${c.cast.dates.exchanged}T11:00:00.000Z` } : {}) }); }),
+  step('exchange', 'Contracts exchanged', async (c) => { await c.run({ type: 'contracts_exchanged', completionDate: completionOf(c), ...(c.cast.dates ? { exchangedAt: `${c.cast.dates.exchanged}T11:00:00.000Z` } : {}) }); await c.run({ type: 'signed_contract_sent' }); }),
   step('deposit_payment', "The deposit sent to the seller's solicitor", async (c) => {
     const theirs = await c.verifiedDetails('seller_solicitor', '11112222', `${c.cast.sellerFirm ?? 'Seller Solicitors LLP'} client account`);
     await c.run({ type: 'payment_authorised', payeeKind: 'seller_solicitor', bankDetailsId: theirs, amountPennies: depositOf(c, deposit), purpose: 'deposit' });
@@ -431,7 +440,7 @@ const exchangeBuyer = (price: number, deposit: number, advance: number | null): 
     const onDay = new Date(on).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
     // The new register, as HM Land Registry sends it back: our client the owner, their lender's charge, the old one gone.
     await c.doc({ docType: 'OFFICIAL_COPY', fileName: 'new-official-copy.txt', facts: {
-      titleNumber: s.title.facts?.titleNumber ?? c.cast.titleNumber, tenure: s.title.facts?.tenure ?? 'freehold', proprietors: [c.cast.buyer], proprietorSince: on, editionDate: on, pricePaidPennies: s.purchasePricePennies ?? c.cast.pricePennies ?? PRICE, covenants: s.title.facts?.covenants ?? [], confidence: 0.97,
+      titleNumber: s.title.facts?.titleNumber ?? c.cast.titleNumber, tenure: s.title.facts?.tenure ?? 'freehold', proprietors: [c.cast.buyer], proprietorSince: on, editionDate: on, copyDate: on, pricePaidPennies: s.purchasePricePennies ?? c.cast.pricePennies ?? PRICE, covenants: s.title.facts?.covenants ?? [], confidence: 0.97,
       restrictions: s.hasLender ? [{ code: 'B3', register: 'B', text: `RESTRICTION: No disposition of the registered estate by the proprietor of the registered estate is to be registered without a written consent signed by the proprietor for the time being of the Charge dated ${onDay} in favour of ${c.cast.lender} referred to in the Charges Register.` }] : [],
       charges: s.hasLender ? [{ code: 'C2', register: 'C', text: `REGISTERED CHARGE dated ${onDay}. PROPRIETOR: ${c.cast.lender}.` }] : [],
     }, body: F.body('Official copy of the register', [`Title ${c.cast.titleNumber}`, `Proprietor: ${c.cast.buyer}`, ...(s.hasLender ? [`Charge: ${c.cast.lender}`] : [])]) });
@@ -544,7 +553,7 @@ export const SCENARIOS: Scenario[] = [
       step('redemption_request', 'Redemption statement requested from the lender', async (c) => { const st = await c.svc.getState(c.tenantId, c.matterId); if (st.redemption.status === 'not_started') await c.run({ type: 'request_redemption_statement', lender: c.cast.sellerLender }); }),
       step('redemption', 'Redemption statement received', async (c) => { await c.run({ type: 'redemption_statement_received', redemptionPennies: 18_250_000, validUntil: F.completionDate(3), dailyInterestPennies: 2_100 }); }),
       ...contractSeller(),
-      step('exchange', 'Contracts exchanged', async (c) => { await c.run({ type: 'contracts_exchanged', completionDate: F.completionDate() }); }),
+      step('exchange', 'Contracts exchanged', async (c) => { await c.run({ type: 'contracts_exchanged', completionDate: F.completionDate() }); await c.run({ type: 'signed_contract_sent' }); }),
       step('statement', 'Completion statement drafted and produced', async (c) => { const { documentId } = await c.svc.draftCompletionStatement(c.tenantId, c.matterId); await c.run({ type: 'completion_statement_generated', documentId }); }),
       step('transfer_deed', 'Transfer deed (TR1) executed by the seller', async (c) => { await c.run({ type: 'transfer_deed_executed', parties: [c.cast.seller] }); }),
       step('undertaking', "Our undertaking to redeem given to the buyer's solicitor (reply to their TA13)", async (c) => { await c.run({ type: 'undertaking_given', to: "The buyer's solicitor", terms: `To redeem the charge in favour of ${c.cast.sellerLender} from the completion money and send the DS1 on receipt.` }); }),
@@ -589,7 +598,7 @@ export const SCENARIOS: Scenario[] = [
       step('redemption_request', 'Redemption statement requested', async (c) => { const st = await c.svc.getState(c.tenantId, c.matterId); if (st.redemption.status === 'not_started') await c.run({ type: 'request_redemption_statement', lender: c.cast.sellerLender }); }),
       step('redemption', 'Redemption statement received', async (c) => { await c.run({ type: 'redemption_statement_received', redemptionPennies: 9_000_000, validUntil: F.completionDate(3) }); }),
       ...contractSeller(),
-      step('exchange', 'Contracts exchanged', async (c) => { await c.run({ type: 'contracts_exchanged', completionDate: F.completionDate() }); }),
+      step('exchange', 'Contracts exchanged', async (c) => { await c.run({ type: 'contracts_exchanged', completionDate: F.completionDate() }); await c.run({ type: 'signed_contract_sent' }); }),
       step('statement', 'Completion statement drafted and produced', async (c) => { const { documentId } = await c.svc.draftCompletionStatement(c.tenantId, c.matterId); await c.run({ type: 'completion_statement_generated', documentId }); }),
       step('transfer_deed', 'Transfer deed (TR1) executed by the seller', async (c) => { await c.run({ type: 'transfer_deed_executed', parties: [c.cast.seller] }); }),
       step('undertaking', "Our undertaking to redeem given to the buyer's solicitor (reply to their TA13)", async (c) => { await c.run({ type: 'undertaking_given', to: "The buyer's solicitor", terms: `To redeem the charge in favour of ${c.cast.sellerLender} from the completion money and send the DS1 on receipt.` }); }),

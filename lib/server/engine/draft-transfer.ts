@@ -19,6 +19,7 @@ export function draftTransferText(s: MatterState, c: { propertyAddress: string |
   const trust = buyers.length < 2 ? null
     : basis === 'joint_tenants' ? 'They are to hold the property on trust for themselves as joint tenants.'
     : basis === 'tenants_in_common_equal' ? 'They are to hold the property on trust for themselves as tenants in common in equal shares.'
+    : basis && s.coOwnership && s.coOwnership.model !== 'FIXED' ? 'They are to hold the property on trust for themselves as tenants in common, in the shares set out in their declaration of trust.'
     : basis ? `They are to hold the property on trust: as tenants in common${shares ? ` in these shares: ${shares}` : ', under their declaration of trust'}.`
     : 'To be confirmed before completion.';
   const sign = (names: string[], what: string) => (names.length ? names : [what]).flatMap((n) => [`Signed as a deed by ${n}`, 'in the presence of:', 'Signature of witness:', 'Name (in BLOCK CAPITALS):', 'Address:', '']);

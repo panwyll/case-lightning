@@ -30,11 +30,16 @@ export const PaperSchema = z.object({
   proprietors: z.array(z.string()).describe('An official copy: the registered proprietors.'),
   charges: z.array(z.string()).describe('An official copy: each registered charge\'s lender, in order.'),
   restrictions: z.array(z.string()).describe('An official copy: each restriction, in its own words.'),
+  accountNumber: str.describe('Mortgage deed or lender\'s instructions: the mortgage account or roll number.'),
+  noticeDays: z.number().int().nullable().describe('Lender\'s instructions: the working days\' notice the lender needs to release the advance.'),
+  priorityEnds: str.describe('A search result (OS1, OS2, K15): the ISO date the priority period ends.'),
+  searchedNames: z.array(z.string()).describe('A search result: the applicants (OS1, OS2) or the names searched against (K16, K15).'),
+  entries: z.array(z.string()).describe('A search result: each entry it reveals, in its own words. Empty when it says there are none.'),
   legible: z.boolean().describe('false when the scan is too poor to rely on.'),
 });
 export type PaperReading = z.infer<typeof PaperSchema>;
 
-const EMPTY: PaperReading = { signatures: [], witnesses: [], date: null, titleNumber: null, pricePennies: null, sellers: [], buyers: [], lender: null, reference: null, taxPennies: null, effectiveDate: null, insurer: null, coverFrom: null, insured: [], sumInsuredPennies: null, proprietors: [], charges: [], restrictions: [], legible: true };
+const EMPTY: PaperReading = { signatures: [], witnesses: [], date: null, titleNumber: null, pricePennies: null, sellers: [], buyers: [], lender: null, reference: null, taxPennies: null, effectiveDate: null, insurer: null, coverFrom: null, accountNumber: null, noticeDays: null, priorityEnds: null, searchedNames: [], entries: [], insured: [], sumInsuredPennies: null, proprietors: [], charges: [], restrictions: [], legible: true };
 export const paper = (p: Partial<PaperReading>): PaperReading => ({ ...EMPTY, ...p });
 
 /** The reading already kept with a document: its own, or the register facts the title reader wrote. */
@@ -52,7 +57,7 @@ export function keptReading(facts: unknown): PaperReading | null {
 }
 
 const INSTRUCTIONS =
-  'Read one conveyancing paper that has come back signed or been issued: a contract, transfer (TR1), mortgage deed or declaration of trust; an SDLT5 certificate; an insurance schedule; an official copy of the register. ' +
+  'Read one conveyancing paper that has come back signed or been issued: a contract, transfer (TR1), mortgage deed or declaration of trust; an SDLT5 certificate; an insurance schedule; an official copy of the register; the result of a priority search (OS1, OS2, K15) or a bankruptcy search (K16). ' +
   'Fill in only what the paper shows and leave the rest null or empty. Signatures, dates and witness details are usually handwritten: read them. ' +
   'A printed name with an empty space beside it is NOT signed. A word or digit you cannot make out is null, never a guess. Set legible to false if the scan is too poor to rely on.';
 

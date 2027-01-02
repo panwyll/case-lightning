@@ -1,5 +1,6 @@
 'use client';
 import { BusyButton, UploadButton } from '@/app/shared/engine/BusyButton';
+import { DoneMark, STEADY_CSS, useSteadyList } from '@/app/shared/engine/useSteadyList';
 import { WaitReview } from '@/app/shared/engine/StepReview';
 import { WAIT_ACTIONS, uploadFor, type UploadOutcome } from '@/app/shared/engine/stepUploads';
 import { useCallback, useEffect, useState } from 'react';
@@ -148,7 +149,7 @@ function Column({ title, items, checkedAt }: { title: string; items: WorkItem[];
  * Waiting on X to do Y by Z. Collapsed, one line: who holds how many, how many are
  * overdue, and when the next one falls due. Open, every line. It chases itself.
  */
-export function Waiting({ items: all, total, onChanged }: { items: WorkItem[]; /** before any search, for the count */ total?: number; onChanged: () => void }) {
+export function Waiting({ items: all, total, search = '', onChanged }: { items: WorkItem[]; /** before any search, for the count */ total?: number; /** what the list above is narrowed by */ search?: string; onChanged: () => void }) {
   const [open, setOpen] = useState(false);
   // Narrowed to whoever we are waiting on (click their count); grouped by case.
   const [whoFilter, setWhoFilter] = useState<string | null>(null);
@@ -182,6 +183,7 @@ export function Waiting({ items: all, total, onChanged }: { items: WorkItem[]; /
     case: (a, b) => (a.propertyAddress ?? a.matterRef ?? '').localeCompare(b.propertyAddress ?? b.matterRef ?? '') || pressing(a, b),
   };
   const sorted = items.slice().sort(ORDER[waitSort]);
+  const steady = useSteadyList<WorkItem>({ fresh: sorted, view: `${waitSort}|${whoFilter ?? ''}|${search}`, keyOf: (i) => `${i.matterId}:${i.ref.id}`, said: () => 'Closed' });
   const overdue = items.filter((i) => (daysLeft(i) ?? 0) < 0).length;
   const upcoming = sorted.find((i) => (daysLeft(i) ?? -1) >= 0);
   const byWho = Object.entries(all.reduce<Record<string, number>>((m, i) => ((m[i.actionOwner] = (m[i.actionOwner] ?? 0) + 1), m), {})).sort((a, b) => b[1] - a[1]);
@@ -202,10 +204,13 @@ export function Waiting({ items: all, total, onChanged }: { items: WorkItem[]; /
           <label>Waiting On<select value={whoFilter ?? ''} onChange={(e) => setWhoFilter(e.target.value || null)}><option value="">Anyone</option>{byWho.map(([who, n]) => <option key={who} value={who}>{WHO_SHORT[who] ?? pretty(who)} ({n})</option>)}</select></label>
         </div>
       )}
-      {expanded && groupByCase(sorted).map((g) => (
+      <style>{STEADY_CSS}</style>
+      {expanded && groupByCase(steady.rows.map((r) => r.item)).map((g) => (
         <div key={g.matterId} className="wk-case">
           <a className="wk-case-h" href={paths.matter(g.matterId)}><House band={g.band} size={16} /><b>{g.address}</b>{g.ref && <span>{g.ref}</span>}{g.clients && <span>{g.clients}</span>}<span className="n">{g.items.length}</span></a>
           {g.items.map((i) => {
+        const gone = steady.rows.find((r) => r.item === i)?.gone;
+        if (gone) return <div key={`${i.matterId}:${i.id}`} className="wk-row st-gone"><House band={i.urgency} size={18} /><span className="line" style={{ color: '#64748b' }}>{i.what.charAt(0).toUpperCase() + i.what.slice(1)}</span><span className="right"><DoneMark gone={gone} /></span></div>;
         const who = OWNER[i.actionOwner] ?? pretty(i.actionOwner);
         const wkey = `${i.matterId}:${i.ref.id}`;
         const wait = i.ref.type === 'wait' ? i.ref.id : null;
@@ -232,7 +237,7 @@ export function Waiting({ items: all, total, onChanged }: { items: WorkItem[]; /
                 {chasing}
                 {wa?.upload && <UploadButton label={wa.label} className="wk-send go" onFiles={async (files, progress) => {
                   setWaitMsg((m) => { const n = { ...m }; delete n[wkey]; return n; });
-                  try { const out = await uploadFor(api, i.matterId, { ...wa.upload!, routing: wa.upload!.routing?.(subject) }, files, progress); setWaitMsg((m) => ({ ...m, [wkey]: out })); if (out.ok) setTimeout(onChanged, 2500); return out.ok; }
+                  try { const out = await uploadFor(api, i.matterId, { ...wa.upload!, routing: wa.upload!.routing?.(subject) }, files, progress); setWaitMsg((m) => ({ ...m, [wkey]: out })); if (out.ok) { steady.mark(wkey, 'Uploaded'); setTimeout(onChanged, 2500); } return out.ok; }
                   catch (e: unknown) { setWaitMsg((m) => ({ ...m, [wkey]: { ok: false, text: e instanceof Error ? e.message : 'The upload failed.' } })); return false; }
                 }} />}
                 {wa && !wa.upload && <button type="button" className={`wk-send go${openWait === wkey ? ' on' : ''}`} onClick={() => setOpenWait(openWait === wkey ? null : wkey)}>{openWait === wkey ? 'Close' : wa.label}</button>}
@@ -242,7 +247,7 @@ export function Waiting({ items: all, total, onChanged }: { items: WorkItem[]; /
               {sendErr?.id === i.id && <div className="over" style={{ marginTop: 2 }}>{sendErr.text}</div>}
               {waitMsg[wkey] && <div className={`wk-msg${waitMsg[wkey].ok ? ' ok' : ''}`}>{waitMsg[wkey].text}</div>}
             </span>
-            {openWait === wkey && <div className="wk-open"><WaitReview api={api} matterId={i.matterId} wait={i.ref.id} onDone={() => { setOpenWait(null); onChanged(); }} /></div>}
+            {openWait === wkey && <div className="wk-open"><WaitReview api={api} matterId={i.matterId} wait={i.ref.id} onDone={() => { steady.mark(wkey, 'Recorded'); setOpenWait(null); onChanged(); }} /></div>}
           </div>
         );
       })}

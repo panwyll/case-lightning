@@ -27,7 +27,11 @@ import { STEP_UPLOADS, WAIT_ACTIONS, directStep, uploadFor, uploadForStep, type 
 import { PreviewSend } from './SendPreview';
 import { sendPlan } from '@/lib/server/engine/send-preview';
 import { HOW_CONTRACT_ENDED, TRANSACTION_LABEL, TRANSACTION_TYPES, fmtDay, fmtWhen, pretty, stageLabel, type Api, type CaseDocument, type CompletionContract, type EngineState, type EngineView, type ProfileView, type TransactionType } from './types';
-import { ContributionsForm } from './ContributionsForm';
+import { TrustDeedForm } from './TrustDeedForm';
+import { StatementForm } from './StatementForm';
+import { RegistryForm } from './RegistryForm';
+import { LetterForm } from './LetterForm';
+import { LenderSubmission, type Submission } from './LenderSubmission';
 import { PlacementForm } from './PlacementForm';
 import { CompletionSheet } from './CompletionSheet';
 import { PaymentInstruction } from './PaymentInstruction';
@@ -672,7 +676,10 @@ function WorkPanelBody({ matterId, api, view, busy, err, cmd, onChanged, notice,
   // Tasks dismissed here: hidden at once, listed under Dismissed (restorable).
   const [goneSteps, setGoneSteps] = useState<Set<string>>(new Set());
   // The steps to do, kept still: one that is done says so where it was (docs/spec/ui.md).
-  const dues = useSteadyList({ fresh: (view.due ?? []).filter((d) => d.stillNeeded || !goneSteps.has(d.key)), view: matterId, keyOf: (d) => d.key, likeOf: (d) => d.key });
+  const dues = useSteadyList({ fresh: (view.due ?? []).filter((d) => d.stillNeeded || !goneSteps.has(d.key)), view: matterId, keyOf: (d) => d.key, said: () => 'Done' });
+  const waits = useSteadyList({ fresh: (view.state.waits ?? []).filter((w) => !w.closedAt && !w.unasked), view: matterId, keyOf: (w) => `${w.key}:${w.subject}`, said: () => 'Closed' });
+  const sawIssues = useRef(false);
+  if (Object.values(view.state.issues ?? {}).some((i) => i.status === 'open' || i.status === 'negotiating')) sawIssues.current = true;
   const [disTick, setDisTick] = useState(0);
   const [restoreTick, setRestoreTick] = useState(0);
   const [disErr, setDisErr] = useState<string | null>(null);
@@ -790,10 +797,10 @@ function WorkPanelBody({ matterId, api, view, busy, err, cmd, onChanged, notice,
     // Several ways to do it (the return filed, or none due): the row's own one opens, the others stay beside it.
     if (acts[0]?.form && (acts.length === 1 || (acts[0].primary && !acts.slice(1).some((a) => a.primary)))) { autoOpened.current = true; openSheet(acts[0].laneId, acts[0].type, acts[0].extra); }
   });
-  const act = (laneId: string, type: string, label: string, extra: Record<string, unknown> = {}, opts: { primary?: boolean; disabled?: boolean; title?: string } = {}) => {
+  const act = (laneId: string, type: string, label: string, extra: Record<string, unknown> = {}, opts: { primary?: boolean; disabled?: boolean; title?: string; /** The other way, beside the step's own screen: never opened in its place. */ aside?: boolean } = {}) => {
     const c: CompletionContract | undefined = contracts[type];
     // Opened from the Tasks list: a step that is one form opens straight onto it (the row's button already said what it is).
-    if (capturing.current && !opts.disabled) rendered.current.push({ laneId, type, extra, form: !!c, primary: !!opts.primary });
+    if (capturing.current && !opts.disabled && !opts.aside) rendered.current.push({ laneId, type, extra, form: !!c, primary: !!opts.primary });
     return (
       c
         ? <button className={`ep-btn${opts.primary ? ' primary' : ''}`} disabled={busy || opts.disabled} title={opts.title ?? c?.effect} onClick={() => openSheet(laneId, type, extra)}>{label}</button>
@@ -870,13 +877,13 @@ function WorkPanelBody({ matterId, api, view, busy, err, cmd, onChanged, notice,
   const dueAction = (key: string): ReactNode => {
     // A send that carries a form or a document (the proof-of-funds form, the report on title, a held-back pack): previewed before it goes.
     const ds = directStep(key);
-    if (ds && sendPlan(s as never, { step: key })) return <>{key === 'client_terms' && act('id_aml', 'terms_agreed', 'Already Agreed')}{key === 'draft_transfer' && act('exchange', 'draft_transfer_sent', 'Already Sent')}{key === 'contract_pack' && act('exchange', 'contract_pack_sent', 'Already Sent')}<PreviewSend api={api} matterId={matterId} target={{ step: key }} sendLabel={ds.label} disabled={busy} onSend={async () => { await api(`/matters/${matterId}/engine`, { method: 'POST', body: JSON.stringify(ds.body) }); onChanged?.(); return true; }} /></>;
+    if (ds && sendPlan(s as never, { step: key })) return <>{key === 'client_terms' && act('id_aml', 'terms_agreed', 'Already Agreed', {}, { aside: true })}{key === 'draft_transfer' && act('exchange', 'draft_transfer_sent', 'Already Sent', {}, { aside: true })}{key === 'contract_pack' && act('exchange', 'contract_pack_sent', 'Already Sent', {}, { aside: true })}<PreviewSend api={api} matterId={matterId} target={{ step: key }} sendLabel={ds.label} disabled={busy} onSend={async () => { await api(`/matters/${matterId}/engine`, { method: 'POST', body: JSON.stringify(ds.body) }); onChanged?.(); return true; }} /></>;
     const unreplied = Object.values(s.inboundEnquiries ?? {}).filter((q) => !q.repliedAt).map((q) => q.id);
     if (key.startsWith('funds_cleared:')) return <BusyButton className="ep-btn primary" busyLabel="Recording…" doneLabel="Cleared" disabled={busy} onClick={() => cmd({ type: 'funds_cleared', receiptId: key.slice('funds_cleared:'.length) })}>Record Cleared</BusyButton>;
     if (key.startsWith('shortfall_request:')) return act('completion', 'funds_requested', 'Ask The Client', { fromRole: 'client', amountPennies: Number(key.slice('shortfall_request:'.length)) }, { primary: true });
     if (key.startsWith('charge_statement:')) return act('redemption', 'charge_statement_received', 'Record Figure', { chargeId: key.slice('charge_statement:'.length) }, { primary: true });
     if (key.startsWith('charge_redeemed:')) return act('redemption', 'charge_redeemed', 'Record Paid Off', { chargeId: key.slice('charge_redeemed:'.length), amountPennies: (s.otherCharges ?? []).find((c) => c.id === key.slice('charge_redeemed:'.length))?.redemptionPennies ?? undefined }, { primary: true });
-    if (key === 'deposit_again' && ds) return <>{act('exchange', 'deposit_received', 'Record Received')}<BusyButton className="ep-btn primary" busyLabel={ds.busy} doneLabel={ds.done} disabled={busy} onClick={() => cmd(ds.body)}>{ds.label}</BusyButton></>;
+    if (key === 'deposit_again' && ds) return <>{act('exchange', 'deposit_received', 'Record Received', {}, { aside: true })}<BusyButton className="ep-btn primary" busyLabel={ds.busy} doneLabel={ds.done} disabled={busy} onClick={() => cmd(ds.body)}>{ds.label}</BusyButton></>;
     if (key === 'deposit_in') return act('exchange', 'deposit_received', 'Record Received', {}, { primary: true });
     if (key === 'abortive_bill') return <>{act('completion', 'final_bill_delivered', 'Record Bill', {}, { primary: true })}<BusyButton className="ep-btn" busyLabel="Recording…" doneLabel="Recorded" disabled={busy} onClick={() => cmd({ type: 'final_bill_delivered', amountPennies: 0 })}>No Bill</BusyButton></>;
     if (key === 'held_money') return <>{act('completion', 'client_money_reviewed', 'Record Why', {}, { primary: true })}<BusyButton className="ep-btn" busyLabel="Recording…" doneLabel="Recorded" disabled={busy} onClick={() => cmd({ type: 'return_client_money' })}>Return It</BusyButton></>;
@@ -884,7 +891,10 @@ function WorkPanelBody({ matterId, api, view, busy, err, cmd, onChanged, notice,
     if (key === 'final_bill') return act('registration', 'final_bill_delivered', 'Record Sent', {}, { primary: true });
     if (key === 'completion_payment_sent') return act('completion', 'completion_payment_sent', 'Record Sent', {}, { primary: true });
     if (key === 'confirm_placement') return <PlacementForm s={s} busy={busy} onSubmit={(body) => cmd(body)} />;
-    if (key === 'contributions') return <ContributionsForm names={s.partyNames ?? []} busy={busy} onSubmit={(body) => cmd(body)} />;
+    if (key === 'trust_deed') return <TrustDeedForm api={api} matterId={matterId} state={s} busy={busy} onSubmit={(body) => cmd(body)} />;
+    if (key === 'lender_instructions') return act('mortgage', 'lender_instructions_received', 'File Mortgage Deed', {}, { primary: true });
+    if (key === 'bankruptcy_search_result') return <>{act('pre_completion_checks', 'bankruptcy_search_clear', 'Record Clear', {}, { primary: true })}{act('pre_completion_checks', 'bankruptcy_search_entry', 'Record An Entry')}</>;
+    if (key === 'priority_search_result') return act('pre_completion_checks', 'priority_search_made', 'Record Result', {}, { primary: true });
     if (key === 'register_check') return act('registration', 'register_checked', 'Record Checked', {}, { primary: true });
     if (key.startsWith('requisition_extend:')) return act('registration', 'requisition_extended', 'Record More Time', { requisitionEventId: key.slice('requisition_extend:'.length) });
     if (key === 'sdlt_facts') return act('exchange', 'record_sdlt_facts', 'Record Answers', {}, { primary: true });
@@ -892,9 +902,14 @@ function WorkPanelBody({ matterId, api, view, busy, err, cmd, onChanged, notice,
     if (key === 'longstop_date') return act('exchange', 'longstop_date_recorded', 'Record Date', {}, { primary: true });
     if (key === 'auction_result') return act('exchange', 'auction_result', 'Record Result', {}, { primary: true });
     if (key === 'completion_notice') return act('completion', 'change_completion_date', 'Record Date', { reason: "The developer's notice of completion" }, { primary: true });
-    if (key === 'undertaking') return act('redemption', 'undertaking_given', 'Give Undertaking', { to: "The buyer's solicitor", terms: 'To redeem every charge on the title from the completion money and send the discharges (DS1 / e-DS1) on receipt.' }, { primary: true });
-    if (key === 'completion_information_reply') return act('completion', 'completion_information_replied', 'Record Replies Sent', {}, { primary: true });
-    if (key === 'transfer_approve') return act('exchange', 'draft_transfer_approved', 'Approve The Draft', {}, { primary: true });
+    const letter = (other: React.ReactNode) => <LetterForm key={key} api={api} matterId={matterId} step={key} docs={docs} busy={busy} onSend={(body) => cmd(body)} other={other} />;
+    if (key === 'undertaking') return letter(act('redemption', 'undertaking_given', 'Already Given', { to: "The buyer's solicitor" }, { aside: true }));
+    if (key === 'signed_contract_out') return letter(act('exchange', 'signed_contract_sent', 'Already Sent', {}, { aside: true }));
+    if (key === 'transfer_out') return letter(act('completion', 'transfer_sent', 'Already Sent', {}, { aside: true }));
+    if (key.startsWith('lender_submission:')) { const x = (s as unknown as { lenderSubmissions?: Record<string, Submission> }).lenderSubmissions?.[key.slice('lender_submission:'.length)]; return x ? <LenderSubmission x={x} busy={busy} onSubmit={(body) => cmd(body)} /> : null; }
+    if (key === 'advance_return') return <>{act('completion', 'advance_returned', 'Record Returned', {}, { primary: true })}{act('completion', 'advance_held', 'Lender Agrees To Hold')}</>;
+    if (key === 'completion_information_reply') return letter(act('completion', 'completion_information_replied', 'Already Sent', {}, { aside: true }));
+    if (key === 'transfer_approve') return letter(act('exchange', 'draft_transfer_approved', 'Already Approved', {}, { aside: true }));
     if (key === 'deposit_payment') return authorise('seller_solicitor', 'deposit', 'Deposit Payment', s.deposit.amountPennies ?? s.deposit.contractPennies);
     if (key === 'block_insurance') return act('pre_completion_checks', 'buildings_insurance_confirmed', 'Record Checked', {}, { primary: true });
     // A deed back signed: its own record form (every signatory, witnessed, the original held; the scan attached).
@@ -908,11 +923,11 @@ function WorkPanelBody({ matterId, api, view, busy, err, cmd, onChanged, notice,
     if (key === 'undertaking_discharge') return <BusyButton className="ep-btn primary" busyLabel="Sending…" doneLabel="Sent" disabled={busy} onClick={() => cmd({ type: 'undertaking_discharged' })}>Send</BusyButton>;
     if (key.startsWith('refund:')) return act('completion', 'refund_paid', 'Record Sent', { refundId: key.slice('refund:'.length) }, { primary: true });
     switch (key) {
-      case 'official_copies': return <UploadButton label={STEP_UPLOADS.official_copies.label} onFiles={async (files, progress) => {
+      case 'official_copies': return <RegistryForm api={api} matterId={matterId} kind="official_copies" busy={busy} onDone={() => onChanged?.()} other={<UploadButton label={STEP_UPLOADS.official_copies.label} onFiles={async (files, progress) => {
         setUpMsg((m) => { const n = { ...m }; delete n[key]; return n; });
         try { const out = await uploadForStep(api, matterId, key, files, progress); setUpMsg((m) => ({ ...m, [key]: out })); onChanged?.(); return out.ok; }
         catch (e: unknown) { setUpMsg((m) => ({ ...m, [key]: { ok: false, text: e instanceof Error ? e.message : 'The upload failed.' } })); return false; }
-      }} />;
+      }} />} />;
       case 'contract_pack': return act('exchange', 'contract_pack_sent', 'Record Sent', {}, { primary: true });
       case 'management_pack_sale': return act('leasehold', 'management_pack_requested', 'Request The Pack', {}, { primary: true });
       case 'contract_approved_sale': return act('exchange', 'contract_approved', 'Record Approved', {}, { primary: true });
@@ -921,12 +936,15 @@ function WorkPanelBody({ matterId, api, view, busy, err, cmd, onChanged, notice,
       case 'proof_of_funds_followup':
       case 'proof_of_funds_request': return <BusyButton busyLabel="Sending…" doneLabel="Sent" disabled={busy} onClick={() => cmd({ type: 'request_proof_of_funds' })}>Send The Form</BusyButton>;
       case 'contract_approve': return act('exchange', 'contract_approved', 'Approve Contract', {}, { primary: true });
-      case 'buyer_enquiries': return act('enquiries', 'enquiry_replies_sent', 'Record Replies Sent', { enquiryIds: unreplied }, { primary: true });
+      case 'buyer_enquiries': return letter(act('enquiries', 'enquiry_replies_sent', 'Already Sent', { enquiryIds: unreplied }, { aside: true }));
       case 'exchange': return act('exchange', 'contracts_exchanged', 'Contracts Exchanged', {}, { primary: true });
-      case 'completion_statement': return act('exchange', 'completion_statement_generated', 'Send To Client', {}, { primary: true });
-      case 'certificate_of_title': return act('pre_completion_checks', 'certificate_of_title_sent', 'Record Sent', {}, { primary: true });
-      case 'bankruptcy_search': return <>{act('pre_completion_checks', 'bankruptcy_search_clear', 'Record Clear', { subjects: s.partyNames?.length ? s.partyNames : undefined }, { primary: true })}{act('pre_completion_checks', 'bankruptcy_search_entry', 'Record An Entry')}</>;
-      case 'priority_search': return act('pre_completion_checks', 'priority_search_made', 'Record Made', {}, { primary: true });
+      case 'completion_statement': return <StatementForm api={api} matterId={matterId} busy={busy} onSubmit={(body) => cmd(body)} other={act('exchange', 'completion_statement_generated', 'Already Sent', {}, { aside: true })} />;
+      case 'certificate_of_title': {
+        const k = s as unknown as { lenderInstructions?: { certificateVia?: string | null } | null; lenderRequirements?: { dealing?: { certificateVia?: string | null } | null } | null };
+        return (k.lenderInstructions?.certificateVia ?? k.lenderRequirements?.dealing?.certificateVia) === 'email' ? letter(act('pre_completion_checks', 'certificate_of_title_sent', 'Already Sent', {}, { aside: true })) : act('pre_completion_checks', 'certificate_of_title_sent', 'Record Submitted', {}, { primary: true });
+      }
+      case 'bankruptcy_search': return <RegistryForm api={api} matterId={matterId} kind="k16" busy={busy} onDone={() => onChanged?.()} other={<>{act('pre_completion_checks', 'order_completion_search', 'Ordered Elsewhere', { search: 'k16' }, { aside: true })}{act('pre_completion_checks', 'bankruptcy_search_clear', 'Result Already Back: Clear', {}, { aside: true })}{act('pre_completion_checks', 'bankruptcy_search_entry', 'Result Already Back: Entry', {}, { aside: true })}</>} />;
+      case 'priority_search': return <RegistryForm api={api} matterId={matterId} kind="os1" busy={busy} onDone={() => onChanged?.()} other={<>{act('pre_completion_checks', 'order_completion_search', 'Ordered Elsewhere', { search: 'os1' }, { aside: true })}{act('pre_completion_checks', 'priority_search_made', 'Result Already Back', {}, { aside: true })}</>} />;
       case 'funds_request': {
         // The client's money (and an ISA bonus): the lender's advance is asked for by the certificate of title.
         const asked = (f: string) => (s.waits ?? []).some((w: { key: string; subject: string }) => w.key === 'funds' && w.subject === f);
@@ -944,7 +962,7 @@ function WorkPanelBody({ matterId, api, view, busy, err, cmd, onChanged, notice,
       case 'mortgage_redeemed': return act('redemption', 'mortgage_redeemed', 'Record Redeemed', {}, { primary: true });
       case 'sdlt': { const why = noReturnReason(s as never); return <>{act('registration', 'sdlt_submitted', 'Record Filed', {}, { primary: !why })}{act('registration', 'sdlt_not_required', 'No Return Due', why ? { reason: why } : {}, { primary: !!why })}</>; }
       case 'ap1': return act('registration', 'ap1_submitted', 'Record Lodged', {}, { primary: true });
-      case 'notice_of_assignment': return act('leasehold', 'notice_of_assignment_served', 'Record Served', {}, { primary: true });
+      case 'notice_of_assignment': return letter(act('leasehold', 'notice_of_assignment_served', 'Already Served', {}, { aside: true }));
       case 'close_file': return act('registration', 'close_matter', 'Close File', {}, { primary: true });
       default:
         // Something a person held back that the case still needs: send it after all.
@@ -1420,7 +1438,7 @@ function WorkPanelBody({ matterId, api, view, busy, err, cmd, onChanged, notice,
     lane({ id: 'pre_completion_checks', title: s.hasLender ? "Lender's completion requirements" : 'Pre-completion checks', holds: (buyer || remo) && s.hasLender ? 'Holds Completion' : undefined, state: all && !os1Expired && (!s.hasLender || deeds.certificateOfTitleAt) ? 'done' : s.stage === 'pre_completion' ? (s.hasLender ? 'blocked' : 'open') : exchanged ? 'open' : 'idle', note: s.hasLender ? 'after exchange, in the days before completion' : 'good practice; not a gate without a lender',
       tiles: [
         ...(s.hasLender ? [{ label: 'Certificate of title', status: deeds.certificateOfTitleAt ? 'sent' : 'not_started', detail: deeds.certificateOfTitleAt ? `sent ${fmtDay(deeds.certificateOfTitleAt)}` : (s.exchange.completionDate ?? (remo ? s.targetCompletionDate : null)) ? `due ${fmtDay(workingDaysBefore((s.exchange.completionDate ?? s.targetCompletionDate)!, 5))}, 5 working days before completion; releases the advance` : "5 working days before completion, through the lender's portal; releases the advance",
-          action: !deeds.certificateOfTitleAt && live && resolved(s.mortgage.status) ? act('pre_completion_checks', 'certificate_of_title_sent', 'Record Sent', {}, { primary: true }) : undefined }] : []),
+          action: !deeds.certificateOfTitleAt && live && resolved(s.mortgage.status) ? act('pre_completion_checks', 'certificate_of_title_sent', 'Record Submitted', {}, { primary: true }) : undefined }] : []),
         { label: 'Bankruptcy search (K16)', status: pc.bankruptcySearchAt ? 'done' : 'not_started', detail: pc.bankruptcySearchAt ? `clear ${fmtDay(pc.bankruptcySearchAt)}` : 'against every borrower, close to completion',
           action: !pc.bankruptcySearchAt && live ? act('pre_completion_checks', 'bankruptcy_search_clear', 'Record Clear', { subjects: s.partyNames?.length ? s.partyNames : undefined }) : undefined },
         { label: 'Priority search (OS1)', status: pc.prioritySearchAt ? (os1Expired ? 'expired' : 'done') : 'not_started', detail: pc.prioritySearchExpiresAt ? `priority to ${pc.prioritySearchExpiresAt}` : '30 working days of priority: made just before completion so it covers registration' },
@@ -1517,9 +1535,10 @@ function WorkPanelBody({ matterId, api, view, busy, err, cmd, onChanged, notice,
       })()}
 
       {section === 'todo' && (<>
-        {(view.due?.length ?? 0) > 0 && (
+        <style>{STEADY_CSS}</style>
+        {dues.rows.length > 0 && (
           <div className="ep-grid" style={{ marginBottom: 12 }}>
-            {view.due!.map((d) => (
+            {dues.rows.map(({ item: d, gone }) => gone ? <div key={d.key} className="ep-tile st-gone"><b style={{ color: '#64748b' }}>{d.title}</b><DoneMark gone={gone} /></div> : (
               <div key={d.key} className="ep-tile">
                 <b>{d.title}</b>
                 {d.dueDate && <span className="d" style={{ display: 'block', color: d.dueDate < new Date().toISOString().slice(0, 10) ? '#b91c1c' : '#b45309', fontWeight: 600 }}>By {fmtDay(d.dueDate)}</span>}
@@ -1530,7 +1549,7 @@ function WorkPanelBody({ matterId, api, view, busy, err, cmd, onChanged, notice,
           </div>
         )}
         <DecisionFeed api={api} matterId={matterId} onResolved={onChanged} hideWhenEmpty />
-        {Object.values(s.issues ?? {}).some((i) => i.status === 'open' || i.status === 'negotiating') && <div style={{ margin: '14px 0 0' }}><IssuesPanel api={api} state={s as never} busy={busy} cmd={cmd} onChanged={onChanged} err={err} /></div>}
+        {sawIssues.current && <div style={{ margin: '14px 0 0' }}><IssuesPanel api={api} state={s as never} busy={busy} cmd={cmd} onChanged={onChanged} err={err} /></div>}
       </>)}
 
       {section === 'tasks' && (<>
@@ -1560,11 +1579,12 @@ function WorkPanelBody({ matterId, api, view, busy, err, cmd, onChanged, notice,
       <div style={{ margin: '14px 0' }}><IssuesPanel api={api} state={s as never} busy={busy} cmd={cmd} onChanged={onChanged} err={err} raiseButton={false} /></div>
       <DismissedTasks api={api} matterId={matterId} reloadKey={disTick} onRestored={() => { setGoneSteps(new Set()); setRestoreTick((n) => n + 1); onChanged?.(); }} />
 
-      {asked.length > 0 && (
+      {waits.rows.length > 0 && (
         <>
           <div className="ep-sec">Waiting On Others ({asked.length})</div>
           <div className="ep-grid">
-            {asked.map((w) => {
+            {waits.rows.map(({ item: w, gone }) => {
+              if (gone) return <div key={`${w.key}:${w.subject}`} className="ep-tile st-gone"><b style={{ color: '#64748b' }}>{cap(w.key)}</b><DoneMark gone={gone} /></div>;
               const who = w.chase ? (WAIT_PARTY[w.chase.recipientRole] ?? w.chase.recipientRole.replace(/_/g, ' ')) : null;
               const proposes = (view.levels?.chase ?? 'propose') === 'propose';
               const chased = w.chasesSentAt.length;

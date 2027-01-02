@@ -9,9 +9,11 @@ import { nameMatches } from './id-document';
 import { keptReading, type PaperReading } from './paper-reading';
 import { computeSdlt, sdltLabel } from './sdlt';
 import { chargeableConsideration } from './sdlt-facts';
-import type { MatterState } from './types';
+import { isUnregistered, type MatterState } from './types';
 import { COMPLETION_CONTRACTS, contractFor } from './completion';
 import { position } from './money';
+import { priorityForm } from './transactions';
+import { subtractWorkingDays, EW_CALENDAR } from './working-days';
 import { retentionDates } from './machine';
 
 export interface PrepRow { label: string; value: string; /** What the case says, where the two are compared. */ against?: string | null; state?: 'ok' | 'flag' }
@@ -38,6 +40,8 @@ export interface PreparedForm {
   settled: string[];
   rows: PrepRow[];
   documentId: string | null;
+  /** The form's own heading on this case, where the contract's is too general. */
+  title?: string;
   /** The chosen document: read; not read yet; could not be read. */
   reading: 'read' | 'unread' | null;
 }
@@ -231,16 +235,64 @@ export function prepareForm(command: string, i: PrepInput): PreparedForm {
       if (r && s.exchange.exchangedAt) check('Cover From', day(r.coverFrom), `Exchanged ${day(s.exchange.exchangedAt)}`, !!r.coverFrom && iso(r.coverFrom)! <= iso(s.exchange.exchangedAt)!);
       row('Sum Insured', gbp(r?.sumInsuredPennies));
       break;
-    case 'bankruptcy_search_clear': names('subjects', clients); break;
-    case 'bankruptcy_search_entry': if (clients.length === 1) v('subject', clients[0]); break;
-    case 'priority_search_made': v('titleNumber', title?.titleNumber); names('applicants', s.hasLender && lender ? [lender] : clients); row('Completion', day(completionDay)); break;
+    case 'order_completion_search': {
+      if (i.subject === 'k16') {
+        out.title = 'Bankruptcy Search (K16)';
+        clients.forEach((n, x) => row(clients.length > 1 ? `Name ${x + 1}` : 'Name', n));
+        row('For', lender ?? 'The Lender'); row('Completion', day(completionDay));
+        break;
+      }
+      const form = priorityForm(s);
+      out.title = isUnregistered(s) ? 'Land Charges Search (K15)' : `Priority Search (${form})`;
+      if (isUnregistered(s)) { sellers.forEach((n, x) => row(sellers.length > 1 ? `Name ${x + 1}` : 'Name', n)); row('Property', i.matter.address); }
+      else {
+        row('Title Number', title?.titleNumber);
+        row(form === 'OS2' ? 'Part Of' : 'Property', i.matter.address);
+        // The lender applies where there is one: its search protects the buyer's transfer too.
+        row('Applicant', s.hasLender && lender ? lender : clients.join(', '));
+        row('Reason', s.hasLender ? 'Registered Charge' : 'Purchase');
+        row('Search From', title?.copyDate ? day(title.copyDate) : 'Official Copy Date Not Read', 'Date on the official copy', title?.copyDate ? undefined : 'flag');
+      }
+      row('Completion', day(completionDay));
+      break;
+    }
+    case 'bankruptcy_search_clear':
+      names('subjects', clients, r ? clients.filter((n) => r.searchedNames.some((x) => nameMatches(x, n))) : clients);
+      if (r) { clients.forEach((n) => { if (!r.searchedNames.some((x) => nameMatches(x, n))) row(n, 'Not On The Result', null, 'flag'); }); row('Entries', r.entries.length ? r.entries.join('; ') : 'None', null, r.entries.length ? 'flag' : 'ok'); }
+      break;
+    case 'bankruptcy_search_entry': v('subject', clients.length === 1 ? clients[0] : undefined); v('entry', r?.entries.join('; ')); break;
+    case 'priority_search_made': {
+      v('titleNumber', r?.titleNumber ?? title?.titleNumber); v('expiresAt', r?.priorityEnds ? iso(r.priorityEnds) : undefined); v('newEntries', r?.entries.join('; '));
+      names('applicants', r?.searchedNames.length ? r.searchedNames : s.hasLender && lender ? [lender] : clients);
+      if (r) { check('Title Number', r.titleNumber, title?.titleNumber, same(r.titleNumber, title?.titleNumber)); row('New Entries', r.entries.length ? r.entries.join('; ') : 'None', null, r.entries.length ? 'flag' : 'ok'); }
+      row('Completion', day(completionDay));
+      const ends = r?.priorityEnds ? iso(r.priorityEnds) : null;
+      if (ends && completionDay && ends < completionDay.slice(0, 10)) row('Priority Ends', day(ends), 'Before completion', 'flag');
+      break;
+    }
+    case 'lender_instructions_received': {
+      const all = (xs: string[], ys: string[]) => ys.every((y) => xs.some((x) => nameMatches(x, y)));
+      v('accountNumber', r?.accountNumber); v('noticeDays', r?.noticeDays);
+      if (r) { check('Lender', r.lender, lender, !!lender && !!r.lender && firmIn(r.lender, lender)); if (r.buyers.length) check('Borrower', r.buyers.join(', '), clients.join(', '), all(r.buyers, clients)); check('Title Number', r.titleNumber, title?.titleNumber, same(r.titleNumber, title?.titleNumber)); }
+      else { row('Lender', lender); row('Borrower', clients.join(', ')); row('Title Number', title?.titleNumber); }
+      row('Advance', gbp(s.mortgage.facts?.amountPennies));
+      break;
+    }
     case 'completion_information_received': {
       const ch = (title?.charges ?? []).map((x) => chargee(x.text));
       names('chargesCovered', ch, []);
       row("Seller's Charges", ch.length ? ch.join(', ') : 'None On The Register');
       break;
     }
-    case 'certificate_of_title_sent': v('completionDate', iso(completionDay)); row('Lender', lender); row('Advance', gbp(s.mortgage.facts?.amountPennies)); break;
+    case 'certificate_of_title_sent': {
+      const k = s.lenderInstructions, notice = k?.noticeDays ?? s.lenderRequirements?.dealing?.noticeDays, acct = Object.values(s.bankDetails).find((b) => b.payeeKind === 'firm_client_account' && b.status === 'verified');
+      v('completionDate', iso(completionDay)); v('via', k?.certificateVia ?? s.lenderRequirements?.dealing?.certificateVia);
+      row('Lender', lender); row('Panel Number', s.lenderRequirements?.dealing?.panelNumber); row('Mortgage Account', k?.accountNumber); row('Borrower', clients.join(', ')); row('Property', i.matter.address); row('Title Number', title?.titleNumber);
+      row('Tenure', title?.tenure === 'leasehold' ? 'Leasehold' : title?.tenure === 'freehold' ? 'Freehold' : null); if (buying) row('Price', gbp(price)); row('Advance', gbp(s.mortgage.facts?.amountPennies));
+      row('Advance Paid To', acct ? `${acct.details.accountName}, ${acct.details.sortCode.replace(/(\d\d)(?=\d)/g, '$1-')}, ending ${acct.details.accountNumber.slice(-4)}` : null);
+      if (completionDay) row('Submit By', day(subtractWorkingDays(new Date(completionDay), Math.max(1, notice ?? 5), EW_CALENDAR)), notice != null ? `${notice} working days' notice` : null);
+      break;
+    }
     case 'deposit_received': { const left = s.deposit.contractPennies != null ? s.deposit.contractPennies - (s.deposit.amountPennies ?? 0) : null; v('amountPennies', left && left > 0 ? left : undefined); row('Contract Deposit', gbp(s.deposit.contractPennies)); break; }
     case 'close_matter': {
       const job = deedJob(s.deedJob), b = s.finalBill, keep = retentionDates(s, i.now);
@@ -276,6 +328,10 @@ export function prepareForm(command: string, i: PrepInput): PreparedForm {
     case 'terms_agreed': v('agreedOn', iso(i.now)); break;
     case 'final_bill_delivered': {
       const got = Object.values(s.money.received ?? {}).reduce((a: number, x) => a + (x ?? 0), 0), out_ = s.payments.reduce((a, p) => a + (p.amountPennies ?? 0), 0);
+      // What the statement charged the client: our fees and what we paid out for them.
+      const billed = (s.money.statementLines ?? []).filter((l) => l.pennies && /fee|disbursement|search|land registry/i.test(l.label) && !/reservation fee|deducted from the advance/i.test(l.label));
+      billed.forEach((l) => row(l.label.replace(/^Less /, '').replace(/^./, (x) => x.toUpperCase()), gbp(l.pennies)));
+      v('amountPennies', billed.reduce((a, l) => a + (l.pennies ?? 0), 0) || undefined);
       row('Client', clients.join(', ')); row('Completed', day(s.completion.confirmedAt)); row('Price', gbp(price)); row('Received On Client Account', got ? gbp(got) : null); row('Paid Out', out_ ? gbp(out_) : null);
       break;
     }

@@ -19,7 +19,7 @@ import { profileOf } from './transactions';
  * machine's job (machine.ts).
  */
 import { PARTY_LABEL } from './recipients';
-import { MESSAGE_PARTIES, newLending, INTOUCH_PROVIDER, deedSigned, isResolved, partyId, type SearchType } from './types';
+import { type CompletionSearch, type SignedDocument, MESSAGE_PARTIES, newLending, INTOUCH_PROVIDER, deedSigned, isResolved, partyId, type SearchType } from './types';
 import {
   DECISION_EVENT_TYPES,
   initialState,
@@ -44,6 +44,11 @@ function keepUntil(r: NonNullable<MatterState['retention']>): NonNullable<Matter
 export const undoneEvents = (log: EngineEvent[]): Set<string> => undoneIds(log);
 /** An undo rewrites what came before it: the case is rebuilt from the whole log, never folded forward. */
 export const rewrites = (events: EngineEvent[]): boolean => events.some((e) => e.type === 'manual_step_undone' || e.type === 'action_undone');
+
+/** An unsigned deed is on the case: it can go to sign. */
+const fileDeed = (s: MatterState, d: SignedDocument, documentId: string, e: EngineEvent): void => { s.signing = { ...s.signing, files: { ...s.signing.files, [d]: { documentId, at: e.createdAt } } }; };
+/** A search made before completion is back: no longer awaited. */
+const resultIn = (s: MatterState, k: CompletionSearch): void => { const { [k]: _in, ...rest } = s.preCompletion.ordered ?? {}; s.preCompletion.ordered = rest; };
 
 export function project(tenantId: string, matterId: string, events: EngineEvent[]): MatterState {
   // One copy of the log, then every event applied in place: copying the whole state per event made a
@@ -533,6 +538,7 @@ function applyInPlace(s: MatterState, e: EngineEvent): MatterState {
       s.completion.statementGeneratedAt = e.createdAt;
       const bal = (e.payload as Payloads['completion_statement_generated']).balancePennies;
       if (bal != null) s.money = { ...moneyOf(s), statementBalancePennies: bal };
+      { const ls = (e.payload as Payloads['completion_statement_generated']).lines; if (ls?.length) s.money = { ...moneyOf(s), statementLines: ls }; }
       break;
     }
     case 'funds_requested': {
@@ -548,6 +554,7 @@ function applyInPlace(s: MatterState, e: EngineEvent): MatterState {
       closeWait(s, 'funds', p.fromRole, e);
       if (!s.completion.receivedFrom) s.completion.receivedFrom = [];
       if (!s.completion.receivedFrom.includes(p.fromRole)) s.completion.receivedFrom.push(p.fromRole);
+      if (p.fromRole === 'lender') s.advance = { receivedAt: e.createdAt };
       const m = moneyOf(s);
       s.money = {
         ...m,
@@ -618,7 +625,7 @@ function applyInPlace(s: MatterState, e: EngineEvent): MatterState {
     }
     case 'contributions_recorded': {
       const p = e.payload as Payloads['contributions_recorded'];
-      s.coOwnership = { model: p.model, contributions: p.contributions, ratioPercent: p.ratioPercent, shares: p.shares, recordedAt: e.createdAt };
+      s.coOwnership = { mortgageTreatment: p.mortgageTreatment ?? 'EQUAL', model: p.model, contributions: p.contributions, ratioPercent: p.ratioPercent, shares: p.shares, recordedAt: e.createdAt };
       break;
     }
     case 'ap1_cancelled':
@@ -1077,6 +1084,7 @@ function applyInPlace(s: MatterState, e: EngineEvent): MatterState {
     }
     case 'completion_date_changed': {
       s.exchange.completionDate = (e.payload as Payloads['completion_date_changed']).to;
+      if (s.advance?.receivedAt) s.advance = { ...s.advance, movedAt: e.createdAt };
       break;
     }
     case 'notice_to_complete_served': {
@@ -1086,6 +1094,9 @@ function applyInPlace(s: MatterState, e: EngineEvent): MatterState {
     }
     case 'mortgage_offer_withdrawn': {
       s.mortgage = { status: 'awaiting', documentId: null, facts: null, decisionEventId: null };
+      // The deed was that lender's: the next one sends its own.
+      s.lenderInstructions = null;
+      if (!s.deeds.mortgageDeedAt) { const { mortgage_deed: _gone, ...files } = s.signing.files ?? {}; s.signing = { ...s.signing, files, documents: s.signing.documents.filter((d) => d !== 'mortgage_deed') }; }
       break;
     }
     case 'enquiry_withdrawn': {
@@ -1243,6 +1254,8 @@ function applyInPlace(s: MatterState, e: EngineEvent): MatterState {
     case 'contract_review_raised': {
       const dep = (e.payload as Payloads['contract_review_raised']).depositPennies;
       if (dep != null) s.deposit = { ...s.deposit, contractPennies: dep };
+      const r = e.payload as Payloads['contract_review_raised'];
+      if (r.terms) s.contractTerms = { documentId: r.documentId, titleNumber: r.terms.titleNumber ?? null, pricePennies: r.terms.pricePennies ?? null, sellers: r.terms.sellers ?? [], buyers: r.terms.buyers ?? [] };
       break;
     }
     case 'contract_reviewed': {
@@ -1305,9 +1318,11 @@ function applyInPlace(s: MatterState, e: EngineEvent): MatterState {
     }
     case 'draft_transfer_sent':
       s.deeds = { ...s.deeds, transferDraftSentAt: e.createdAt };
+      if (e.sourceDocumentId) fileDeed(s, 'transfer', e.sourceDocumentId, e);
       break;
     case 'draft_transfer_approved':
       s.deeds = { ...s.deeds, transferApprovedAt: e.createdAt };
+      if (e.sourceDocumentId) fileDeed(s, 'transfer', e.sourceDocumentId, e);
       break;
     case 'completed_transfer_received':
       s.deeds = { ...s.deeds, transferDatedAt: e.createdAt };
@@ -1580,7 +1595,7 @@ function applyInPlace(s: MatterState, e: EngineEvent): MatterState {
     case 'lender_requirements_recorded': {
       const p = e.payload as Payloads['lender_requirements_recorded'];
       const prev = s.lenderRequirements;
-      s.lenderRequirements = { minUnexpiredYears: p.minUnexpiredYears ?? prev?.minUnexpiredYears ?? null, maxSearchAgeMonths: p.maxSearchAgeMonths ?? prev?.maxSearchAgeMonths ?? null, acceptsNonFamilyGift: p.acceptsNonFamilyGift ?? prev?.acceptsNonFamilyGift ?? null, acceptsLoanDeposit: p.acceptsLoanDeposit ?? prev?.acceptsLoanDeposit ?? null, acceptsDonorAbroad: p.acceptsDonorAbroad ?? prev?.acceptsDonorAbroad ?? null, requiresEws1: p.requiresEws1 ?? prev?.requiresEws1 ?? null, note: p.note ?? prev?.note ?? null, recordedAt: e.createdAt };
+      s.lenderRequirements = { minUnexpiredYears: p.minUnexpiredYears ?? prev?.minUnexpiredYears ?? null, maxSearchAgeMonths: p.maxSearchAgeMonths ?? prev?.maxSearchAgeMonths ?? null, acceptsNonFamilyGift: p.acceptsNonFamilyGift ?? prev?.acceptsNonFamilyGift ?? null, acceptsLoanDeposit: p.acceptsLoanDeposit ?? prev?.acceptsLoanDeposit ?? null, acceptsDonorAbroad: p.acceptsDonorAbroad ?? prev?.acceptsDonorAbroad ?? null, requiresEws1: p.requiresEws1 ?? prev?.requiresEws1 ?? null, note: p.note ?? prev?.note ?? null, dealing: p.dealing ?? prev?.dealing ?? null, recordedAt: e.createdAt };
       break;
     }
     case 'client_account_receipt_recorded': {
@@ -1606,9 +1621,72 @@ function applyInPlace(s: MatterState, e: EngineEvent): MatterState {
       const p = e.payload as Payloads['priority_search_made'];
       s.preCompletion.prioritySearchAt = e.createdAt;
       s.preCompletion.prioritySearchExpiresAt = p.expiresAt;
+      resultIn(s, 'os1');
       break;
     }
+    case 'lender_instructions_received': {
+      const p = e.payload as Payloads['lender_instructions_received'];
+      s.lenderInstructions = { at: e.createdAt, ...p };
+      if (p.documentId) fileDeed(s, 'mortgage_deed', p.documentId, e);
+      break;
+    }
+    case 'completion_search_ordered': {
+      const p = e.payload as Payloads['completion_search_ordered'];
+      s.preCompletion.ordered = { ...s.preCompletion.ordered, [p.search]: { at: e.createdAt, via: p.via, reference: p.reference } };
+      break;
+    }
+    case 'signed_contract_sent': s.signedContractSentAt = e.createdAt; break;
+    case 'transfer_sent': s.transferSentAt = e.createdAt; break;
+    case 'lender_submission_due': {
+      const p = e.payload as Payloads['lender_submission_due'];
+      s.lenderSubmissions = { ...s.lenderSubmissions, [p.id]: { ...p, at: e.createdAt, doneAt: null, reference: null } };
+      break;
+    }
+    case 'lender_submission_made': {
+      const p = e.payload as Payloads['lender_submission_made'];
+      const was = s.lenderSubmissions?.[p.id];
+      if (was) s.lenderSubmissions = { ...s.lenderSubmissions, [p.id]: { ...was, via: p.via, doneAt: e.createdAt, reference: p.reference } };
+      break;
+    }
+    case 'advance_held': s.advance = { ...(s.advance ?? { receivedAt: null }), heldUntil: (e.payload as Payloads['advance_held']).until }; break;
+    case 'advance_returned': {
+      // Back with the lender: the certificate asked for it, so a fresh certificate asks again for the new date.
+      s.advance = { receivedAt: null, returnedAt: e.createdAt };
+      const { lender: _back, ...rest } = moneyOf(s).received;
+      s.money = { ...moneyOf(s), received: rest, uncleared: moneyOf(s).uncleared.filter((u) => u.fromRole !== 'lender') };
+      s.completion = { ...s.completion, receivedFrom: (s.completion.receivedFrom ?? []).filter((r) => r !== 'lender'), fundsReceivedAt: null };
+      s.deeds.certificateOfTitleAt = null;
+      break;
+    }
+    case 'registry_order_placed': {
+      const p = e.payload as Payloads['registry_order_placed'];
+      s.registry = { ...s.registry, [p.kind]: { at: e.createdAt, messageId: p.messageId, feePennies: p.feePennies, status: 'waiting' } };
+      if (p.kind !== 'official_copies') s.preCompletion.ordered = { ...s.preCompletion.ordered, [p.kind]: { at: e.createdAt, via: null, reference: p.reference } };
+      break;
+    }
+    case 'registry_order_returned':
+    case 'registry_order_refused': {
+      const p = e.payload as Payloads['registry_order_refused'];
+      const was = s.registry?.[p.kind];
+      if (!was || was.messageId !== p.messageId) break;
+      const back = e.type === 'registry_order_returned';
+      s.registry = { ...s.registry, [p.kind]: { ...was, status: back ? 'returned' : 'refused', reason: back ? null : p.reason } };
+      if (!back && p.kind !== 'official_copies') resultIn(s, p.kind);
+      break;
+    }
+    case 'trust_deed_prepared': {
+      const p = e.payload as Payloads['trust_deed_prepared'];
+      s.trustDeed = { at: e.createdAt, documentId: p.documentId, pricePennies: p.pricePennies };
+      fileDeed(s, 'deed_of_trust', p.documentId, e);
+      // Drawn up again: the one that went before is replaced, so this one goes to sign.
+      s.signing.documents = s.signing.documents.filter((d) => d !== 'deed_of_trust');
+      break;
+    }
+    case 'bankruptcy_search_entry_found':
+      resultIn(s, 'k16');
+      break;
     case 'bankruptcy_search_clear': {
+      resultIn(s, 'k16');
       s.preCompletion.bankruptcySearchAt = e.createdAt;
       s.preCompletion.bankruptcySubjects = (e.payload as { subjects?: string[] }).subjects ?? null;
       break;

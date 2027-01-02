@@ -17,7 +17,7 @@ import { writeAudit } from '@/lib/server/audit';
 import { queryOne } from '@/lib/server/db';
 import { canAccessMatter } from '@/lib/server/access';
 import { loadDecisionContext } from '@/lib/server/engine/decision-context';
-import { assertCanSend, recipientOf } from '@/lib/server/comms/can-send';
+import { assertCanSend, assertSendReady, recipientOf } from '@/lib/server/comms/can-send';
 import { warningsApply, unanswered, noteWithAnswers } from '@/lib/server/engine/warnings';
 
 export const runtime = 'nodejs';
@@ -73,6 +73,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ eve
     // Approving a message that cannot go is refused now, with why: the row never says Sent for it.
     const pr = d.kind === 'proposal' && input.option === 'approve' && !input.edited?.to ? before.proposals[eventId] : null;
     if (pr) await assertCanSend(user.tenantId, d.matterId, recipientOf(pr.action, (pr.detail ?? {}) as Record<string, unknown>));
+    if (pr) await assertSendReady(user.tenantId, d.matterId, { decision: eventId });
     // Answer once the decision is recorded; what it sets off (drafting, sending) runs after the response.
     const result = await personAction({ ...act, title: `${taskTitle(before, eventId)}${OPTION_DONE[input.option] && !(d.kind === 'proposal' && input.option === 'approve') ? `: ${OPTION_DONE[input.option]}` : ''}` }, (work) => after(work), () => svc.resolveDecision(user.tenantId, d.matterId, eventId, user.userId, input.option, note, input.verification ?? null, engagement, input.selection ?? null, input.edited ?? null, input.escalateTo ?? null));
     await writeAudit({ tenantId: user.tenantId, matterId: d.matterId, actorUserId: user.userId, actionType: 'ENGINE_DECISION_RESOLVED', actionStatus: 'SUCCESS', payload: { decisionEventId: eventId, kind: d.kind, option: input.option, hasNote: !!note, warnings: input.warnings?.length ?? 0, verificationMethod: input.verification?.method ?? null, engagement, selection: input.selection ?? null } }).catch(() => {});

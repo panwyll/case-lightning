@@ -7,6 +7,8 @@ import { runAsAutomation } from '@/lib/server/db';
 import { InfoTrackClient, handleInfoTrackResult } from '@/lib/server/integrations/infotrack';
 import { PgOrderStore, PgResultFiler, claimWebhookDelivery, finishWebhookDelivery, infotrackClient, infotrackClientFor, infotrackConfigured, infotrackCredentials } from '@/lib/server/integrations/infotrack-adapters';
 
+import { collectRegistryOrder } from '@/lib/server/integrations/hmlr-orders';
+
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 export const maxDuration = 120;
@@ -55,7 +57,7 @@ export async function POST(req: NextRequest) {
     const svc = engine();
     let outcome;
     try {
-      outcome = await runAsAutomation(() => handleInfoTrackResult({ client, orders: new PgOrderStore(), filer: new PgResultFiler(), router: svc, tenantId: firm ?? undefined }, event));
+      outcome = await runAsAutomation(() => handleInfoTrackResult({ client, orders: new PgOrderStore(), filer: new PgResultFiler(), router: svc, tenantId: firm ?? undefined, registryResult: collectRegistryOrder }, event));
     } catch (err) {
       await finishWebhookDelivery('infotrack', deliveryId, 'FAILED', (err as Error).message);
       throw err;

@@ -53,7 +53,7 @@ export function QuickForm({ spec, busy, onCancel }: { spec: QuickFormSpec; busy?
           <label htmlFor={`qf-${f.key}`}>{f.label}</label>
           {f.kind === 'select' ? (
             <select id={`qf-${f.key}`} className="ep-input" value={v[f.key] ?? ''} onChange={(e) => setV({ ...v, [f.key]: e.target.value })}>
-              {!f.required && <option value="">None</option>}
+              {!f.required && <option value="">Not Stated</option>}
               {(f.options ?? []).map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
             </select>
           ) : f.kind === 'textarea' ? (

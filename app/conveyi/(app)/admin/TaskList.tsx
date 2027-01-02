@@ -10,7 +10,7 @@ import { CaseTodoReview, IssueReview, StepReview } from '@/app/shared/engine/Ste
 import { BusyButton, UploadButton } from '@/app/shared/engine/BusyButton';
 import { AddressAndSend } from '@/app/shared/engine/AddressAndSend';
 import { SendPreview } from '@/app/shared/engine/SendPreview';
-import { stepActionLabel, STEP_UPLOADS, directStep, uploadForStep, type UploadOutcome } from '@/app/shared/engine/stepUploads';
+import { stepActionLabel, STEP_UPLOADS, directStep, uploadForStep, type UploadOutcome, stepDoneWord } from '@/app/shared/engine/stepUploads';
 import { PILL_CSS, pillGroup } from '@/lib/pills';
 import { DoneMark, NewTasks, STEADY_CSS, useSteadyList } from '@/app/shared/engine/useSteadyList';
 import { type WorkItem , KIND_LABEL , pretty , chipLabel , quickApprovable , sendsMessage } from '@/app/shared/engine/types';
@@ -246,8 +246,8 @@ export default function TaskList({ who, sort, q }: { who: string; sort: TaskSort
   const toggleFold = (id: string) => setFolded((cur) => { const n = new Set(cur); if (n.has(id)) n.delete(id); else n.add(id); try { localStorage.setItem('tl-folded', JSON.stringify([...n])); } catch { /* storage blocked */ } return n; });
   /** A row is its case and its step or issue: the same step ("client_terms") is on many cases at once. */
   const rowOf = (i: { matterId: string; id: string; ref?: { id: string } | null }) => `${i.matterId}:${i.ref?.id ?? i.id}`;
-  /** What a task is: another of the same kind on the same case can take its place on the list. */
-  const likeOf = (i: WorkItem) => `${i.matterId}:${i.chip ?? i.kind ?? ''}`;
+  /** A message waiting to be sent, written again with more in it, takes the place of the one before. Anything else done stays as done. */
+  const likeOf = (i: WorkItem) => (i.ref?.type === 'decision' && sendsMessage(i.kind) ? `${i.matterId}:${i.chip ?? i.kind ?? ''}` : null);
   /** Each row's height when it was dealt with: its line stays exactly that tall. */
   const heights = useRef<Map<string, number>>(new Map());
   const tall = (i: WorkItem) => { const h = (rowEl(`${i.matterId}:${i.id}`)?.querySelector('.tl-task') as HTMLElement | null)?.offsetHeight; if (h) heights.current.set(rowOf(i), h); };
@@ -273,6 +273,8 @@ export default function TaskList({ who, sort, q }: { who: string; sort: TaskSort
     return true;
   };
   const loadSeq = useRef(0);
+  /** Each open row's own key on the list. */
+  const rowIds = useRef<Map<string, string>>(new Map());
   const [quickErr, setQuickErr] = useState<{ id: string; text: string } | null>(null);
   /** Send a failed message again. */
   const retry = (i: WorkItem) => act(i, ['Sending…', 'Sent'], () => api(`/matters/${i.matterId}/engine`, { method: 'POST', body: JSON.stringify({ type: 'retry_issue', issueId: i.ref.id }) }));
@@ -332,7 +334,7 @@ export default function TaskList({ who, sort, q }: { who: string; sort: TaskSort
   }, [load]);
   // The Refresh beside the heading asks the list to reload in place; it says when it is done.
   useEffect(() => {
-    const on = (e: Event) => { void load().then(() => steady.show()).finally(() => (e as CustomEvent<{ done?: () => void }>).detail?.done?.()); };
+    const on = (e: Event) => { void load().then(() => steady.clear()).finally(() => (e as CustomEvent<{ done?: () => void }>).detail?.done?.()); };
     window.addEventListener('conveyi:refresh-tasks', on);
     return () => window.removeEventListener('conveyi:refresh-tasks', on);
   }, [load]);
@@ -348,9 +350,15 @@ export default function TaskList({ who, sort, q }: { who: string; sort: TaskSort
     };
     return filtered.slice().sort(by[sort]);
   }, [data, matches, sort]); // eslint-disable-line react-hooks/exhaustive-deps
-  // Nothing moves: what is done stays in its place, and what is new waits, until the person scrolls or changes what they are looking at.
-  const steady = useSteadyList<WorkItem>({ fresh: wanted, view: `${data?.who ?? ''}|${sort}|${q.trim()}`, keyOf: rowOf, likeOf, frozen: !!open || !!unlockingId });
+  // Nothing moves: what is done stays in its place, and what is new waits, until the person changes what they are looking at.
+  const steady = useSteadyList<WorkItem>({ fresh: wanted, view: `${data?.who ?? ''}|${sort}|${q.trim()}`, keyOf: rowOf, likeOf, said: (k) => (opens.some((o) => o.row === k || rowIds.current.get(o.row) === k) ? 'Done' : 'Cleared') });
   const tasks = steady.rows;
+  for (const r of tasks) rowIds.current.set(`${r.item.matterId}:${r.item.id}`, r.key);
+  // Its panel closes with it: one left open would stop the list keeping itself current.
+  useEffect(() => {
+    const gone = new Set(tasks.filter((r) => r.gone).map((r) => `${r.item.matterId}:${r.item.id}`));
+    setOpens((cur) => (cur.some((o) => gone.has(o.row)) ? cur.filter((o) => !gone.has(o.row)) : cur));
+  }, [tasks]);
 
   // Grouped by case, in the order the sort puts their first task.
   // Emails filed and still being read: under their case if it is listed, else in Pending (below Waiting).
@@ -491,7 +499,7 @@ export default function TaskList({ who, sort, q }: { who: string; sort: TaskSort
                 )}
                 {isOpen && isStep && (
                   <div data-tour="task-panel" className="tl-open tl-step">
-                    <StepReview api={api} matterId={i.matterId} stepKey={i.ref.id} onDone={() => { markDone(i, 'Done'); void load(); }} />
+                    <StepReview api={api} matterId={i.matterId} stepKey={i.ref.id} onDone={() => { markDone(i, stepDoneWord(i.ref.id)); void load(); }} />
                   </div>
                 )}
               </div>
@@ -500,7 +508,7 @@ export default function TaskList({ who, sort, q }: { who: string; sort: TaskSort
         </div>
       ))}
       </div>}
-      {data.waiting.length > 0 && <Waiting items={data.waiting.filter(matches)} total={data.waiting.length} onChanged={() => void load()} />}
+      {data.waiting.length > 0 && <Waiting items={data.waiting.filter(matches)} total={data.waiting.length} search={q.trim()} onChanged={() => void load()} />}
       {(() => {
         const listed = new Set(groups.map((g) => g.matterId));
         const rest = pending.filter((p) => !p.matterId || !listed.has(p.matterId));

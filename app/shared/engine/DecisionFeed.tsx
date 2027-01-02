@@ -7,7 +7,7 @@ import { ChevronRight } from '@/app/shared/icons';
 import { DoneMark, NewTasks, STEADY_CSS, useSteadyList } from './useSteadyList';
 import { DismissButton, dismissTask } from './Dismissed';
 import { PILL_CSS, pillGroup } from '@/lib/pills';
-import { KIND_LABEL, pretty, type Api, type DecisionRow , chipLabel , quickApprovable } from './types';
+import { sendsMessage, KIND_LABEL, pretty, type Api, type DecisionRow , chipLabel , quickApprovable } from './types';
 
 const ROW_CSS = `
 .df-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 14px;align-items:center;padding:10px 14px;border:1px solid #e6e8ee;border-radius:12px;background:#fff;margin-bottom:8px}
@@ -56,9 +56,9 @@ export function DecisionFeed({ api, matterId, compact = false, limit = 200, onCo
     }
   }, [api, matterId, limit]);
 
-  // Nothing moves (docs/spec/ui.md): a task dealt with says so in its place until the person scrolls or leaves.
+  // Nothing moves (docs/spec/ui.md): a task dealt with says so in its place until the person changes the filter or leaves.
   const wanted = useMemo(() => (rows === null ? null : rows.filter((r) => kind === 'all' || r.kind === kind)), [rows, kind]);
-  const steady = useSteadyList<DecisionRow>({ fresh: wanted, view: `${matterId ?? ''}|${kind}|${reloadKey}`, keyOf: (r) => r.eventId, likeOf: (r) => `${r.matterId}:${r.chip ?? chipLabel(r.kind)}`, frozen: !!open });
+  const steady = useSteadyList<DecisionRow>({ fresh: wanted, view: `${matterId ?? ''}|${kind}`, keyOf: (r) => r.eventId, likeOf: (r) => (sendsMessage(r.taskKind ?? r.kind) ? `${r.matterId}:${r.chip ?? chipLabel(r.kind)}` : null), said: (k) => (k === open ? 'Done' : 'Cleared') });
   const settled = () => { onResolved?.(); void load(); };
   const resolved = (eventId: string, word = 'Done') => {
     steady.mark(eventId, word);

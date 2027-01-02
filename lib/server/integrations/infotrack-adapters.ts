@@ -48,7 +48,7 @@ export const pgMatterLookup: MatterLookup = async (tenantId, matterId) => {
 
 /** File a provider download like any other matter document: OneDrive first, document_blob as the safety net. */
 export class PgResultFiler implements ResultFiler {
-  async file(input: { tenantId: string; matterId: string; fileName: string; mimeType: string; bytes: Buffer; docType: string; providerRef: string }): Promise<string> {
+  async file(input: { tenantId: string; matterId: string; fileName: string; mimeType: string; bytes: Buffer; docType: string; providerRef: string; source?: string }): Promise<string> {
     const m = await queryOne<{ folder_path: string | null; created_by: string }>(`select folder_path, created_by from matter where id = $1 and tenant_id = $2`, [input.matterId, input.tenantId]);
     if (!m) throw new Error('Matter not found.');
     const hash = crypto.createHash('sha256').update(input.bytes).digest('hex');
@@ -66,8 +66,8 @@ export class PgResultFiler implements ResultFiler {
     }
     const doc = await queryOne<{ id: string }>(
       `insert into document (tenant_id, matter_id, source_type, graph_item_id, storage_path, web_url, file_name, mime_type, size_bytes, hash_sha256, doc_type)
-       values ($1,$2,'INFOTRACK',$3,$4,$5,$6,$7,$8,$9,$10) returning id`,
-      [input.tenantId, input.matterId, graphItemId, graphItemId ? `${m.folder_path}/${input.fileName}` : `infotrack://${input.providerRef}/${input.fileName}`, webUrl, input.fileName, input.mimeType, input.bytes.length, hash, input.docType]
+       values ($1,$2,$11,$3,$4,$5,$6,$7,$8,$9,$10) returning id`,
+      [input.tenantId, input.matterId, graphItemId, graphItemId ? `${m.folder_path}/${input.fileName}` : `${(input.source ?? 'INFOTRACK').toLowerCase()}://${input.providerRef}/${input.fileName}`, webUrl, input.fileName, input.mimeType, input.bytes.length, hash, input.docType, input.source ?? 'INFOTRACK']
     );
     if (!graphItemId) {
       await putBlob(input.tenantId, doc!.id, input.bytes);

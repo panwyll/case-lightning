@@ -210,11 +210,19 @@ export async function drive(c: Case, policy: Policy = 'approve', opts: DriveOpti
         contract_approved_sale: () => run({ type: 'contract_approved' }),
         contract_approve: () => run({ type: 'contract_approved' }),
         buyer_enquiries: () => run({ type: 'enquiry_replies_sent', enquiryIds: Object.values(s.inboundEnquiries ?? {}).filter((q) => !q.repliedAt).map((q) => q.id) }),
-        exchange: () => run({ type: 'contracts_exchanged', completionDate: completionOn() }),
-        completion_statement: () => run({ type: 'completion_statement_generated', documentId: doc({ content: 'statement' }) }),
+        // The form shows the offer's expiry against the date: a person completes before it runs out.
+        exchange: () => { const on = completionOn(), ends = s.hasLender ? s.mortgage.facts?.expiryDate?.slice(0, 10) : null; return run({ type: 'contracts_exchanged', completionDate: ends && ends < on ? ends : on }); },
+        completion_statement: async () => { const { built } = await svc.completionStatement(TENANT, MATTER); return svc.sendCompletionStatement(TENANT, MATTER, USER, { figures: Object.fromEntries(built.lines.map((l) => [l.key!, l.pennies ?? l.suggested ?? 0])) }); },
+        signed_contract_out: () => run({ type: 'signed_contract_sent' }),
+        transfer_out: () => run({ type: 'transfer_sent' }),
+        advance_return: () => run({ type: 'advance_held', until: completionOn() }),
+        lender_instructions: () => run({ type: 'lender_instructions_received', documentId: doc({ content: 'mortgage deed' }), accountNumber: 'MA-1', noticeDays: 3, certificateVia: 'lender_portal' }),
+        trust_deed: async () => { const people = s.partyNames?.length ? s.partyNames : ['A', 'B']; const t = { model: 'CONTRIBUTION' as const, contributions: people.map((n, i) => ({ party: n, pennies: (i + 1) * 1_000_000 })), ratioPercent: null, mortgageTreatment: 'EQUAL' as const, reportToLender: true }; return svc.draftTrustDeed(TENANT, MATTER, USER, t).catch(async (e: Error) => { if (!/no property address/.test(e.message)) throw e; await run({ type: 'record_contributions', ...t }); return run({ type: 'record_trust_deed', documentId: doc({ content: 'trust deed' }), reportToLender: true }); }); },
         certificate_of_title: () => run({ type: 'certificate_of_title_sent', completionDate: completion }),
-        bankruptcy_search: () => run({ type: 'bankruptcy_search_clear', subjects: s.partyNames?.length ? s.partyNames : ['Client'], documentId: doc({ content: 'K16' }) }),
-        priority_search: () => run({ type: 'priority_search_made', expiresAt: completionOn(20), documentId: doc({ content: 'OS1' }) }),
+        bankruptcy_search: () => run({ type: 'order_completion_search', search: 'k16', via: 'hmlr_portal', reference: 'K16-1' }),
+        priority_search: () => run({ type: 'order_completion_search', search: 'os1', via: 'hmlr_portal', reference: 'OS1-1' }),
+        bankruptcy_search_result: () => run({ type: 'bankruptcy_search_clear', subjects: s.partyNames?.length ? s.partyNames : ['Client'], documentId: doc({ content: 'K16' }) }),
+        priority_search_result: () => run({ type: 'priority_search_made', expiresAt: completionOn(20), documentId: doc({ content: 'OS1' }) }),
         funds_request: async () => { const ours = await verified('firm_client_account'); const roles = [...profileOf(c.tt).fundsFrom, ...(s.shapes ?? []).map((sh) => SHAPE_SPEC[sh]?.fundsFrom).filter(Boolean)] as string[]; for (const from of roles.filter((f, i) => (f === 'client' || f === 'isa_provider') && roles.indexOf(f) === i).filter((f) => !s.waits.some((w) => w.key === 'funds' && w.subject === f))) await run({ type: 'funds_requested', fromRole: from as never, bankDetailsId: ours, ...(from === 'client' ? { amountPennies: (s.purchasePricePennies ?? PRICE) + computeSdlt(chargeableConsideration(s) ?? s.purchasePricePennies ?? PRICE, s.sdltBasis ?? { firstTimeBuyer: false, additionalProperty: false, nonUkResident: false }).totalPennies - ((s.mortgage.facts as { amountPennies?: number } | null)?.amountPennies ?? (s.hasLender ? ADVANCE : 0)) } : {}) }); },
         // The case's own names and address are not in this harness: what a person does when the draft cannot be filled in.
         draft_transfer: () => svc.sendDraftTransfer(TENANT, MATTER, USER).catch((e: Error) => { if (!/Already Sent/.test(e.message)) throw e; return run({ type: 'draft_transfer_sent' }); }),
@@ -237,7 +245,6 @@ export async function drive(c: Case, policy: Policy = 'approve', opts: DriveOpti
         deposit_in: () => run({ type: 'deposit_received', amountPennies: PRICE / 10 }),
         final_bill: () => run({ type: 'final_bill_delivered', amountPennies: 150_000 }),
         completion_payment_sent: () => run({ type: 'completion_payment_sent', reference: 'CHAPS-1' }),
-        contributions: () => run({ type: 'record_contributions', model: 'CONTRIBUTION', contributions: (s.partyNames?.length ? s.partyNames : ['A', 'B']).map((n, i) => ({ party: n, pennies: (i + 1) * 1_000_000 })) }),
         register_check: () => run({ type: 'register_checked', lenderTold: true }),
         tax_questions: () => svc.requestTaxAnswers(TENANT, MATTER, USER),
         deposit_again: () => svc.requestDeposit(TENANT, MATTER, USER),
@@ -256,6 +263,7 @@ export async function drive(c: Case, policy: Policy = 'approve', opts: DriveOpti
       const money: Record<string, () => Promise<unknown>> = {
         shortfall_request: async () => run({ type: 'funds_requested', fromRole: 'client', bankDetailsId: await verified('firm_client_account'), amountPennies: Number(arg) }),
         funds_cleared: () => run({ type: 'funds_cleared', receiptId: arg }),
+        lender_submission: () => run({ type: 'lender_submission_made', id: arg }),
         refund: () => run({ type: 'refund_paid', refundId: arg, reference: 'FPS-1' }),
         charge_statement: () => run({ type: 'charge_statement_received', chargeId: arg, redemptionPennies: 500_000, validUntil: completionOn(5) }),
         charge_redeemed: () => run({ type: 'charge_redeemed', chargeId: arg }),
@@ -388,6 +396,9 @@ export async function drive(c: Case, policy: Policy = 'approve', opts: DriveOpti
     await svc.tick(TENANT, MATTER);
     const after = await state();
     const m = movers(after, ports.now());
+    // Exchanged with completion some weeks off: the date is what it waits for. The searches come up as it nears (due.ts), so go to then.
+    const on = after.exchange.exchangedAt && !after.completion.confirmedAt ? after.exchange.completionDate : null;
+    if (!opts.rng && on && !m.decisions.length && !m.due.length && !m.issues.length && !m.waits.length && Date.parse(on) > ports.now().getTime()) { ports.setNow(new Date(Math.max(ports.now().getTime(), Date.parse(on) - 28 * 86_400_000))); continue; }
     if (!m.decisions.length && !m.due.length && !m.issues.length && !m.waits.length && !after.closedAt && (!opts.rng || /* a date ahead (completion day) is what it is waiting for, for so long */ ++idle > 15)) {
       return { closed: false, log, stall: `at ${after.stage}: nothing on the Tasks list and nothing being waited on`, blockers: stageBlockers(after) };
     }

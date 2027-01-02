@@ -203,13 +203,21 @@ export async function termsLetterText(tenantId: string, matterId: string, userId
 }
 
 /** The draft transfer (TR1) as a Word document the other side can amend, filed on the case. */
-export async function fileDraftTransfer(tenantId: string, matterId: string, userId: string, lines: string[]): Promise<{ id: string; fileName: string }> {
+export const fileDraftTransfer = (tenantId: string, matterId: string, userId: string, lines: string[]) => fileDeed(tenantId, matterId, userId, lines, 'Draft transfer (TR1).docx', 'GENERATED_DOCUMENT', 'draft-transfer');
+
+/** The declaration of trust we drew up. A later draft takes the place of the one before it. */
+export async function fileTrustDeed(tenantId: string, matterId: string, userId: string, lines: string[]): Promise<{ id: string; fileName: string }> {
+  const filed = await fileDeed(tenantId, matterId, userId, lines, 'Declaration of trust.docx', 'DEED_OF_TRUST', 'trust-deed');
+  await query(`update document set superseded_at = now() where tenant_id = $1 and matter_id = $2 and id <> $3 and source_type = 'GENERATED' and doc_type = 'DEED_OF_TRUST' and superseded_at is null`, [tenantId, matterId, filed.id]);
+  return filed;
+}
+
+async function fileDeed(tenantId: string, matterId: string, userId: string, lines: string[], fileName: string, docType: string, kind: string): Promise<{ id: string; fileName: string }> {
   const buffer = createMinimalDocx(lines);
-  const fileName = 'Draft transfer (TR1).docx';
   const doc = await queryOne<{ id: string }>(
     `insert into document (tenant_id, matter_id, source_type, storage_path, file_name, mime_type, size_bytes, hash_sha256, doc_type, created_by)
-     values ($1,$2,'GENERATED',$3,$4,$5,$6,$7,'GENERATED_DOCUMENT',(select id from app_user where id::text = $8)) returning id`,
-    [tenantId, matterId, `generated://draft-transfer/${matterId}`, fileName, DOCX, buffer.length, crypto.createHash('sha256').update(buffer).digest('hex'), userId]
+     values ($1,$2,'GENERATED',$3,$4,$5,$6,$7,$9,(select id from app_user where id::text = $8)) returning id`,
+    [tenantId, matterId, `generated://${kind}/${matterId}`, fileName, DOCX, buffer.length, crypto.createHash('sha256').update(buffer).digest('hex'), userId, docType]
   );
   await putBlob(tenantId, doc!.id, buffer, { mime: DOCX });
   return { id: doc!.id, fileName };

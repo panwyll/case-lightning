@@ -32,6 +32,7 @@ A decision is a person's call on something the engine read or wants to do. It is
 - **Quick approve** only for standard sends; anything that reads a document or an AI draft opens to review. The same
   set can be approved from WhatsApp (Send / Don't Send / Later, `staff-approvals.ts`), as the person, with the Tasks
   list's checks; Don't Send is a reject with the reason "Not sent: decided on WhatsApp".
+- **A wrong fact is not accepted.** A contract with another title number, price or buyer offers Ask Seller's Solicitor or Corrected with how (`settled` in `review-sheet.ts`), never Accept, and the engine refuses to approve it without that (`refuseMismatch`). While an enquiry on it is open it is not offered for approval. The same label rule covers a seller who is not the owner, an illegible lease and a sanctions match.
 
 ## Adding a kind
 

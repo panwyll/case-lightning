@@ -106,6 +106,7 @@ test('dates: target dates re-planned before exchange; after exchange the contrac
   assert.equal(t.state.targetExchangeDate, '2026-12-04');
   assert.equal(t.state.targetCompletionDate, '2026-12-11', 'unchanged field kept');
   await assert.rejects(h.svc.run(TENANT, MATTER, { type: 'change_completion_date', actor: USER, completionDate: '2026-12-18' }), /not exchanged/);
+  await h.svc.run(TENANT, MATTER, { type: 'lender_instructions_received', actor: USER, documentId: h.doc({ content: 'mortgage deed' }, 'MORTGAGE_DEED') });
   await readyContract(h);
   await h.svc.run(TENANT, MATTER, { type: 'deposit_received', actor: USER });
   await readyContract(h);
@@ -128,7 +129,7 @@ test('dates: target dates re-planned before exchange; after exchange the contrac
   // The certificate of title is due too (the lender's notice before completion); only the notice is under test here.
   assert.deepEqual(acts.map((a) => a.kind).filter((k) => k !== 'certificate_of_title' && k !== 'stale_issue'), ['notice_to_complete']);
   const tick = await h.svc.tick(TENANT, MATTER);
-  assert.equal(tick.escalations, 6, "the notice, the certificate of title, the buildings insurance still not evidenced, the mortgage deed (sent when the offer cleared) never returned signed, the seller's signed TR1 (asked for on exchange) not in, and the notice's own issue (served on our client) with no movement");
+  assert.equal(tick.escalations, 6, "the notice, the certificate of title, the buildings insurance still not evidenced, the mortgage deed (sent once the lender's deed was filed) never returned signed, the seller's signed TR1 (asked for on exchange) not in, and the notice's own issue (served on our client) with no movement");
   assert.deepEqual(await h.svc.tick(TENANT, MATTER), { chases: 0, escalations: 0 }, 'raised once');
   const dl = pendingDecisions(await h.svc.getState(TENANT, MATTER)).find((x) => x.subject === 'deadline:notice_to_complete:2027-01-06')!;
   assert.match(dl.summary, /expires on Wednesday, 6 January 2027/);
@@ -325,7 +326,9 @@ test('the contract is a task: filed early, it goes on the Tasks tab at contract 
   const task = pendingDecisions(s).find((d) => d.kind === 'contract');
   assert.ok(task, 'the contract is waiting for approval');
   assert.match(task!.summary, /Deposit reduced to 5%/);
-  await resolve(h, task!.eventId, 'approve');
+  // Its title number is not the register's: not approved until someone says how that was settled.
+  await assert.rejects(resolve(h, task!.eventId, 'approve'), /title number as AB123; the case has AB123456/);
+  await h.svc.resolveDecision(TENANT, MATTER, task!.eventId, USER, 'approve', "Seller's solicitor confirmed AB123456 by letter; corrected by hand");
   s = await h.svc.getState(TENANT, MATTER);
   assert.ok(s.readiness.contractApprovedAt);
   assert.ok(!pendingDecisions(s).some((d) => d.kind === 'contract'));

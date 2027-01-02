@@ -45,7 +45,7 @@ const addressKey = (a: string) => a.toLowerCase().replace(/[^a-z0-9]/g, '');
 
 interface Who { address: string | null; clients: string[]; others: string[]; pricePennies: number | null; lender: string | null }
 interface PointCtx { said: string; who: Who; s: MatterState; docId: string | null; quote: string | null }
-interface Script { title?: (c: PointCtx) => string; enquiry?: (c: PointCtx) => string; question?: (c: PointCtx) => string; lender?: (c: PointCtx) => string; advise?: (c: PointCtx) => string; /** A reason the page itself gives. */ accept?: (c: PointCtx) => string; order: MoveId[]; /** What the page says is the title already, or is not worth saying. */ hush?: boolean }
+interface Script { title?: (c: PointCtx) => string; enquiry?: (c: PointCtx) => string; question?: (c: PointCtx) => string; lender?: (c: PointCtx) => string; advise?: (c: PointCtx) => string; /** What the point comes to where it cannot simply be accepted (a wrong title number): that it was put right, with how. */ settled?: string; /** A reason the page itself gives. */ accept?: (c: PointCtx) => string; order: MoveId[]; /** What the page says is the title already, or is not worth saying. */ hush?: boolean }
 
 // ───────────────────────── what each kind of point usually needs ─────────────────────────
 
@@ -92,8 +92,8 @@ const S: Record<string, Script> = {
     enquiry: () => "Please confirm when and how you verified your client's identity, what you did to satisfy yourselves that they are the registered owner of this property, and that you have met them or used an identity service that meets HM Land Registry's Digital ID Standard. Please also confirm when you were instructed." },
   MISSING_EASEMENT: { title: () => 'No registered right: shared access or services', order: ['enquiry', 'indemnity', 'accept'],
     enquiry: () => 'The property uses access or services that cross other land, and the register shows no right to do so. Please send evidence of the right or, if there is none, confirm your client will obtain a deed of grant or pay for an indemnity policy.' },
-  TENURE_MISMATCH: { title: (c) => cap(stop(c.said)), order: ['enquiry', 'accept'], hush: true, enquiry: () => 'The title we have been sent is not the tenure the property was marketed as. Please confirm the title number and tenure being sold, and send official copies of the right title if this is not it.' },
-  TENURE_UNKNOWN: { title: () => 'Tenure not legible', order: ['enquiry', 'accept'], hush: true, enquiry: () => 'Please confirm whether the property is freehold or leasehold and send up-to-date official copies of the register.' },
+  TENURE_MISMATCH: { settled: 'Corrected', title: (c) => cap(stop(c.said)), order: ['enquiry', 'accept'], hush: true, enquiry: () => 'The title we have been sent is not the tenure the property was marketed as. Please confirm the title number and tenure being sold, and send official copies of the right title if this is not it.' },
+  TENURE_UNKNOWN: { settled: 'Tenure Confirmed', title: () => 'Tenure not legible', order: ['enquiry', 'accept'], hush: true, enquiry: () => 'Please confirm whether the property is freehold or leasehold and send up-to-date official copies of the register.' },
   // The lease
   GROUND_RENT_DOUBLING: { title: () => 'Doubling ground rent', order: ['enquiry', 'lender', 'advise', 'accept'],
     enquiry: (c) => `The ground rent review in the lease is onerous and many lenders will not accept it: ${quoted(c)}. Please confirm the landlord will agree a deed of variation before exchange, at your client's cost.`,
@@ -109,7 +109,7 @@ const S: Record<string, Script> = {
   LEASE_ALIENATION: { title: () => 'Restriction on sale or letting', order: ['enquiry', 'advise', 'accept'], enquiry: (c) => `The lease says: ${quoted(c)}. Please confirm what the landlord requires before this sale can go ahead and that your client will obtain it.`, advise: (c) => `The lease restricts sale and letting: ${quoted(c)}.` },
   EVENT_FEE: { title: () => 'Event fee on resale or letting', order: ['advise', 'enquiry', 'accept'], advise: (c) => `A fee is payable under the lease when you sell or let: ${quoted(c)}.`, enquiry: () => 'The lease provides for a fee on resale or subletting. Please confirm how it is worked out and the amount payable on this sale, and that your client will pay it.' },
   LEASE_NO_COVER: { title: (c) => cap(stop(c.said)), order: ['enquiry', 'indemnity', 'lender', 'accept'], hush: true, enquiry: (c) => `${cap(stop(c.said))}. Please confirm the landlord will agree a deed of variation to put this right, or that your client will pay for a defective lease indemnity policy.`, lender: (c) => `${cap(stop(c.said))}. Please confirm you will lend on the lease as it stands or with an indemnity policy.` },
-  LEASE_NOT_READ: { title: () => 'Lease terms not legible', order: ['enquiry', 'accept'], hush: true, enquiry: () => 'Please send a complete and legible copy of the registered lease and any deed of variation.' },
+  LEASE_NOT_READ: { settled: 'Legible Copy Held', title: () => 'Lease terms not legible', order: ['enquiry', 'accept'], hush: true, enquiry: () => 'Please send a complete and legible copy of the registered lease and any deed of variation.' },
   // Searches
   PLANNING_ENFORCEMENT: { title: () => 'Planning enforcement notice', order: ['enquiry', 'lender', 'advise', 'accept'],
     enquiry: (c) => `The local search shows: ${quoted(c)}. Please send a copy of the notice and all correspondence with the council about it, and confirm whether it has been complied with, appealed or withdrawn. If it is still in force, please confirm your client will comply with it and obtain the council's written confirmation before exchange.`,
@@ -136,7 +136,7 @@ const S: Record<string, Script> = {
   S106_AGREEMENT: { title: () => 'Section 106 agreement', order: ['enquiry', 'advise', 'accept'], enquiry: () => 'The search shows a section 106 agreement. Please send a copy and evidence that every obligation in it has been met, or confirm in writing that none binds our client.' },
   PRIVATE_WATER_SUPPLY: { title: () => 'Private water supply', order: ['enquiry', 'advise', 'accept'], enquiry: () => "The property has a private water supply. Please send the latest water quality test and the council's risk assessment, and evidence of the right to take and pipe the water." },
   // The contract
-  TITLE_NUMBER: { title: () => 'Wrong title number', order: ['enquiry', 'accept'], hush: true,
+  TITLE_NUMBER: { settled: 'Corrected', title: () => 'Wrong title number', order: ['enquiry', 'accept'], hush: true,
     enquiry: (c) => { const m = /\((\S+?)\).*\((\S+?)\)/.exec(c.said); return m ? `The contract gives the title number as ${m[1]}. The official copies are for ${m[2]}. Please send an amended contract.` : 'The title number in the contract is not the one on the official copies. Please send an amended contract.'; } },
   DEPOSIT_AS_AGENT: { title: () => 'Deposit held as agent for seller', order: ['enquiry', 'advise', 'accept'],
     enquiry: () => 'Please amend the contract so that the deposit is held as stakeholder, as in the Standard Conditions.',
@@ -148,12 +148,12 @@ const S: Record<string, Script> = {
     advise: () => 'If you fail to complete on time, the seller could end the contract and keep your deposit sooner than is usual.' },
   COMPLETION_AFTER_OFFER: { title: () => 'Completion after mortgage offer expiry', order: ['lender', 'enquiry', 'accept'], lender: (c) => `${cap(stop(c.said))}. Please confirm the offer will be extended to cover completion.`, enquiry: () => 'The completion date in the contract is later than our client’s mortgage offer allows. Please propose an earlier date.' },
   CHATTELS_PRICE: { title: (c) => cap(stop(c.said)).slice(0, 90), order: ['enquiry', 'accept'], hush: true, enquiry: () => 'Please send an itemised list of the contents with the price of each, so that the split can be justified to HM Revenue & Customs.' },
-  NO_FIXTURES_LIST: { title: () => 'Fittings and contents form (TA10) missing', order: ['enquiry', 'accept'], hush: true, enquiry: () => 'Please send the completed Fittings and Contents Form (TA10) to be attached to the contract.' },
+  NO_FIXTURES_LIST: { settled: 'TA10 Held', title: () => 'Fittings and contents form (TA10) missing', order: ['enquiry', 'accept'], hush: true, enquiry: () => 'Please send the completed Fittings and Contents Form (TA10) to be attached to the contract.' },
   TERM: { order: ['enquiry', 'advise', 'accept'], enquiry: (c) => `Please remove this special condition, or explain why it is needed: ${quoted(c)}.`, advise: (c) => `The contract contains a non-standard term in favour of the seller: ${quoted(c)}.` },
   INDEMNITY_GIVEN: { title: () => 'Indemnity given by buyer', order: ['advise', 'enquiry', 'accept'], advise: (c) => `The contract requires you to indemnify the seller: ${quoted(c)}.`, enquiry: (c) => `Please explain why this indemnity is needed, or remove it: ${quoted(c)}.` },
-  PRICE: { title: () => 'Price differs from agreed price', order: ['enquiry', 'accept'], hush: true, enquiry: (c) => `The price in the contract is not the agreed price of ${gbp(c.who.pricePennies) ?? '[price]'}. Please send an amended contract.` },
-  SELLER_NOT_OWNER: { title: () => 'Seller not registered proprietor', order: ['enquiry', 'accept'], hush: true, enquiry: () => 'The seller named in the contract is not the registered proprietor. Please explain on what authority they sell, and send the document that gives it.' },
-  BUYER_NAMES: { title: () => 'Buyer name mismatch', order: ['enquiry', 'accept'], hush: true, enquiry: (c) => `Please amend the contract to show the buyer as ${names(c.who.clients) ?? 'our client'}.` },
+  PRICE: { settled: 'Corrected', title: () => 'Price differs from agreed price', order: ['enquiry', 'accept'], hush: true, enquiry: (c) => `The price in the contract is not the agreed price of ${gbp(c.who.pricePennies) ?? '[price]'}. Please send an amended contract.` },
+  SELLER_NOT_OWNER: { settled: 'Authority Held', title: () => 'Seller not registered proprietor', order: ['enquiry', 'accept'], hush: true, enquiry: () => 'The seller named in the contract is not the registered proprietor. Please explain on what authority they sell, and send the document that gives it.' },
+  BUYER_NAMES: { settled: 'Corrected', title: () => 'Buyer name mismatch', order: ['enquiry', 'accept'], hush: true, enquiry: (c) => `Please amend the contract to show the buyer as ${names(c.who.clients) ?? 'our client'}.` },
   // The mortgage offer
   OFFER_CONDITION: { order: ['advise', 'lender', 'accept'],
     title: (c) => (/retention/i.test(c.said) ? `Mortgage retention${/£[\d,]+/.exec(c.said)?.[0] ? `: ${/£[\d,]+/.exec(c.said)![0]}` : ''}` : cap(stop(splitFinding(c.said)?.title ?? c.said)).slice(0, 90)),
@@ -169,7 +169,7 @@ const S: Record<string, Script> = {
   PEP_MATCH: { title: () => 'Possible PEP match', order: ['accept', 'question'],
     accept: (c) => { const m = /born in (\d{4}), the client in (\d{4})/.exec(c.said); return m ? `Date of birth differs: match born ${m[1]}, client born ${m[2]}.` : ''; },
     question: () => 'Please confirm whether you or any close family member holds, or has held, a prominent public role (for example MP, councillor, judge or senior military officer), with the role and dates.' },
-  SANCTIONS_MATCH: { title: () => 'Sanctions match', order: ['accept'] },
+  SANCTIONS_MATCH: { settled: 'Not A Match', title: () => 'Sanctions match', order: ['accept'] },
   ADDRESS_MISMATCH: { title: () => 'Proof of address: address mismatch', order: ['question', 'accept'], question: (c) => { const m = /\((.+?)\) is not the address given.*?\((.+?)\)/i.exec(c.said); return m ? `Your proof of address shows ${m[1]}. You gave your address as ${m[2]}. Please send a bank statement or utility bill dated within the last three months showing ${m[2].split(',').slice(0, 2).join(',')}, or confirm if you have moved.` : 'Your proof of address does not match the address you gave us. Please send a bank statement or utility bill dated within the last three months that does.'; } },
   ID_DOCUMENT: { title: (c) => cap(stop(splitFinding(c.said)?.title ?? c.said)).slice(0, 90), order: ['question', 'accept'], question: (c) => (/expired/i.test(c.said) ? 'The identity document you provided has expired. Please send a clear colour photo of a current passport or photocard driving licence.' : 'We cannot accept the identity document you provided. Please send a clear colour photo of your passport or photocard driving licence, showing all four corners.') },
   ID_REFERRED: { title: () => 'Identity not verified by provider', order: ['question', 'accept'], hush: true, question: () => 'Our electronic check did not confirm your identity. Please send a clear colour photo of your passport or photocard driving licence, and a bank statement or utility bill dated within the last three months showing your home address.' },
@@ -269,7 +269,7 @@ export function reviewSheet(input: SheetInput): ReviewSheet | null {
     const order = [...sc.order.flatMap((m): MoveId[] => (m === 'enquiry' && !can.enquiry ? ['question'] : [m])), ...(['enquiry', 'question', 'lender', 'advise', 'accept'] as MoveId[])];
     // Accept is offered last, unless it is what the point usually needs.
     const ordered = order[0] === 'accept' ? order : [...order.filter((m) => m !== 'accept'), 'accept' as const];
-    return [...new Set(ordered)].filter((m) => can[m] && (d.kind !== 'auto_clear' || m === 'lender' || m === 'advise' || m === 'accept')).filter((m) => m === 'accept' || m === 'indemnity' || sc.order.includes(m) || (m === 'question' && !can.enquiry) || (m === 'enquiry' && kind !== 'mortgage')).map((m) => ({ id: m, label: LABEL[m], text: words[m] ?? '' }));
+    return [...new Set(ordered)].filter((m) => can[m] && (d.kind !== 'auto_clear' || m === 'lender' || m === 'advise' || m === 'accept')).filter((m) => m === 'accept' || m === 'indemnity' || sc.order.includes(m) || (m === 'question' && !can.enquiry) || (m === 'enquiry' && kind !== 'mortgage')).map((m) => ({ id: m, label: m === 'accept' ? sc.settled ?? LABEL[m] : LABEL[m], text: words[m] ?? '' }));
   };
 
   // ── the points: the document's own flags and the findings raised from it, one per thing ──

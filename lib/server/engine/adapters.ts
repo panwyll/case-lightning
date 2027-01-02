@@ -196,6 +196,27 @@ export function productionPorts(): EnginePorts {
       },
       linked: new PgLinkedMatterNotifier(),
       lenderDirectory: new PgLenderDirectory(),
+      lenderRoute: async (tenantId, matterId, purpose, s) => {
+        const { isSandboxMatter } = await import('./sandbox');
+        if (await isSandboxMatter(tenantId, matterId)) return { via: 'email', lender: null, dealing: {} };
+        const [{ commsDeps }, { forLender }] = await Promise.all([import('../comms/adapters'), import('../comms/client-comms')]);
+        const info = await commsDeps().contactInfo(tenantId, matterId);
+        const c = (purpose === 'redemption' ? forLender(info, 'request_redemption_statement') : info).contacts.lender;
+        const m = await queryOne<{ lender: string | null }>(`select lender from matter where id = $1 and tenant_id = $2`, [matterId, tenantId]);
+        const named = (v: string | null | undefined) => (v && v !== 'unknown' ? v : null);
+        const lender = purpose === 'redemption' ? named(s.redemption.lender) ?? named(c?.name) ?? (s.hasLender ? null : named(m?.lender)) : named(s.mortgage.facts?.lender) ?? named(m?.lender) ?? named(c?.name);
+        const dealing = (lender ? await new PgLenderDirectory().find(tenantId, lender).catch(() => null) : null)?.dealing ?? {};
+        const set = purpose === 'redemption' ? dealing.redemptionVia : purpose === 'certificate' ? dealing.certificateVia : dealing.reportVia;
+        return { via: set && set !== 'email' ? set : c?.email ? 'email' : null, lender, dealing };
+      },
+      letterPeople: async (tenantId, matterId, s) => {
+        const [m, cs] = await Promise.all([
+          queryOne<{ property_address: string | null; buyer_names: string[] | null; seller_names: string[] | null; lender: string | null; counterparty_solicitor: string | null }>(`select property_address, buyer_names, seller_names, lender, counterparty_solicitor from matter where id = $1 and tenant_id = $2`, [matterId, tenantId]),
+          query<{ role: string; name: string | null }>(`select role, name from matter_contact where matter_id = $1 and tenant_id = $2 and role in ('OTHER_SIDE', 'MANAGING_AGENT') and coalesce(name, '') <> '' order by created_at`, [matterId, tenantId]),
+        ]);
+        const named = (role: string) => cs.find((c) => c.role === role)?.name ?? null;
+        return { property: m?.property_address ?? 'the property', buyers: m?.buyer_names ?? [], sellers: m?.seller_names ?? [], lender: s.mortgage.facts?.lender ?? m?.lender ?? null, otherSolicitor: named('OTHER_SIDE') ?? m?.counterparty_solicitor ?? null, managingAgent: named('MANAGING_AGENT') };
+      },
       documents: be.documents,
       onEvents: async (input) => {
         // The case is counted when its ID/AML check comes back; then whatever the backend does with conclusions.
@@ -240,6 +261,7 @@ export function productionPorts(): EnginePorts {
       messagePreview: previewProposal,
       files: { find: findFiles, bytes: fileBytes },
       draftTransfer: async (tenantId, matterId, userId, lines) => (await import('../doc-generate')).fileDraftTransfer(tenantId, matterId, userId, lines),
+      trustDeed: async (tenantId, matterId, userId, lines) => (await import('../doc-generate')).fileTrustDeed(tenantId, matterId, userId, lines),
       packDocuments: async (tenantId, matterId) => (await import('./file-finder')).packDocuments(tenantId, matterId),
       broker: async (tenantId, matterId) => (await import('../contacts')).brokerOn(tenantId, matterId),
       firmName: async (tenantId) => (await queryOne<{ name: string | null }>(`select name from tenant where id = $1`, [tenantId]))?.name ?? null,

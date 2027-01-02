@@ -37,7 +37,9 @@ async function findDeed(tenantId: string, matterId: string, d: SignedDocument, j
       order by d.created_at desc limit 200`,
     [tenantId, matterId]
   );
-  const hit = rows.find((r) => f.types.includes((r.doc_type ?? '').toUpperCase())) ?? rows.find((r) => r.file_name && f.name.test(r.file_name) && !/signed/i.test(r.file_name));
+  // The deed filed for signing (the lender's own, or our declaration) is that one, whatever else on the case is called a charge.
+  const filed = d === 'mortgage_deed' || d === 'deed_of_trust' ? (await queryOne<{ id: string | null }>(`select state->'signing'->'files'->$3->>'documentId' as id from matter_engine_state where tenant_id = $1 and matter_id = $2`, [tenantId, matterId, d]).catch(() => null))?.id : null;
+  const hit = rows.find((r) => filed && r.id === filed) ?? rows.find((r) => f.types.includes((r.doc_type ?? '').toUpperCase())) ?? rows.find((r) => r.file_name && f.name.test(r.file_name) && !/signed/i.test(r.file_name));
   if (!hit) return null;
   return { id: hit.id, fileName: hit.file_name ?? `${signedLabel(d, job)}.pdf`, mime: hit.mime_type ?? 'application/pdf', graphItemId: hit.graph_item_id, createdBy: hit.created_by };
 }
@@ -79,7 +81,7 @@ function packLetter(a: { transactionType: string | null; job?: string | null; fi
  * The signing pack as sendPack would send it, without sending: the letter, who it goes to, and the file on the case
  * for each deed (null where none is filed yet, which would stop the send). Each deed's method as the engine would pick it.
  */
-export async function previewSigningPack(input: { tenantId: string; matterId: string; deeds: SignedDocument[]; methods: Partial<Record<SignedDocument, 'wet' | 'electronic'>>; lender: string | null }): Promise<{ to: string; address: string | null; channel: 'email' | 'none'; subject: string; body: string; files: Array<{ deed: SignedDocument; id: string | null; fileName: string | null; electronic: boolean }> }> {
+export async function previewSigningPack(input: { tenantId: string; matterId: string; deeds: SignedDocument[]; methods: Partial<Record<SignedDocument, 'wet' | 'electronic'>>; lender: string | null }): Promise<{ to: string; address: string | null; channel: 'email' | 'none'; subject: string; body: string; files: Array<{ deed: SignedDocument; id: string | null; fileName: string | null; electronic: boolean }>; /** Signed originals have to come back to an address the firm has not given. */ noAddress: boolean }> {
   const { tenantId, matterId } = input;
   const m = await queryOne<{ property_address: string; fee_name: string | null; client_emails: string[] | null; client_name: string | null; buyer_names: string[] | null; transaction_type: string | null; deed_job: string | null }>(
     `select m.property_address, coalesce(u.display_name, u.email) as fee_name,
@@ -102,7 +104,7 @@ export async function previewSigningPack(input: { tenantId: string; matterId: st
   }));
   const r = packLetter({ transactionType: m.transaction_type, job: m.deed_job, firstName: (m.client_name ?? m.buyer_names?.[0] ?? '').split(/\s+/)[0] || 'there', property: m.property_address, inInk: files.filter((f) => !f.electronic).map((f) => f.deed), envelopes: files.filter((f) => f.electronic).map((f) => f.deed), withProvider: [], providerLabel: adapter?.label ?? null, address: postalAddress(firm), feeEarner: m.fee_name ?? firm.name, firmName: firm.name, reminder: false });
   const to = m.client_emails ?? [];
-  return { to: `${m.client_name ? `${m.client_name.split(/\s+/)[0]} (the client)` : 'the client'}${to.length ? ` · ${to.join(', ')}` : ' · no address on the case'}`, address: to.join(', ') || null, channel: to.length ? 'email' : 'none', subject: r.subject, body: r.body, files };
+  return { to: `${m.client_name ? `${m.client_name.split(/\s+/)[0]} (the client)` : 'the client'}${to.length ? ` · ${to.join(', ')}` : ' · no address on the case'}`, address: to.join(', ') || null, channel: to.length ? 'email' : 'none', subject: r.subject, body: r.body, files, noAddress: files.some((f) => !f.electronic) && !postalAddress(firm) };
 }
 
 export const productionSigning: SigningPort = {

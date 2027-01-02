@@ -209,7 +209,7 @@ export function deadlineActions(state: MatterState, now: Date, cal: WorkingCalen
     // A Friday or the day before a bank holiday (completion.md 3.10): money that slips waits days, so everything goes a day earlier.
     const cd = new Date(`${cotCompletion.slice(0, 10)}T12:00:00Z`);
     const beforeBreak = !isWorkingDay(new Date(cd.getTime() + 86_400_000), cal);
-    const due = subtractWorkingDays(new Date(cotCompletion), CERTIFICATE_OF_TITLE_NOTICE + (beforeBreak ? 1 : 0), cal).toISOString().slice(0, 10);
+    const due = subtractWorkingDays(new Date(cotCompletion), Math.max(1, state.lenderInstructions?.noticeDays ?? state.lenderRequirements?.dealing?.noticeDays ?? CERTIFICATE_OF_TITLE_NOTICE) + (beforeBreak ? 1 : 0), cal).toISOString().slice(0, 10);
     push('certificate_of_title', due, `${beforeBreak ? `Completion is on ${cd.getUTCDay() === 5 ? 'a Friday' : 'the day before a bank holiday'}, so this is due a day early: late money would wait until the next working day. ` : ''}Send the certificate of title to the lender (through its portal) by ${prettyDate(due)}, ${CERTIFICATE_OF_TITLE_NOTICE} working days before completion on ${prettyDate(cotCompletion)}. Then record it under the lender's completion requirements.`);
   }
   if (state.completion.confirmedAt && !notLand(state) && !state.postCompletion.sdltSubmittedAt && !state.sdltNotRequiredAt) {

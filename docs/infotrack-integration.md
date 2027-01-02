@@ -46,6 +46,7 @@ Stand-in orders carry a `STANDIN:` reference, so a placeholder is never produced
 | Engine step | InfoTrack order |
 | --- | --- |
 | Search ordered | `POST /v1/orders/searches`, with the product code from `SEARCH_PRODUCT` |
+| Priority search (OS1), bankruptcy search (K16), official copies | Ordered from the step; docs/land-registry.md |
 | ID check (client) | `POST /v1/orders/aml-id-checks`, with the client's name, email and phone |
 | ID check (named party: co-buyer, donor, attorney) | The same order in **their** name. The client's contact details are not sent. |
 
